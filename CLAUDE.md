@@ -1,0 +1,65 @@
+# Nightdesk runbook
+
+Last worked on: 2026-12-10 by Claude Code (phase 1, Record).
+
+Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
+to work on it.
+
+## Run and test
+
+```sh
+.venv/bin/python -W ignore -m unittest discover -s tests -t .     # all tests, about 2 seconds
+NIGHTDESK_DATA=/tmp/nd-data NIGHTDESK_CONFIG=/tmp/nd-config .venv/bin/nd serve --port 4748   # scratch copy
+systemctl --user restart nightdesk        # the real one; agent sessions keep running
+journalctl --user -u nightdesk -n 50
+```
+
+Restart the real server only through systemd. Never kill by matching a name or command line.
+
+## Layout
+
+| Path | Job |
+|---|---|
+| `hooks/nightdesk_hook.py` | hook event -> one file in `<data>/inbox/`. Standalone, stdlib only. |
+| `hooks/nightdesk_statusline.py` | records context and usage readings to `<data>/status/`. |
+| `nightdesk/ledger.py` | the only place session status changes. |
+| `nightdesk/inbox.py` | drains event files into the ledger. |
+| `nightdesk/liveness.py` | the poll: the agent's own status files plus `/proc`. |
+| `nightdesk/importer.py` | copies transcript prose into the database, incrementally. |
+| `nightdesk/adapters/claude.py` | everything Claude-specific. |
+| `nightdesk/tmuxctl.py`, `standing.py` | tmux on the `nightdesk` socket; restore after boot. |
+| `nightdesk/auth.py`, `server.py`, `queries.py` | login, API, read queries. |
+| `web/index.html` | the whole page. No build step. |
+
+## Contracts that must not drift
+
+- `session_id = uuid5(NIGHTDESK_NS, "claude:<Claude session id>")`. The namespace is in
+  `nightdesk/ids.py` and copied into the hook; a test checks they match.
+- The hook and `nightdesk/paths.py` must agree on the data folder; a test checks that too.
+- A process is `(pid, start time, boot id)`. A pid alone is never proof.
+- Statuses are `starting, live, ended, lost, killed`. The page maps them to display words;
+  nothing else renames them.
+- "Noise" has one definition: `NOISE_SQL` in `nightdesk/queries.py`.
+
+## Traps met so far
+
+- A hook command that fails to start can return exit code 2, which Claude Code treats as
+  "block". The installed command ends in `|| true` for that reason. Keep it.
+- A tmux server inherits the environment of whoever starts it, and panes inherit from the
+  server. `tmuxctl` scrubs agent environment markers on every call, or a session launched
+  from inside a Claude session believes it is nested.
+- `tmux new-session` with one command argument runs it through a shell; with two or more it
+  executes directly. `tmuxctl.new_session` relies on the second form.
+- Under systemd, restarting a service kills everything in its control group. The unit sets
+  `KillMode=process` so the tmux server and the agent sessions survive a Nightdesk restart.
+- Transcript entries with model `<synthetic>` carry zero usage. They are not context readings.
+- After a compact there is no context figure until the next turn. The value is unknown, not 0.
+- `pane_current_command` reads `tmux` for a moment after a pane starts.
+- Claude Code's transcript format and `~/.claude/sessions/<pid>.json` are undocumented. Read
+  them defensively and expect them to change.
+
+## Short read forms for agents
+
+`GET /api/live` is about 1 KB: who is live and what each is doing. Prefer it to
+`/api/sessions`, which grows without limit; when you need the list, pass `limit=` and `q=`.
+(These need a signed-in browser today. The `nd` socket for agents arrives in phase 2.)

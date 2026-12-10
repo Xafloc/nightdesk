@@ -1,0 +1,18 @@
+# systemd user unit. install.sh --service fills in the repository path and installs this to
+# ~/.config/systemd/user/nightdesk.service
+[Unit]
+Description=Nightdesk: a home for Claude Code agents
+After=default.target
+
+[Service]
+Type=simple
+WorkingDirectory=@REPO@
+ExecStart=@REPO@/.venv/bin/python -m nightdesk serve
+Restart=on-failure
+RestartSec=3
+# Only the server is stopped on restart. The tmux server it started, and every agent
+# session inside it, must keep running.
+KillMode=process
+
+[Install]
+WantedBy=default.target

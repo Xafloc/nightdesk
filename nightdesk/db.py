@@ -1,0 +1,156 @@
+"""The SQLite database. Every write goes through nightdesk.ledger and friends,
+holding DB.lock, so there is one writer at a time inside the server."""
+from __future__ import annotations
+
+import sqlite3
+import threading
+from pathlib import Path
+
+SCHEMA_VERSION = 1
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
+
+CREATE TABLE IF NOT EXISTS sessions(
+  session_id        TEXT PRIMARY KEY,
+  agent             TEXT NOT NULL,
+  agent_session_id  TEXT NOT NULL,
+  name              TEXT,
+  name_source       TEXT,              -- user | agent | NULL
+  cwd               TEXT,
+  model             TEXT,
+  transcript_path   TEXT,
+  entrypoint        TEXT,              -- cli, sdk-cli, ... NULL = unknown
+  source            TEXT,
+  started_at        TEXT,
+  last_seen         TEXT,
+  ended_at          TEXT,
+  status            TEXT NOT NULL CHECK(status IN ('starting','live','ended','lost','killed')),
+  end_reason        TEXT,
+  activity          TEXT CHECK(activity IN ('working','waiting','idle') OR activity IS NULL),
+  activity_at       TEXT,
+  turns             INTEGER,
+  first_message     TEXT,
+  summary           TEXT,
+  context_tokens    INTEGER,
+  tmux_target       TEXT,
+  archived          INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(agent, agent_session_id)
+);
+CREATE INDEX IF NOT EXISTS sessions_last_seen ON sessions(last_seen DESC);
+CREATE INDEX IF NOT EXISTS sessions_status ON sessions(status);
+
+CREATE TABLE IF NOT EXISTS runs(
+  run_id       INTEGER PRIMARY KEY,
+  session_id   TEXT NOT NULL REFERENCES sessions(session_id),
+  pid          INTEGER NOT NULL,
+  proc_start   INTEGER NOT NULL,
+  boot_id      TEXT,
+  launch_token TEXT,
+  started_at   TEXT,
+  ended_at     TEXT,
+  UNIQUE(session_id, pid, proc_start, boot_id)
+);
+CREATE INDEX IF NOT EXISTS runs_open ON runs(session_id) WHERE ended_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS events(
+  id          INTEGER PRIMARY KEY,
+  event_id    TEXT NOT NULL UNIQUE,
+  session_id  TEXT NOT NULL,
+  agent       TEXT NOT NULL,
+  event       TEXT NOT NULL,
+  ts          TEXT NOT NULL,
+  payload     TEXT,
+  ingested_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS events_session ON events(session_id, ts);
+
+CREATE TABLE IF NOT EXISTS turns(
+  id          INTEGER PRIMARY KEY,
+  session_id  TEXT NOT NULL,
+  uuid        TEXT NOT NULL UNIQUE,
+  role        TEXT NOT NULL,
+  ts          TEXT,
+  text        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS turns_session ON turns(session_id, id);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS turns_fts USING fts5(text, content='turns', content_rowid='id');
+CREATE TRIGGER IF NOT EXISTS turns_ai AFTER INSERT ON turns BEGIN
+  INSERT INTO turns_fts(rowid, text) VALUES (new.id, new.text);
+END;
+CREATE TRIGGER IF NOT EXISTS turns_ad AFTER DELETE ON turns BEGIN
+  INSERT INTO turns_fts(turns_fts, rowid, text) VALUES ('delete', old.id, old.text);
+END;
+
+CREATE TABLE IF NOT EXISTS import_state(
+  path        TEXT PRIMARY KEY,
+  agent       TEXT NOT NULL,
+  size        INTEGER NOT NULL,
+  mtime       REAL NOT NULL,
+  offset      INTEGER NOT NULL,
+  session_id  TEXT,
+  skipped     TEXT                     -- JSON: entry types the importer did not understand
+);
+
+CREATE TABLE IF NOT EXISTS standing(
+  agent_session_id TEXT PRIMARY KEY,
+  agent            TEXT NOT NULL,
+  name             TEXT NOT NULL UNIQUE,
+  cwd              TEXT NOT NULL,
+  remote_control   INTEGER NOT NULL DEFAULT 1,
+  position         INTEGER NOT NULL DEFAULT 0,
+  attempts         INTEGER NOT NULL DEFAULT 0,
+  last_attempt     TEXT,
+  last_error       TEXT
+);
+
+CREATE TABLE IF NOT EXISTS web_sessions(
+  token_hash TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  label      TEXT
+);
+"""
+
+
+class DB:
+    """One connection shared by the server's threads, guarded by a lock."""
+
+    def __init__(self, path: Path | str):
+        self.path = str(path)
+        self.lock = threading.RLock()
+        self.conn = sqlite3.connect(self.path, check_same_thread=False, timeout=30)
+        self.conn.row_factory = sqlite3.Row
+        if self.path != ":memory:":
+            self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn.execute("PRAGMA synchronous=NORMAL")
+        self.conn.execute("PRAGMA busy_timeout=30000")
+        with self.lock:
+            self.conn.executescript(SCHEMA)
+            self.conn.execute(
+                "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)",
+                (str(SCHEMA_VERSION),),
+            )
+            self.conn.commit()
+
+    def __enter__(self) -> sqlite3.Connection:
+        self.lock.acquire()
+        return self.conn
+
+    def __exit__(self, exc_type, exc, tb):
+        try:
+            if exc_type is None:
+                self.conn.commit()
+            else:
+                self.conn.rollback()
+        finally:
+            self.lock.release()
+
+    def query(self, sql: str, params=()) -> list[sqlite3.Row]:
+        with self.lock:
+            return self.conn.execute(sql, params).fetchall()
+
+    def close(self):
+        with self.lock:
+            self.conn.close()

@@ -1,0 +1,13 @@
+# The one list of agent CLIs Nightdesk knows. Every other list is derived from it.
+# Adding a CLI is: one table here, one module in nightdesk/adapters/, one hook install.
+
+[claude]
+display       = "Claude Code"
+display_short = "CLAUDE"
+adapter       = "nightdesk.adapters.claude"
+order         = 1
+enabled       = true
+# Environment variables an agent leaves in its child shells. They are removed
+# from anything Nightdesk launches, so a launched session does not believe it
+# is nested inside another one. A trailing * matches a prefix.
+env_markers   = ["CLAUDECODE", "CLAUDE_CODE_*", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_JOB_DIR"]

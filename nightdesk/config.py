@@ -1,0 +1,35 @@
+"""Settings. config.toml in the config folder is the only source; every key is optional."""
+from __future__ import annotations
+
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+LOOPBACK = ("127.0.0.1", "::1", "localhost")
+
+
+@dataclass
+class Settings:
+    host: str = "127.0.0.1"
+    port: int = 4747
+    tmux_socket: str = "nightdesk"
+    restore_standing: bool = True
+
+
+def load(config: Path) -> Settings:
+    s = Settings()
+    path = config / "config.toml"
+    if path.is_file():
+        with open(path, "rb") as f:
+            data = tomllib.load(f)
+        server = data.get("server", {})
+        s.host = str(server.get("host", s.host))
+        s.port = int(server.get("port", s.port))
+        s.tmux_socket = str(data.get("tmux", {}).get("socket", s.tmux_socket))
+        s.restore_standing = bool(data.get("standing", {}).get("restore_at_start", s.restore_standing))
+    if s.host not in LOOPBACK:
+        raise SystemExit(
+            f"Refusing to listen on {s.host}. Nightdesk can type into your sessions, so it only "
+            "listens on this machine. Reach it from elsewhere through a private network, for "
+            "example `tailscale serve`. See README.")
+    return s

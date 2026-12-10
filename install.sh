@@ -1,0 +1,48 @@
+#!/bin/sh
+# Nightdesk installer. Safe to run again.
+#   ./install.sh             virtual environment, dependencies, tests
+#   ./install.sh --service   also install and start the systemd user service
+set -eu
+cd "$(dirname "$0")"
+REPO=$(pwd)
+
+need() { command -v "$1" >/dev/null 2>&1 || { echo "Missing: $1. $2"; exit 1; }; }
+need python3 "Install Python 3.11 or newer."
+need tmux "Install tmux with your package manager."
+python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' \
+  || { echo "Python 3.11 or newer is needed."; exit 1; }
+command -v claude >/dev/null 2>&1 || echo "Note: the 'claude' command is not on PATH yet."
+
+if command -v uv >/dev/null 2>&1; then
+  [ -d .venv ] || uv venv .venv -q
+  uv pip install -q --python .venv/bin/python -e '.[dev]'
+else
+  [ -d .venv ] || python3 -m venv .venv
+  .venv/bin/pip install -q -e '.[dev]'
+fi
+
+echo "Running tests..."
+.venv/bin/python -W ignore -m unittest discover -s tests -t . 2>&1 | tail -3
+
+if [ "${1:-}" = "--service" ]; then
+  need systemctl "The boot service needs systemd. Run '.venv/bin/nd serve' another way."
+  unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+  mkdir -p "$unit_dir"
+  sed "s|@REPO@|$REPO|g" packaging/nightdesk.service > "$unit_dir/nightdesk.service"
+  systemctl --user daemon-reload
+  systemctl --user enable --now nightdesk.service
+  echo "Service started. Logs: journalctl --user -u nightdesk -f"
+  if command -v loginctl >/dev/null 2>&1 && [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" != "yes" ]; then
+    echo "To start at boot without logging in, run: sudo loginctl enable-linger $(id -un)"
+  fi
+  exit 0
+fi
+
+cat <<MSG
+
+Installed. Next:
+  .venv/bin/nd passwd            set the passphrase for the page
+  .venv/bin/nd hooks install     shows the change to Claude Code's settings, then asks
+  ./install.sh --service         start at boot
+  .venv/bin/nd doctor            check everything
+MSG

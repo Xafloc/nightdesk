@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+# Runtime data lives outside the repository. These are here in case someone points it inside.
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+/data/
+.env

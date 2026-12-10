@@ -1,0 +1,124 @@
+# Nightdesk
+
+A self-hosted home for your Claude Code agents.
+
+Nightdesk runs on one always-on Linux machine. Every Claude Code session lives there inside
+tmux, so it survives closed browser tabs, sleeping laptops and restarts. You open the web page
+from whatever you are holding (a desktop browser or your phone) to see every session, past and
+live, and to find the one where the work happened.
+
+**Status: early.** Phase 1 (Record) works. The phases that follow are listed below and specified
+in [SPEC.md](SPEC.md).
+
+## The idea
+
+Attention is the bottleneck, not compute. With several agents running, the cost is hopping
+between terminals, reading scrollback, and losing questions that scrolled away. Nightdesk is
+built in layers to cut that down:
+
+1. **Record.** A complete, searchable record of every session, with what is live right now.
+2. **Control.** Launch, resume and end sessions; a real terminal in the page; a clean
+   conversation view with a reply box for the phone.
+3. **Insight.** Usage limits as the vendor reports them, context bars, projects, activity.
+4. **Office.** Named agents with desks, and a message bus between sessions.
+5. **Chief.** A chief-of-staff agent that keeps one list, "Waiting on you", where each line is
+   a decision with YES, NO, LATER and CHAT.
+6. **Clock.** Routines, queued overnight work under a budget, and a morning report.
+7. **Delight.** Themes, celebrations and notifications. Fun is a requirement.
+
+The rule every feature is judged by: *do not give the person a new place to look; take away
+something they have to type.*
+
+## How it works
+
+```
+Claude Code session ──hooks──▶ one small file per event in an inbox folder
+                                      │
+                 nightdesk server ◀───┘   drains the inbox into SQLite,
+                 (127.0.0.1 only)         polls which sessions are really alive,
+                        │                 imports transcripts from disk
+                        ▼
+                 one web page, reached over your private network
+```
+
+The agents report to the board; the board does not scrape the agents. The hooks use only the
+Python standard library, never talk to the server, and cannot block a session even when
+Nightdesk is down.
+
+## Install
+
+Requirements: Linux, Python 3.11+, tmux, and Claude Code.
+
+```sh
+git clone <this repository> nightdesk && cd nightdesk
+./install.sh
+```
+
+The installer creates a virtual environment, runs the tests, and prints the next steps. It does
+not change your Claude Code settings or start anything without asking. The steps it leaves to
+you:
+
+```sh
+.venv/bin/nd passwd            # set the passphrase for the page
+.venv/bin/nd hooks install     # shows the exact change to settings.json, then asks
+./install.sh --service         # start at boot (systemd user service)
+.venv/bin/nd doctor            # check everything
+```
+
+Then open `http://127.0.0.1:4747` on the machine itself.
+
+### Reaching it from other devices
+
+Nightdesk refuses to listen on anything but this machine, because a later phase can type into
+your sessions. Put a private network in front of it. With Tailscale:
+
+```sh
+tailscale serve --bg --https=8443 http://127.0.0.1:4747
+```
+
+It is then at `https://<machine>.<tailnet>.ts.net:8443` for devices on your tailnet only. Do not
+expose it to the public internet.
+
+### Removing it
+
+```sh
+.venv/bin/nd hooks uninstall
+systemctl --user disable --now nightdesk
+```
+
+Your data stays in `~/.local/share/nightdesk` and `~/.config/nightdesk` until you delete them.
+
+## Where things live
+
+| What | Where |
+|---|---|
+| Code | this repository |
+| Settings and the passphrase hash | `~/.config/nightdesk/` |
+| Database, inbox, logs, backups | `~/.local/share/nightdesk/` |
+
+Nothing personal is stored in the repository.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `nd serve` | run the server |
+| `nd passwd` | set the passphrase and sign out every browser |
+| `nd hooks install`, `uninstall`, `status` | manage the Claude Code hooks |
+| `nd standing add`, `rm`, `list`, `up` | sessions brought back after a reboot |
+| `nd status` | list live sessions in the terminal |
+| `nd import` | import transcripts now |
+| `nd doctor` | check the installation |
+
+## Credit
+
+Nightdesk is inspired by the "NUMA board" built by the creator of
+[Ai Field Notes](https://cafe655.com/ai-field-notes/ai-session-manager-builder), and by the
+build guide he published for it. That guide records what works and what goes wrong when you
+manage many agent sessions, and Nightdesk owes its core principle to it. The code, names and
+documentation here are written from scratch, for a different shape: a server you reach from a
+browser, with sessions in tmux.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

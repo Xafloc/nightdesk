@@ -1,0 +1,286 @@
+# Nightdesk specification
+
+Status: **draft, awaiting the owner's yes.** Nothing is built until then.
+
+Nightdesk is a self-hosted home for Claude Code agents. It runs on one always-on Linux machine,
+keeps every session inside tmux, and serves a web front end for desktop and phone: a complete
+record of every session, a way to talk to any of them, and one short list of decisions prepared
+by a chief-of-staff agent.
+
+Inspired by the "NUMA board" by Ai Field Notes and his published build guide. Nightdesk's code,
+names and docs are written from scratch.
+
+This file describes the product. It holds no personal data; everything specific to one
+installation lives in that installation's config and data folders.
+
+## 1. Principles
+
+1. **Take away something to type; do not add a place to look.** Every feature is judged on this.
+2. **Agents report to the board. The board does not scrape agents.**
+3. **One source of truth per concept** (table in section 4).
+4. **Unknown is shown as unknown**, never as zero or a guess.
+5. **Hooks can never block or break a session**, even with the server down.
+6. **Nothing burns tokens unseen.** Every session has a name on the board and a way to end it.
+7. **The board works without the chief.** The chief layer sits on top of a board that is already
+   useful alone.
+
+## 2. Shape
+
+```
+Claude Code session (in tmux)
+   │ hooks + status line command: stdlib-only Python, write one file, exit
+   ▼
+<data>/inbox/<event_id>.json          (write .tmp, rename)
+   ▼
+nightdesk server (one process, 127.0.0.1 only)
+   ├─ inbox drain (2 s)        → SQLite, the only writer
+   ├─ liveness poll (5 s)      → tmux panes, /proc start times, Claude's own status files
+   ├─ transcript import        → at start, then every 15 min
+   ├─ clock (60 s)             → routines, parked items, night queue, standing sessions
+   ├─ HTTP API + WebSocket     → the page, the in-page terminal
+   └─ local CLI `nd`           → how sessions talk to the board
+   ▼
+tailscale serve (HTTPS, tailnet only) → desktop browser / installed phone app
+```
+
+### Stack
+
+- **Python 3.11+**, Starlette and uvicorn. No other runtime dependencies beyond their own.
+- **SQLite** in WAL mode with FTS5 for search.
+- **One HTML page**, plain JavaScript and CSS, no build step, served fresh from disk.
+  xterm.js is vendored as static files so the page works offline.
+- **Hooks**: standard library only, no imports from the server package.
+
+Reason: a contributor can read it in an afternoon, and every change is an edit and a reload.
+
+### The in-page terminal
+
+Each Claude session runs in **its own tmux session** on a dedicated tmux socket
+(`tmux -L nightdesk`), so Nightdesk never touches a user's other tmux work and each viewer can
+have its own window size. To show a terminal, the server opens a pty, runs
+`tmux -L nightdesk attach -t <name>` in it, and relays bytes over an authenticated WebSocket to
+xterm.js. Closing the tab ends only the attach client. A read-only attach mode is offered.
+
+### Paths
+
+| What | Where |
+|---|---|
+| Code | the repository |
+| Config | `$XDG_CONFIG_HOME/nightdesk/` (default `~/.config/nightdesk/`) |
+| Data | `$XDG_DATA_HOME/nightdesk/` (default `~/.local/share/nightdesk/`) |
+
+The data folder holds `nightdesk.sqlite`, `inbox/`, `processed/`, `mail/`, `launches/`, `logs/`
+and `backups/`. It must not be inside a synced folder; the installer checks and refuses.
+
+## 3. Contracts
+
+- **Identity.** `session_id = uuid5(NIGHTDESK_NS, "claude:" + <Claude session id>)`. The hook
+  can compute it with the server down.
+- **Event file.** Versioned JSON: event id, session id, event name, UTC timestamp, the Claude
+  session id, transcript path, cwd, source or reason, launch token, the agent process's pid and
+  start time, and the raw payload. Anything the hook cannot compute is `null`.
+- **Hook events used:** SessionStart, UserPromptSubmit, Stop, Notification, PreCompact,
+  PostCompact, SubagentStart, SubagentStop, SessionEnd.
+- **Status line command.** Records the context-window figures and the vendor's rate-limit
+  windows that Claude Code passes to it, then prints a short status line. This is the documented
+  source for usage numbers; Nightdesk does not read stored credentials in the first version.
+- **Statuses:** `starting`, `live`, `ended`, `lost`, `killed`. Activity (`working`, `waiting`,
+  `idle`, `unknown`) is separate and comes from hook events and Claude's own status file.
+- **Liveness** is a poll. A run is alive only if its pid exists **and** its start time matches
+  the one recorded. SessionEnd is a hint.
+- **Ending a session** requires proof: the pane belongs to Nightdesk's tmux socket, the pane's
+  process is the Claude executable by full path, and pid plus start time match the run. If any
+  check fails, Nightdesk refuses and says which one. The status is claimed as `killed` before
+  the kill, and the result is confirmed by the process being gone.
+- **Transcripts** are copied into the database (prose turns, timestamps, usage figures), since
+  Claude Code deletes old transcript files. The format is undocumented and unstable, so the
+  importer ignores entry types it does not know and records what it skipped.
+
+## 4. Sources of truth
+
+| Concept | Lives in |
+|---|---|
+| Sessions, runs, events | `nightdesk.sqlite`, changed only through the ledger module |
+| Which sessions are standing (restored at boot) | `standing` table |
+| Agent CLIs and their adapters | `agents.toml` in the repo (one row today: Claude Code) |
+| Named agents (roles) | `~/.claude/agents/<name>.md`, installed from templates |
+| Workspaces, their projects and their rules | `workspaces` tables, edited in the page |
+| Notification channels | `channels` table, edited in the page |
+| Messages between sessions | `messages` table; mail files are delivery copies |
+| Whiteboard items, notes, button presses | `items`, `notes`, `presses` tables |
+| Triage rules | `rules` table, each approved by the owner |
+| Routines and queued night work | `jobs` table (one list for both) |
+| Routine health | each job's own log, read-only |
+| Usage and context numbers | latest status-line reading, with its age |
+| Settings | `config.toml` in the config folder |
+
+## 5. Security
+
+- The server binds to `127.0.0.1` only and refuses to start on any other address.
+- Remote access is `tailscale serve` on a dedicated HTTPS port, tailnet only. Other private
+  networks work the same way; public exposure is unsupported and documented as such.
+- **Login is required** from the first version that can launch or type into anything: a
+  passphrase hashed with scrypt, a session cookie (HttpOnly, Secure, SameSite=Strict), login
+  rate limiting, and an Origin check on every non-GET request and WebSocket.
+- Optional allow-list of tailnet identities, read from the headers `tailscale serve` adds.
+- The `nd` CLI reaches the server over a Unix socket in the data folder, mode 0600.
+- Every launch, end, typed line and button press is written to `logs/actions.log`.
+- Prompts travel in files, never through a shell. Launch folders must resolve inside a
+  configured root.
+
+## 6. Coexistence with Claude's own apps
+
+Sessions are launched as `claude --session-id <uuid> --remote-control <name>` and restored as
+`claude --resume <uuid> --remote-control <name>`, so they stay reachable from the Claude desktop
+and mobile apps. Verified on Claude Code 2.1.341: a session started inside tmux registers with
+Remote Control. Claude Code's background sessions and agent view (research preview) are not
+used and not shown in the first version.
+
+**Standing sessions and reboot.** A systemd user service starts Nightdesk at boot. Nightdesk
+then recreates one tmux session per row in `standing` and resumes each conversation by its
+exact id. Resuming by id, not "most recent in this folder", is what guarantees the right
+conversation comes back.
+
+## 7. Talking to sessions
+
+- **Mail** is the default. A message is a row in `messages` plus a file under `mail/`. Hooks
+  deliver waiting mail as injected context at the next prompt, tool result or stop, so mail
+  queues for a busy session without interrupting it.
+- **Typed keystrokes** (`tmux send-keys`, bracketed paste) are for slash commands and for
+  waking an idle session that has mail.
+- The phone conversation view shows prose turns and an activity line, with a reply box that
+  uses the same two routes.
+
+To be proven in phase 2: that mail injection and the idle wake behave as described.
+
+## 8. Workspaces, agents and the office
+
+- A **workspace** groups projects that share rules (for example personal, a client, an
+  employer). Every session and whiteboard item belongs to one. Each workspace sets what night
+  work may do and whether its content may appear in summaries.
+- Workspaces are managed in the page, with no restart: create, rename, recolour, reorder and
+  archive them, move a project from one to another, and edit a workspace's rules. A project in
+  no workspace is shown as **Unassigned**, never guessed into one. Moving a project re-files
+  its sessions and open items, and the move is logged.
+- A **desk** is a standing conversation shown in the office. Two kinds: **project desks** (one
+  per project) and **role desks** (a named agent such as the chief or support).
+- Role agents are Claude Code agent files created from templates in `templates/agents/`. The
+  agent is fixed when the conversation is created; a desk is never resumed as a different agent.
+- Agent files never carry an auto-submitted first prompt. The board sends one shared greeting.
+- "Break time" ends the process and keeps the conversation.
+- **Workers** are temporary sessions started by a desk through `nd launch`. Each appears on the
+  board with a name, its parent and an End button.
+
+Shipped templates: `chief`, `support`, and a blank role.
+
+## 9. The chief and the whiteboard
+
+- The chief keeps the whiteboard through `nd` commands; it does not write a file the board
+  parses. Items get a permanent number from the board.
+- Sections: **Waiting on you**, **In process**, **Done today**, **Parked**, and a draft of the
+  day.
+- Each waiting item: a one-line summary, a "more" expander, the chief's recommendation and
+  reasoning, and **YES / NO / LATER / CHAT**. LATER asks how long and parks the item. CHAT
+  sends a typed reply to the chief.
+- **Sticky notes** carry answers to questions. DISMISS and REPLY. Never counted as waiting.
+- **The board owns the record of presses.** A press is written to `presses`, then mailed to the
+  chief. The chief must run `nd press verify <item>` and act only on what the board returns.
+- The chief works from summaries. Its template forbids copying client or personal data from a
+  restricted workspace into items.
+- **Rules.** On request the chief reviews past presses and proposes triage rules as waiting
+  items. A rule exists only after a YES.
+- **Quick question.** A small chat backed by `claude -p` on the small model, with no tools, for
+  questions that should not spend the chief's context.
+
+## 10. The clock
+
+- One `jobs` table holds routines and queued night work. A job is claimed before it fires.
+- Routine health is read from each job's own log by a module with no write path.
+- **Night shift** runs queued jobs inside set hours, under a usage budget read from the
+  vendor's own numbers. If the reading is unknown or stale, night work does not start.
+- Each workspace lists what is allowed without asking, and the owner edits that list, the
+  night hours and the budget in the page. Defaults: read, edit, run tests, commit on a local
+  branch; budget 30% of the weekly limit. Pushing to a non-default branch can be switched on
+  per workspace. Never configurable away: deploying, sending anything to a person, and anything
+  involving credentials or money always wait for the owner.
+- The chief writes a morning report and a stack of waiting items.
+- **Checkpoints.** At a set context level a session writes a short handoff file, compacts, and
+  continues from the file. Ending a session past that level waits for the checkpoint first.
+
+## 11. The page
+
+- Views: **Whiteboard**, **Sessions** (search, deep search, resume), **Projects**, **Activity**
+  (heat map), **Settings**. A usage band and the office sit above every view.
+- Phone first for the whiteboard, notes and conversation view; desktop first for the terminal.
+- Installable web app with push notifications for new waiting items, and quiet hours.
+- **Notification channels** sit behind one small interface (`send(title, body, link)`), so a
+  channel is one file and one row. Web push ships first. Others, such as WhatsApp, Telegram or
+  ntfy, can be added without touching the rest. A notification carries a summary and a link,
+  never the content of a restricted workspace. Quiet hours apply to every channel.
+- The sessions are managed entirely from the page and the Claude apps; Nightdesk opens no
+  terminal window on the host's own desktop.
+- The poll repaints status in place. Confirmations are the page's own, and always awaited.
+- **Delight is a requirement:** themes, seasonal decoration, and a celebration at inbox zero.
+  Default theme: tech noir. Matte black, one hot accent colour, condensed display type,
+  monospaced labels and framed panels, drawn from scratch. Fonts are bundled, not fetched.
+  Themes are CSS variable sets, so a new one is a single file. Motion is subtle by default and
+  can be turned up or off.
+
+## 12. Installing hooks
+
+`nd hooks install` shows the exact change, asks, backs up `settings.json` into the data folder,
+merges its entries without touching others, and marks them so `nd hooks uninstall` removes
+exactly those. It also offers the status line command, and leaves an existing one alone.
+
+## 13. Phases
+
+Each phase is usable on real sessions and has a gate before the next begins.
+
+1. **Record.** Hooks, database, transcript import, liveness, read-only session list with
+   search. Sessions launched and restored in tmux by a boot service. Login is included here
+   because the page shows transcripts.
+   *Gate: every past session is listed; starting, ending and killing a session changes its
+   status within 5 seconds; a reboot brings back every standing session with its conversation.*
+2. **Control.** Launch, resume, end; the in-page terminal; the phone conversation view with
+   reply; mail.
+   *Gate: a session is launched, named, replied to from a phone, resumed and ended, and its
+   pane is gone.*
+3. **Insight.** Usage band, context bars, projects, heat map, deep search.
+   *Gate: the numbers match what Claude Code itself shows.*
+4. **Office.** Workspaces, named agents, desks, the message bus and its log.
+5. **Chief.** Whiteboard, waiting items, sticky notes, parked, in process, done today, rules.
+6. **Clock.** Routines, queued night work, budget, morning report, checkpoints.
+7. **Delight.** Themes, celebrations, notifications, quick chat.
+
+## 14. Testing
+
+- Offline tests per module with temporary folders and databases.
+- tmux tests run on a separate throwaway socket and never the real one.
+- Browser checks block every non-GET request and never click a control on a real session.
+- `WORKLOG.md` marks each claim **Verified** or **Assumed**.
+
+## 15. Repository
+
+README (the idea, credit, screenshots), `LICENSE` (MIT proposed), `install.sh` (one command),
+a systemd user unit, `templates/agents/`, `CONTRIBUTING.md`, `SPEC.md`, `WORKLOG.md`, and a
+`CLAUDE.md` runbook. Runtime data never enters the repository; a pre-commit check scans for
+home paths, hostnames and tokens.
+
+## 16. Not in the first version
+
+Other agent CLIs (the adapter boundary and registry exist; only Claude Code is implemented), a
+reporter for sessions on other machines, voice, a task board, Claude Code background sessions,
+reading stored credentials, and any public-internet access.
+
+## 17. Settled with the owner
+
+1. Remote access: `tailscale serve`, tailnet only, plus the Nightdesk login.
+2. Existing sessions move into tmux in phase 1, replacing the current boot scripts.
+3. Notifications: web push first, behind a channel interface open to others.
+4. Night work: local commits only by default, 30% weekly budget, both configurable.
+5. No terminal window on the host desktop.
+6. Theme: dark tech noir, subtle motion.
+7. Workspaces are edited in the page.
+8. First agents: one chief, project desks grouped by workspace, then a support desk.
+9. Launched sessions use the permission mode the owner's sessions use today.
+10. Licence: MIT (proposed, not yet confirmed).

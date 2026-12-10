@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Nightdesk hook: turn one Claude Code hook event into one file in the inbox.
+
+Rules this script must keep:
+  * standard library only, and no import from the nightdesk package;
+  * never talks to the server or the database;
+  * never blocks or breaks the session: every path ends in exit code 0 and
+    prints nothing on stdout;
+  * anything it cannot work out is null, never guessed.
+"""
+import json
+import os
+import sys
+import time
+import uuid
+
+T0 = time.monotonic()
+AGENT = "claude"
+# Copy of nightdesk.ids.NIGHTDESK_NS. Fixed forever.
+NIGHTDESK_NS = uuid.UUID("5b339555-771c-465d-b9ec-9370460af65d")
+# Events whose `source` or `reason` field we lift to the top level.
+SOURCE_FIELD = {"SessionStart": "source", "SessionEnd": "reason", "PreCompact": "trigger",
+                "PostCompact": "trigger"}
+
+
+def data_dir():
+    # Copy of nightdesk.paths.data_dir().
+    if os.environ.get("NIGHTDESK_DATA"):
+        return os.environ["NIGHTDESK_DATA"]
+    base = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
+    return os.path.join(base, "nightdesk")
+
+
+def proc_start(pid):
+    try:
+        with open("/proc/%d/stat" % pid) as f:
+            stat = f.read()
+        return int(stat[stat.rindex(")") + 2:].split()[19])
+    except Exception:
+        return None
+
+
+def parent(pid):
+    try:
+        with open("/proc/%d/stat" % pid) as f:
+            stat = f.read()
+        return int(stat[stat.rindex(")") + 2:].split()[1])
+    except Exception:
+        return None
+
+
+def looks_like_agent(pid):
+    try:
+        with open("/proc/%d/cmdline" % pid, "rb") as f:
+            argv0 = f.read().split(b"\0")[0].decode("utf-8", "replace")
+        return os.path.basename(argv0) == "claude"
+    except Exception:
+        return False
+
+
+def agent_process():
+    """(pid, start) of the Claude Code process this hook runs under, or (None, None)."""
+    env_pid = os.environ.get("CLAUDE_PID")
+    if env_pid and env_pid.isdigit():
+        start = proc_start(int(env_pid))
+        if start is not None:
+            return int(env_pid), start
+    pid = os.getppid()
+    for _ in range(12):
+        if not pid or pid <= 1:
+            break
+        if looks_like_agent(pid):
+            return pid, proc_start(pid)
+        pid = parent(pid)
+    return None, None
+
+
+def boot_id():
+    try:
+        with open("/proc/sys/kernel/random/boot_id") as f:
+            return f.read().strip()
+    except Exception:
+        return None
+
+
+def tmux_target():
+    """'<socket path>|<pane id>' when running inside tmux, else None."""
+    tmux, pane = os.environ.get("TMUX"), os.environ.get("TMUX_PANE")
+    if not tmux or not pane:
+        return None
+    return "%s|%s" % (tmux.split(",")[0], pane)
+
+
+def log(root, line):
+    try:
+        with open(os.path.join(root, "logs", "hook.log"), "a") as f:
+            f.write(time.strftime("%Y-%m-%dT%H:%M:%S") + " " + line + "\n")
+    except Exception:
+        pass
+
+
+def main():
+    root = data_dir()
+    inbox = os.path.join(root, "inbox")
+    try:
+        raw = sys.stdin.read()
+        payload = json.loads(raw) if raw.strip() else {}
+        if not isinstance(payload, dict):
+            payload = {}
+    except Exception as e:
+        log(root, "bad stdin: %r" % e)
+        return
+    asid = payload.get("session_id")
+    event = payload.get("hook_event_name")
+    if not asid or not event:
+        log(root, "skipped: no session_id or hook_event_name")
+        return
+    if not os.path.isdir(inbox):
+        return  # Nightdesk is not set up for this user; stay silent.
+
+    pid, start = agent_process()
+    now = time.time()
+    event_id = str(uuid.uuid4())
+    ev = {
+        "v": 1,
+        "event_id": event_id,
+        "session_id": str(uuid.uuid5(NIGHTDESK_NS, "%s:%s" % (AGENT, asid))),
+        "agent": AGENT,
+        "event": event,
+        "ts": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(now)) + ".%03dZ" % (int(now * 1000) % 1000),
+        "agent_session_id": asid,
+        "transcript_path": payload.get("transcript_path"),
+        "cwd": payload.get("cwd"),
+        "source": payload.get(SOURCE_FIELD.get(event, "")),
+        "launch_token": os.environ.get("NIGHTDESK_LAUNCH_TOKEN") or None,
+        "session_name": os.environ.get("NIGHTDESK_SESSION_NAME") or None,
+        "agent_pid": pid,
+        "agent_proc_start": start,
+        "boot_id": boot_id(),
+        "tmux_target": tmux_target(),
+        "subagent": bool(payload.get("agent_id")),
+        "hook_ms": None,
+        "payload": payload,
+    }
+    # Prompts and replies are imported from the transcript; do not keep a second copy here.
+    for bulky in ("prompt", "last_assistant_message", "message"):
+        if isinstance(payload.get(bulky), str) and len(payload[bulky]) > 500:
+            payload[bulky] = payload[bulky][:500]
+    ev["hook_ms"] = round((time.monotonic() - T0) * 1000, 1)
+    tmp = os.path.join(inbox, event_id + ".json.tmp")
+    with open(tmp, "w") as f:
+        json.dump(ev, f)
+    os.rename(tmp, os.path.join(inbox, event_id + ".json"))
+    log(root, "%s %s pid=%s %sms" % (event, asid, pid, ev["hook_ms"]))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as e:  # never let a hook failure reach the session
+        try:
+            log(data_dir(), "error: %r" % e)
+        except Exception:
+            pass
+    sys.exit(0)

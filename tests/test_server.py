@@ -1,0 +1,77 @@
+import unittest
+
+from starlette.testclient import TestClient
+
+from nightdesk import auth, ledger
+from nightdesk.server import create_app
+from tests.util import TempCase, event
+
+ORIGIN = {"origin": "http://testserver"}
+
+
+class ServerTest(TempCase):
+    def setUp(self):
+        super().setUp()
+        self.app = create_app(self.db, data=self.data, config=self.config, adapters={}, background=False)
+        self.client = TestClient(self.app)
+
+    def sign_in(self):
+        auth.set_passphrase(self.config, "correct horse battery")
+        r = self.client.post("/api/login", json={"passphrase": "correct horse battery"}, headers=ORIGIN)
+        self.assertEqual(r.status_code, 200)
+
+    def test_nothing_is_readable_without_signing_in(self):
+        for path in ("/api/sessions", "/api/live", "/api/search?q=x", "/api/health", "/api/sessions/abc",
+                     "/api/standing"):
+            self.assertEqual(self.client.get(path).status_code, 401, path)
+        self.assertEqual(self.client.get("/").status_code, 200)
+        self.assertEqual(self.client.get("/api/state").json(), {"configured": False, "authed": False})
+
+    def test_login_needs_a_passphrase_to_exist(self):
+        r = self.client.post("/api/login", json={"passphrase": "anything"}, headers=ORIGIN)
+        self.assertEqual(r.status_code, 409)
+
+    def test_wrong_passphrase_and_lockout(self):
+        auth.set_passphrase(self.config, "correct horse battery")
+        for _ in range(auth.MAX_FAILURES):
+            r = self.client.post("/api/login", json={"passphrase": "wrong"}, headers=ORIGIN)
+            self.assertEqual(r.status_code, 401)
+        r = self.client.post("/api/login", json={"passphrase": "correct horse battery"}, headers=ORIGIN)
+        self.assertEqual(r.status_code, 429)
+
+    def test_posts_from_another_origin_are_refused(self):
+        auth.set_passphrase(self.config, "correct horse battery")
+        body = {"passphrase": "correct horse battery"}
+        self.assertEqual(self.client.post("/api/login", json=body).status_code, 403)
+        self.assertEqual(self.client.post("/api/login", json=body,
+                                          headers={"origin": "http://evil.example"}).status_code, 403)
+
+    def test_sessions_after_sign_in_then_sign_out(self):
+        with self.db as conn:
+            ledger.apply_event(conn, event("SessionStart"))
+            ledger.apply_event(conn, event("UserPromptSubmit", ts="2026-01-01T00:00:01.000Z"))
+        self.sign_in()
+        cookie = self.client.cookies.get(auth.COOKIE)
+        self.assertEqual(self.db.query("SELECT COUNT(*) FROM web_sessions WHERE token_hash=?", (cookie,))[0][0], 0,
+                         "the raw token must not be stored")
+        live = self.client.get("/api/live").json()["live"]
+        self.assertEqual([(s["status"], s["activity"], s["project"]) for s in live], [("live", "working", "demo")])
+        sid = live[0]["session_id"]
+        d = self.client.get(f"/api/sessions/{sid}").json()
+        self.assertEqual(d["resume_hint"], None)
+        self.assertIsNone(d["context_tokens"])       # unknown stays unknown
+        self.assertEqual(self.client.get("/api/sessions/nope").status_code, 404)
+        self.client.post("/api/logout", headers=ORIGIN)
+        self.assertEqual(self.client.get("/api/live").status_code, 401)
+
+    def test_short_passphrase_is_refused(self):
+        with self.assertRaises(ValueError):
+            auth.set_passphrase(self.config, "short")
+
+    def test_auth_file_is_private(self):
+        auth.set_passphrase(self.config, "correct horse battery")
+        self.assertEqual(auth.auth_file(self.config).stat().st_mode & 0o777, 0o600)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,58 @@
+# Worklog
+
+Each entry says what was done, what was **Verified** (run and seen) and what is only
+**Assumed**, and what is unfinished.
+
+## 2026-12-10 · Phase 1 (Record), first build · Claude Code
+
+### Done
+
+- Spec written and approved.
+- Hook script, status line script, ledger, inbox drain, liveness poll, transcript importer,
+  Claude adapter, tmux control, standing sessions, login, HTTP API, the page, the `nd` command,
+  installer, systemd unit, 43 offline tests.
+
+### Verified on Claude Code 2.1.341, Linux
+
+- A session started in tmux with `--remote-control` reports "remote-control is active" and
+  registers a bridge id in its status file, the same as a session started in a terminal tab.
+- `~/.claude/sessions/<pid>.json` exists per interactive session and carries `sessionId`,
+  `procStart`, `status` (`busy`, `idle` seen), `kind`, `name`, `nameSource`. `procStart` equals
+  field 22 of `/proc/<pid>/stat`.
+- Child processes of a session have `CLAUDE_PID`, `CLAUDECODE`, `CLAUDE_CODE_*` and
+  `CLAUDE_CODE_SESSION_ID` in their environment.
+- Main transcripts are `projects/<slug>/<id>.jsonl`; sub-agent transcripts sit one folder
+  deeper. Lines are compact JSON (`"type":"user"` with no spaces).
+- Importing a real history (17 main transcripts, about 550 MB on disk) takes under 2 seconds
+  and yields a 4 MB database.
+- The liveness poll found all ten running sessions from the status files with no hooks
+  installed.
+- Ending a tmux server on its own socket removes the session's process and status file.
+- All 43 tests pass, including: resume on the same id, `/clear`, crash, recycled pid,
+  duplicate event, Stop before Start, hook with garbage input, settings merge and exact
+  uninstall, sign-in lockout, cross-origin POST refused, shell text not executed by tmux.
+
+### Assumed (from documentation, not yet seen here)
+
+- Hook payload fields and the `source` / `reason` values. The hook has not yet fired inside a
+  real session.
+- Running sessions pick up a changed `settings.json` without a restart.
+- `Notification` with `notification_type: permission_prompt` means "waiting on the person".
+- The status line receives `rate_limits` and `context_window` as documented.
+- `claude --resume <id> --remote-control <name>` restores a conversation in tmux with Remote
+  Control on. Only a fresh session was tried.
+- The name passed to `--remote-control` is the one shown in the Claude apps. The status file
+  showed a folder-derived name instead.
+- Transcripts are deleted after 30 days by default. Files older than that exist on this
+  machine, so the rule is not simply "by modified time".
+- The session appears in the Claude mobile app when started in tmux. Local signs say yes; the
+  app was not checked.
+
+### Unfinished in phase 1
+
+- Hooks not yet installed into real settings (needs the owner's yes).
+- Existing sessions not yet moved into tmux; old boot launcher still in place.
+- Service not yet proven across a real reboot.
+- Private-network access not yet set up.
+- The page has not been looked at in a real browser on a phone.
+- Fonts are a system stack; bundled fonts come with the theme work in phase 7.
