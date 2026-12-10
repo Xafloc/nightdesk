@@ -311,3 +311,12 @@ Each entry says what was done, what was **Verified** (run and seen) and what is 
   standing sessions (all folders trusted), nothing queued, old tab launchers off.
 - Added: restore waits up to 90 s for the network, so sessions do not come back without
   Remote Control when they start before it is up.
+
+## 2026-12-10 · Bug: a reply typed twice · Claude Code
+
+- The owner's reply was stored once and typed twice: the reply route delivers at once, the
+  background loop every 2 s, and both read the message as queued before either marked it.
+- Fixed: a message is claimed in the database (queued -> delivered, only if still queued)
+  before it is typed, and put back if typing fails; delivery passes are serialised.
+- Verified: a test with three simultaneous deliveries fails on the old code (typed three
+  times) and passes now: typed once.

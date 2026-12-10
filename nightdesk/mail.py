@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+import threading
 
 from . import control, ledger, tmuxctl
 from .db import DB
@@ -98,9 +99,27 @@ def _hold(db: DB, msg_id: int, why: str):
         conn.execute("UPDATE messages SET note=? WHERE id=? AND note IS NOT ?", (why, msg_id, why))
 
 
+_DELIVERING = threading.Lock()
+
+
 def deliver(db: DB, tmux: tmuxctl.Tmux, adapters: dict) -> int:
     """Deliver the oldest queued message of each idle session. One per session per pass,
-    so each lands as its own turn."""
+    so each lands as its own turn.
+
+    Called both by the background loop and straight after a reply is sent. Only one pass runs
+    at a time, and each message is claimed in the database before it is typed, so a message
+    is never typed twice."""
+    with _DELIVERING:
+        return _deliver(db, tmux, adapters)
+
+
+def _claim(db: DB, msg_id: int) -> bool:
+    with db as conn:
+        return conn.execute("UPDATE messages SET state='delivered', delivered_at=?, note=NULL"
+                            " WHERE id=? AND state='queued'", (ledger.now_iso(), msg_id)).rowcount == 1
+
+
+def _deliver(db: DB, tmux: tmuxctl.Tmux, adapters: dict) -> int:
     delivered = 0
     seen: set[str] = set()
     for m in db.query("SELECT m.*, s.agent, s.status, s.activity FROM messages m JOIN sessions s"
@@ -127,14 +146,16 @@ def deliver(db: DB, tmux: tmuxctl.Tmux, adapters: dict) -> int:
         if DIALOG.search(tmux.capture(pane.pane_id, 30)):
             _hold(db, m["id"], "A dialog is open in the session. It will be delivered when the dialog is closed.")
             continue
+        if not _claim(db, m["id"]):
+            continue   # delivered or cancelled by someone else since it was read
         try:
             tmux.paste_and_enter(pane.pane_id, framed(db, m))
         except tmuxctl.TmuxError as e:
+            with db as conn:   # not typed: put it back in the queue
+                conn.execute("UPDATE messages SET state='queued', delivered_at=NULL WHERE id=?", (m["id"],))
             _hold(db, m["id"], f"tmux could not type it: {e}")
             continue
         with db as conn:
-            conn.execute("UPDATE messages SET state='delivered', delivered_at=?, note=NULL WHERE id=?",
-                         (ledger.now_iso(), m["id"]))
             # The session is about to work; do not hand it a second message before it reports back.
             ledger.set_activity(conn, sid, "working", ledger.now_iso())
         delivered += 1

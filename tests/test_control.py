@@ -300,3 +300,28 @@ def _question_before_start(self):
 
 
 ControlTest.test_question_before_start = _question_before_start
+
+
+def _typed_once_when_delivered_twice_at_once(self):
+    """The reply route and the background loop can deliver at the same moment. Typed once."""
+    import threading
+    out = self.work / "typed.txt"
+    self.a.argv = ["sh", "-c", f"cat > {out}"]
+    res = self.launch()
+    self.come_alive(res)
+    mail.send(self.db, res["session_id"], "only once")
+    go = threading.Barrier(3)
+    counts = []
+
+    def run():
+        go.wait()
+        counts.append(mail.deliver(self.db, self.tmux, {"claude": self.a}))
+    threads = [threading.Thread(target=run) for _ in range(3)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    time.sleep(0.4)
+    self.assertEqual(sorted(counts), [0, 0, 1])
+    self.assertEqual(out.read_text(), "only once\n")
+
+
+ControlTest.test_typed_once_when_delivered_twice_at_once = _typed_once_when_delivered_twice_at_once
