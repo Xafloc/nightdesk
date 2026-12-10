@@ -76,8 +76,9 @@ async def shoot(args):
                 await asyncio.sleep(0.1)
             if args.eval:
                 await call("Runtime.evaluate", expression=args.eval)
-                await asyncio.sleep(0.6)
-                await call("Runtime.evaluate", expression="1")
+                for _ in range(max(1, int(args.settle * 5))):   # let what the script opened finish drawing
+                    await asyncio.sleep(0.2)
+                    await call("Runtime.evaluate", expression="1")
             shot = await call("Page.captureScreenshot", format="png", captureBeyondViewport=args.full)
             with open(args.out, "wb") as f:
                 f.write(base64.b64decode(shot["data"]))
@@ -98,5 +99,6 @@ if __name__ == "__main__":
     p.add_argument("--mobile", action="store_true")
     p.add_argument("--full", action="store_true", help="capture the whole page, not just the viewport")
     p.add_argument("--wait", type=float, default=2.5)
+    p.add_argument("--settle", type=float, default=0.8, help="seconds to wait after --eval")
     p.add_argument("--eval", help="JavaScript to run before the capture (read-only checks)")
     asyncio.run(shoot(p.parse_args()))

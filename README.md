@@ -7,8 +7,8 @@ tmux, so it survives closed browser tabs, sleeping laptops and restarts. You ope
 from whatever you are holding (a desktop browser or your phone) to see every session, past and
 live, and to find the one where the work happened.
 
-**Status: early.** Phase 1 (Record) works. The phases that follow are listed below and specified
-in [SPEC.md](SPEC.md).
+**Status: early.** Phases 1 (Record) and 2 (Control) work. The phases that follow are listed below
+and specified in [SPEC.md](SPEC.md).
 
 ## The idea
 
@@ -124,4 +124,5 @@ browser, with sessions in tmux.
 MIT. See [LICENSE](LICENSE).
 
 The bundled fonts in `web/static/fonts/` are Barlow Condensed and JetBrains Mono, each under the
-SIL Open Font License 1.1; their licence texts sit beside the files.
+SIL Open Font License 1.1. The terminal in `web/static/vendor/xterm/` is xterm.js, under the MIT
+licence. Their licence texts sit beside the files.

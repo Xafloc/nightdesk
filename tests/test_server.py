@@ -27,6 +27,28 @@ class ServerTest(TempCase):
         self.assertEqual(self.client.get("/").status_code, 200)
         self.assertEqual(self.client.get("/api/state").json(), {"configured": False, "authed": False})
 
+    def test_control_routes_need_a_signed_in_browser(self):
+        for path in ("/api/launch", "/api/plans", "/api/sessions/x/resume", "/api/sessions/x/end",
+                     "/api/sessions/x/reply", "/api/sessions/x/archive", "/api/messages/1/cancel"):
+            self.assertEqual(self.client.post(path, json={}, headers=ORIGIN).status_code, 401, path)
+            self.assertEqual(self.client.post(path, json={}).status_code, 403, path)     # and never cross-site
+        for path in ("/api/options", "/api/plans", "/api/sessions/x/turns"):
+            self.assertEqual(self.client.get(path).status_code, 401, path)
+        from starlette.websockets import WebSocketDisconnect
+        with self.assertRaises(WebSocketDisconnect):
+            with self.client.websocket_connect("/ws/term/x", headers=ORIGIN):
+                pass
+
+    def test_plans_and_refusals_through_the_api(self):
+        self.sign_in()
+        r = self.client.post("/api/plans", json={"name": "", "cwd": str(self.tmp)}, headers=ORIGIN)
+        self.assertEqual((r.status_code, "name" in r.json()["error"]), (409, True))
+        r = self.client.post("/api/plans", json={"name": "Tidy", "cwd": "/definitely/not/here"}, headers=ORIGIN)
+        self.assertEqual(r.status_code, 409)
+        r = self.client.post("/api/sessions/nope/reply", json={"text": "hi"}, headers=ORIGIN)
+        self.assertEqual((r.status_code, r.json()["error"]), (409, "There is no such session."))
+        self.assertEqual(self.client.post("/api/sessions/nope/end", json={}, headers=ORIGIN).status_code, 404)
+
     def test_login_needs_a_passphrase_to_exist(self):
         r = self.client.post("/api/login", json={"passphrase": "anything"}, headers=ORIGIN)
         self.assertEqual(r.status_code, 409)

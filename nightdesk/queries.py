@@ -3,15 +3,19 @@ from __future__ import annotations
 
 import hashlib
 import os
+import tempfile
 
 from .db import DB
 
 # The one definition of "noise": sessions hidden unless asked for.
 #   - not started from the interactive CLI (headless and SDK runs);
 #   - nothing was ever typed into it and it is not running now;
+#   - it ran in the system's temporary folder (test and scratch sessions) and is over;
 #   - archived by the owner.
-NOISE_SQL = """(
+_TMP = tempfile.gettempdir().rstrip("/").replace("'", "''")
+NOISE_SQL = f"""(
   s.archived = 1
+  OR (s.cwd LIKE '{_TMP}/%' AND s.status NOT IN ('live', 'starting'))
   OR (s.entrypoint IS NOT NULL AND s.entrypoint <> 'cli')
   OR (COALESCE(s.turns, 0) = 0 AND s.status NOT IN ('live', 'starting'))
 )"""

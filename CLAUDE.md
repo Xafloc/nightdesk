@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-10 by Claude Code (phase 1, Record).
+Last worked on: 2026-12-10 by Claude Code (phase 2, Control).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -28,6 +28,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/importer.py` | copies transcript prose into the database, incrementally. |
 | `nightdesk/adapters/claude.py` | everything Claude-specific. |
 | `nightdesk/tmuxctl.py`, `standing.py` | tmux on the `nightdesk` socket; restore after boot. |
+| `nightdesk/control.py` | launch, resume, end. Folder checks, proof before ending, the actions log. |
+| `nightdesk/mail.py` | replies: typed into an idle session, queued otherwise. The `messages` table. |
+| `nightdesk/term.py` | the in-page terminal: a pty running `tmux attach`, over a WebSocket. |
 | `nightdesk/auth.py`, `server.py`, `queries.py` | login, API, read queries. |
 | `nightdesk/readings.py` | context and usage figures from the status line, never estimated. |
 | `web/index.html` | the page skeleton: masthead, tab row, action row, office strip, content. |
@@ -65,6 +68,19 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - `pane_current_command` reads `tmux` for a moment after a pane starts.
 - Claude Code's transcript format and `~/.claude/sessions/<pid>.json` are undocumented. Read
   them defensively and expect them to change.
+
+## Control rules
+
+- A refusal is `control.Refused` with a sentence for the person; the API returns it as 409.
+- `control.prove()` is the only way to get a pane for a session. End, reply and the terminal
+  all go through it.
+- A reply is typed only when the session is `idle` and no numbered dialog is on screen. Typing
+  into a permission prompt could answer it. Anything else stays queued with its reason.
+- The HTTP gate does not cover WebSockets. `ws_term` checks the cookie and the Origin itself.
+- Options offered in New session come from Claude Code: models from its catalogue cache,
+  effort levels from `claude --help`. "Default" adds no flag.
+- Live checks that need a real agent use a scratch data folder, a scratch tmux socket, the
+  small model and `remote_control = false`.
 
 ## Interface rules
 

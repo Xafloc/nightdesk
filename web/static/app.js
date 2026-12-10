@@ -8,7 +8,7 @@ const DASH = "–";   // "no reading" is a real state
 
 // Tabs, in order. `phase` marks a screen that is not built yet: it is shown, but inactive.
 const TABS = [
-  { id: "sprint", label: "Sprint", phase: 2 },
+  { id: "sprint", label: "Sprint", search: "search the board" },
   { id: "chief", label: "Chief", phase: 5 },
   { id: "sessions", label: "Sessions", search: "search sessions", deep: true },
   { id: "projects", label: "Projects", phase: 3 },
@@ -25,8 +25,8 @@ const ICONS = {
 };
 const ROUNDS = [
   { id: "refresh", label: "Refresh" },
-  { id: "plus", label: "New session", phase: 2, cls: "plus" },
-  { id: "folder", label: "Open project folder", phase: 2 },
+  { id: "plus", label: "New session", cls: "plus" },
+  { id: "folder", label: "Projects", phase: 3 },
   { id: "broadcast", label: "Broadcast to every live session", phase: 4 },
   { id: "mail", label: "Agent mail", phase: 4 },
   { id: "chat", label: "Quick chat", phase: 7 },
@@ -39,8 +39,8 @@ const COLUMNS = [   // the Sessions table; `sort` is the key the server accepts
   { id: "turns", label: "Turns", sort: "turns" }, { id: "context", label: "Context", sort: "context" },
   { id: "created", label: "Created", sort: "created" }, { id: "modified", label: "Modified", sort: "modified" },
 ];
-const state = { tab: "sessions", q: "", deep: false, live: false, noise: false, sort: "", desc: true,
-  digest: null, open: null, lastNote: "", shell: null };
+const state = { tab: "sprint", q: "", deep: false, live: false, noise: false, sort: "", desc: true,
+  digest: null, needsMe: true, shell: null };
 const BUSY = new Set(["working", "waiting"]);   // the states that earn a tint and a glow
 const notYet = (phase) => "Not built yet. Arrives with phase " + phase + ".";
 
@@ -136,7 +136,7 @@ function drawFrame() {
     const b = el("button", "tab" + (t.phase ? " off" : ""), t.label); b.setAttribute("role", "tab");
     b.setAttribute("aria-selected", String(t.id === state.tab));
     if (t.phase) { b.setAttribute("aria-disabled", "true"); b.title = notYet(t.phase); }
-    else b.addEventListener("click", () => { state.tab = t.id; drawFrame(); load(); });
+    else b.addEventListener("click", () => { state.tab = t.id; state.q = ""; $("q").value = ""; drawFrame(); load(); });
     tabs.appendChild(b);
   });
   const tab = TABS.find((t) => t.id === state.tab);
@@ -149,6 +149,7 @@ function drawFrame() {
     b.setAttribute("aria-label", r.label); b.title = r.phase ? r.label + ". " + notYet(r.phase) : r.label;
     if (r.phase) b.setAttribute("aria-disabled", "true");
     else if (r.id === "refresh") b.addEventListener("click", async () => { await load(); await poll(); });
+    else if (r.id === "plus") b.addEventListener("click", () => newSession());
     rounds.appendChild(b);
   });
   const sw = $("switches"); sw.textContent = "";
@@ -199,8 +200,11 @@ function drawOffice(desks) {
   if (d.dataset.key === key) return; d.dataset.key = key; d.textContent = "";
   if (!desks.length) d.appendChild(el("span", "unote", "no desks yet"));
   desks.forEach((x) => {
-    const c = el("span", "desk" + (x.lit ? " lit" : "") + (x.problem ? " problem" : ""), x.name);
-    c.title = x.problem ? "Could not be started: " + x.problem : x.lit ? "At its desk" : "Not running";
+    const c = el("button", "desk" + (x.lit ? " lit" : "") + (x.problem ? " problem" : ""), x.name);
+    c.title = x.problem ? "Could not be started: " + x.problem : x.lit ? "At its desk. Click to open." : "Away. Click to call it back to its desk.";
+    c.addEventListener("click", async () => { if (!x.session_id) return;
+      if (x.lit) return interact(x.session_id);
+      if (await confirmBox("Call " + x.name + " back to its desk? Its conversation is resumed where it stopped.", "Resume")) await resumeSession(x.session_id); });
     d.appendChild(c);
   });
 }
@@ -209,11 +213,9 @@ function drawOffice(desks) {
 function resumeCell(s) {
   const td = el("div", "td resume");
   if (s.status === "live" || s.status === "starting") return td;   // never offer a second copy of a running session
-  const b = el("button", "btn primary", "Copy cmd"); b.title = "Copy the command that resumes this conversation. One-click resume arrives with phase 2.";
+  const b = el("button", "btn primary", "Resume");
   b.addEventListener("click", async (e) => { e.stopPropagation();
-    const cmd = "claude --resume " + s.agent_session_id;
-    try { await navigator.clipboard.writeText(cmd); b.textContent = "Copied"; } catch (_) { b.textContent = "See row"; }
-    setTimeout(() => { b.textContent = "Copy cmd"; }, 1600); });
+    if (await confirmBox("Resume “" + titleOf(s) + "” in " + (s.project || "its folder") + "?", "Resume")) await resumeSession(s.session_id); });
   td.appendChild(b); return td;
 }
 function rowFor(s, hit) {
@@ -234,7 +236,7 @@ function rowFor(s, hit) {
   r.appendChild(el("div", "td created", stamp(s.started_at)));
   r.appendChild(el("div", "td modified", stamp(s.last_seen)));
   r.appendChild(el("div", "sub", [s.project, shortModel(s.model), ago(s.last_seen)].filter((x) => x && x !== DASH).join(" · ")));
-  const toggle = () => toggleDetail(s.session_id, r);
+  const toggle = () => interact(s.session_id);
   r.addEventListener("click", toggle);
   r.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); toggle(); } });
   return r;
@@ -257,34 +259,6 @@ function thead() {
     h.appendChild(th);
   });
   return h;
-}
-async function toggleDetail(sid, row) {
-  const next = row.nextElementSibling;
-  if (next && next.classList.contains("detail")) { next.remove(); state.open = null; return; }
-  document.querySelectorAll(".detail").forEach((d) => d.remove());
-  state.open = sid;
-  const box = el("div", "detail"); box.appendChild(el("div", "label", "Loading")); row.after(box);
-  try {
-    const s = await api("/api/sessions/" + encodeURIComponent(sid) + "?turns=8");
-    box.textContent = "";
-    const dl = el("dl");
-    const add = (k, v, mono) => { dl.appendChild(el("dt", "label", k)); dl.appendChild(el("dd", mono ? "mono" : "", v)); };
-    add("Status", s.status === "live" ? "Live, " + (s.activity || "activity unknown") : endedWhy(s) || s.status);
-    if (s.summary && s.summary !== titleOf(s)) add("About", s.summary);
-    add("Folder", s.cwd || "unknown", true);
-    add("Context", s.context_pct !== null ? Math.round(s.context_pct) + "% of the window, as Claude Code reported it"
-      : s.context_tokens !== null ? s.context_tokens.toLocaleString() + " tokens (window size not reported for this session)" : "unknown");
-    add("First prompt", s.first_message || "unknown");
-    if (s.resume_hint && s.status !== "live") add("Resume", s.resume_hint, true);
-    box.appendChild(dl);
-    if (s.recent_turns.length) box.appendChild(el("div", "label", "Latest"));
-    s.recent_turns.forEach((t) => {
-      const d = el("div", "turn " + t.role);
-      d.appendChild(el("span", "label", (t.role === "user" ? "You" : "The session") + " " + ago(t.ts)));
-      d.appendChild(document.createTextNode(t.text.length > 900 ? t.text.slice(0, 900) + " …" : t.text));
-      box.appendChild(d);
-    });
-  } catch (e) { box.textContent = e.message; }
 }
 function toggleBtn(label, key, title) {
   const b = el("button", "", label); b.setAttribute("aria-pressed", String(state[key])); if (title) b.title = title;
@@ -313,11 +287,11 @@ async function loadSessions() {
   head.appendChild(sorts); head.appendChild(el("span", "note", noteText)); main.appendChild(head);
   const table = el("div", "table"); table.appendChild(thead()); rows.forEach((r) => table.appendChild(r));
   if (!rows.length) table.appendChild(el("div", "empty", noteText));
-  main.appendChild(table); state.open = null;
+  main.appendChild(table);
 }
 async function load() {
   $("deep").setAttribute("aria-pressed", String(state.deep));
-  try { if (state.tab === "sessions") await loadSessions(); }
+  try { if (state.tab === "sessions") await loadSessions(); else if (state.tab === "sprint") await loadSprint(); }
   catch (e) { if (e.message !== "signed out") { $("content").textContent = ""; $("content").appendChild(el("div", "empty", e.message)); } }
 }
 // The poll repaints the frame and the status pills in place. It never rebuilds the table under an open row.
@@ -332,12 +306,233 @@ async function poll() {
     document.querySelectorAll(".pill[data-sid]").forEach((p) => {
       const s = byId.get(p.dataset.sid); const word = s ? pillFor(s) : "ended";
       if (p.textContent !== word) { p.textContent = word; p.className = "pill " + (word === "starting" ? "live" : word);
-        const row = p.closest(".tr"); if (row) row.classList.toggle("busy", BUSY.has(word)); }
+        const row = p.closest(".tr, .scard"); if (row) row.classList.toggle("busy", BUSY.has(word)); }
     });
     document.querySelectorAll("[data-ctx]").forEach((c) => { const s = byId.get(c.dataset.ctx); if (s) fillCtx(c, s); });
-    if (state.digest !== null && r.digest !== state.digest && state.open === null && !(state.deep && state.q)) await load();
+    if (state.digest !== null && r.digest !== state.digest && !modalOpen() && !(state.deep && state.q)) await load();
     state.digest = r.digest;
   } catch (e) { /* the next poll says so if it is still down */ }
+}
+
+// ---- dialogs -------------------------------------------------------------
+const modalOpen = () => !!document.querySelector(".veil");
+function toast(text, bad) {
+  const t = el("div", "toast" + (bad ? " bad" : ""), text); $("toasts").appendChild(t);
+  setTimeout(() => t.remove(), bad ? 9000 : 3500);
+}
+function modal(title, cls) {
+  const veil = el("div", "veil"); const box = el("div", "modal " + (cls || "")); box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true");
+  const head = el("div", "mhead"); head.appendChild(el("div", "section-name", title)); box.appendChild(head);
+  const body = el("div", "mbody"); box.appendChild(body); const foot = el("div", "mfoot"); box.appendChild(foot);
+  veil.appendChild(box); document.body.appendChild(veil);
+  const m = { veil, box, head, body, foot, onclose: null, close() { if (!veil.isConnected) return; veil.remove(); document.removeEventListener("keydown", esc); if (m.onclose) m.onclose(); } };
+  const esc = (e) => { if (e.key === "Escape" && document.querySelector(".veil:last-of-type") === veil) m.close(); };
+  document.addEventListener("keydown", esc);
+  veil.addEventListener("mousedown", (e) => { if (e.target === veil) m.close(); });
+  return m;
+}
+function btn(label, cls, fn) { const b = el("button", "btn " + (cls || ""), label); if (fn) b.addEventListener("click", fn); return b; }
+// Every caller must await this. A forgotten await is truthy and would run the destructive branch unasked.
+function confirmBox(text, yesLabel, danger) {
+  return new Promise((resolve) => {
+    const m = modal("Confirm", "small"); m.body.appendChild(el("p", "ctext", text));
+    let answered = false; m.onclose = () => { if (!answered) resolve(false); };
+    m.foot.appendChild(btn("Cancel", "", () => m.close()));
+    const yes = btn(yesLabel || "Yes", danger ? "danger" : "primary", () => { answered = true; m.close(); resolve(true); });
+    m.foot.appendChild(yes); m.foot.firstChild.focus();
+  });
+}
+async function post(path, body) {
+  return api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+}
+async function act(fn, done) {   // run an action; a refusal is shown as the sentence the server gave
+  try { const r = await fn(); if (done) toast(done); await load(); await poll(); return r; }
+  catch (e) { if (e.message !== "signed out") toast(e.message, true); return null; }
+}
+const resumeSession = (sid) => act(() => post("/api/sessions/" + sid + "/resume"), "Resuming. It appears as live in a few seconds.");
+async function endSession(s) {
+  const word = s.standing ? "Send “" + titleOf(s) + "” on a break? The process is ended and the conversation is kept."
+    : "End “" + titleOf(s) + "”? The process is ended. The conversation is kept and can be resumed.";
+  if (!(await confirmBox(word, s.standing ? "Break time" : "End", true))) return false;
+  return !!(await act(() => post("/api/sessions/" + s.session_id + "/end"), "Ended."));
+}
+
+// ---- Sprint --------------------------------------------------------------
+function chipRow(items) { const r = el("div", "crow"); items.forEach((i) => i && r.appendChild(i)); return r; }
+function sessionCard(s) {
+  const word = pillFor(s); const live = word !== "ended";
+  const c = el("div", "scard" + (BUSY.has(word) ? " busy" : "")); c.dataset.search = (titleOf(s) + " " + (s.project || "")).toLowerCase();
+  const top = el("div", "ctop"); top.appendChild(el("span", "tag", "#" + s.agent));
+  if (s.standing) top.appendChild(el("span", "tag solid", "desk"));
+  const p = pill(s); const why = endedWhy(s); if (why) p.title = why; p.classList.add("right"); top.appendChild(p); c.appendChild(top);
+  c.appendChild(el("div", "ctitle", titleOf(s)));
+  const cx = el("div", "cctx"); cx.appendChild(ctx(s)); c.appendChild(cx);
+  c.appendChild(el("div", "cline", [s.project, shortModel(s.model), live ? (s.activity || "activity unknown") : "ended", ago(s.last_seen)].filter((x) => x && x !== DASH).join(" · ")));
+  const open = btn("Open", live ? "primary" : "", () => interact(s.session_id));
+  if (live) c.appendChild(chipRow([open, btn("Terminal", "", () => terminal(s)), btn(s.standing ? "Break time" : "End", "danger", () => endSession(s))]));
+  else c.appendChild(chipRow([btn("Resume", "primary", () => resumeSession(s.session_id)), open,
+    btn("Done", "", () => act(() => post("/api/sessions/" + s.session_id + "/archive"), "Filed. It stays in Sessions under Show noise."))]));
+  return c;
+}
+function planCard(p) {
+  const c = el("div", "scard"); c.dataset.search = (p.name + " " + p.project).toLowerCase();
+  const top = el("div", "ctop"); top.appendChild(el("span", "tag", "#claude")); top.appendChild(el("span", "tag white", "planned"));
+  top.appendChild(el("span", "cmeta right", p.words + (p.words === 1 ? " word" : " words"))); c.appendChild(top);
+  c.appendChild(el("div", "ctitle", p.name));
+  c.appendChild(el("div", "cline", ["opens in " + p.project, p.model ? shortModel(p.model) : null, p.effort].filter(Boolean).join(" · ")));
+  c.appendChild(chipRow([
+    btn("Start", "primary", () => act(() => post("/api/plans/" + p.id), "Starting. It appears as live in a few seconds.")),
+    btn("Cancel", "", async () => { if (await confirmBox("Remove the card “" + p.name + "” from the plan?", "Remove", true))
+      await act(() => api("/api/plans/" + p.id, { method: "DELETE", headers: { "Content-Type": "application/json" } })); }),
+    btn("Prompt", "", () => { const m = modal("Prompt", "small"); m.body.appendChild(el("pre", "ptext", p.prompt || "(no prompt: the session opens and waits)")); m.foot.appendChild(btn("Close", "", () => m.close())); }),
+  ]));
+  return c;
+}
+async function loadSprint() {
+  const [plans, all] = await Promise.all([api("/api/plans"), api("/api/sessions?limit=80")]);
+  const live = all.sessions.filter((s) => s.status === "live" || s.status === "starting");
+  const ended = all.sessions.filter((s) => s.status !== "live" && s.status !== "starting").slice(0, 20);
+  const order = (a, b) => (BUSY.has(pillFor(b)) - BUSY.has(pillFor(a)));
+  if (state.needsMe) live.sort(order);
+  const main = $("content"); main.textContent = ""; const cols = el("div", "sprint");
+  const col = (label, n, extra, cards, empty) => { const c = el("div", "scol"); const h = el("div", "heading");
+    const l = el("span", "label", label); l.appendChild(el("span", "n", String(n))); h.appendChild(l); if (extra) h.appendChild(extra); c.appendChild(h);
+    cards.forEach((x) => c.appendChild(x)); if (!cards.length) c.appendChild(el("div", "empty", empty)); return c; };
+  const sorts = el("div", "sorts"); sorts.appendChild(toggleBtn("Needs me first", "needsMe", "Working and waiting sessions at the top"));
+  cols.appendChild(col("Sprint plan", plans.plans.length + ended.length, null,
+    plans.plans.map(planCard).concat(ended.map(sessionCard)), "Nothing planned. The plus button files a card here or launches a session."));
+  cols.appendChild(col("In process", live.length, sorts, live.map(sessionCard), "No session is running."));
+  main.appendChild(cols); filterCards();
+}
+function filterCards() {
+  const q = state.q.trim().toLowerCase();
+  document.querySelectorAll(".scard").forEach((c) => { c.hidden = !!q && !c.dataset.search.includes(q); });
+}
+
+// ---- Interact: read one session's conversation and reply -----------------
+async function interact(sid) {
+  const m = modal("Interact", "wide"); let timer = null, lastKey = "", limit = 30, sess = null;
+  const sub = el("div", "isub"); m.head.appendChild(sub);
+  const convo = el("div", "convo"); m.body.appendChild(convo);
+  const activity = el("div", "activity"); m.body.appendChild(activity);
+  const pend = el("div", "pending"); m.body.appendChild(pend);
+  m.body.appendChild(el("div", "label", "Your message"));
+  const box = el("textarea", "msg"); box.placeholder = "what you want to say to this session — Enter sends, Shift+Enter starts a new line"; m.body.appendChild(box);
+  const left = el("div", "fleft"); m.foot.appendChild(left);
+  const send = btn("Send", "primary"); m.foot.appendChild(btn("Close", "", () => m.close())); m.foot.appendChild(send);
+  m.onclose = () => clearInterval(timer);
+
+  async function refresh(force) {
+    let d; try { d = await api("/api/sessions/" + sid + "/turns?limit=" + limit); } catch (e) { convo.textContent = e.message; return; }
+    sess = d.session; const live = sess.status === "live";
+    const key = JSON.stringify([d.turns.length && d.turns[d.turns.length - 1].id, d.turns.length, sess.status, sess.activity, sess.context_pct, d.pending.map((p) => [p.id, p.note])]);
+    if (key === lastKey && !force) return; lastKey = key;
+    sub.textContent = ""; sub.appendChild(el("span", "tag", "#" + sess.agent)); sub.appendChild(el("span", "ititle", titleOf(sess)));
+    const r = el("span", "iright"); r.appendChild(ctx(sess)); r.appendChild(pill(sess));
+    if (d.earlier) r.appendChild(btn("Show earlier", "tiny", () => { limit += 40; refresh(true); })); sub.appendChild(r);
+    const atBottom = convo.scrollHeight - convo.scrollTop - convo.clientHeight < 60;
+    convo.textContent = "";
+    if (!d.turns.length) convo.appendChild(el("div", "empty", "Nothing has been said in this session yet."));
+    d.turns.forEach((t) => { const div = el("div", "turn " + t.role);
+      div.appendChild(el("span", "label", (t.role === "user" ? "You" : "The session") + " " + ago(t.ts)));
+      div.appendChild(document.createTextNode(t.text)); convo.appendChild(div); });
+    if (atBottom || force) convo.scrollTop = convo.scrollHeight;
+    activity.textContent = live ? "◆ " + (sess.activity === "working" ? "Working" : sess.activity === "waiting" ? "Waiting on a permission prompt: open the terminal to answer it"
+      : sess.activity === "idle" ? "Idle, waiting for you" : "Activity unknown") + " · last seen " + ago(sess.last_seen) : "◇ " + (endedWhy(sess) || "Not running");
+    pend.textContent = "";
+    d.pending.forEach((p) => { const row = el("div", "prow"); row.appendChild(el("span", "", "Queued: “" + (p.text.length > 80 ? p.text.slice(0, 80) + "…" : p.text) + "”. " + (p.note || "")));
+      row.appendChild(btn("Cancel", "tiny", async () => { await post("/api/messages/" + p.id + "/cancel"); refresh(true); })); pend.appendChild(row); });
+    left.textContent = "";
+    if (live) { left.appendChild(btn("Terminal", "", () => terminal(sess)));
+      left.appendChild(btn(sess.standing ? "Break time" : "End", "danger", async () => { if (await endSession(sess)) refresh(true); })); }
+    else left.appendChild(btn("Resume", "primary", async () => { await resumeSession(sid); refresh(true); }));
+    box.disabled = send.disabled = false;
+    send.textContent = live ? "Send" : "Queue";
+    send.title = live ? "" : "The session is not running. The message is delivered when it is resumed.";
+  }
+  async function doSend() {
+    const text = box.value.trim(); if (!text) return;   // never send an empty line
+    send.disabled = true;
+    try { const r = await post("/api/sessions/" + sid + "/reply", { text }); box.value = "";
+      toast(r.state === "delivered" ? "Sent." : "Queued. " + (r.note || "")); }
+    catch (e) { if (e.message !== "signed out") toast(e.message, true); }
+    send.disabled = false; refresh(true);
+  }
+  send.addEventListener("click", doSend);
+  box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); doSend(); } });
+  await refresh(true); timer = setInterval(() => { if (!document.hidden) refresh(false); }, 3000);
+  if (innerWidth > 820) box.focus();
+}
+
+// ---- the in-page terminal ------------------------------------------------
+let xtermReady = null;
+function loadXterm() {
+  if (!xtermReady) xtermReady = new Promise((resolve, reject) => {
+    const css = el("link"); css.rel = "stylesheet"; css.href = "/static/vendor/xterm/xterm.css"; document.head.appendChild(css);
+    const add = (src, next) => { const sc = el("script"); sc.src = src; sc.onload = next; sc.onerror = () => reject(new Error("The terminal files did not load.")); document.head.appendChild(sc); };
+    add("/static/vendor/xterm/xterm.js", () => add("/static/vendor/xterm/addon-fit.js", resolve));
+  });
+  return xtermReady;
+}
+async function terminal(s) {
+  const m = modal("Terminal", "term"); m.head.appendChild(el("span", "ititle", titleOf(s)));
+  const note = el("span", "cmeta", "This is the session's real terminal. Closing this window leaves it running."); m.foot.appendChild(note);
+  m.foot.appendChild(btn("Close", "", () => m.close()));
+  const holder = el("div", "termbox"); m.body.appendChild(holder);
+  try { await loadXterm(); } catch (e) { holder.textContent = e.message; return; }
+  const css = getComputedStyle(document.documentElement);
+  const t = new Terminal({ fontFamily: css.getPropertyValue("--mono"), fontSize: innerWidth < 820 ? 11 : 13, cursorBlink: true, scrollback: 5000,
+    theme: { background: "#000000", foreground: css.getPropertyValue("--ink").trim(), cursor: css.getPropertyValue("--accent").trim() } });
+  const fit = new FitAddon.FitAddon(); t.loadAddon(fit); t.open(holder); fit.fit();
+  const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/term/" + s.session_id);
+  ws.binaryType = "arraybuffer";
+  const size = () => { try { fit.fit(); if (ws.readyState === 1) ws.send(JSON.stringify({ t: "r", c: t.cols, r: t.rows })); } catch (_) {} };
+  ws.onopen = () => { size(); t.focus(); };
+  ws.onmessage = (e) => { if (typeof e.data === "string") { try { const j = JSON.parse(e.data); if (j.error) t.write("\r\n" + j.error + "\r\n"); } catch (_) {} } else t.write(new Uint8Array(e.data)); };
+  ws.onclose = () => t.write("\r\n\x1b[2m[disconnected]\x1b[0m\r\n");
+  t.onData((d) => { if (ws.readyState === 1) ws.send(new TextEncoder().encode(d)); });
+  const ro = new ResizeObserver(size); ro.observe(holder);
+  m.onclose = () => { ro.disconnect(); try { ws.close(); } catch (_) {} t.dispose(); };
+}
+
+// ---- New session ---------------------------------------------------------
+async function newSession() {
+  let o; try { o = await api("/api/options"); } catch (e) { return toast(e.message, true); }
+  const ag = o.agents[0]; const pick = { agent: ag.name, agent_name: "", model: "", effort: "", cwd: (o.folders[0] && o.folders[0].cwd) || o.roots[0] || "" };
+  const m = modal("New session", "narrow");
+  const field = (label, node) => { m.body.appendChild(el("div", "label flabel", label)); m.body.appendChild(node); return node; };
+  const chips = (key, options, onpick) => { const row = el("div", "picker");
+    options.forEach(([value, label, title]) => { const c = el("button", "pchip", label); if (title) c.title = title;
+      c.setAttribute("aria-pressed", String(pick[key] === value));
+      c.addEventListener("click", () => { pick[key] = value; row.querySelectorAll(".pchip").forEach((x) => x.setAttribute("aria-pressed", "false")); c.setAttribute("aria-pressed", "true"); if (onpick) onpick(value); });
+      row.appendChild(c); });
+    return row; };
+  field("Agent", chips("agent", o.agents.map((a) => [a.name, "#" + a.name])));
+  if (ag.named_agents.length) field("Named agent", chips("agent_name", [["", "None"]].concat(ag.named_agents.map((n) => [n, n]))));
+  // "Default" adds no flag: the session gets whatever Claude Code would give it.
+  const main = ag.models.filter((x) => x.main), rest = ag.models.filter((x) => !x.main);
+  const mrow = field("Model", chips("model", [["", "Default"]].concat(main.map((x) => [x.id, x.label]))));
+  if (rest.length) { const more = el("button", "pchip ghost", "More"); more.addEventListener("click", () => { more.remove();
+      rest.forEach((x) => { const c = el("button", "pchip", x.label); c.setAttribute("aria-pressed", "false");
+        c.addEventListener("click", () => { pick.model = x.id; mrow.querySelectorAll(".pchip").forEach((y) => y.setAttribute("aria-pressed", "false")); c.setAttribute("aria-pressed", "true"); }); mrow.appendChild(c); }); });
+    mrow.appendChild(more); }
+  if (!ag.models.length) mrow.appendChild(el("span", "cmeta", "Claude Code's model list could not be read."));
+  field("Effort", chips("effort", [["", "Default"]].concat(ag.efforts.map((e) => [e, e]))));
+  const path = el("input", "finput"); path.value = pick.cwd; path.spellcheck = false;
+  const frow = field("Folder", el("div", "picker"));
+  o.folders.slice(0, 14).forEach((f) => { const c = el("button", "pchip", f.project); c.title = f.cwd; c.setAttribute("aria-pressed", String(f.cwd === pick.cwd));
+    c.addEventListener("click", () => { path.value = f.cwd; frow.querySelectorAll(".pchip").forEach((x) => x.setAttribute("aria-pressed", "false")); c.setAttribute("aria-pressed", "true"); if (!name.value) name.placeholder = f.project; });
+    frow.appendChild(c); });
+  m.body.appendChild(path);
+  const name = field("Name", el("input", "finput")); name.placeholder = "a short session name"; name.maxLength = 80;
+  const prompt = field("Prompt", el("textarea", "msg")); prompt.placeholder = "what the session should do first (leave empty to open it and wait)";
+  const timer = btn("Timer", "off"); timer.title = notYet(6); timer.setAttribute("aria-disabled", "true"); const left = el("div", "fleft"); left.appendChild(timer); m.foot.appendChild(left);
+  const body = () => ({ agent: pick.agent, agent_name: pick.agent_name, model: pick.model, effort: pick.effort, cwd: path.value.trim(), name: name.value.trim(), prompt: prompt.value });
+  const go = async (pathname, done) => { try { await post(pathname, body()); m.close(); toast(done); await load(); await poll(); } catch (e) { if (e.message !== "signed out") toast(e.message, true); } };
+  m.foot.appendChild(btn("Cancel", "", () => m.close()));
+  m.foot.appendChild(btn("Sprint", "", () => go("/api/plans", "Filed on the sprint plan.")));
+  m.foot.appendChild(btn("Launch", "primary", () => go("/api/launch", "Launching. It appears as live in a few seconds.")));
+  name.focus();
 }
 
 // ---- sign in -------------------------------------------------------------
@@ -354,7 +549,8 @@ $("login-form").addEventListener("submit", async (e) => {
 $("signout").addEventListener("click", async () => { try { await api("/api/logout", { method: "POST" }); } catch (_) {} showLogin(); });
 
 let typing = null;
-$("q").addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => { state.q = $("q").value; load(); }, 220); });
+$("q").addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => { state.q = $("q").value;
+  if (state.tab === "sprint") filterCards(); else load(); }, 220); });
 $("deep").addEventListener("click", () => { state.deep = !state.deep; load(); });
 hoverCard($("usage"), usageText);
 

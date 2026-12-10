@@ -131,3 +131,40 @@ Each entry says what was done, what was **Verified** (run and seen) and what is 
 - No "closed" column (Nightdesk has no closeout concept yet) and no agent filter (one agent).
 - The usage cell is labelled with the agent's short name instead of a vendor logo.
 - Tabs and buttons for unbuilt phases are dimmed.
+
+## 2026-12-10 · Phase 2 (Control) · Claude Code
+
+### Done
+
+- Compact one-line masthead. Bundled fonts (Barlow Condensed, JetBrains Mono) and xterm.js.
+- Launch, resume and end from the page; the Sprint board (plan and in-process cards); the
+  Interact window (conversation, reply box, queued messages); the in-page terminal; the New
+  session window with options read from Claude Code; office chips open or resume a desk.
+
+### Verified
+
+- Live, on a scratch server with a real session on the small model: launched from the API
+  with a prompt; `SessionStart` arrived 2 s later and the row went from `starting` to `live`;
+  the first reply was read from the transcript; a reply typed through tmux arrived as the
+  next turn and was answered; a second copy was refused; a read-only terminal attach received
+  the screen; ending it removed the process and left the row `killed`.
+- A reply pasted with tmux (bracketed paste, then Enter) is taken by Claude Code as one prompt.
+- The terminal shows a real standing session, including Nightdesk's status line.
+- Screenshots of Sprint, Interact, New session and Terminal at desktop width, and Sprint and
+  Interact at phone width.
+- 58 tests pass.
+
+### Assumed
+
+- WebSockets pass through `tailscale serve`. Not tried from another device.
+- Typing in the in-page terminal from a phone keyboard works. Only read-only attach and
+  rendering were checked.
+- Remote Control stays on for sessions launched from the page (the live test turned it off
+  to keep the owner's apps clean).
+
+### Unfinished in phase 2
+
+- Pasting screenshots and attaching files in the Interact window.
+- `nd adopt`, to move a session running elsewhere into tmux.
+- Timed launches (the Timer button is inactive until phase 6).
+- Waking a session with mail from another agent (phase 4); only owner replies exist.
