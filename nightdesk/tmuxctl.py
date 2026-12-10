@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import time
+import uuid
 from dataclasses import dataclass
 
 from . import registry
@@ -109,7 +110,7 @@ class Tmux:
     def paste_and_enter(self, pane_id: str, text: str):
         """Put text into the pane as one bracketed paste, then press Enter.
         The text travels on stdin and is never parsed by a shell or by tmux."""
-        buf = f"nd-{os.getpid()}"
+        buf = f"nd-{os.getpid()}-{uuid.uuid4().hex[:8]}"   # one per call: never shared between two deliveries
         p = subprocess.run(["tmux", "-L", self.socket, "load-buffer", "-b", buf, "-"], input=text,
                            text=True, capture_output=True, env=clean_env(), timeout=15)
         if p.returncode != 0:

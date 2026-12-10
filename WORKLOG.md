@@ -318,5 +318,7 @@ Each entry says what was done, what was **Verified** (run and seen) and what is 
   background loop every 2 s, and both read the message as queued before either marked it.
 - Fixed: a message is claimed in the database (queued -> delivered, only if still queued)
   before it is typed, and put back if typing fails; delivery passes are serialised.
-- Verified: a test with three simultaneous deliveries fails on the old code (typed three
-  times) and passes now: typed once.
+- Also: every delivery used the same named tmux paste buffer, so overlapping deliveries could
+  wipe or swap each other's text, which hid the race in tests. Each delivery now has its own.
+- Verified: with unique buffers, a test with three simultaneous deliveries types the message
+  three times on the old delivery code and once on the new.
