@@ -304,3 +304,10 @@ Each entry says what was done, what was **Verified** (run and seen) and what is 
   writes an agent file into the owner's real Claude Code folder. The owner installs the first.
 - The first call of any role desk will ask Claude Code's folder-trust question for the office
   folder; the card says so and the terminal answers it.
+
+## 2026-12-10 · Before the first reboot test · Claude Code
+
+- Pre-flight: both units enabled, linger on, saved PATH in both units, `nd doctor` clean, ten
+  standing sessions (all folders trusted), nothing queued, old tab launchers off.
+- Added: restore waits up to 90 s for the network, so sessions do not come back without
+  Remote Control when they start before it is up.

@@ -69,9 +69,25 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             if adapter:
                 importer.import_file(db, adapter, Path(row["transcript_path"]))
 
+    def wait_for_network(seconds: float = 90) -> bool:
+        """At boot the network may not be up yet. Sessions brought back before it is would start
+        without Remote Control, so give it a little time first."""
+        import socket
+        deadline = time.time() + seconds
+        while True:
+            try:
+                socket.getaddrinfo("api.anthropic.com", 443)
+                return True
+            except OSError:
+                if time.time() > deadline:
+                    log.warning("network not reachable after %ss; restoring sessions anyway", int(seconds))
+                    return False
+                time.sleep(3)
+
     def startup_once():
         liveness.poll(db, adapters)
         if settings.restore_standing:
+            wait_for_network()
             standing.restore(db, tmux, adapters, log=log.info)
         inbox.prune_processed(data)
         uploads.prune(data)
