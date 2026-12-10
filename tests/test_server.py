@@ -57,6 +57,23 @@ class ServerTest(TempCase):
         self.assertEqual(self.client.get("/api/heatmap?year=2026").json()["turns"], 0)
         self.assertEqual(self.client.get("/api/tokens").json()["weeks"], [])
 
+    def test_keep_at_a_desk(self):
+        import os
+        from nightdesk import standing
+        work = self.tmp / "work"
+        os.mkdir(work)
+        with self.db as conn:
+            sid, _ = ledger.ensure_session(conn, "claude", "conv-1", cwd=str(work), turns=1)
+            other, _ = ledger.ensure_session(conn, "claude", "conv-2", cwd=str(work), turns=1)
+        self.sign_in()
+        r = self.client.post(f"/api/sessions/{sid}/standing", json={"on": True}, headers=ORIGIN).json()
+        self.assertEqual((r["standing"], r["name"]), (True, "work"))
+        r = self.client.post(f"/api/sessions/{other}/standing", json={"on": True}, headers=ORIGIN).json()
+        self.assertEqual(r["name"], "work 2")                                  # names stay unique
+        self.assertTrue(self.client.get(f"/api/sessions/{sid}").json()["standing"])
+        self.client.post(f"/api/sessions/{sid}/standing", json={"on": False}, headers=ORIGIN)
+        self.assertEqual([x["name"] for x in standing.rows(self.db)], ["work 2"])
+
     def test_login_needs_a_passphrase_to_exist(self):
         r = self.client.post("/api/login", json={"passphrase": "anything"}, headers=ORIGIN)
         self.assertEqual(r.status_code, 409)

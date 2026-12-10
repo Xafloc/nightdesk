@@ -5,6 +5,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 import time
 from pathlib import Path
 from urllib.parse import unquote, urlparse
@@ -413,6 +414,35 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         b = await body_of(request)
         return await act(workspaces.assign_project, db, data, str(b.get("cwd") or ""), b.get("workspace_id"))
 
+    async def api_session_standing(request: Request):
+        """Make a session a desk (brought back after a reboot) or stop it being one."""
+        sid = request.path_params["sid"]
+        b = await body_of(request)
+
+        def do():
+            rows = db.query("SELECT * FROM sessions WHERE session_id=?", (sid,))
+            if not rows:
+                raise control.Refused("There is no such session.")
+            s = rows[0]
+            if not b.get("on"):
+                standing.remove(db, s["agent_session_id"])
+                control.log_action(data, f"desk removed session={s['agent_session_id']}")
+                return {"standing": False}
+            if not s["cwd"] or not os.path.isdir(s["cwd"]):
+                raise control.Refused("That session's folder is gone, so it cannot be brought back.")
+            base = (s["name"] if s["name_source"] == "user" and s["name"] else None) or os.path.basename(s["cwd"].rstrip("/"))
+            taken = {r["name"].lower() for r in standing.rows(db) if r["agent_session_id"] != s["agent_session_id"]}
+            name, n = " ".join(base.split())[:40] or "desk", 2
+            while name.lower() in taken:
+                name, n = f"{base[:36]} {n}", n + 1
+            try:
+                standing.add(db, s["agent"], s["agent_session_id"], name, s["cwd"])
+            except ValueError as e:
+                raise control.Refused(str(e))
+            control.log_action(data, f"desk added session={s['agent_session_id']} name={name!r}")
+            return {"standing": True, "name": name}
+        return await act(do)
+
     async def api_session_workspace(request: Request):
         b = await body_of(request)
         return await act(workspaces.assign_session, db, data, request.path_params["sid"], b.get("workspace_id"))
@@ -485,6 +515,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/workspaces", api_workspaces, methods=["GET", "POST"]),
         Route("/api/workspaces/{wid:int}", api_workspace, methods=["POST"]),
         Route("/api/sessions/{sid}/workspace", api_session_workspace, methods=["POST"]),
+        Route("/api/sessions/{sid}/standing", api_session_standing, methods=["POST"]),
         Route("/api/heatmap", api_heatmap),
         Route("/api/tokens", api_tokens),
         Route("/api/options", api_options),

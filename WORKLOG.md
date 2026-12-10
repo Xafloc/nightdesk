@@ -223,3 +223,14 @@ Each entry says what was done, what was **Verified** (run and seen) and what is 
 ### Assumed
 
 - Folder creation from the page on the real machine. Tested only in temporary folders.
+
+## 2026-12-10 · Drag between workspaces; keep at a desk · Claude Code
+
+- Project tiles drag between workspace groups; project tiles, session cards and table rows
+  drop on workspace chips. HTML5 drag and drop: desktop browsers only. On a phone the
+  workspace tags do the same.
+- "Keep at a desk" in the Interact window adds or removes a standing session from the page.
+- Verified: in headless Chrome, a synthetic drag of a tile into a group sent
+  `POST /api/projects/move`, and a session dropped on a chip sent
+  `POST /api/sessions/<id>/workspace` (both blocked by the screenshot tool, as designed).
+  A real mouse drag has not been tried. 77 tests pass.

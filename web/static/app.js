@@ -175,7 +175,8 @@ function drawWsBar() {
   const chip = (value, label, colour, live, title) => { const b = el("button", "wschip"); b.setAttribute("aria-pressed", String(state.ws === value));
     if (colour) { const d = el("i", "wsdot"); d.style.background = colour; b.appendChild(d); }
     b.appendChild(document.createTextNode(label)); if (live) b.appendChild(el("span", "wslive", String(live)));
-    if (title) b.title = title; b.addEventListener("click", () => setWs(value)); bar.appendChild(b); };
+    if (title) b.title = title; b.addEventListener("click", () => setWs(value));
+    if (value !== null) dropTarget(b, value === "none" ? null : value, ["project", "session"]); bar.appendChild(b); };
   chip(null, "All", null, 0, "Every workspace");
   state.workspaces.forEach((w) => chip(w.id, w.name, w.colour, w.live, w.projects + " projects · " + w.live + " live"));
   if (state.unassigned.projects || state.ws === "none") chip("none", "Unassigned", "#5a5852", state.unassigned.live, state.unassigned.projects + " projects not filed in a workspace");
@@ -224,6 +225,32 @@ function workspaceAdmin(body) {
     add.appendChild(btn("Add", "primary", async () => { try { await post("/api/workspaces", { name: name.value }); } catch (e) { return toast(e.message, true); } reload(); }));
     body.appendChild(add);
   }).catch((e) => body.appendChild(el("div", "empty", e.message)));
+}
+// ---- drag and drop between workspaces (desktop; on a phone the workspace tags do the same) ----
+const DRAG = { project: "application/x-nightdesk-project", session: "application/x-nightdesk-session" };
+function draggable(node, kind, value, label) {
+  node.draggable = true;
+  node.addEventListener("dragstart", (e) => { e.dataTransfer.setData(DRAG[kind], value); e.dataTransfer.setData("text/plain", label);
+    e.dataTransfer.effectAllowed = "move"; document.body.classList.add("dragging", "drag-" + kind); node.classList.add("lifted"); });
+  node.addEventListener("dragend", () => { document.body.classList.remove("dragging", "drag-project", "drag-session"); node.classList.remove("lifted");
+    document.querySelectorAll(".dropping").forEach((x) => x.classList.remove("dropping")); });
+}
+// target: a node that accepts drops for one workspace (an id, or null for Unassigned).
+function dropTarget(node, wsid, kinds) {
+  const accepts = (e) => kinds.some((k) => e.dataTransfer.types.includes(DRAG[k]));
+  node.addEventListener("dragover", (e) => { if (accepts(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; node.classList.add("dropping"); } });
+  node.addEventListener("dragleave", (e) => { if (!node.contains(e.relatedTarget)) node.classList.remove("dropping"); });
+  node.addEventListener("drop", async (e) => {
+    if (!accepts(e)) return; e.preventDefault(); node.classList.remove("dropping");
+    const cwd = e.dataTransfer.getData(DRAG.project), sid = e.dataTransfer.getData(DRAG.session);
+    try {
+      if (cwd && kinds.includes("project")) { await post("/api/projects/move", { cwd, workspace_id: wsid });
+        toast(cwd.replace(/^.*\//, "") + " moved to " + wsLabel(wsid) + ". Its sessions follow."); }
+      else if (sid && kinds.includes("session")) { await post("/api/sessions/" + sid + "/workspace", { workspace_id: wsid });
+        toast("Session moved to " + wsLabel(wsid) + " on its own. Its project stays where it is."); }
+      await poll(); await load();
+    } catch (err) { if (err.message !== "signed out") toast(err.message, true); }
+  });
 }
 function goTab(id, q) { state.tab = id; state.q = q || ""; $("q").value = state.q; state.deep = false; drawFrame(); load(); }
 function drawUsage(agents) {
@@ -290,7 +317,7 @@ function resumeCell(s) {
 }
 function rowFor(s, hit) {
   const word = pillFor(s);
-  const r = el("div", "tr" + (BUSY.has(word) ? " busy" : ""));
+  const r = el("div", "tr" + (BUSY.has(word) ? " busy" : "")); draggable(r, "session", s.session_id, titleOf(s));
   r.dataset.sid = s.session_id; r.tabIndex = 0;
   const a = el("div", "td agent"); a.appendChild(el("span", "tag", "#" + s.agent)); r.appendChild(a);
   const n = el("div", "td name", titleOf(s)); n.title = titleOf(s);
@@ -496,6 +523,7 @@ function chipRow(items) { const r = el("div", "crow"); items.forEach((i) => i &&
 function sessionCard(s) {
   const word = pillFor(s); const live = word !== "ended";
   const c = el("div", "scard" + (BUSY.has(word) ? " busy" : "")); c.dataset.search = (titleOf(s) + " " + (s.project || "")).toLowerCase();
+  draggable(c, "session", s.session_id, titleOf(s));
   const top = el("div", "ctop"); top.appendChild(el("span", "tag", "#" + s.agent));
   if (state.ws === null && s.workspace_id) top.appendChild(wsTag(s.workspace_id));
   if (s.standing) top.appendChild(el("span", "tag solid", "desk"));
@@ -591,6 +619,11 @@ async function interact(sid) {
     else if (live) { left.appendChild(btn("Terminal", "", () => terminal(sess)));
       left.appendChild(btn(sess.standing ? "Break time" : "End", "danger", async () => { if (await endSession(sess)) refresh(true); })); }
     else left.appendChild(btn("Resume", "primary", async () => { await resumeSession(sid); refresh(true); }));
+    const desk = btn(sess.standing ? "Remove its desk" : "Keep at a desk", "", async () => {
+      try { await post("/api/sessions/" + sid + "/standing", { on: !sess.standing });
+        toast(sess.standing ? "No longer a desk. It will not be brought back after a reboot." : "Now a desk: it sits in the office and comes back after a reboot."); await poll(); refresh(true); }
+      catch (e) { toast(e.message, true); } });
+    desk.title = "A desk sits in the office and is brought back, on the same conversation, when the machine restarts."; left.appendChild(desk);
     box.disabled = send.disabled = false;
     send.textContent = live ? "Send" : "Queue";
     send.title = live ? "" : "The session is not running. The message is delivered when it is resumed.";
@@ -696,6 +729,7 @@ async function loadProjects() {
   head.appendChild(sorts); const np = btn("New project", "primary right", () => newProject(r.projects)); head.appendChild(np); main.appendChild(head);
   const tile = (p) => {
     const t = el("div", "ptile" + (p.live ? " lit" : "")); t.dataset.search = (p.project + " " + p.cwd).toLowerCase(); t.tabIndex = 0;
+    draggable(t, "project", p.cwd, p.project);
     if (p.workspace_id && wsById(p.workspace_id)) t.style.setProperty("--ws", wsById(p.workspace_id).colour);
     const top = el("div", "ptop"); top.appendChild(el("div", "pname", p.project));
     const copy = btn("Path", "tiny", async (e) => { e.stopPropagation(); try { await navigator.clipboard.writeText(p.cwd); toast("Path copied."); } catch (_) { toast(p.cwd); } }); copy.title = p.cwd;
@@ -720,9 +754,13 @@ async function loadProjects() {
   const groups = state.ws !== null ? [[null, sorted]] : state.workspaces.map((w) => [w, sorted.filter((p) => p.workspace_id === w.id)])
     .concat([[{ id: null, name: "Unassigned", colour: "#5a5852" }, sorted.filter((p) => !p.workspace_id || !wsById(p.workspace_id))]]);
   groups.forEach(([w, list]) => {
-    if (!list.length) return;
+    if (!list.length && !w) return;
     if (w) { const h = el("div", "wshead"); const d = el("i", "wsdot"); d.style.background = w.colour; h.appendChild(d); h.appendChild(el("span", "", w.name)); h.appendChild(el("span", "n", String(list.length))); main.appendChild(h); }
-    const grid = el("div", "pgrid"); list.forEach((p) => grid.appendChild(tile(p))); main.appendChild(grid);
+    const grid = el("div", "pgrid"); list.forEach((p) => grid.appendChild(tile(p)));
+    if (w) { const sect = el("div", "wsgroup"); sect.appendChild(main.lastChild); sect.appendChild(grid);
+      if (!list.length) grid.appendChild(el("div", "dropnote", "No projects here yet. Drag one in."));
+      dropTarget(sect, w.id, ["project"]); main.appendChild(sect); }
+    else main.appendChild(grid);
   });
   if (!sorted.length) main.appendChild(el("div", "empty", state.ws === null ? "No projects yet. A project appears when a session runs in its folder, or with New project."
     : "No projects in " + wsLabel(state.ws) + " yet. Use New project, or move one here from All."));

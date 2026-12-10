@@ -113,6 +113,16 @@ main > .wshead:first-of-type { margin-top: 4px; }
 .wsrow input[type=color] { width: 34px; height: 30px; border: 1px solid var(--line); background: none; padding: 2px; border-radius: 3px; }
 .wsrow.archived { opacity: .55; }
 .btn.right { margin-left: auto; }
+/* drag and drop */
+[draggable=true] { -webkit-user-drag: element; }
+.ptile[draggable=true] { cursor: grab; }
+.lifted { opacity: .45; }
+.wsgroup { border-radius: var(--radius); outline: 2px dashed transparent; outline-offset: 6px; transition: outline-color .12s; }
+body.drag-project .wsgroup { outline-color: var(--line); }
+.wsgroup.dropping, body.drag-project .wsgroup.dropping { outline-color: var(--accent); background: var(--accent-soft); }
+body.dragging .wschip:not(:first-of-type) { border-style: dashed; color: var(--ink); }
+.wschip.dropping { border-color: var(--accent) !important; color: var(--accent) !important; background: var(--accent-soft); transform: scale(1.06); }
+.dropnote { font: 12px/1.4 var(--mono); color: var(--dim); border: 1px dashed var(--line); border-radius: var(--radius); padding: 22px 14px; text-align: center; }
 
 /* ---- 5. content -------------------------------------------------------- */
 main { padding: 18px 24px 40px; }
