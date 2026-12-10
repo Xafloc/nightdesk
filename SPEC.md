@@ -239,18 +239,32 @@ in. The owner edits the installed file to make the role their own.
 
 ## 10. The clock
 
-- One `jobs` table holds routines and queued night work. A job is claimed before it fires.
-- Routine health is read from each job's own log by a module with no write path.
-- **Night shift** runs queued jobs inside set hours, under a usage budget read from the
-  vendor's own numbers. If the reading is unknown or stale, night work does not start.
-- Each workspace lists what is allowed without asking, and the owner edits that list, the
-  night hours and the budget in the page. Defaults: read, edit, run tests, commit on a local
-  branch; budget 30% of the weekly limit. Pushing to a non-default branch can be switched on
-  per workspace. Never configurable away: deploying, sending anything to a person, and anything
-  involving credentials or money always wait for the owner.
-- The chief writes a morning report and a stack of waiting items.
-- **Checkpoints.** At a set context level a session writes a short handoff file, compacts, and
-  continues from the file. Ending a session past that level waits for the checkpoint first.
+- One `jobs` table holds routines (call a desk, start a session, run a command), timed launches
+  and queued night work; `job_runs` records each run. A job is claimed (its next time written)
+  before it fires, so it never fires twice. Health is read from the runs: healthy, running,
+  failed, late (should have run and has not), waiting, manual, paused.
+- Only the owner may schedule a command. A session may queue night work (`nd night add`).
+- **NIGHT** is automatic (22:00 to 07:00 by default) or set by hand. While it is on, routines not
+  allowed at night are skipped, and queued night work runs one task at a time.
+- **Night work** starts only when there is a recent reading of the weekly limit and tonight's
+  use is under the budget (30% by default); unknown or stale means it does not start. Each task
+  runs as a worker with Claude Code's `--disallowedTools` blocking push, deploy and cloud
+  commands (push can be allowed per workspace), and is told the same in its brief. It works on
+  a local `night/` branch. A worker idle after replying is finished and ended; one stuck at a
+  question is set aside for the morning. A folder Claude Code does not yet trust is never
+  started at night (nobody could answer the trust question); the task stays queued with a note.
+- **The morning report**: when the night ends the chief is called with a fixed first line
+  asking for `nd night report`, Waiting on you, Done, and the draft of the day.
+- **Autopilot** (off by default): within set hours, Nightdesk wakes the chief when sessions
+  finished a turn or are stuck at a prompt, at most once an hour.
+- **AFK** and **NIGHT** reach sessions through the hook, once per change, as context at their
+  next prompt. While either is on, a session stuck at a permission prompt for three minutes
+  gets a sticky note on the whiteboard.
+- **Checkpoints**: at the set context level (75% by default) an idle session is asked for a
+  handoff note in `<data>/handoffs/`, then `/compact` is typed; after the compact the hook
+  points it at the note.
+- Timed launches are once-jobs, shown at the top of the sprint plan with a countdown.
+- Not yet: reading the health of routines Nightdesk does not run (system cron, Hermes jobs).
 
 ## 11. The page
 

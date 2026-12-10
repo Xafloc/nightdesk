@@ -58,6 +58,14 @@ class AgentsTest(TempCase):
         with self.assertRaises(control.Refused):
             agents.install(self.a, "../../etc/passwd")
         self.assertEqual(self.a.named_agents(), ["builder", "chief"])
+        self.assertEqual(agents.update(self.a, "chief")["result"], "already up to date")
+        path = self.a.config_dir / "agents" / "chief.md"
+        path.write_text(path.read_text().replace("You are the owner's chief", "You are MY chief"))
+        out = agents.update(self.a, "chief")
+        self.assertIn("left alone", out["result"])                          # the owner's edit is kept
+        self.assertIn("MY chief", path.read_text())
+        with self.assertRaises(control.Refused):
+            agents.update(self.a, "nobody")
 
 
 @unittest.skipUnless(shutil.which("tmux"), "tmux is not installed")

@@ -99,6 +99,51 @@ def log(root, line):
         pass
 
 
+def say_once(root, event, asid, source):
+    """At the start of a session or a prompt, tell the session once about a change to the AFK or
+    NIGHT switches, and after a checkpoint's compact, hand back its handoff note. Prints at most
+    one JSON object (Claude Code reads only the first)."""
+    if event not in ("SessionStart", "UserPromptSubmit"):
+        return
+    lines = []
+    try:
+        with open(os.path.join(root, "switches.json")) as f:
+            sw = json.load(f)
+    except Exception:
+        sw = None
+    safe = "".join(c for c in asid if c.isalnum() or c == "-")
+    if sw:
+        marker = os.path.join(root, "status", safe + ".switches")
+        try:
+            with open(marker) as f:
+                seen = json.load(f)
+        except Exception:
+            seen = {}
+        if seen.get("v") != sw.get("v"):
+            nd = sw.get("nd") or "nd"
+            if sw.get("afk") or sw.get("night"):
+                who = ('send it to the chief with `%s mail send --to Chief "..."`' % nd) if sw.get("chief") \
+                    else "say it in your reply"
+                lines.append("Nightdesk: the owner is %s. Do not stop to wait for them in this window: carry on with "
+                             "what is safe, and if something needs them, %s." %
+                             ("asleep (NIGHT is on)" if sw.get("night") else "away from the computer (AFK)", who))
+            elif seen.get("afk") or seen.get("night"):
+                lines.append("Nightdesk: the owner is back.")
+            try:
+                with open(marker + ".tmp", "w") as f:
+                    json.dump({"v": sw.get("v"), "afk": sw.get("afk"), "night": sw.get("night")}, f)
+                os.rename(marker + ".tmp", marker)
+            except Exception:
+                pass
+    if event == "SessionStart" and source == "compact":
+        handoff = os.path.join((sw or {}).get("handoffs") or os.path.join(root, "handoffs"), safe + ".md")
+        if os.path.exists(handoff):
+            lines.append("Nightdesk: this conversation was just compacted at a checkpoint. Read your handoff note at "
+                         "%s first, and carry on from it." % handoff)
+    if lines:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": "\n".join(lines)}}))
+
+
 def main():
     root = data_dir()
     inbox = os.path.join(root, "inbox")
@@ -152,6 +197,7 @@ def main():
         json.dump(ev, f)
     os.rename(tmp, os.path.join(inbox, event_id + ".json"))
     log(root, "%s %s pid=%s %sms" % (event, asid, pid, ev["hook_ms"]))
+    say_once(root, event, asid, ev["source"])
 
 
 if __name__ == "__main__":

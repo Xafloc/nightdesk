@@ -19,7 +19,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from . import auth, control, importer, inbox, liveness, mail, queries, readings, registry, standing, term, tmuxctl, uploads
-from . import agents, board, workspaces
+from . import agents, board, clock, workspaces
 from .config import Settings
 from .ledger import now_iso as ledger_now
 from .db import DB
@@ -106,6 +106,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                 asyncio.create_task(loop("readings", LIVENESS_SECONDS, lambda: readings.ingest(db, data))),
                 asyncio.create_task(loop("mail", DRAIN_SECONDS, lambda: mail.deliver(db, tmux, adapters))),
                 asyncio.create_task(loop("unpark", 60, lambda: board.unpark(db))),
+                asyncio.create_task(loop("clock", 30, lambda: clock.tick(db, data, tmux, adapters, settings))),
                 asyncio.create_task(loop("remote", 60, lambda: standing.reconnect_remote(db, tmux, adapters))),
                 asyncio.create_task(loop("expire", 30, lambda: control.expire_unstarted(db, tmux=tmux, adapters=adapters))),
             ]
@@ -532,6 +533,57 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             return {}
         return await act(do)
 
+    async def api_clock(request: Request):
+        if request.method == "GET":
+            return JSONResponse(await asyncio.to_thread(clock.overview, db))
+        b = await body_of(request)
+
+        def update():
+            out = {"settings": clock.update_settings(db, b), "switches": clock.switches(db)}
+            clock.write_switch_file(db, data)   # sessions hear about it at their next prompt
+            control.log_action(data, f"clock settings {b}")
+            return out
+        return await act(update)
+
+    async def api_jobs(request: Request):
+        b = await body_of(request)
+
+        def add():
+            once_at = None
+            if b.get("in_minutes"):
+                once_at = time.time() + float(b["in_minutes"]) * 60
+            elif b.get("once_at"):
+                once_at = float(b["once_at"])
+            jid = clock.add_job(db, name=b.get("name"), kind=str(b.get("kind") or ""), by="owner", target=b.get("target"),
+                                text=b.get("text"), sched=str(b.get("sched") or "manual"), at_time=b.get("at_time"),
+                                days=b.get("days"), every_min=b.get("every_min"), once_at=once_at,
+                                night_ok=bool(b.get("night_ok")), model=b.get("model") or None,
+                                effort=b.get("effort") or None, settings_=settings)
+            control.log_action(data, f"routine added id={jid} kind={b.get('kind')}")
+            return {"id": jid}
+        return await act(add)
+
+    async def api_job(request: Request):
+        jid = request.path_params["jid"]
+        b = await body_of(request)
+
+        def do():
+            what = b.get("action")
+            if what == "run":
+                job = clock.get_job(db, jid)
+                rid = clock.fire(db, data, tmux, adapters, settings, job)
+                r = db.query("SELECT status, result FROM job_runs WHERE id=?", (rid,))[0]
+                return {"status": r["status"], "result": r["result"]}
+            if what in ("pause", "resume"):
+                clock.set_enabled(db, jid, what == "resume")
+                return {}
+            if what == "delete":
+                clock.remove_job(db, jid)
+                return {}
+            raise control.Refused("Unknown action.")
+        control.log_action(data, f"routine {jid} {b.get('action')}")
+        return await act(do)
+
     async def api_workspaces(request: Request):
         if request.method == "GET":
             return JSONResponse(await asyncio.to_thread(workspaces.overview, db, True))
@@ -546,7 +598,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         if b.get("move"):
             return await act(workspaces.move, db, wid, int(b["move"]))
         return await act(workspaces.update, db, wid, name=b.get("name"), colour=b.get("colour"),
-                         archived=b.get("archived"))
+                         archived=b.get("archived"), allow_push=b.get("allow_push"))
 
     async def api_heatmap(request: Request):
         year = _int(request, "year", time.localtime().tm_year)
@@ -561,6 +613,10 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
 
     agents_mod = agents
 
+    def routines_light():
+        o = clock.overview(db)
+        return {"healthy": o["healthy"], "total": o["total"], "bad": o["bad"]}
+
     def shell(ws=None):
         """Everything the page frame needs in one small answer."""
         agents = [{"name": name, "display": row.get("display", name),
@@ -569,6 +625,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         claude = adapters.get("claude")
         office = agents_mod.desks(db, claude, ws) if claude else queries.office(db, ws)
         return {**queries.live_summary(db, ws), "agents": agents, "office": office, "waiting": board.waiting_count(db),
+                "switches": clock.switches(db), "routines": routines_light(),
                 **workspaces.overview(db)}
 
     async def api_shell(request: Request):
@@ -604,6 +661,9 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/workspaces", api_workspaces, methods=["GET", "POST"]),
         Route("/api/messages", api_messages),
         Route("/api/board", api_board),
+        Route("/api/clock", api_clock, methods=["GET", "POST"]),
+        Route("/api/jobs", api_jobs, methods=["POST"]),
+        Route("/api/jobs/{jid:int}", api_job, methods=["POST"]),
         Route("/api/board/poke", api_poke, methods=["POST"]),
         Route("/api/items/{iid:int}/press", api_press, methods=["POST"]),
         Route("/api/items/{iid:int}/read", api_read, methods=["POST"]),

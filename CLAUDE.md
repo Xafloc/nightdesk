@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-10 by Claude Code (phase 5, Chief).
+Last worked on: 2026-12-10 by Claude Code (phase 6, Clock).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -149,6 +149,19 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - A press is mailed to the chief; the mail is a notice, not proof. The chief template tells it
   to run `nd press verify N`. Keep that sentence in the template.
 - The board page never redraws while an inline LATER or CHAT box is open.
+
+## Clock rules
+
+- `clock.tick()` runs every 30 s; each part is separate so one failing never stops the rest.
+- Claim before fire: `fire_due` writes the next time with a compare-and-set before firing.
+- Night workers get `--disallowedTools` early in their argv: it takes a list, and anything after
+  it that is not an option (the prompt) would be swallowed.
+- Claude Code asks to trust a folder again when it becomes a git repository. Unattended work
+  checks `adapter.folder_trusted()` first; nobody can answer at night.
+- A scratch server imports the owner's real transcripts too. When checking a live test, filter
+  by the test's own session names.
+- Installed agent files are the owner's. `nd agents update` replaces one only if it is unchanged
+  since install (hash in `<data>/agents.json`); otherwise it writes `<name>.md.new` beside it.
 
 ## Short read forms for agents
 

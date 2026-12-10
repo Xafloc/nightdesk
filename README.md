@@ -7,7 +7,7 @@ tmux, so it survives closed browser tabs, sleeping laptops and restarts. You ope
 from whatever you are holding (a desktop browser or your phone) to see every session, past and
 live, and to find the one where the work happened.
 
-**Status: early.** Phases 1 to 5 (Record, Control, Insight, Office, Chief) work. The phases that follow are listed below
+**Status: early.** Phases 1 to 6 (Record, Control, Insight, Office, Chief, Clock) work. The phases that follow are listed below
 and specified in [SPEC.md](SPEC.md).
 
 ## The idea
@@ -115,6 +115,9 @@ Nothing personal is stored in the repository.
 | `nd desk chief` | call a named agent to its desk |
 | `nd board show`, `nd board ask "..." --recommend ... --why ...` | read and write the whiteboard |
 | `nd press verify N` | the board's record of what the owner pressed on item N |
+| `nd night add --cwd DIR "task"`, `nd night report` | queue work for tonight; read what ran |
+| `nd switch night auto\|on\|off`, `nd switch afk on\|off` | the NIGHT and AFK switches |
+| `nd routines` | routines and their health |
 | `nd status` | list live sessions in the terminal |
 | `nd import` | import transcripts now |
 | `nd doctor` | check the installation |

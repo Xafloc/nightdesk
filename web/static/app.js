@@ -31,7 +31,7 @@ const ROUNDS = [
   { id: "mail", label: "Agent mail" },
   { id: "chat", label: "Quick chat", phase: 7 },
 ];
-const SWITCHES = [{ label: "Night", phase: 6 }, { label: "AFK", phase: 6 }];
+
 const COLUMNS = [   // the Sessions table; `sort` is the key the server accepts
   { id: "agent", label: "Agent" }, { id: "name", label: "Name", sort: "name", left: true },
   { id: "status", label: "Status", sort: "status" }, { id: "resume", label: "Resume" },
@@ -161,9 +161,7 @@ function drawFrame() {
     else if (r.id === "mail") b.addEventListener("click", () => mailLog());
     rounds.appendChild(b);
   });
-  const sw = $("switches"); sw.textContent = "";
-  SWITCHES.forEach((s) => { const b = el("button", "switch off", s.label); b.appendChild(el("span", "state", DASH));
-    b.setAttribute("aria-disabled", "true"); b.title = notYet(s.phase); sw.appendChild(b); });
+  drawSwitches();
 }
 function setWs(v) { state.ws = v; localStorage.setItem("nightdesk.ws", v === null ? "" : String(v)); state.digest = null;
   $("desks").dataset.key = ""; $("usage").dataset.key = ""; drawWsBar(); load(); poll(); }
@@ -220,6 +218,8 @@ function workspaceAdmin(body) {
       row.appendChild(el("span", "cmeta", w.projects + " projects · " + w.live + " live"));
       const up = btn("↑", "tiny", () => call(w.id, { move: -1 })); up.disabled = i === 0; up.title = "Move up"; row.appendChild(up);
       const dn = btn("↓", "tiny", () => call(w.id, { move: 1 })); dn.disabled = i === r.workspaces.length - 1; dn.title = "Move down"; row.appendChild(dn);
+      const push = btn(w.allow_push ? "night may push" : "night never pushes", "tiny" + (w.allow_push ? " primary" : ""), () => call(w.id, { allow_push: !w.allow_push }));
+      push.title = "Whether night work in this workspace may push its own night branch. It never pushes the default branch, and never deploys."; row.appendChild(push);
       row.appendChild(btn(w.archived ? "Unarchive" : "Archive", "tiny", () => call(w.id, { archived: !w.archived })));
       row.appendChild(btn("Delete", "tiny danger", async () => { if (await confirmBox("Delete the workspace " + w.name + "? Only an empty workspace can be deleted.", "Delete", true)) call(w.id, { delete: true }); }));
       body.appendChild(row);
@@ -413,6 +413,7 @@ async function poll() {
     const wkey = JSON.stringify([r.workspaces, r.unassigned]);
     if (wkey !== state.wkey) { state.wkey = wkey; state.workspaces = r.workspaces; state.unassigned = r.unassigned;
       if (typeof state.ws === "number" && !wsById(state.ws)) { setWs(null); return; } drawWsBar(); }
+    const skey = JSON.stringify(r.switches); if ($("switches").dataset.key !== skey) { $("switches").dataset.key = skey; drawSwitches(); }
     const ukey = JSON.stringify(r.agents.map((a) => a.usage.windows));
     if ($("usage").dataset.key !== ukey) { $("usage").dataset.key = ukey; drawUsage(r.agents); }
     drawOffice(r.office);
@@ -584,7 +585,8 @@ function planCard(p) {
   return c;
 }
 async function loadSprint() {
-  const [plans, all] = await Promise.all([api("/api/plans?ws=" + wsVal()), api("/api/sessions?limit=80" + wsAmp())]);
+  const [plans, all, clk] = await Promise.all([api("/api/plans?ws=" + wsVal()), api("/api/sessions?limit=80" + wsAmp()), api("/api/clock")]);
+  const timed = clk.routines.filter((r) => r.kind === "launch" && r.sched === "once" && r.enabled);
   const live = all.sessions.filter((s) => s.status === "live" || s.status === "starting");
   const ended = all.sessions.filter((s) => s.status !== "live" && s.status !== "starting").slice(0, 20);
   const order = (a, b) => (BUSY.has(pillFor(b)) - BUSY.has(pillFor(a)));
@@ -595,7 +597,7 @@ async function loadSprint() {
     cards.forEach((x) => c.appendChild(x)); if (!cards.length) c.appendChild(el("div", "empty", empty)); return c; };
   const sorts = el("div", "sorts"); sorts.appendChild(toggleBtn("Needs me first", "needsMe", "Working and waiting sessions at the top"));
   cols.appendChild(col("Sprint plan", plans.plans.length + ended.length, null,
-    plans.plans.map(planCard).concat(ended.map(sessionCard)), "Nothing planned. The plus button files a card here or launches a session."));
+    timed.map(timedCard).concat(plans.plans.map(planCard), ended.map(sessionCard)), "Nothing planned. The plus button files a card here or launches a session."));
   cols.appendChild(col("In process", live.length, sorts, live.map(sessionCard), "No session is running."));
   main.appendChild(cols); filterCards();
 }
@@ -738,7 +740,14 @@ async function newSession(folder) {
   m.body.appendChild(path);
   const name = field("Name", el("input", "finput")); name.placeholder = "a short session name"; name.maxLength = 80;
   const pc = composer("what the session should do first (leave empty to open it and wait)"); field("Prompt", pc.wrap); m.onclose = () => pc.clear();
-  const timer = btn("Timer", "off"); timer.title = notYet(6); timer.setAttribute("aria-disabled", "true"); const left = el("div", "fleft"); left.appendChild(timer); m.foot.appendChild(left);
+  const left = el("div", "fleft"); m.foot.appendChild(left);
+  const timer = btn("Timer", "", () => { if (left.querySelector(".tpick")) return left.querySelector(".tpick").remove();
+    const box = el("span", "tpick"); [["30 min", 30], ["1 h", 60], ["2 h", 120], ["4 h", 240]].forEach(([t, mins]) => box.appendChild(btn(t, "tiny", async () => {
+      const b = body(); if (pc.busy()) return toast("An attachment is still uploading.");
+      try { await post("/api/jobs", { kind: "launch", name: b.name || "Timed session", target: b.cwd, text: b.prompt, model: b.model, effort: b.effort, sched: "once", in_minutes: mins });
+        m.close(); toast("It starts in " + t + ". It waits at the top of the sprint plan."); goTab("sprint"); } catch (e) { toast(e.message, true); } })));
+    left.appendChild(box); });
+  timer.title = "Start this session later"; left.appendChild(timer);
   const body = () => ({ agent: pick.agent, agent_name: pick.agent_name, model: pick.model, effort: pick.effort, cwd: path.value.trim(), name: name.value.trim(), prompt: pc.text(), workspace_id: typeof state.ws === "number" ? state.ws : null });
   const go = async (pathname, done) => { if (pc.busy()) return toast("An attachment is still uploading."); try { await post(pathname, body()); m.close(); toast(done); await load(); await poll(); } catch (e) { if (e.message !== "signed out") toast(e.message, true); } };
   m.foot.appendChild(btn("Cancel", "", () => m.close()));
@@ -887,6 +896,7 @@ function fold(title, right, open, build) {
 }
 async function loadAdmin() {
   const r = await api("/api/tokens?weeks=12" + wsAmp()); const main = $("content"); main.textContent = "";
+  main.appendChild(fold("Clock", "night hours · budget · autopilot · checkpoints", false, (b) => clockAdmin(b)));
   main.appendChild(fold("Named agents", "roles with their own desks", false, (b) => agentAdmin(b)));
   main.appendChild(fold("Workspaces", "group projects · set their order and colour", false, (b) => workspaceAdmin(b)));
   const outer = fold("Weekly token usage", (state.ws === null ? "every workspace" : wsLabel(state.ws)) + " · by week · newest first", true, (body) => {
@@ -1112,9 +1122,16 @@ function chatBox(it, wrap, action) {
 function drawBoard(v) {
   const main = $("content"); main.textContent = "";
   const head = el("div", "bhead"); head.appendChild(el("span", "section-name", "Chief's whiteboard"));
-  const routines = el("span", "pill off", "routines"); routines.title = notYet(6); head.appendChild(routines);
+  const rl = (state.shell && state.shell.routines) || { healthy: 0, total: 0, bad: [] };
+  const routines = btn("routines " + rl.healthy + "/" + rl.total, "pill rlight " + (rl.bad.length ? "bad" : "ok"), () => { boardState.routines = !boardState.routines; boardState.key = ""; refreshBoard(); });
+  routines.title = rl.bad.length ? "Not healthy: " + rl.bad.join(", ") : "Every routine is healthy. Click to see them."; routines.setAttribute("aria-pressed", String(!!boardState.routines)); head.appendChild(routines);
   const right = el("span", "right bacts");
-  const auto = el("span", "pill off", "autopilot"); auto.title = "The chief opening its own desk on a schedule. " + notYet(6); right.appendChild(auto);
+  const ap = (state.shell && state.shell.switches) || {};
+  const auto = btn("autopilot " + (ap.autopilot ? "on" : "off"), "pill" + (ap.autopilot ? " live" : ""), async () => {
+    try { await post("/api/clock", { autopilot: ap.autopilot ? "0" : "1" }); await poll(); boardState.key = ""; refreshBoard();
+      toast(ap.autopilot ? "Autopilot off." : "Autopilot on: Nightdesk wakes the chief when sessions change, at most once an hour, in the autopilot hours."); }
+    catch (e) { toast(e.message, true); } });
+  auto.title = "When on, Nightdesk wakes the chief when sessions change, at most once an hour, within the autopilot hours (Admin, Clock)."; right.appendChild(auto);
   const chief = v.chief;
   right.appendChild(btn("Open", chief && chief.lit ? "primary" : "", () => {
     if (chief && chief.lit) return interact(chief.session_id);
@@ -1125,6 +1142,7 @@ function drawBoard(v) {
   const talk = btn("Talk", "off"); talk.title = "Speaking to the chief. " + notYet(7); right.appendChild(talk);
   right.appendChild(btn("Poke", "", () => act(() => post("/api/board/poke"), "Poked. The chief will bring the board up to date.")));
   head.appendChild(right); main.appendChild(head);
+  if (boardState.routines) { const holder = el("div"); main.appendChild(holder); drawRoutines(holder); }
   if (!chief) { const n = el("div", "bnote"); n.appendChild(el("span", "", "No chief has a desk yet. Install the chief in Admin, then click Chief in the office to call it in. Until then the board only shows what sessions put on it."));
     n.appendChild(btn("Go to Admin", "tiny", () => goTab("admin"))); main.appendChild(n); }
   if (v.day !== v.today) { const n = el("div", "bnote"); n.appendChild(el("span", "", "Showing " + v.day + ".")); n.appendChild(btn("Back to today", "tiny", () => { boardState.day = null; loadBoard(); })); main.appendChild(n); }
@@ -1167,6 +1185,133 @@ function drawBoard(v) {
   if (v.notes.length) side.appendChild(stack);
   side.appendChild(el("div", "ncount", v.notes.length + (v.notes.length === 1 ? " note" : " notes")));
   main.appendChild(chalk);
+}
+
+// ---- the clock: switches, routines, night shift ----------------------------
+function drawSwitches() {
+  const sw = $("switches"); sw.textContent = ""; const st = (state.shell && state.shell.switches) || null;
+  const night = el("button", "switch" + (st && st.night ? " on" : ""), "Night");
+  night.appendChild(el("span", "state", st ? (st.night ? "on" : "off") + (st.night_mode === "auto" ? " · auto" : "") : DASH));
+  night.title = st ? (st.night_mode === "auto" ? "Automatic: on from " + st.night_start + " to " + st.night_end + ". Click to change." : "Set by hand. Click to change.") : "";
+  night.addEventListener("click", () => {
+    if (sw.querySelector(".tpick")) return sw.querySelector(".tpick").remove();
+    const box = el("span", "tpick"); [["auto", "Auto"], ["on", "On now"], ["off", "Off now"]].forEach(([k, t]) => {
+      const b = btn(t, "tiny" + (st && st.night_mode === k ? " primary" : ""), async () => { try { await post("/api/clock", { night_mode: k }); box.remove(); await poll(); } catch (e) { toast(e.message, true); } }); box.appendChild(b); });
+    sw.appendChild(box); });
+  const afk = el("button", "switch" + (st && st.afk ? " on" : ""), "AFK"); afk.appendChild(el("span", "state", st ? (st.afk ? "on" : "off") : DASH));
+  afk.title = "Away from the computer: sessions are told not to wait on you, and anything stuck at a prompt gets a note on the whiteboard.";
+  afk.addEventListener("click", async () => { try { await post("/api/clock", { afk: st && st.afk ? "0" : "1" }); await poll();
+    toast(st && st.afk ? "Welcome back. Sessions hear it at their next prompt." : "AFK on. Sessions hear it at their next prompt."); } catch (e) { toast(e.message, true); } });
+  sw.appendChild(night); sw.appendChild(afk);
+}
+function untilText(epoch) { return epoch ? new Date(epoch * 1000).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" }) : DASH; }
+function timedCard(r) {
+  const c = el("div", "scard"); c.dataset.search = (r.name + " " + (r.target || "")).toLowerCase();
+  const top = el("div", "ctop"); top.appendChild(el("span", "tag", "#claude")); top.appendChild(el("span", "tag white", "on a timer"));
+  const cd = el("span", "cmeta right"); top.appendChild(cd); c.appendChild(top);
+  const tickDown = () => { const s = r.next_due - Date.now() / 1000; cd.textContent = s > 0 ? "in " + until(r.next_due) : "starting"; };
+  tickDown(); const iv = setInterval(() => { if (!cd.isConnected) clearInterval(iv); else tickDown(); }, 1000);
+  c.appendChild(el("div", "ctitle", r.name));
+  c.appendChild(el("div", "cline", "opens in " + (r.target || "").replace(/\/$/, "").split("/").pop()));
+  c.appendChild(chipRow([btn("Start now", "primary", () => act(() => post("/api/jobs/" + r.id, { action: "run" }), "Starting now.")),
+    btn("Cancel", "", async () => { if (await confirmBox("Cancel the timed session “" + r.name + "”?", "Cancel it", true)) act(() => post("/api/jobs/" + r.id, { action: "delete" }), "Cancelled."); }),
+    btn("Prompt", "", () => { const m = modal("Prompt", "small"); m.body.appendChild(el("pre", "ptext", r.text || "(no prompt: the session opens and waits)")); m.foot.appendChild(btn("Close", "", () => m.close())); })]));
+  return c;
+}
+const HEALTH_CLASS = { healthy: "idle", running: "working", failed: "bad", late: "bad", waiting: "", manual: "", paused: "", queued: "", unknown: "" };
+async function drawRoutines(holder) {
+  let o; try { o = await api("/api/clock"); } catch (e) { holder.textContent = e.message; return; }
+  holder.textContent = "";
+  const night = el("div", "chalk nightpanel"); const col = el("div", "ccol"); night.appendChild(col);
+  col.appendChild(el("div", "chead", "Night shift"));
+  const sw = o.switches; col.appendChild(el("div", "cmeta", (sw.night ? "NIGHT is on now. " : "NIGHT is off now. ") + (sw.night_mode === "auto" ? "It runs from " + sw.night_start + " to " + sw.night_end + "." : "Set by hand.")
+    + " Budget: " + o.settings.night_budget + "% of the weekly limit a night. One task at a time; pushing, deploying and sending are blocked."));
+  const every = o.routines.filter((r) => r.night_ok && r.enabled);
+  col.appendChild(chalkSection("Every night", every.length, true, (b) => { every.forEach((r) => { const li = el("div", "cline2"); li.appendChild(el("span", "ctext2", r.name + " · " + r.schedule)); b.appendChild(li); });
+    if (!every.length) b.appendChild(el("div", "cempty", "Nothing runs every night.")); }));
+  const queued = o.night.filter((r) => r.health === "queued");
+  col.appendChild(chalkSection("Lined up for coming nights", queued.length, true, (b) => {
+    queued.forEach((r) => { const li = el("div", "cline2"); li.appendChild(el("span", "ctext2", r.name)); li.appendChild(el("span", "cmeta", (r.target || "").split("/").pop() + " · from " + r.created_by));
+      const bb = el("span", "cbtns"); bb.appendChild(btn("Remove", "", () => act(() => post("/api/jobs/" + r.id, { action: "delete" }), "Removed from the night queue."))); li.appendChild(bb); b.appendChild(li); });
+    if (!queued.length) b.appendChild(el("div", "cempty", "Nothing queued."));
+    b.appendChild(btn("Add a night task", "tiny", () => newRoutine("night")));
+  }));
+  const done = o.night.filter((r) => r.health !== "queued");
+  if (done.length) col.appendChild(chalkSection("Last nights", done.length, false, (b) => done.forEach((r) => { const li = el("div", "cline2"); li.appendChild(el("span", "pill " + (HEALTH_CLASS[r.health] || ""), r.health));
+    li.appendChild(el("span", "ctext2", r.name + ": " + r.result)); if (r.session_id) li.appendChild(btn("open", "more", () => interact(r.session_id))); b.appendChild(li); })));
+  if (o.night_note) col.appendChild(el("div", "bnote", o.night_note));
+  holder.appendChild(night);
+  const banner = el("div", "rbanner" + (o.bad.length ? " bad" : "")); banner.appendChild(el("span", "", o.healthy + " of " + o.total + " routines healthy"));
+  if (o.bad.length) banner.appendChild(el("span", "right cmeta", o.bad.join(", ") + " need" + (o.bad.length === 1 ? "s" : "") + " a look"));
+  holder.appendChild(banner);
+  const head = el("div", "heading"); const l = el("span", "label", "Routines"); l.appendChild(el("span", "n", String(o.total))); head.appendChild(l);
+  head.appendChild(btn("New routine", "primary right", () => newRoutine())); holder.appendChild(head);
+  const grid = el("div", "rgrid");
+  o.routines.filter((r) => !(r.kind === "launch" && r.sched === "once")).forEach((r) => {
+    const c = el("div", "rcard"); const top = el("div", "ctop"); top.appendChild(el("span", "pill " + (HEALTH_CLASS[r.health] || ""), r.health)); top.appendChild(el("span", "rname", r.name)); c.appendChild(top);
+    const chips = el("div", "cpills"); chips.appendChild(el("span", "wstag none", r.schedule)); chips.appendChild(el("span", "wstag none", { desk: "desk call", launch: "starts a session", command: "command", night: "night" }[r.kind]));
+    if (r.night_ok) chips.appendChild(el("span", "wstag none", "runs at night")); if (r.system) chips.appendChild(el("span", "wstag none", "kept by Nightdesk")); c.appendChild(chips);
+    c.appendChild(el("div", "rresult" + (r.health === "failed" || r.health === "late" ? " bad" : ""), r.result));
+    c.appendChild(el("div", "cmeta", (r.last_ran ? "ran " + ago(new Date(r.last_ran * 1000).toISOString()) : "never ran") + (r.next_due && r.enabled ? " · next " + untilText(r.next_due) : "")));
+    const row = el("div", "crow"); row.appendChild(btn("Run now", "", () => act(() => post("/api/jobs/" + r.id, { action: "run" }), "Ran it. See the card for the result.")));
+    row.appendChild(btn(r.enabled ? "Pause" : "Resume", "", () => act(() => post("/api/jobs/" + r.id, { action: r.enabled ? "pause" : "resume" }))));
+    if (!r.system) row.appendChild(btn("Delete", "danger", async () => { if (await confirmBox("Delete the routine " + r.name + "?", "Delete", true)) act(() => post("/api/jobs/" + r.id, { action: "delete" }), "Deleted."); }));
+    c.appendChild(row); grid.appendChild(c); });
+  if (!o.routines.length) grid.appendChild(el("div", "empty", "No routines yet."));
+  holder.appendChild(grid);
+}
+async function newRoutine(kind) {
+  let opts; try { opts = await api("/api/options?ws=" + wsVal()); } catch (e) { return toast(e.message, true); }
+  const desks = ((state.shell && state.shell.office) || []).map((d) => d.name);
+  const m = modal(kind === "night" ? "Night task" : "New routine", "narrow"); const f = { kind: kind || "desk", sched: kind === "night" ? "night" : "daily", days: new Set() };
+  const label = (t) => { const x = el("div", "label flabel", t); m.body.appendChild(x); return x; };
+  const chips = (items, key, after) => { const row = el("div", "picker"); const draw = () => { row.textContent = ""; items.forEach(([v, t]) => { const c = el("button", "pchip", t);
+      c.setAttribute("aria-pressed", String(f[key] === v)); c.addEventListener("click", () => { f[key] = v; draw(); if (after) after(); }); row.appendChild(c); }); }; draw(); return row; };
+  const name = el("input", "finput"); name.placeholder = kind === "night" ? "a short name, like Fix broken links" : "a short name, like Industry news"; name.maxLength = 80;
+  const desk = el("select", "finput"); desks.forEach((d) => { const o = el("option", "", d); o.value = d; desk.appendChild(o); });
+  const folder = el("input", "finput"); folder.value = (opts.folders[0] && opts.folders[0].cwd) || ""; folder.spellcheck = false;
+  const folderChips = el("div", "picker"); opts.folders.slice(0, 10).forEach((x) => { const c = el("button", "pchip", x.project); c.title = x.cwd; c.addEventListener("click", () => { folder.value = x.cwd; }); folderChips.appendChild(c); });
+  const text = el("textarea", "msg"); const cmd = el("input", "finput"); cmd.placeholder = "a shell command, like ~/bin/backup.sh"; cmd.spellcheck = false;
+  const at = el("input", "finput short"); at.type = "time"; at.value = "07:30"; const every = el("input", "finput short"); every.type = "number"; every.min = 5; every.value = 60;
+  const nightOk = el("input"); nightOk.type = "checkbox";
+  const body = el("div", "rform");
+  const draw = () => { body.textContent = "";
+    const add = (t, n) => { body.appendChild(el("div", "label flabel", t)); body.appendChild(n); };
+    add("Name", name);
+    if (f.kind === "desk") { add("Desk", desks.length ? desk : el("div", "cmeta", "No desks yet.")); text.placeholder = "the first line it is called in with, like: Check today's healthcare RCM news and put the 3 that matter on the board as one note."; add("It is called in with", text); }
+    if (f.kind === "launch" || f.kind === "night") { add("Folder", folderChips); body.appendChild(folder); text.placeholder = f.kind === "night" ? "what the task should do overnight, as clearly as you would brief someone" : "what the session should do first"; add("Prompt", text); }
+    if (f.kind === "command") add("Command", cmd);
+    if (f.kind !== "night") {
+      add("When", chips([["daily", "Daily"], ["every", "Every"], ["manual", "Only when I press Run"]], "sched", draw));
+      if (f.sched === "daily") { body.appendChild(at); const dr = el("div", "picker");
+        ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].forEach((d) => { const c = el("button", "pchip", d); c.setAttribute("aria-pressed", String(f.days.has(d)));
+          c.addEventListener("click", () => { f.days.has(d) ? f.days.delete(d) : f.days.add(d); c.setAttribute("aria-pressed", String(f.days.has(d))); }); dr.appendChild(c); });
+        body.appendChild(dr); body.appendChild(el("div", "cmeta", "No day picked means every day.")); }
+      if (f.sched === "every") { const w = el("div", "picker"); w.appendChild(every); w.appendChild(el("span", "cmeta", "minutes")); body.appendChild(w); }
+      const nl = el("label", "brow"); nl.appendChild(nightOk); nl.appendChild(el("span", "", "May run while NIGHT is on")); body.appendChild(nl);
+    } else body.appendChild(el("p", "cmeta", "It runs once, during the next night, after anything queued before it, within the budget. Pushing, deploying and sending are blocked. The morning report tells you how it went."));
+  };
+  if (!kind) { label("Kind"); m.body.appendChild(chips([["desk", "Call a desk"], ["launch", "Start a session"], ["command", "Run a command"], ["night", "Night task"]], "kind", () => { if (f.kind === "night") f.sched = "night"; else if (f.sched === "night") f.sched = "daily"; draw(); })); }
+  m.body.appendChild(body); draw();
+  m.foot.appendChild(btn("Cancel", "", () => m.close()));
+  m.foot.appendChild(btn(f.kind === "night" ? "Queue it" : "Save", "primary", async () => {
+    const b = { name: name.value, kind: f.kind, sched: f.kind === "night" ? "night" : f.sched, night_ok: nightOk.checked,
+      target: f.kind === "desk" ? desk.value : f.kind === "command" ? cmd.value : folder.value.trim(), text: text.value,
+      at_time: at.value, days: [...f.days].join(","), every_min: Number(every.value) };
+    try { await post("/api/jobs", b); m.close(); toast(f.kind === "night" ? "Queued for the night shift." : "Saved."); await poll(); boardState.key = ""; refreshBoard(); }
+    catch (e) { if (e.message !== "signed out") toast(e.message, true); } }));
+  name.focus();
+}
+function clockAdmin(body) {
+  body.textContent = ""; body.appendChild(el("p", "ftext", "When NIGHT is on, queued night work runs and routines that are not allowed at night wait. The morning report is asked for when the night ends. Autopilot wakes the chief when sessions change, at most once an hour, within its hours. A checkpoint asks a session for a handoff note and compacts it when its context reaches the level below (0 turns this off)."));
+  api("/api/clock").then((o) => {
+    const fields = [["night_start", "Night starts", "time"], ["night_end", "Night ends (and the morning report)", "time"], ["night_budget", "Night budget, % of the weekly limit", "number"],
+      ["autopilot_start", "Autopilot from", "time"], ["autopilot_end", "Autopilot until", "time"], ["checkpoint_pct", "Checkpoint at context %", "number"]];
+    fields.forEach(([k, t, type]) => { const row = el("div", "wsrow"); row.appendChild(el("span", "ftitle cl", t)); const i = el("input", "finput short"); i.type = type; i.value = o.settings[k];
+      if (type === "number") { i.min = 0; i.max = 100; }
+      i.addEventListener("change", async () => { try { await post("/api/clock", { [k]: i.value }); toast("Saved."); poll(); } catch (e) { toast(e.message, true); i.value = o.settings[k]; } });
+      row.appendChild(i); body.appendChild(row); });
+  }).catch((e) => body.appendChild(el("div", "empty", e.message)));
 }
 
 // ---- sign in -------------------------------------------------------------

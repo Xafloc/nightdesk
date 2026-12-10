@@ -71,7 +71,7 @@ def _clean_name(name: str) -> str:
 def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, *, cwd: str, name: str,
            prompt: str | None = None, model: str | None = None, effort: str | None = None,
            agent_name: str | None = None, parent_session_id: str | None = None,
-           check_root: bool = True) -> dict:
+           check_root: bool = True, disallowed: list[str] | None = None) -> dict:
     try:
         name = _clean_name(name)
     except ValueError as e:
@@ -104,7 +104,8 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
                      " requested_at, requested_epoch) VALUES (?,?,?,?,?,?,?,?,?)",
                      (token, adapter.name, asid, "launch", name, cwd, tname, ledger.now_iso(), time.time()))
     argv = adapter.launch_argv(asid, name=name, prompt=prompt, model=model, effort=effort,
-                               agent_name=agent_name, remote_control=settings.remote_control)
+                               agent_name=agent_name, remote_control=settings.remote_control,
+                               **({"disallowed": disallowed} if disallowed else {}))
     try:
         tmux.new_session(tname, cwd, argv, env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name})
     except Exception as e:

@@ -51,6 +51,59 @@ def templates() -> list[dict]:
     return out
 
 
+def _render(template: str, name: str) -> str:
+    text = (TEMPLATES / f"{template}.md").read_text().replace("{{ND}}", nd_command())
+    return re.sub(r"^name:\s*.+$", f"name: {name}", text, count=1, flags=re.M)
+
+
+def _ledger() -> Path:
+    return data_dir() / "agents.json"
+
+
+def _record(name: str, template: str, text: str):
+    import hashlib
+    import json
+    path = _ledger()
+    try:
+        d = json.loads(path.read_text())
+    except (OSError, ValueError):
+        d = {}
+    d[name] = {"template": template, "sha": hashlib.sha256(text.encode()).hexdigest()}
+    path.write_text(json.dumps(d, indent=1))
+
+
+def update(adapter, name: str) -> dict:
+    """Bring an installed agent up to its template's newest version, but only if the owner has
+    not edited it since it was installed. Otherwise the new version is saved beside it."""
+    import hashlib
+    import json
+    import shutil
+    import time
+    dest = agents_dir(adapter) / f"{name}.md"
+    try:
+        rec = json.loads(_ledger().read_text())[name]
+    except (OSError, ValueError, KeyError):
+        raise control.Refused(f"Nightdesk has no record of installing {name}, so it will not change that file.")
+    if not dest.is_file():
+        raise control.Refused(f"There is no agent file called {name}.")
+    new = _render(rec["template"], name)
+    current = dest.read_text()
+    if current == new:
+        return {"name": name, "result": "already up to date"}
+    if hashlib.sha256(current.encode()).hexdigest() != rec["sha"]:
+        side = dest.with_suffix(".md.new")
+        side.write_text(new)
+        return {"name": name, "result": f"you have edited it, so it was left alone; the new version is in {side}"}
+    backup = data_dir() / "backups" / f"{name}.{time.strftime('%Y%m%d-%H%M%S')}.md"
+    backup.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(dest, backup)
+    tmp = dest.with_suffix(".md.tmp")
+    tmp.write_text(new)
+    os.replace(tmp, dest)
+    _record(name, rec["template"], new)
+    return {"name": name, "result": f"updated (the old one is in {backup}); it takes effect next time the desk is called in"}
+
+
 def install(adapter, template: str, name: str | None = None) -> dict:
     """Copy a template into the agents folder. Refuses to replace an existing agent file."""
     src = TEMPLATES / f"{template}.md"
@@ -66,13 +119,13 @@ def install(adapter, template: str, name: str | None = None) -> dict:
     dest = folder / f"{name}.md"
     if dest.exists():
         raise control.Refused(f"An agent called {name} already exists ({dest}). Nightdesk does not replace it.")
-    text = src.read_text().replace("{{ND}}", nd_command())
-    text = re.sub(r"^name:\s*.+$", f"name: {name}", text, count=1, flags=re.M)
+    text = _render(template, name)
     if re.search(r"^initialPrompt:", text, re.M):
         raise control.Refused("That template has an initialPrompt, which would run work nobody asked for.")
     tmp = dest.with_suffix(".md.tmp")
     tmp.write_text(text)
     os.replace(tmp, dest)
+    _record(name, template, text)
     return {"name": name, "path": str(dest)}
 
 

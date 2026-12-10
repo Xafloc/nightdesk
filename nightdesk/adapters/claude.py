@@ -317,6 +317,19 @@ class Adapter:
                 pass
         return self._efforts
 
+    def folder_trusted(self, cwd: str) -> bool | None:
+        """Whether Claude Code has been told to trust this folder. None when it cannot be read.
+        Read only. Claude Code asks again when a folder becomes a git repository, and nobody is
+        there to answer at night, so unattended work checks this first."""
+        try:
+            with open(os.path.expanduser("~/.claude.json") if not os.environ.get("CLAUDE_CONFIG_DIR")
+                      else os.path.join(os.environ["CLAUDE_CONFIG_DIR"], ".claude.json")) as f:
+                projects = json.load(f).get("projects") or {}
+        except (OSError, ValueError, AttributeError):
+            return None
+        entry = projects.get(os.path.realpath(cwd)) or projects.get(cwd) or {}
+        return bool(entry.get("hasTrustDialogAccepted"))
+
     def named_agents(self) -> list[str]:
         """Agent files the owner has defined for every project."""
         try:
@@ -328,10 +341,14 @@ class Adapter:
 
     def launch_argv(self, agent_session_id: str, *, name: str, prompt: str | None = None,
                     model: str | None = None, effort: str | None = None, agent_name: str | None = None,
-                    remote_control: bool = True) -> list[str]:
+                    remote_control: bool = True, disallowed: list[str] | None = None) -> list[str]:
         """A new conversation with an id we choose. An absent option adds no flag:
         the session then gets whatever Claude Code would give it."""
-        argv = [self.executable() or "claude", "--session-id", agent_session_id, "--name", name]
+        argv = [self.executable() or "claude", "--session-id", agent_session_id]
+        if disallowed:
+            # This option takes a list, so it must be followed by another option, never by the prompt.
+            argv += ["--disallowedTools", ",".join(disallowed)]
+        argv += ["--name", name]
         if model:
             argv += ["--model", model]
         if effort:

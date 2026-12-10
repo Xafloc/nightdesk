@@ -334,6 +334,9 @@ def cmd_agents(args):
         others = sorted(have - {t["template"] for t in agents.templates()})
         if others:
             print("also installed:", ", ".join(others))
+    elif args.action == "update":
+        out = agents.update(adapter, args.template or "")
+        print(f"{out['name']}: {out['result']}.")
     else:
         out = agents.install(adapter, args.template, args.name)
         print(f"Installed {out['name']} at {out['path']}. Edit that file to make the role your own.")
@@ -412,6 +415,60 @@ def cmd_rules(args):
         print("No rules yet. Propose one with: nd board rule \"...\" --detail \"the rule in full\" --why \"...\"")
     for r in rows:
         print(f"{r['id']:>3}. {r['text']}  (agreed on the board, item {r['item_id']})")
+
+
+@_refusal
+def cmd_night(args):
+    """Night work: queue a task for tonight, list the queue, or read what happened."""
+    from . import clock
+    db = _db()
+    if args.action == "add":
+        text = " ".join(args.text).strip()
+        jid = clock.add_job(db, name=args.name or text[:50], kind="night", by=_me(), target=args.cwd, text=text,
+                            model=args.model, effort=args.effort, settings_=config_mod.load(paths.config_dir()))
+        print(f"Queued for the night shift as #{jid}. It runs after {clock.get(db, 'night_start')}, "
+              "one task at a time, within the usage budget.")
+    elif args.action == "list":
+        for r in clock.overview(db)["night"]:
+            print(f"#{r['id']:<4} {r['health']:8} {r['name']}  ({r['target']})")
+    else:
+        rep = clock.night_report(db, args.hours)
+        for r in rep["runs"]:
+            where = f" [{r['session']}]" if r["session"] else ""
+            print(f"{r['started']} {r['status']:7} {r['name']}{where}\n    {(r['result'] or '').strip()[:300]}")
+        if not rep["runs"]:
+            print("Nothing ran in that time.")
+        if rep["still_queued"]:
+            print("Still queued: " + ", ".join(rep["still_queued"]))
+        if rep["note"]:
+            print("Note: " + rep["note"])
+
+
+@_refusal
+def cmd_switch(args):
+    from . import clock
+    db = _db()
+    key = {"night": "night_mode", "afk": "afk", "autopilot": "autopilot"}[args.which]
+    if args.which == "night":
+        if args.state not in ("auto", "on", "off"):
+            sys.exit("NIGHT is auto, on or off.")
+        value = args.state
+    else:
+        if args.state not in ("on", "off"):
+            sys.exit("That switch is on or off.")
+        value = "1" if args.state == "on" else "0"
+    clock.update_settings(db, {key: value})
+    clock.write_switch_file(db, paths.data_dir())
+    print(json.dumps(clock.switches(db)))
+
+
+@_refusal
+def cmd_jobs(args):
+    from . import clock
+    o = clock.overview(_db())
+    print(f"{o['healthy']} of {o['total']} routines healthy" + (f" (not: {', '.join(o['bad'])})" if o["bad"] else ""))
+    for r in o["routines"]:
+        print(f"#{r['id']:<4} {r['health']:8} {r['name']:28} {r['schedule']:24} {r['result'][:70]}")
 
 
 def cmd_doctor(args):
@@ -508,7 +565,7 @@ def main(argv=None):
     s.set_defaults(fn=cmd_launch)
 
     s = sub.add_parser("agents", help="named agents: list templates, or install one")
-    s.add_argument("action", choices=["list", "install"])
+    s.add_argument("action", choices=["list", "install", "update"])
     s.add_argument("template", nargs="?")
     s.add_argument("--name")
     s.set_defaults(fn=cmd_agents)
@@ -533,6 +590,23 @@ def main(argv=None):
     s.set_defaults(fn=cmd_press)
 
     sub.add_parser("rules", help="the triage rules the owner has agreed").set_defaults(fn=cmd_rules)
+
+    s = sub.add_parser("night", help="the night shift: add a task, list the queue, or report what ran")
+    s.add_argument("action", choices=["add", "list", "report"])
+    s.add_argument("text", nargs="*")
+    s.add_argument("--cwd", help="the folder the task works in")
+    s.add_argument("--name")
+    s.add_argument("--model")
+    s.add_argument("--effort")
+    s.add_argument("--hours", type=float, default=16, help="report: how far back")
+    s.set_defaults(fn=cmd_night)
+
+    s = sub.add_parser("switch", help="set NIGHT (auto|on|off), AFK or autopilot (on|off)")
+    s.add_argument("which", choices=["night", "afk", "autopilot"])
+    s.add_argument("state")
+    s.set_defaults(fn=cmd_switch)
+
+    sub.add_parser("routines", help="routines and their health").set_defaults(fn=cmd_jobs)
 
     s = sub.add_parser("env", help="save this shell's PATH for the services (capture) or show it")
     s.add_argument("action", choices=["capture", "show"])

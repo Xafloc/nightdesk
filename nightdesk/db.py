@@ -240,6 +240,53 @@ CREATE TABLE IF NOT EXISTS drafts(
   updated_at TEXT NOT NULL
 );
 
+-- Small settings and switch states the page changes: night hours, NIGHT, AFK, autopilot.
+CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT);
+
+-- The one list of everything that runs on a clock: routines, timed launches, queued night work.
+CREATE TABLE IF NOT EXISTS jobs(
+  id          INTEGER PRIMARY KEY,
+  name        TEXT NOT NULL,
+  kind        TEXT NOT NULL CHECK(kind IN ('desk','launch','command','night')),
+  target      TEXT,            -- desk name (desk), folder (launch, night), command line (command)
+  text        TEXT,            -- first line for a desk; prompt for a launch or night task
+  model       TEXT,
+  effort      TEXT,
+  sched       TEXT NOT NULL CHECK(sched IN ('daily','every','once','manual','night')),
+  at_time     TEXT,            -- HH:MM, for daily
+  days        TEXT,            -- mon,tue,... for daily; empty means every day
+  every_min   INTEGER,
+  once_at     REAL,
+  night_ok    INTEGER NOT NULL DEFAULT 0,   -- may fire while NIGHT is on
+  enabled     INTEGER NOT NULL DEFAULT 1,
+  next_due    REAL,
+  system      TEXT UNIQUE,     -- set for jobs Nightdesk itself keeps (the morning report)
+  created_by  TEXT NOT NULL,
+  created_at  TEXT NOT NULL
+);
+
+-- Each time a job ran, and how it went. A routine's health is read from here.
+CREATE TABLE IF NOT EXISTS job_runs(
+  id         INTEGER PRIMARY KEY,
+  job_id     INTEGER NOT NULL REFERENCES jobs(id),
+  started_at REAL NOT NULL,
+  ended_at   REAL,
+  status     TEXT NOT NULL CHECK(status IN ('running','ok','failed','skipped')),
+  result     TEXT,
+  session_id TEXT,
+  pid        INTEGER,
+  log_path   TEXT
+);
+CREATE INDEX IF NOT EXISTS job_runs_job ON job_runs(job_id, id);
+
+CREATE TABLE IF NOT EXISTS checkpoints(
+  agent_session_id TEXT PRIMARY KEY,
+  state      TEXT NOT NULL CHECK(state IN ('asked','compacting','done','gave_up')),
+  asked_at   REAL NOT NULL,
+  updated_at REAL NOT NULL,
+  pct        REAL
+);
+
 CREATE TABLE IF NOT EXISTS web_sessions(
   token_hash TEXT PRIMARY KEY,
   created_at TEXT NOT NULL,
@@ -277,6 +324,9 @@ class DB:
             self.conn.execute("ALTER TABLE sessions ADD COLUMN workspace_id INTEGER REFERENCES workspaces(id)")
         if "parent_session_id" not in scols:   # a worker: the session that started it
             self.conn.execute("ALTER TABLE sessions ADD COLUMN parent_session_id TEXT")
+        wcols = {r[1] for r in self.conn.execute("PRAGMA table_info(workspaces)")}
+        if "allow_push" not in wcols:          # night work may push its own branch
+            self.conn.execute("ALTER TABLE workspaces ADD COLUMN allow_push INTEGER NOT NULL DEFAULT 0")
         stcols = {r[1] for r in self.conn.execute("PRAGMA table_info(standing)")}
         if "role" not in stcols:               # a named agent's desk: the agent file it was created as
             self.conn.execute("ALTER TABLE standing ADD COLUMN role TEXT")

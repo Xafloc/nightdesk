@@ -406,6 +406,24 @@ main { --hcell: 15px; }
 .ncount { font: 10px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); justify-self: end; border: 1px solid var(--line);
   border-radius: 999px; padding: 4px 9px; }
 
+/* ---- the clock --------------------------------------------------------- */
+.switch.on { background: var(--accent-soft); } .switch.on .state { color: var(--accent); }
+.switches { position: relative; flex-wrap: wrap; }
+.tpick { display: inline-flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+.pill.rlight { cursor: pointer; background: none; } .pill.rlight.ok { color: var(--ink); border-color: var(--ink); } .pill.rlight.ok::before { background: var(--ink); }
+.pill.rlight.bad { color: var(--bad); border-color: var(--bad); } .pill.rlight.bad::before { background: var(--bad); }
+.pill.bad { color: var(--bad); border-color: var(--bad); } .pill.bad::before { background: var(--bad); }
+.nightpanel { grid-template-columns: 1fr; min-height: 0; margin-bottom: 12px; }
+.rbanner { display: flex; align-items: center; gap: 12px; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 16px; margin-bottom: 14px;
+  font: 700 18px/1.2 var(--display); text-transform: uppercase; letter-spacing: .06em; }
+.rbanner.bad { border-color: var(--bad); color: var(--bad); background: rgba(255, 77, 94, .06); }
+.rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; margin-bottom: 20px; }
+.rcard { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; display: grid; gap: 7px; min-width: 0; }
+.rname { font: 700 17px/1.2 var(--display); letter-spacing: .03em; }
+.rresult { font: 12px/1.4 var(--mono); overflow-wrap: anywhere; } .rresult.bad { color: var(--bad); }
+.finput.short { width: 140px; } select.finput { appearance: auto; }
+.rform { display: grid; gap: 6px; } .ftitle.cl { min-width: 280px; }
+
 /* sign in */
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
 .login { max-width: 360px; margin: 10px auto 60px; padding: 22px; }

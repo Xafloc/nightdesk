@@ -377,3 +377,31 @@ Each entry says what was done, what was **Verified** (run and seen) and what is 
   window refreshes at once. The board still holds still while a LATER or CHAT box is open.
 - Verified on an isolated copy: a line added by a session while a window was open appeared on
   the board behind it within one poll.
+
+## 2026-12-10 · Phase 6 (Clock) · Claude Code
+
+### Done
+
+- Routines, timed launches, the night shift with budget and command blocks, the morning
+  report, autopilot, NIGHT and AFK (told to sessions by the hook), notes for sessions stuck at
+  a prompt while away, checkpoints. Routines panel, New routine, Timer, clock settings, push
+  per workspace. `nd night`, `nd switch`, `nd routines`, `nd agents update`.
+- The chief template and the owner's installed chief (unchanged since install; backed up)
+  now carry the night shift and routines.
+
+### Verified
+
+- Live, isolated scratch server, NIGHT forced on, small model: a night task in a git repository
+  with a working push remote committed to `night/2026-12-10-push-test` and was refused
+  `git push`; the remote still had only `main`; the run was recorded ok and the worker ended.
+- Found live: the same task first sat at Claude Code's folder-trust question, because a folder
+  is asked about again once it is a git repository. Unattended work now checks trust first and
+  gives up on a stuck start after ten minutes. This also explains the trust prompt the moved
+  nightdesk session met earlier (the repository was created that afternoon).
+- 103 tests pass. Screenshots of the routines panel, the sprint timer card and New routine.
+
+### Assumed
+
+- The morning report and autopilot wakes against the real chief: tested with stand-ins only.
+- Checkpoints on a real session: the hook's handoff hint is tested; the full ask, note,
+  /compact, carry-on cycle has not run on a real session yet.

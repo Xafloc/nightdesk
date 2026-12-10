@@ -18,7 +18,7 @@ MAX_CHARS = 20_000
 # A session may not send more than this many messages an hour: two agents answering each other
 # forever would burn tokens nobody is watching.
 AGENT_PER_HOUR = 30
-KINDS = ("reply", "broadcast", "mail", "board")
+KINDS = ("reply", "broadcast", "mail", "board", "clock")
 SYSTEM = ("owner", "board")   # senders that are not sessions
 
 
@@ -66,6 +66,8 @@ def framed(db: DB, m) -> str:
         return m["text"]
     if m["kind"] == "board":
         return f"[Nightdesk whiteboard]\n{m['text']}"
+    if m["kind"] == "clock":
+        return f"[Nightdesk clock]\n{m['text']}"
     if m["sender"] == "owner":
         return f"[Nightdesk broadcast from the owner]\n{m['text']}"
     from .agents import nd_command
