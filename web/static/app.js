@@ -27,8 +27,8 @@ const ROUNDS = [
   { id: "refresh", label: "Refresh" },
   { id: "plus", label: "New session", cls: "plus" },
   { id: "folder", label: "Projects" },
-  { id: "broadcast", label: "Broadcast to every live session", phase: 4 },
-  { id: "mail", label: "Agent mail", phase: 4 },
+  { id: "broadcast", label: "Broadcast to live sessions" },
+  { id: "mail", label: "Agent mail" },
   { id: "chat", label: "Quick chat", phase: 7 },
 ];
 const SWITCHES = [{ label: "Night", phase: 6 }, { label: "AFK", phase: 6 }];
@@ -156,6 +156,8 @@ function drawFrame() {
     else if (r.id === "refresh") b.addEventListener("click", async () => { await load(); await poll(); });
     else if (r.id === "plus") b.addEventListener("click", () => newSession());
     else if (r.id === "folder") b.addEventListener("click", () => goTab("projects"));
+    else if (r.id === "broadcast") b.addEventListener("click", () => broadcast());
+    else if (r.id === "mail") b.addEventListener("click", () => mailLog());
     rounds.appendChild(b);
   });
   const sw = $("switches"); sw.textContent = "";
@@ -293,15 +295,25 @@ function usageText() {
   return out.join("\n");
 }
 function drawOffice(desks) {
-  const d = $("desks"); const key = JSON.stringify(desks.map((x) => [x.name, x.lit, x.problem]));
+  const d = $("desks"); const key = JSON.stringify(desks.map((x) => [x.name, x.role, x.lit, x.problem, x.session_id]));
   if (d.dataset.key === key) return; d.dataset.key = key; d.textContent = "";
   if (!desks.length) d.appendChild(el("span", "unote", "no desks yet"));
-  desks.forEach((x) => {
-    const c = el("button", "desk" + (x.lit ? " lit" : "") + (x.problem ? " problem" : ""), x.name);
-    c.title = x.problem ? "Could not be started: " + x.problem : x.lit ? "At its desk. Click to open." : "Away. Click to call it back to its desk.";
-    c.addEventListener("click", async () => { if (!x.session_id) return;
+  desks.forEach((x, i) => {
+    if (i > 0 && desks[i - 1].role && !x.role) d.appendChild(el("span", "deskgap"));   // roles, then projects
+    const c = el("button", "desk" + (x.role ? " role" : "") + (x.lit ? " lit" : "") + (x.problem ? " problem" : ""), x.name);
+    c.title = x.problem ? "Could not be started: " + x.problem : x.lit ? "At its desk. Click to open."
+      : x.session_id ? "Away. Click to call it back to its desk." : "Not called in yet. Click to call it to its desk.";
+    c.addEventListener("click", async () => {
       if (x.lit) return interact(x.session_id);
-      if (await confirmBox("Call " + x.name + " back to its desk? Its conversation is resumed where it stopped.", "Resume")) await resumeSession(x.session_id); });
+      if (x.role) {
+        const first = !x.session_id;
+        if (!(await confirmBox(first ? "Call the " + x.role + " agent to its desk? A new conversation starts as that agent, greets you in one line and waits."
+          : "Call " + x.name + " back to its desk? Its conversation is resumed where it stopped.", first ? "Call it in" : "Resume"))) return;
+        return act(() => post("/api/desks/" + encodeURIComponent(x.role) + "/call"), first
+          ? "Called in. If Claude Code asks whether to trust the office folder, open its terminal to answer." : "Coming back to its desk.");
+      }
+      if (x.session_id && await confirmBox("Call " + x.name + " back to its desk? Its conversation is resumed where it stopped.", "Resume")) await resumeSession(x.session_id);
+    });
     d.appendChild(c);
   });
 }
@@ -538,7 +550,8 @@ function sessionCard(s) {
   draggable(c, "session", s.session_id, titleOf(s));
   const top = el("div", "ctop"); top.appendChild(el("span", "tag", "#" + s.agent));
   if (state.ws === null && s.workspace_id) top.appendChild(wsTag(s.workspace_id));
-  if (s.standing) top.appendChild(el("span", "tag solid", "desk"));
+  if (s.standing) top.appendChild(el("span", "tag solid", s.role || "desk"));
+  if (s.parent_session_id) { const w = el("span", "tag white", "worker of " + (s.parent_name || "a session")); w.title = "Started by another session"; top.appendChild(w); }
   if (s.managed === false) { const o = el("span", "tag white", "outside"); o.title = "Running in a terminal outside Nightdesk. You can read it here; to reply, end it or open its terminal, move it in."; top.appendChild(o); }
   const p = pill(s); const why = endedWhy(s); if (why) p.title = why; p.classList.add("right"); top.appendChild(p); c.appendChild(top);
   c.appendChild(el("div", "ctitle", titleOf(s)));
@@ -620,7 +633,8 @@ async function interact(sid) {
     if (!d.turns.length) convo.appendChild(el("div", "empty", "Nothing has been said in this session yet."));
     d.turns.forEach((t) => { const div = el("div", "turn " + t.role);
       div.appendChild(el("span", "label", (t.role === "user" ? "You" : "The session") + " " + ago(t.ts)));
-      div.appendChild(document.createTextNode(t.text)); convo.appendChild(div); });
+      if (t.role === "assistant") div.appendChild(md(t.text)); else div.appendChild(document.createTextNode(t.text));
+      convo.appendChild(div); });
     if (atBottom || force) convo.scrollTop = convo.scrollHeight;
     activity.textContent = sess.status === "starting" ? "◆ " + (sess.starting_note || "Starting.") : live ? "◆ " + (sess.activity === "working" ? "Working" : sess.activity === "waiting" ? "Waiting on a permission prompt: open the terminal to answer it"
       : sess.activity === "idle" ? "Idle, waiting for you" : "Activity unknown") + " · last seen " + ago(sess.last_seen) : "◇ " + (endedWhy(sess) || "Not running");
@@ -869,6 +883,7 @@ function fold(title, right, open, build) {
 }
 async function loadAdmin() {
   const r = await api("/api/tokens?weeks=12" + wsAmp()); const main = $("content"); main.textContent = "";
+  main.appendChild(fold("Named agents", "roles with their own desks", false, (b) => agentAdmin(b)));
   main.appendChild(fold("Workspaces", "group projects · set their order and colour", false, (b) => workspaceAdmin(b)));
   const outer = fold("Weekly token usage", (state.ws === null ? "every workspace" : wsLabel(state.ws)) + " · by week · newest first", true, (body) => {
     body.appendChild(fold("How it is counted", null, false, (b) => {
@@ -897,6 +912,124 @@ async function loadAdmin() {
     });
   });
   main.appendChild(outer);
+}
+
+// ---- Markdown, safely ----------------------------------------------------
+// Builds DOM nodes from a small subset of Markdown. Text only ever goes in through textContent,
+// and a link is made only for an http or https address, so nothing in a reply can run here.
+function mdInline(text, into) {
+  const re = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\[[^\]\n]+\]\((https?:\/\/[^)\s]+)\))|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|(\*[^*\s][^*\n]*\*)/g;
+  let last = 0, m;
+  while ((m = re.exec(text))) {
+    if (m.index > last) into.appendChild(document.createTextNode(text.slice(last, m.index)));
+    const tok = m[0];
+    if (m[1]) into.appendChild(el("code", "", tok.slice(1, -1)));
+    else if (m[2]) { const b = el("strong"); mdInline(tok.slice(2, -2), b); into.appendChild(b); }
+    else if (m[3] || m[5]) { const a = el("a", "", m[3] ? tok.slice(1, tok.indexOf("](")) : tok); a.href = m[4] || tok; a.target = "_blank"; a.rel = "noopener noreferrer"; into.appendChild(a); }
+    else if (m[6]) { const e = el("em"); mdInline(tok.slice(1, -1), e); into.appendChild(e); }
+    last = m.index + tok.length;
+  }
+  if (last < text.length) into.appendChild(document.createTextNode(text.slice(last)));
+}
+function md(text) {
+  const root = el("div", "md"); const lines = text.replace(/\r/g, "").split("\n"); let i = 0, para = [];
+  const flush = () => { if (!para.length) return; const p = el("p"); para.forEach((l, k) => { if (k) p.appendChild(el("br")); mdInline(l, p); }); root.appendChild(p); para = []; };
+  const cells = (l) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+  while (i < lines.length) {
+    const l = lines[i];
+    if (/^\s*```/.test(l)) { flush(); const buf = []; i++; while (i < lines.length && !/^\s*```/.test(lines[i])) buf.push(lines[i++]); i++;
+      const pre = el("pre"); pre.appendChild(el("code", "", buf.join("\n"))); root.appendChild(pre); continue; }
+    const h = /^(#{1,6})\s+(.*)$/.exec(l);
+    if (h) { flush(); const e = el("div", "mdh"); mdInline(h[2], e); root.appendChild(e); i++; continue; }
+    if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+      flush(); const wrap = el("div", "mdtable"); const t = el("table"); const tr = el("tr");
+      cells(l).forEach((c) => { const th = el("th"); mdInline(c, th); tr.appendChild(th); }); t.appendChild(tr); i += 2;
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) { const r = el("tr"); cells(lines[i++]).forEach((c) => { const td = el("td"); mdInline(c, td); r.appendChild(td); }); t.appendChild(r); }
+      wrap.appendChild(t); root.appendChild(wrap); continue; }
+    const li = /^(\s*)([-*]|\d+\.)\s+(.*)$/.exec(l);
+    if (li) { flush(); const ordered = /\d/.test(li[2]); const list = el(ordered ? "ol" : "ul");
+      while (i < lines.length) { const x = /^(\s*)([-*]|\d+\.)\s+(.*)$/.exec(lines[i]);
+        if (!x) { if (/^\s{2,}\S/.test(lines[i]) && list.lastChild) { list.lastChild.appendChild(el("br")); mdInline(lines[i].trim(), list.lastChild); i++; continue; } break; }
+        const item = el("li"); if (x[1].length >= 2) item.className = "sub"; mdInline(x[3], item); list.appendChild(item); i++; }
+      root.appendChild(list); continue; }
+    if (!l.trim()) { flush(); i++; continue; }
+    para.push(l); i++;
+  }
+  flush(); return root;
+}
+
+// ---- Broadcast and Agent mail ---------------------------------------------
+async function broadcast() {
+  let r; try { r = await api("/api/sessions?scope=live&limit=200" + wsAmp()); } catch (e) { return toast(e.message, true); }
+  const live = r.sessions.filter((s) => s.status === "live");
+  const m = modal("Broadcast", "narrow"); const picked = new Set(live.filter((s) => s.managed !== false).map((s) => s.session_id));
+  const head = el("div", "heading"); const count = el("span", "label"); head.appendChild(count);
+  const all = btn("All", "tiny", () => { live.forEach((s) => s.managed !== false && picked.add(s.session_id)); draw(); });
+  const none = btn("None", "tiny", () => { picked.clear(); draw(); }); const right = el("span", "right"); right.appendChild(all); right.appendChild(none); head.appendChild(right);
+  m.body.appendChild(head); const list = el("div", "blist"); m.body.appendChild(list);
+  const draw = () => { list.textContent = ""; count.textContent = picked.size + " of " + live.length + " sessions";
+    live.forEach((s) => { const row = el("label", "brow" + (s.managed === false ? " off" : "")); const cb = el("input"); cb.type = "checkbox";
+      cb.checked = picked.has(s.session_id); cb.disabled = s.managed === false;
+      cb.addEventListener("change", () => { cb.checked ? picked.add(s.session_id) : picked.delete(s.session_id); count.textContent = picked.size + " of " + live.length + " sessions"; });
+      row.appendChild(cb); row.appendChild(el("span", "tag", "#" + s.agent)); row.appendChild(el("span", "bname", titleOf(s)));
+      row.appendChild(el("span", "cmeta right", s.managed === false ? "outside Nightdesk" : s.project || "")); list.appendChild(row); });
+    if (!live.length) list.appendChild(el("div", "empty", "No session is running.")); };
+  draw();   // the ticks start fresh every time; last time's choices are never remembered
+  m.body.appendChild(el("div", "label flabel", "Message"));
+  const comp = composer("what every ticked session should hear"); m.body.appendChild(comp.wrap);
+  m.body.appendChild(el("p", "cmeta", "Each session gets it as its next turn, marked as a broadcast from you, as soon as it is idle. Busy sessions get it when they finish."));
+  m.onclose = () => comp.clear();
+  m.foot.appendChild(btn("Cancel", "", () => m.close()));
+  m.foot.appendChild(btn("Send", "primary", async () => {
+    if (comp.busy()) return toast("An attachment is still uploading.");
+    try { const out = await post("/api/broadcast", { sessions: [...picked], text: comp.text() }); m.close(); toast("Queued for " + out.queued + " sessions."); }
+    catch (e) { if (e.message !== "signed out") toast(e.message, true); } }));
+}
+async function mailLog() {
+  const m = modal("Agent mail", "wide"); let kind = "", q = "";
+  const head = el("div", "heading"); const count = el("span", "label"); head.appendChild(count); const chips = el("div", "sorts"); head.appendChild(chips);
+  head.appendChild(btn("Reload", "tiny right", () => load())); m.body.appendChild(head);
+  const search = el("input", "finput"); search.placeholder = "search the messages"; m.body.appendChild(search);
+  const list = el("div", "mlist"); m.body.appendChild(list);
+  m.body.appendChild(el("p", "cmeta", "Everything sent to sessions through Nightdesk, by you and between sessions. Nothing here can send or delete."));
+  m.foot.appendChild(btn("Close", "", () => m.close()));
+  let timer = null; search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { q = search.value; load(); }, 250); });
+  const who = (name, id) => { const s = el("span", "mwho"); s.appendChild(el("span", "tag" + (id === "owner" ? " white" : ""), id === "owner" ? "#owner" : "#claude")); s.appendChild(el("span", "bname", name)); return s; };
+  async function load() {
+    let r; try { r = await api("/api/messages?limit=300&kind=" + kind + "&q=" + encodeURIComponent(q)); } catch (e) { list.textContent = e.message; return; }
+    count.textContent = r.total + (r.total === 1 ? " message" : " messages");
+    chips.textContent = ""; [["", "All"], ["mail", "Between sessions"], ["reply", "Your replies"], ["broadcast", "Broadcasts"]].forEach(([k, label]) => {
+      const b = el("button", "", label + (k ? " " + (r.counts[k] || 0) : "")); b.setAttribute("aria-pressed", String(kind === k)); b.addEventListener("click", () => { kind = k; load(); }); chips.appendChild(b); });
+    list.textContent = "";
+    r.messages.forEach((x) => { const row = el("div", "mrow"); const top = el("div", "mtop");
+      top.appendChild(el("span", "cmeta", stamp(x.ts))); top.appendChild(who(x.sender_name, x.sender)); top.appendChild(el("span", "cmeta", "→")); top.appendChild(who(x.to_name, x.to));
+      const k = el("span", "mkind", x.kind + (x.state === "delivered" ? "" : " · " + x.state)); if (x.note) k.title = x.note; top.appendChild(k);
+      row.appendChild(top); row.appendChild(el("div", "mtext", x.text)); list.appendChild(row); });
+    if (!r.messages.length) list.appendChild(el("div", "empty", q || kind ? "No message matches." : "Nothing has been sent yet."));
+  }
+  await load();
+}
+
+// ---- Admin: named agents ----------------------------------------------------
+function agentAdmin(body) {
+  body.textContent = "";
+  body.appendChild(el("p", "ftext", "A named agent is a role with its own instructions and memory. Installing one copies a template into your Claude Code agents folder, where you can edit it. It then appears in the office; click it there to call it to its desk."));
+  api("/api/agents").then((r) => {
+    r.templates.forEach((t) => {
+      const row = el("div", "wsrow"); row.appendChild(el("span", "ftitle", t.template === "blank" ? "Blank role" : t.template));
+      row.appendChild(el("span", "cmeta agdesc", t.description));
+      const have = r.installed.includes(t.template);
+      if (t.template === "blank") {
+        const n = el("input", "finput"); n.placeholder = "name, like builder"; n.maxLength = 40; row.appendChild(n);
+        row.appendChild(btn("Create", "primary", async () => { try { await post("/api/agents", { template: "blank", name: n.value.trim() }); toast("Created. Edit its file to describe the role."); poll(); agentAdmin(body); } catch (e) { toast(e.message, true); } }));
+      } else if (have) row.appendChild(el("span", "wstag", r.desks[t.template] ? "at a desk" : "installed"));
+      else row.appendChild(btn("Install", "primary", async () => { try { await post("/api/agents", { template: t.template }); toast("Installed. It is now in the office."); poll(); agentAdmin(body); } catch (e) { toast(e.message, true); } }));
+      body.appendChild(row);
+    });
+    const others = r.installed.filter((n) => !r.templates.some((t) => t.template === n));
+    if (others.length) body.appendChild(el("p", "ftext", "Also installed: " + others.join(", ") + "."));
+    body.appendChild(el("p", "cmeta", "Agent files live in " + r.folder + ". Desks run in " + r.office + "."));
+  }).catch((e) => body.appendChild(el("div", "empty", e.message)));
 }
 
 // ---- sign in -------------------------------------------------------------

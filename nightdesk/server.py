@@ -19,7 +19,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from . import auth, control, importer, inbox, liveness, mail, queries, readings, registry, standing, term, tmuxctl, uploads
-from . import workspaces
+from . import agents, workspaces
 from .config import Settings
 from .ledger import now_iso as ledger_now
 from .db import DB
@@ -449,6 +449,42 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         b = await body_of(request)
         return await act(workspaces.assign_session, db, data, request.path_params["sid"], b.get("workspace_id"))
 
+    async def api_messages(request: Request):
+        p = request.query_params
+        return JSONResponse(await asyncio.to_thread(mail.log, db, kind=p.get("kind", ""), q=p.get("q", ""),
+                                                    limit=_int(request, "limit", 200)))
+
+    async def api_broadcast(request: Request):
+        b = await body_of(request)
+
+        def do():
+            text = str(b.get("text") or "").strip()
+            ids = [str(x) for x in (b.get("sessions") or []) if x]
+            if not ids:
+                raise control.Refused("Tick at least one session.")
+            if not text:
+                raise control.Refused("There is nothing to send.")
+            sent = [mail.send(db, sid, text, kind="broadcast") for sid in ids]
+            control.log_action(data, f"broadcast to {len(sent)} sessions")
+            mail.deliver(db, tmux, adapters)
+            return {"queued": len(sent)}
+        return await act(do)
+
+    async def api_agents(request: Request):
+        claude = adapters["claude"]
+        if request.method == "GET":
+            def build():
+                installed = claude.named_agents()
+                desks = {r["role"]: r["name"] for r in standing.rows(db) if r["role"]}
+                return {"templates": agents.templates(), "installed": installed, "desks": desks,
+                        "folder": str(agents.agents_dir(claude)), "office": str(agents.office_dir())}
+            return JSONResponse(await asyncio.to_thread(build))
+        b = await body_of(request)
+        return await act(agents.install, claude, str(b.get("template") or ""), b.get("name") or None)
+
+    async def api_desk_call(request: Request):
+        return await act(agents.call, db, data, tmux, adapters["claude"], settings, request.path_params["role"])
+
     async def api_workspaces(request: Request):
         if request.method == "GET":
             return JSONResponse(await asyncio.to_thread(workspaces.overview, db, True))
@@ -476,12 +512,16 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             return {"weeks": queries.token_weeks(db, _int(request, "weeks", 12), ws_param(request)), "agents": agents}
         return JSONResponse(await asyncio.to_thread(build))
 
+    agents_mod = agents
+
     def shell(ws=None):
         """Everything the page frame needs in one small answer."""
         agents = [{"name": name, "display": row.get("display", name),
                    "short": row.get("display_short", name.upper()), "usage": readings.usage(db, name)}
                   for name, row in registry.rows().items()]
-        return {**queries.live_summary(db, ws), "agents": agents, "office": queries.office(db, ws),
+        claude = adapters.get("claude")
+        office = agents_mod.desks(db, claude, ws) if claude else queries.office(db, ws)
+        return {**queries.live_summary(db, ws), "agents": agents, "office": office,
                 **workspaces.overview(db)}
 
     async def api_shell(request: Request):
@@ -515,6 +555,10 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/projects", api_projects, methods=["GET", "POST"]),
         Route("/api/projects/move", api_project_move, methods=["POST"]),
         Route("/api/workspaces", api_workspaces, methods=["GET", "POST"]),
+        Route("/api/messages", api_messages),
+        Route("/api/broadcast", api_broadcast, methods=["POST"]),
+        Route("/api/agents", api_agents, methods=["GET", "POST"]),
+        Route("/api/desks/{role}/call", api_desk_call, methods=["POST"]),
         Route("/api/workspaces/{wid:int}", api_workspace, methods=["POST"]),
         Route("/api/sessions/{sid}/workspace", api_session_workspace, methods=["POST"]),
         Route("/api/sessions/{sid}/standing", api_session_standing, methods=["POST"]),

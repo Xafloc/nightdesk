@@ -45,7 +45,12 @@ LIST_COLUMNS = """s.session_id, s.agent, s.agent_session_id, s.name, s.name_sour
   EXISTS(SELECT 1 FROM standing st WHERE st.agent_session_id = s.agent_session_id) AS standing,
   (SELECT r.ctx_pct FROM readings r WHERE r.agent = s.agent
      AND r.agent_session_id = s.agent_session_id) AS context_pct,
-  s.workspace_id AS workspace_override, """ + SESSION_WS + " AS workspace_id"
+  s.workspace_id AS workspace_override, s.parent_session_id,
+  (SELECT COALESCE(pst.name, ps.name, ps.summary) FROM sessions ps LEFT JOIN standing pst
+     ON pst.agent = ps.agent AND pst.agent_session_id = ps.agent_session_id
+     WHERE ps.session_id = s.parent_session_id) AS parent_name,
+  (SELECT st2.role FROM standing st2 WHERE st2.agent_session_id = s.agent_session_id) AS role,
+  """ + SESSION_WS + " AS workspace_id"
 
 # What the Sessions table may be sorted by. Anything else falls back to the default.
 SORTS = {
@@ -144,11 +149,11 @@ def office(db: DB, ws=None) -> list[dict]:
     """One desk per standing session, in the owner's order. Lit when its session is live."""
     c, p = ws_clause(ws)
     rows = db.query(
-        "SELECT st.name, st.agent, s.session_id, s.status, s.activity, st.last_error,"
+        "SELECT st.name, st.agent, st.role, s.session_id, s.status, s.activity, st.last_error,"
         f" {SESSION_WS} AS workspace_id FROM standing st"
         " LEFT JOIN sessions s ON s.agent = st.agent AND s.agent_session_id = st.agent_session_id"
         f" WHERE {c} ORDER BY st.position, st.name", p)
-    return [{"name": r["name"], "agent": r["agent"], "session_id": r["session_id"], "workspace_id": r["workspace_id"],
+    return [{"name": r["name"], "agent": r["agent"], "role": r["role"], "session_id": r["session_id"], "workspace_id": r["workspace_id"],
              "lit": r["status"] in ("live", "starting"), "activity": r["activity"],
              "problem": r["last_error"]} for r in rows]
 

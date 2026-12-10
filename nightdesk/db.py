@@ -227,6 +227,11 @@ class DB:
         scols = {r[1] for r in self.conn.execute("PRAGMA table_info(sessions)")}
         if "workspace_id" not in scols:   # set only when one session was moved on its own
             self.conn.execute("ALTER TABLE sessions ADD COLUMN workspace_id INTEGER REFERENCES workspaces(id)")
+        if "parent_session_id" not in scols:   # a worker: the session that started it
+            self.conn.execute("ALTER TABLE sessions ADD COLUMN parent_session_id TEXT")
+        stcols = {r[1] for r in self.conn.execute("PRAGMA table_info(standing)")}
+        if "role" not in stcols:               # a named agent's desk: the agent file it was created as
+            self.conn.execute("ALTER TABLE standing ADD COLUMN role TEXT")
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(import_state)")}
         if "last_msg" not in cols:
             self.conn.execute("ALTER TABLE import_state ADD COLUMN last_msg TEXT")

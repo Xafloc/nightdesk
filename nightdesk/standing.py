@@ -15,15 +15,17 @@ from .db import DB
 MAX_ATTEMPTS = 3
 
 
-def add(db: DB, agent: str, agent_session_id: str, name: str, cwd: str, remote_control: bool = True):
+def add(db: DB, agent: str, agent_session_id: str, name: str, cwd: str, remote_control: bool = True,
+        role: str | None = None):
     tmuxctl.session_name(name)  # validates the name
     with db as conn:
         pos = conn.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM standing").fetchone()[0]
         conn.execute(
-            "INSERT INTO standing(agent_session_id, agent, name, cwd, remote_control, position)"
-            " VALUES (?,?,?,?,?,?) ON CONFLICT(agent_session_id) DO UPDATE SET name=excluded.name,"
-            " cwd=excluded.cwd, remote_control=excluded.remote_control, attempts=0, last_error=NULL",
-            (agent_session_id, agent, name, cwd, int(remote_control), pos))
+            "INSERT INTO standing(agent_session_id, agent, name, cwd, remote_control, position, role)"
+            " VALUES (?,?,?,?,?,?,?) ON CONFLICT(agent_session_id) DO UPDATE SET name=excluded.name,"
+            " cwd=excluded.cwd, remote_control=excluded.remote_control, attempts=0, last_error=NULL,"
+            " role=COALESCE(standing.role, excluded.role)",
+            (agent_session_id, agent, name, cwd, int(remote_control), pos, role))
         ledger.ensure_session(conn, agent, agent_session_id, status_if_new="ended", cwd=cwd,
                               name=name, name_source="user", overwrite=("name", "name_source"))
 

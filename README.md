@@ -7,7 +7,7 @@ tmux, so it survives closed browser tabs, sleeping laptops and restarts. You ope
 from whatever you are holding (a desktop browser or your phone) to see every session, past and
 live, and to find the one where the work happened.
 
-**Status: early.** Phases 1 to 3 (Record, Control, Insight) work. The phases that follow are listed below
+**Status: early.** Phases 1 to 4 (Record, Control, Insight, Office) work. The phases that follow are listed below
 and specified in [SPEC.md](SPEC.md).
 
 ## The idea
@@ -108,6 +108,11 @@ Nothing personal is stored in the repository.
 | `nd standing add`, `rm`, `list`, `up` | sessions brought back after a reboot |
 | `nd adopt <name>` | move a session running elsewhere into Nightdesk's tmux |
 | `nd workspace list`, `add`, `assign` | group project folders into workspaces |
+| `nd live`, `nd read <name>` | what is running; the last turns of a session |
+| `nd mail send --to <name> "..."`, `nd mail log` | message a session; read the log |
+| `nd launch --name N --cwd DIR "prompt"` | start a session (from inside one: a worker) |
+| `nd agents list`, `nd agents install chief` | named agents from the templates |
+| `nd desk chief` | call a named agent to its desk |
 | `nd status` | list live sessions in the terminal |
 | `nd import` | import transcripts now |
 | `nd doctor` | check the installation |

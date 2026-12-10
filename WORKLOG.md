@@ -274,3 +274,33 @@ Each entry says what was done, what was **Verified** (run and seen) and what is 
 - Verified by screenshot on a scratch copy. A real drag-resize has not been tried.
 - This session was moved into Nightdesk and is answering from tmux session nd-nightdesk; the
   owner's queued reply was delivered to it as its next turn.
+
+## 2026-12-10 · Phase 4 (Office) · Claude Code
+
+### Done
+
+- Markdown in the conversation view, built as DOM nodes (no HTML from replies is ever parsed).
+- Agent templates (chief, support, blank); install from Admin or `nd agents install`.
+- Role desks in the office: called in once as their agent with one shared greeting, resumed
+  after; installed roles never called in are shown dark.
+- The message bus: `nd mail send`, framing, a 30-an-hour limit per session, the Agent mail log,
+  and Broadcast. `nd live`, `nd sessions`, `nd read`, `nd launch` (workers with their parent).
+
+### Verified
+
+- Live, scratch server and socket, small model, two sessions: the sender ran `nd mail send`
+  itself and was identified as the sender; the message was typed into the receiver as its next
+  turn; the receiver answered through `nd mail send`, and the answer reached the sender's log.
+- First run of that test failed: the reply hint said `nd`, which is not on a session's PATH.
+  The hint now carries the full path.
+- Claude Code wraps a delivered multi-line message as pasted content; the receiver acted on it
+  because its own first prompt said to. Documented in SPEC section 7.
+- 82 tests pass. Screenshots of Markdown, Broadcast, Agent mail and the Admin agents panel.
+
+### Assumed
+
+- `claude --agent chief` resumed later keeps acting as the chief. Unit tests show Nightdesk
+  never re-creates a desk; the live behaviour of `--agent` was not exercised, because doing so
+  writes an agent file into the owner's real Claude Code folder. The owner installs the first.
+- The first call of any role desk will ask Claude Code's folder-trust question for the office
+  folder; the card says so and the terminal answers it.

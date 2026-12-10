@@ -70,12 +70,14 @@ def _clean_name(name: str) -> str:
 
 def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, *, cwd: str, name: str,
            prompt: str | None = None, model: str | None = None, effort: str | None = None,
-           agent_name: str | None = None) -> dict:
+           agent_name: str | None = None, parent_session_id: str | None = None,
+           check_root: bool = True) -> dict:
     try:
         name = _clean_name(name)
     except ValueError as e:
         raise Refused(str(e))
-    cwd = check_folder(cwd, settings)
+    # check_root is False only for Nightdesk's own folders (the office), never for user input.
+    cwd = check_folder(cwd, settings) if check_root else os.path.realpath(cwd)
     prompt = (prompt or "").strip() or None
     if prompt and len(prompt) > MAX_PROMPT_CHARS:
         raise Refused(f"That prompt is over {MAX_PROMPT_CHARS:,} characters. Put the long part in a file "
@@ -96,6 +98,8 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
     with db as conn:
         sid, _ = ledger.ensure_session(conn, adapter.name, asid, status_if_new="starting", cwd=cwd,
                                        name=name, name_source="user", first_message=prompt and prompt[:500])
+        if parent_session_id:
+            conn.execute("UPDATE sessions SET parent_session_id=? WHERE session_id=?", (parent_session_id, sid))
         conn.execute("INSERT INTO launches(token, agent, agent_session_id, kind, name, cwd, tmux_session,"
                      " requested_at, requested_epoch) VALUES (?,?,?,?,?,?,?,?,?)",
                      (token, adapter.name, asid, "launch", name, cwd, tname, ledger.now_iso(), time.time()))

@@ -238,6 +238,117 @@ def _saved_path() -> str | None:
     return None
 
 
+def _me() -> str:
+    """Who is running this command: a Claude Code session (its own id is in the environment of
+    every command it runs), or the owner at a terminal."""
+    from .ids import session_id
+    asid = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    return session_id("claude", asid) if asid else "owner"
+
+
+def _refusal(fn):
+    from . import control
+
+    def run(args):
+        try:
+            fn(args)
+        except control.Refused as e:
+            sys.exit(str(e))
+    return run
+
+
+@_refusal
+def cmd_live(args):
+    from . import mail
+    db = _db()
+    rows = queries.live_summary(db)["live"]
+    if not rows:
+        print("Nothing is running.")
+    for s in rows:
+        ctx = "?" if s["context_pct"] is None else f"{round(s['context_pct'])}%"
+        print(f"{mail.label(db, s['session_id'])[:28]:28}  {s['activity'] or 'unknown':8} ctx {ctx:>4}  "
+              f"{s['project'] or '?':28} {s['session_id'][:8]}")
+
+
+@_refusal
+def cmd_sessions(args):
+    db = _db()
+    r = queries.sessions(db, q=args.q or "", limit=args.limit)
+    for s in r["sessions"]:
+        title = (s["name"] or s["summary"] or (s["first_message"] or "").split("\n")[0] or "(nothing typed)")[:44]
+        print(f"{s['status']:7} {title:44} {s['project'] or '?':26} {(s['last_seen'] or '')[:16]} {s['session_id'][:8]}")
+    print(f"{len(r['sessions'])} of {r['total']}")
+
+
+@_refusal
+def cmd_read(args):
+    from . import mail
+    db = _db()
+    sid = mail.resolve(db, args.key)
+    d = queries.conversation(db, sid, args.turns)
+    print(f"# {mail.label(db, sid)} ({d['session']['status']}, {d['session']['project']})\n")
+    for t in d["turns"]:
+        who = "OWNER OR SENDER" if t["role"] == "user" else "SESSION"
+        text = t["text"] if len(t["text"]) <= args.chars else t["text"][:args.chars] + " …"
+        print(f"--- {who} {t['ts'] or ''}\n{text}\n")
+
+
+@_refusal
+def cmd_mail(args):
+    from . import control, mail
+    db = _db()
+    if args.action == "send":
+        text = " ".join(args.text) if args.text else sys.stdin.read()
+        to = mail.resolve(db, args.to or "")
+        me = _me()
+        mid = mail.send(db, to, text, sender=me, kind="reply" if me == "owner" else "mail")
+        control.log_action(paths.data_dir(), f"mail {mid} from={me} to={to}")
+        print(f"Queued for {mail.label(db, to)}. It is typed in as their next turn when they are idle.")
+    else:
+        for m in reversed(mail.log(db, limit=args.limit)["messages"]):
+            print(f"{m['ts'][:16]} {m['sender_name']} -> {m['to_name']} [{m['kind']}, {m['state']}]\n  {m['text'][:300]}")
+
+
+@_refusal
+def cmd_launch(args):
+    from . import control
+    db = _db()
+    settings = config_mod.load(paths.config_dir())
+    adapters = registry.adapters()
+    me = _me()
+    prompt = " ".join(args.prompt) if args.prompt else None
+    out = control.launch(db, paths.data_dir(), tmuxctl.Tmux(settings.tmux_socket), adapters["claude"], settings,
+                         cwd=args.cwd, name=args.name, prompt=prompt, model=args.model, effort=args.effort,
+                         parent_session_id=None if me == "owner" else me)
+    print(f"Started {args.name} (session {out['session_id'][:8]}). It is on the board with an End button.")
+
+
+@_refusal
+def cmd_agents(args):
+    from . import agents
+    adapter = registry.adapters()["claude"]
+    if args.action == "list":
+        have = set(adapter.named_agents())
+        for t in agents.templates():
+            print(f"{t['template']:10} {'installed' if t['template'] in have else 'available':10} {t['description'][:80]}")
+        others = sorted(have - {t["template"] for t in agents.templates()})
+        if others:
+            print("also installed:", ", ".join(others))
+    else:
+        out = agents.install(adapter, args.template, args.name)
+        print(f"Installed {out['name']} at {out['path']}. Edit that file to make the role your own.")
+
+
+@_refusal
+def cmd_desk(args):
+    from . import agents
+    db = _db()
+    settings = config_mod.load(paths.config_dir())
+    out = agents.call(db, paths.data_dir(), tmuxctl.Tmux(settings.tmux_socket), registry.adapters()["claude"],
+                      settings, args.role)
+    print("Already at its desk." if out.get("already") else "Called in. It greets you in one line and waits.")
+
+
 def cmd_doctor(args):
     import shutil
     data, cfg = paths.data_dir(), paths.config_dir()
@@ -301,6 +412,46 @@ def main(argv=None):
     s.add_argument("names", nargs="*")
     s.set_defaults(fn=cmd_workspace)
 
+    s = sub.add_parser("live", help="what is running and what each session is doing")
+    s.set_defaults(fn=cmd_live)
+
+    s = sub.add_parser("sessions", help="find sessions")
+    s.add_argument("--q", default="")
+    s.add_argument("--limit", type=int, default=30)
+    s.set_defaults(fn=cmd_sessions)
+
+    s = sub.add_parser("read", help="read the last turns of a session")
+    s.add_argument("key", help="a desk name, a session name, or the start of a session id")
+    s.add_argument("--turns", type=int, default=6)
+    s.add_argument("--chars", type=int, default=2000)
+    s.set_defaults(fn=cmd_read)
+
+    s = sub.add_parser("mail", help="message another session (send) or read the log (log)")
+    s.add_argument("action", choices=["send", "log"])
+    s.add_argument("--to")
+    s.add_argument("--limit", type=int, default=20)
+    s.add_argument("text", nargs="*")
+    s.set_defaults(fn=cmd_mail)
+
+    s = sub.add_parser("launch", help="start a session in tmux (from a session: a worker)")
+    s.add_argument("--name", required=True)
+    s.add_argument("--cwd", required=True)
+    s.add_argument("--model")
+    s.add_argument("--effort")
+    s.add_argument("prompt", nargs="*")
+    s.add_argument("--prompt", dest="prompt_opt")
+    s.set_defaults(fn=cmd_launch)
+
+    s = sub.add_parser("agents", help="named agents: list templates, or install one")
+    s.add_argument("action", choices=["list", "install"])
+    s.add_argument("template", nargs="?")
+    s.add_argument("--name")
+    s.set_defaults(fn=cmd_agents)
+
+    s = sub.add_parser("desk", help="call a named agent to its desk")
+    s.add_argument("role")
+    s.set_defaults(fn=cmd_desk)
+
     s = sub.add_parser("env", help="save this shell's PATH for the services (capture) or show it")
     s.add_argument("action", choices=["capture", "show"])
     s.set_defaults(fn=cmd_env)
@@ -308,6 +459,8 @@ def main(argv=None):
     sub.add_parser("doctor", help="check the installation").set_defaults(fn=cmd_doctor)
 
     args = p.parse_args(argv)
+    if getattr(args, "prompt_opt", None):
+        args.prompt = [args.prompt_opt]
     args.fn(args)
 
 

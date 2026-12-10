@@ -15,7 +15,7 @@ import struct
 import subprocess
 import termios
 
-from . import registry
+from . import tmuxctl
 
 
 def _resize(fd: int, cols: int, rows: int):
@@ -27,7 +27,7 @@ async def bridge(websocket, argv: list[str], read_only: bool = False):
     """Run argv on a pty and pump bytes both ways until either side closes."""
     master, slave = pty.openpty()
     _resize(master, 120, 32)
-    env = registry.scrubbed_env()
+    env = tmuxctl.clean_env()
     env["TERM"] = "xterm-256color"
     proc = subprocess.Popen(argv, stdin=slave, stdout=slave, stderr=slave, env=env,
                             start_new_session=True, close_fds=True)

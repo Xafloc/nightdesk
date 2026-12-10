@@ -7,12 +7,65 @@ next goes idle. The `messages` table is the record of everything sent.
 """
 from __future__ import annotations
 
+import os
 import re
 
 from . import control, ledger, tmuxctl
 from .db import DB
 
 MAX_CHARS = 20_000
+# A session may not send more than this many messages an hour: two agents answering each other
+# forever would burn tokens nobody is watching.
+AGENT_PER_HOUR = 30
+KINDS = ("reply", "broadcast", "mail")
+
+
+def label(db: DB, sid: str) -> str:
+    """A session's name as people see it: its desk, its own name, its title or its folder."""
+    if sid == "owner":
+        return "the owner"
+    r = db.query("SELECT s.name, s.summary, s.cwd, st.name AS desk FROM sessions s LEFT JOIN standing st"
+                 " ON st.agent = s.agent AND st.agent_session_id = s.agent_session_id WHERE s.session_id=?", (sid,))
+    if not r:
+        return "an unknown session"
+    r = r[0]
+    return r["desk"] or r["name"] or r["summary"] or os.path.basename((r["cwd"] or "").rstrip("/")) or "a session"
+
+
+def resolve(db: DB, key: str) -> str:
+    """A desk name, a session name, or the start of a session id, to one session id.
+    Running sessions win over ended ones; anything ambiguous is refused."""
+    key = (key or "").strip()
+    if not key:
+        raise control.Refused("Say which session: a desk name, a session name, or the start of its id.")
+    rows = db.query(
+        "SELECT s.session_id, s.agent_session_id, s.name, s.status, st.name AS desk FROM sessions s"
+        " LEFT JOIN standing st ON st.agent = s.agent AND st.agent_session_id = s.agent_session_id")
+    low = key.lower()
+    exact = [r for r in rows if (r["desk"] or "").lower() == low or (r["name"] or "").lower() == low]
+    prefix = [r for r in rows if len(key) >= 6 and (r["session_id"].startswith(low) or r["agent_session_id"].startswith(low))]
+    for group in (exact, prefix):
+        live = [r for r in group if r["status"] in ("live", "starting")]
+        pick = live if live else group
+        ids = {r["session_id"] for r in pick}
+        if len(ids) == 1:
+            return ids.pop()
+        if len(ids) > 1:
+            raise control.Refused(f"{len(ids)} sessions are called {key!r}. Use the start of the session id instead.")
+    raise control.Refused(f"No session is called {key!r}. `nd live` lists what is running.")
+
+
+def framed(db: DB, m) -> str:
+    """What is actually typed into the recipient. The owner's replies go in as they are;
+    anything from a session, or a broadcast, says where it came from and how to answer."""
+    if m["sender"] == "owner" and m["kind"] == "reply":
+        return m["text"]
+    if m["sender"] == "owner":
+        return f"[Nightdesk broadcast from the owner]\n{m['text']}"
+    from .agents import nd_command
+    who = label(db, m["sender"])
+    return (f"[Nightdesk mail from {who}]\n{m['text']}\n\n"
+            f"(Answer with: {nd_command()} mail send --to \"{who}\" \"...\")")
 DIALOG = control.DIALOG
 
 
@@ -24,6 +77,16 @@ def send(db: DB, to_sid: str, text: str, *, sender: str = "owner", kind: str = "
         raise control.Refused(f"That message is over {MAX_CHARS:,} characters.")
     if not db.query("SELECT 1 FROM sessions WHERE session_id=?", (to_sid,)):
         raise control.Refused("There is no such session.")
+    if kind not in KINDS:
+        raise control.Refused("Unknown kind of message.")
+    if sender != "owner":
+        if sender == to_sid:
+            raise control.Refused("A session cannot send mail to itself.")
+        n = db.query("SELECT COUNT(*) FROM messages WHERE sender=? AND ts > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 hour')",
+                     (sender,))[0][0]
+        if n >= AGENT_PER_HOUR:
+            raise control.Refused(f"This session has sent {n} messages in the last hour, the most allowed. "
+                                  "Ask the owner before sending more.")
     with db as conn:
         cur = conn.execute("INSERT INTO messages(ts, sender, to_session_id, kind, text, state) VALUES (?,?,?,?,?,'queued')",
                            (ledger.now_iso(), sender, to_sid, kind, text))
@@ -65,7 +128,7 @@ def deliver(db: DB, tmux: tmuxctl.Tmux, adapters: dict) -> int:
             _hold(db, m["id"], "A dialog is open in the session. It will be delivered when the dialog is closed.")
             continue
         try:
-            tmux.paste_and_enter(pane.pane_id, m["text"])
+            tmux.paste_and_enter(pane.pane_id, framed(db, m))
         except tmuxctl.TmuxError as e:
             _hold(db, m["id"], f"tmux could not type it: {e}")
             continue
@@ -86,3 +149,28 @@ def pending(db: DB, sid: str) -> list[dict]:
 def cancel(db: DB, msg_id: int) -> bool:
     with db as conn:
         return conn.execute("UPDATE messages SET state='cancelled' WHERE id=? AND state='queued'", (msg_id,)).rowcount == 1
+
+
+def log(db: DB, *, kind: str = "", q: str = "", limit: int = 200) -> dict:
+    """Every message, newest first, with who sent it to whom. Read-only."""
+    where, params = ["1=1"], []
+    if kind in KINDS:
+        where.append("kind=?")
+        params.append(kind)
+    if q.strip():
+        where.append("text LIKE ?")
+        params.append(f"%{q.strip()}%")
+    clause = " AND ".join(where)
+    total = db.query(f"SELECT COUNT(*) FROM messages WHERE {clause}", params)[0][0]
+    counts = {r[0]: r[1] for r in db.query("SELECT kind, COUNT(*) FROM messages GROUP BY kind")}
+    rows = db.query(f"SELECT * FROM messages WHERE {clause} ORDER BY id DESC LIMIT ?", params + [max(1, min(limit, 1000))])
+    names: dict[str, str] = {}
+
+    def name(sid):
+        if sid not in names:
+            names[sid] = label(db, sid)
+        return names[sid]
+    return {"total": total, "counts": counts, "messages": [
+        {"id": r["id"], "ts": r["ts"], "kind": r["kind"], "state": r["state"], "note": r["note"], "text": r["text"],
+         "sender": r["sender"], "sender_name": name(r["sender"]),
+         "to": r["to_session_id"], "to_name": name(r["to_session_id"])} for r in rows]}

@@ -13,7 +13,9 @@ HOOKS = paths.REPO / "hooks"
 
 class HookTest(TempCase):
     def run_hook(self, stdin: str, script="nightdesk_hook.py", env=None):
-        e = dict(os.environ, **(env or {}))
+        e = {k: v for k, v in os.environ.items()            # tests may themselves run inside a Nightdesk session
+             if k not in ("NIGHTDESK_LAUNCH_TOKEN", "NIGHTDESK_SESSION_NAME", "TMUX", "TMUX_PANE", "CLAUDE_PID")}
+        e.update(env or {})
         return subprocess.run([sys.executable, "-I", str(HOOKS / script)], input=stdin, text=True,
                               capture_output=True, env=e, timeout=10)
 

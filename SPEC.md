@@ -153,15 +153,22 @@ conversation comes back.
 
 ## 7. Talking to sessions
 
-- **Mail** is the default. A message is a row in `messages` plus a file under `mail/`. Hooks
-  deliver waiting mail as injected context at the next prompt, tool result or stop, so mail
-  queues for a busy session without interrupting it.
-- **Typed keystrokes** (`tmux send-keys`, bracketed paste) are for slash commands and for
-  waking an idle session that has mail.
-- The phone conversation view shows prose turns and an activity line, with a reply box that
-  uses the same two routes.
-
-To be proven in phase 2: that mail injection and the idle wake behave as described.
+- Everything said to a session through Nightdesk is a row in `messages`: the owner's replies,
+  broadcasts, and mail between sessions. The Agent mail window is the read-only log of it.
+- **Delivery** types the message into the session's own input box, as one paste followed by
+  Enter, only when the session is idle and no dialog is on screen. Otherwise it waits in the
+  queue with its reason, and the owner can cancel it.
+- The owner's replies go in as typed. A broadcast is marked as one. Mail from another session
+  starts with `[Nightdesk mail from <name>]` and ends with the exact command to answer it.
+- Claude Code shows a delivered multi-line message to the model as pasted content, and acts on
+  pasted instructions only as far as its own instructions allow. So a session follows mail
+  from another session only when its role says to (the chief's and support's templates do).
+  This is the right default: any session can send mail, and mail is not the owner.
+- Sessions use the `nd` command (`nd live`, `nd read`, `nd mail send`, `nd mail log`,
+  `nd launch`). `nd` knows which session is running it from `CLAUDE_CODE_SESSION_ID`, which
+  Claude Code sets for every command a session runs; from a plain terminal it is the owner.
+- A session may send at most 30 messages an hour, and never to itself.
+- Keystrokes typed directly (`tmux send-keys`) remain for slash commands only.
 
 ## 8. Workspaces, agents and the office
 
@@ -189,7 +196,17 @@ To be proven in phase 2: that mail injection and the idle wake behave as describ
 - **Workers** are temporary sessions started by a desk through `nd launch`. Each appears on the
   board with a name, its parent and an End button.
 
-Shipped templates: `chief`, `support`, and a blank role.
+Shipped templates: `chief`, `support`, and a blank role. Installing copies one into
+`~/.claude/agents/`, never over an existing file, with the path of this install's `nd` filled
+in. The owner edits the installed file to make the role their own.
+
+- **Role desks** run in one folder, `<data>/office`, so Claude Code asks to trust a folder only
+  once. The first call creates the conversation with `claude --agent <role>` and the greeting
+  "greet the owner in one short line, then wait"; every later call resumes that conversation.
+- The office shows role desks first (the chief, then A to Z), then project desks in the owner's
+  order. An installed role that was never called in is shown dark, ready to call.
+- **Workers** started with `nd launch` from inside a session carry that session as their parent,
+  shown on their card as "worker of <name>".
 
 ## 9. The chief and the whiteboard
 

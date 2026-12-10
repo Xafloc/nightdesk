@@ -26,6 +26,18 @@ class Pane:
     command: str
 
 
+# Set inside every session Nightdesk starts. A session started from inside one (a worker) must
+# not inherit its parent's identity, and tmux must not think it is being nested.
+INHERITED = ("NIGHTDESK_LAUNCH_TOKEN", "NIGHTDESK_SESSION_NAME", "TMUX", "TMUX_PANE")
+
+
+def clean_env() -> dict[str, str]:
+    env = registry.scrubbed_env()
+    for k in INHERITED:
+        env.pop(k, None)
+    return env
+
+
 class TmuxError(RuntimeError):
     pass
 
@@ -46,7 +58,7 @@ class Tmux:
         # The tmux server inherits the environment of whoever starts it, and
         # every pane inherits from the server: scrub agent markers here.
         p = subprocess.run(["tmux", "-L", self.socket, *args], capture_output=True, text=True,
-                           env=registry.scrubbed_env(), timeout=15)
+                           env=clean_env(), timeout=15)
         if check and p.returncode != 0:
             raise TmuxError(p.stderr.strip() or f"tmux {args[0]} failed")
         return p
@@ -99,7 +111,7 @@ class Tmux:
         The text travels on stdin and is never parsed by a shell or by tmux."""
         buf = f"nd-{os.getpid()}"
         p = subprocess.run(["tmux", "-L", self.socket, "load-buffer", "-b", buf, "-"], input=text,
-                           text=True, capture_output=True, env=registry.scrubbed_env(), timeout=15)
+                           text=True, capture_output=True, env=clean_env(), timeout=15)
         if p.returncode != 0:
             raise TmuxError(p.stderr.strip() or "could not load the text into tmux")
         self._run("paste-buffer", "-p", "-d", "-b", buf, "-t", pane_id)

@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-10 by Claude Code (phase 3, Insight).
+Last worked on: 2026-12-10 by Claude Code (phase 4, Office).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -127,8 +127,20 @@ Restart the real server only through systemd. Never kill by matching a name or c
   scratch server (`NIGHTDESK_DATA=... nd serve --port 4799`), never the real one. Reference
   screenshots of other people's boards stay outside the repository.
 
+## Office rules
+
+- Agent templates are in `templates/agents/`. `{{ND}}` is replaced with the path of this
+  install's `nd` when installed. A template must never contain `initialPrompt` (a test checks).
+- A role desk is created once as its agent and only ever resumed; `standing.role` records it.
+- `mail.framed()` is what a recipient actually sees. The reply hint must use the full path to
+  `nd`: sessions do not have it on their PATH.
+- Anything started from inside a session must not inherit `NIGHTDESK_LAUNCH_TOKEN`,
+  `NIGHTDESK_SESSION_NAME`, `TMUX` or `TMUX_PANE`: `tmuxctl.clean_env()` drops them.
+- A scratch server must use its own tmux socket (`[tmux] socket` in its config). With the real
+  socket, its mail loop would type into the owner's real sessions.
+
 ## Short read forms for agents
 
-`GET /api/live` is about 1 KB: who is live and what each is doing. Prefer it to
-`/api/sessions`, which grows without limit; when you need the list, pass `limit=` and `q=`.
-(These need a signed-in browser today. The `nd` socket for agents arrives in phase 2.)
+Sessions use the `nd` command, not the HTTP API: `nd live` (who is running, a few lines),
+`nd sessions --q WORDS`, `nd read NAME --turns N`, `nd mail send --to NAME "TEXT"`,
+`nd mail log`, `nd launch`. The templates name these; keep them in step.
