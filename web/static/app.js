@@ -532,6 +532,7 @@ function sessionCard(s) {
   c.appendChild(el("div", "ctitle", titleOf(s)));
   const cx = el("div", "cctx"); cx.appendChild(ctx(s)); c.appendChild(cx);
   c.appendChild(el("div", "cline", [s.project, shortModel(s.model), live ? (s.activity || "activity unknown") : "ended", ago(s.last_seen)].filter((x) => x && x !== DASH).join(" · ")));
+  if (s.starting_note) c.appendChild(el("div", "cnote", s.starting_note));
   const open = btn("Open", live ? "primary" : "", () => interact(s.session_id));
   if (live && s.managed === false) c.appendChild(chipRow([open, btn("Move into Nightdesk", "", () => adoptSession(s))]));
   else if (live) c.appendChild(chipRow([open, btn("Terminal", "", () => terminal(s)), btn(s.standing ? "Break time" : "End", "danger", () => endSession(s))]));
@@ -589,7 +590,7 @@ async function interact(sid) {
 
   async function refresh(force) {
     let d; try { d = await api("/api/sessions/" + sid + "/turns?limit=" + limit); } catch (e) { convo.textContent = e.message; return; }
-    sess = d.session; const live = sess.status === "live";
+    sess = d.session; const live = sess.status === "live" || sess.status === "starting";
     const key = JSON.stringify([d.turns.length && d.turns[d.turns.length - 1].id, d.turns.length, sess.status, sess.activity, sess.context_pct, d.pending.map((p) => [p.id, p.note])]);
     if (key === lastKey && !force) return; lastKey = key;
     sub.textContent = ""; sub.appendChild(el("span", "tag", "#" + sess.agent)); sub.appendChild(el("span", "ititle", titleOf(sess)));
@@ -609,7 +610,7 @@ async function interact(sid) {
       div.appendChild(el("span", "label", (t.role === "user" ? "You" : "The session") + " " + ago(t.ts)));
       div.appendChild(document.createTextNode(t.text)); convo.appendChild(div); });
     if (atBottom || force) convo.scrollTop = convo.scrollHeight;
-    activity.textContent = live ? "◆ " + (sess.activity === "working" ? "Working" : sess.activity === "waiting" ? "Waiting on a permission prompt: open the terminal to answer it"
+    activity.textContent = sess.status === "starting" ? "◆ " + (sess.starting_note || "Starting.") : live ? "◆ " + (sess.activity === "working" ? "Working" : sess.activity === "waiting" ? "Waiting on a permission prompt: open the terminal to answer it"
       : sess.activity === "idle" ? "Idle, waiting for you" : "Activity unknown") + " · last seen " + ago(sess.last_seen) : "◇ " + (endedWhy(sess) || "Not running");
     pend.textContent = "";
     d.pending.forEach((p) => { const row = el("div", "prow"); row.appendChild(el("span", "", "Queued: “" + (p.text.length > 80 ? p.text.slice(0, 80) + "…" : p.text) + "”. " + (p.note || "")));

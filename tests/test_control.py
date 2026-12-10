@@ -111,8 +111,10 @@ class ControlTest(TempCase):
 
     def test_end_refuses_without_proof(self):
         res = self.launch()
-        with self.assertRaises(control.Refused):                                # still starting: no process on record
+        self.a.genuine = False
+        with self.assertRaises(control.Refused):                                # starting, but not the agent program
             control.end(self.db, self.data, self.tmux, self.a, res["session_id"])
+        self.a.genuine = True
         pane = self.come_alive(res)
         self.a.genuine = False
         with self.assertRaises(control.Refused) as cm:
@@ -266,3 +268,35 @@ class ExecutableTest(TempCase):
         finally:
             for k, v in old.items():
                 os.environ[k] = v
+
+
+def _question_before_start(self):
+    """A session can stop at a question before Claude Code reports in. It must stay reachable,
+    must not be given up on while its pane lives, and must never get a second copy."""
+    if True:
+        self.a.argv = ["sh", "-c", "printf 'Is this a project you created or one you trust?\\n ❯ No, exit\\n   Yes, I trust this folder\\n'; sleep 300"]
+        res = self.launch()
+        sid = res["session_id"]
+        time.sleep(0.4)
+        s, pane = control.prove(self.db, self.tmux, self.a, sid)                 # reachable while starting
+        self.assertEqual(pane.session, res["tmux_session"])
+        self.assertIn("trust this folder", control.starting_note(self.tmux, pane))
+        later = time.time() + 500
+        self.assertEqual(control.expire_unstarted(self.db, now=later, tmux=self.tmux, adapters={"claude": self.a}), 0)
+        self.assertEqual(self.status(sid), "starting")
+        with self.db as conn:                                                     # even if something marks it lost
+            ledger.set_ended(conn, sid, "lost", "test", ledger.now_iso())
+        with self.assertRaises(control.Refused) as cm:
+            control.resume(self.db, self.data, self.tmux, self.a, self.settings, sid)
+        self.assertIn("has not finished starting", str(cm.exception))
+        self.assertEqual(len(self.tmux.panes()), 1)
+        with self.db as conn:
+            conn.execute("UPDATE sessions SET status='starting' WHERE session_id=?", (sid,))
+        control.end(self.db, self.data, self.tmux, self.a, sid)                    # and it can be cancelled
+        self.assertEqual(self.tmux.panes(), [])
+        with self.db as conn:
+            conn.execute("UPDATE sessions SET status='starting' WHERE session_id=?", (sid,))
+        self.assertEqual(control.expire_unstarted(self.db, now=later, tmux=self.tmux, adapters={"claude": self.a}), 1)
+
+
+ControlTest.test_question_before_start = _question_before_start

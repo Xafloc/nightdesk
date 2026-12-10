@@ -9,6 +9,7 @@ Rules (SPEC section 3):
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import time
 import uuid
@@ -21,6 +22,10 @@ from .db import DB
 MAX_PROMPT_CHARS = 100_000      # one argv element; the kernel's limit is about 128 KB
 MAX_NAME_CHARS = 80
 START_GRACE_SECONDS = 120
+
+
+# A numbered choice list on screen means a dialog has the keyboard, not the input box.
+DIALOG = re.compile(r"^\s*[❯>]\s*\d+\.\s|^\s*❯\s+(No|Yes)\b", re.M)
 
 
 class Refused(Exception):
@@ -115,6 +120,11 @@ def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
         raise Refused("That session is already running. Nightdesk never opens a second copy of one conversation.")
     if s["agent_session_id"] in adapter.live():
         raise Refused("Claude Code says that conversation is already running somewhere on this machine.")
+    held = starting_panes(db, tmux, adapter, s["agent_session_id"])
+    if held:
+        raise Refused(f"Nightdesk already started this conversation (tmux session {held[0].session}) and it has not "
+                      "finished starting. Claude Code may be asking a question there: open its terminal to answer it, "
+                      "or end it.")
     if not s["cwd"] or not os.path.isdir(s["cwd"]):
         raise Refused(f"The session's folder is gone: {s['cwd'] or 'unknown'}.")
     name = s["name"] if s["name_source"] == "user" and s["name"] else os.path.basename(s["cwd"].rstrip("/")) or "session"
@@ -142,17 +152,44 @@ def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
     return {"session_id": sid, "tmux_session": tname}
 
 
-def expire_unstarted(db: DB, now: float | None = None) -> int:
-    """A session still 'starting' long after it was asked for never came up. Say so."""
+def starting_panes(db: DB, tmux: tmuxctl.Tmux, adapter, agent_session_id: str) -> list[tmuxctl.Pane]:
+    """Panes Nightdesk started for this conversation that are still there, newest first. Before
+    Claude Code reports in, these are the only way to reach a session that is starting."""
+    names = [r["tmux_session"] for r in db.query(
+        "SELECT tmux_session FROM launches WHERE agent=? AND agent_session_id=? AND tmux_session IS NOT NULL"
+        " ORDER BY requested_epoch DESC", (adapter.name, agent_session_id))]
+    if not names:
+        return []
+    panes = {p.session: p for p in tmux.panes() if not p.dead}
+    return [panes[n] for n in names if n in panes and adapter.is_agent_process(panes[n].pid)]
+
+
+def starting_note(tmux: tmuxctl.Tmux, pane: tmuxctl.Pane) -> str:
+    screen = tmux.capture(pane.pane_id, 40)
+    if "trust" in screen.lower() and "folder" in screen.lower():
+        return "Claude Code is asking whether to trust this folder. Open its terminal to answer."
+    if DIALOG.search(screen):
+        return "Claude Code is asking a question. Open its terminal to answer."
+    return "Starting. If this takes more than a few seconds, open its terminal to see why."
+
+
+def expire_unstarted(db: DB, now: float | None = None, tmux: tmuxctl.Tmux | None = None,
+                     adapters: dict | None = None) -> int:
+    """A session still 'starting' long after it was asked for, whose pane is gone, never came up.
+    One whose pane is still there is waiting on something, often a question: it stays 'starting'."""
     now = time.time() if now is None else now
     n = 0
-    with db as conn:
-        for r in conn.execute(
-            "SELECT s.session_id FROM sessions s WHERE s.status='starting' AND NOT EXISTS (SELECT 1 FROM launches l"
-            " WHERE l.agent=s.agent AND l.agent_session_id=s.agent_session_id AND l.requested_epoch > ?)",
-            (now - START_GRACE_SECONDS,)).fetchall():
+    stale = db.query(
+        "SELECT s.session_id, s.agent, s.agent_session_id FROM sessions s WHERE s.status='starting' AND NOT EXISTS"
+        " (SELECT 1 FROM launches l WHERE l.agent=s.agent AND l.agent_session_id=s.agent_session_id"
+        " AND l.requested_epoch > ?)", (now - START_GRACE_SECONDS,))
+    for r in stale:
+        adapter = (adapters or {}).get(r["agent"])
+        if tmux is not None and adapter is not None and starting_panes(db, tmux, adapter, r["agent_session_id"]):
+            continue
+        with db as conn:
             ledger.set_ended(conn, r["session_id"], "lost", "did not start", ledger.now_iso())
-            n += 1
+        n += 1
     return n
 
 
@@ -226,6 +263,11 @@ def prove(db: DB, tmux: tmuxctl.Tmux, adapter, sid: str) -> tuple[dict, tmuxctl.
     if not rows:
         raise Refused("There is no such session.")
     s = dict(rows[0])
+    if s["status"] == "starting":
+        panes = starting_panes(db, tmux, adapter, s["agent_session_id"])
+        if panes:
+            return s, panes[0]
+        raise Refused("That session is still starting and Nightdesk cannot find its pane.")
     if s["status"] != "live":
         raise Refused("That session is not running.")
     runs = db.query("SELECT * FROM runs WHERE session_id=? AND ended_at IS NULL", (sid,))

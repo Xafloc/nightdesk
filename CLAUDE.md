@@ -74,6 +74,11 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - tmux gives a new session the environment of the client that asked for it, not the
   server's. A session started from a shell gets that shell's PATH; one started by the
   service gets the service's.
+- A launched or resumed session can stop at a question (the folder-trust prompt, for one)
+  before Claude Code reports in, so it has no run yet. `control.starting_panes()` finds it by
+  the tmux session recorded in `launches`; `prove()` uses that for a `starting` session, so its
+  terminal can be opened and it can be ended. It is never expired while that pane lives, and
+  `resume()` refuses while one exists, or a second copy of the conversation would start.
 - `pane_current_command` reads `tmux` for a moment after a pane starts.
 - Claude Code's transcript format and `~/.claude/sessions/<pid>.json` are undocumented. Read
   them defensively and expect them to change.

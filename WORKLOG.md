@@ -248,3 +248,19 @@ Each entry says what was done, what was **Verified** (run and seen) and what is 
   owner's PATH; with a bare PATH the adapter finds `claude` and proves a running session.
   The tmux service was not restarted, so no session was touched. 78 tests pass.
 - Still assumed until the reboot test: standing sessions come back.
+
+## 2026-12-10 · Bug: a moved session stuck at the trust prompt, then started twice · Claude Code
+
+- What happened: Move into Nightdesk ended the old process and resumed the conversation in
+  tmux, where Claude Code stopped at its "trust this folder" prompt. Nightdesk only offered a
+  terminal for running sessions, so the prompt could not be answered from the page. After two
+  minutes the start was marked lost, and Resume started a second copy, which stopped at the
+  same prompt. Neither had loaded the conversation; both were closed. The owner had meanwhile
+  resumed it in a terminal outside Nightdesk.
+- Fixed: a starting session is reachable (Terminal, End) through the pane its launch recorded;
+  its card says what it is waiting on, read from the screen; it is not expired while its pane
+  lives; Resume refuses while it exists.
+- Verified: a test pane showing the trust prompt is found, described, kept, refused a second
+  start, and ended. 83 tests pass.
+- Not known: why the prompt appeared for a folder an earlier session had worked in. The
+  folder is marked trusted now.

@@ -89,7 +89,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                 asyncio.create_task(loop("import_live", LIVE_IMPORT_SECONDS, import_live)),
                 asyncio.create_task(loop("readings", LIVENESS_SECONDS, lambda: readings.ingest(db, data))),
                 asyncio.create_task(loop("mail", DRAIN_SECONDS, lambda: mail.deliver(db, tmux, adapters))),
-                asyncio.create_task(loop("expire", 30, lambda: control.expire_unstarted(db))),
+                asyncio.create_task(loop("expire", 30, lambda: control.expire_unstarted(db, tmux=tmux, adapters=adapters))),
             ]
         yield
         for t in tasks:
@@ -161,14 +161,16 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         return resp
 
     def mark_managed(rows: list[dict]):
-        """managed = Nightdesk can reach it (terminal, reply, end). None for a session that is not running."""
-        if any(r["status"] == "live" for r in rows):
-            inside = control.managed_ids(db, tmux)
-            for r in rows:
-                r["managed"] = r["session_id"] in inside if r["status"] == "live" else None
-        else:
-            for r in rows:
-                r["managed"] = None
+        """managed = Nightdesk can reach it (terminal, reply, end). None for a session that is not running.
+        A session that is starting gets a note saying what it is waiting on, read from its screen."""
+        inside = control.managed_ids(db, tmux) if any(r["status"] == "live" for r in rows) else set()
+        for r in rows:
+            r["managed"] = r["session_id"] in inside if r["status"] == "live" else None
+            if r["status"] == "starting" and r.get("agent") in adapters:
+                panes = control.starting_panes(db, tmux, adapters[r["agent"]], r["agent_session_id"])
+                r["managed"] = bool(panes)
+                r["starting_note"] = control.starting_note(tmux, panes[0]) if panes else \
+                    "Starting, but its tmux session is gone. It will be marked as not started."
 
     def ws_param(request):
         """?ws= is empty (every workspace), "none" (Unassigned) or a workspace id."""

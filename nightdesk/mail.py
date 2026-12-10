@@ -13,8 +13,7 @@ from . import control, ledger, tmuxctl
 from .db import DB
 
 MAX_CHARS = 20_000
-# A numbered choice list on screen means a dialog has the keyboard, not the input box.
-DIALOG = re.compile(r"^\s*[❯>]\s*\d+\.\s", re.M)
+DIALOG = control.DIALOG
 
 
 def send(db: DB, to_sid: str, text: str, *, sender: str = "owner", kind: str = "reply") -> int:
