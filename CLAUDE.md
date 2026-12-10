@@ -67,6 +67,13 @@ Restart the real server only through systemd. Never kill by matching a name or c
   killed when that scope ends. The tmux server therefore runs as its own unit,
   `nightdesk-tmux.service`; sessions fork from it and belong to it wherever they were
   requested from. Never start the `nightdesk` tmux server by hand.
+- systemd starts user services with a bare PATH, and every session Nightdesk starts inherits
+  the service's environment. `nd env capture` (run by `install.sh --service`) saves the
+  owner's PATH to `<config>/env`, which both units read. The Claude adapter also checks the
+  usual install folders. Without both, `claude` is not found after a reboot.
+- tmux gives a new session the environment of the client that asked for it, not the
+  server's. A session started from a shell gets that shell's PATH; one started by the
+  service gets the service's.
 - `pane_current_command` reads `tmux` for a moment after a pane starts.
 - Claude Code's transcript format and `~/.claude/sessions/<pid>.json` are undocumented. Read
   them defensively and expect them to change.

@@ -184,8 +184,14 @@ def adopt(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, s
     if info is None:
         raise Refused("Claude Code does not report that conversation as running, so there is nothing to move. "
                       "Use Resume instead.")
-    if procs.proc_start(info.pid) != info.proc_start or not adapter.is_agent_process(info.pid):
-        raise Refused(f"Could not prove that process {info.pid} is this Claude Code session. Nothing was touched.")
+    if procs.proc_start(info.pid) != info.proc_start:
+        raise Refused(f"Process {info.pid} is no longer the one Claude Code recorded for this session "
+                      "(its start time changed). Nothing was touched.")
+    if not adapter.is_agent_process(info.pid):
+        raise Refused(f"Could not confirm that process {info.pid} is the Claude Code program: "
+                      + ("Nightdesk cannot find the claude command (run `nd doctor`)." if not adapter.executable()
+                         else f"it runs {procs.exe(info.pid) or 'an unknown program'}, not {adapter.executable()}.")
+                      + " Nothing was touched.")
     if info.activity != "idle":
         raise Refused("That session is busy or waiting on a prompt. Move it when it is idle, so no turn is cut off.")
     if not s["cwd"] or not os.path.isdir(s["cwd"]):
@@ -229,7 +235,8 @@ def prove(db: DB, tmux: tmuxctl.Tmux, adapter, sid: str) -> tuple[dict, tmuxctl.
         if procs.alive(run["pid"], run["proc_start"], run["boot_id"]) is not True:
             continue
         if not adapter.is_agent_process(run["pid"]):
-            raise Refused(f"Process {run['pid']} is not the Claude Code program, so Nightdesk will not touch it.")
+            raise Refused(f"Process {run['pid']} is not the Claude Code program, so Nightdesk will not touch it."
+                          + ("" if adapter.executable() else " (Nightdesk cannot find the claude command: run `nd doctor`.)"))
         pane = tmux.pane_for_pid(run["pid"])
         if pane is None:
             raise Refused("That session is not running inside Nightdesk's tmux (it was started somewhere else), "

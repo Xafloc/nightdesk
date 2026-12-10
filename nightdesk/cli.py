@@ -207,6 +207,37 @@ def cmd_workspace(args):
         sys.exit(str(e))
 
 
+ENV_KEYS = ("PATH", "LANG", "LC_ALL")
+
+
+def cmd_env(args):
+    """Save this shell's PATH for the services. systemd starts them with a bare PATH, and every
+    session Nightdesk starts inherits the service's environment, so without this a session
+    would lack the owner's tools, and `claude` itself might not be found."""
+    paths.ensure_dirs()
+    target = paths.config_dir() / "env"
+    lines = [f"{k}={os.environ[k]}" for k in ENV_KEYS if os.environ.get(k)]
+    if args.action == "show":
+        print(target.read_text() if target.exists() else "Nothing saved yet. Run `nd env capture` from your usual shell.")
+        return
+    tmp = target.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write("# Written by `nd env capture`. Read by the Nightdesk systemd units.\n" + "\n".join(lines) + "\n")
+    os.replace(tmp, target)
+    print(f"Saved {', '.join(k for k in ENV_KEYS if os.environ.get(k))} to {target}.")
+    print("Restart Nightdesk to use it: systemctl --user restart nightdesk")
+
+
+def _saved_path() -> str | None:
+    f = paths.config_dir() / "env"
+    if f.exists():
+        for line in f.read_text().splitlines():
+            if line.startswith("PATH="):
+                return line[5:]
+    return None
+
+
 def cmd_doctor(args):
     import shutil
     data, cfg = paths.data_dir(), paths.config_dir()
@@ -217,6 +248,10 @@ def cmd_doctor(args):
         ("tmux", shutil.which("tmux") or "not found", bool(shutil.which("tmux"))),
         ("claude", shutil.which("claude") or "not found", bool(shutil.which("claude"))),
     ]
+    saved = _saved_path()
+    svc = shutil.which("claude", path=saved) if saved else None
+    checks.append(("service PATH saved", "" if saved else "run `nd env capture`", bool(saved)))
+    checks.append(("claude for services", svc or "not on the saved PATH", bool(svc)))
     try:
         st = hooks_install.installed(hooks_install.read_settings(_claude_settings()))
         checks.append(("hooks installed", f"{len(st['events'])}/{len(hooks_install.EVENTS)} events",
@@ -265,6 +300,10 @@ def main(argv=None):
     s.add_argument("action", choices=["list", "add", "assign"])
     s.add_argument("names", nargs="*")
     s.set_defaults(fn=cmd_workspace)
+
+    s = sub.add_parser("env", help="save this shell's PATH for the services (capture) or show it")
+    s.add_argument("action", choices=["capture", "show"])
+    s.set_defaults(fn=cmd_env)
 
     sub.add_parser("doctor", help="check the installation").set_defaults(fn=cmd_doctor)
 

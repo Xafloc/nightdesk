@@ -234,3 +234,17 @@ Each entry says what was done, what was **Verified** (run and seen) and what is 
   `POST /api/projects/move`, and a session dropped on a chip sent
   `POST /api/sessions/<id>/workspace` (both blocked by the screenshot tool, as designed).
   A real mouse drag has not been tried. 77 tests pass.
+
+## 2026-12-10 · Bug: the service could not find `claude` · Claude Code
+
+- Found when the owner pressed Move into Nightdesk: the refusal "could not prove" came from
+  the service's bare systemd PATH, which lacks `~/.local/bin`. The same cause would have
+  stopped every standing session from coming back after a reboot, and would have given
+  sessions launched from the page a PATH without the owner's tools.
+- Fixed: `nd env capture` saves the shell's PATH to `<config>/env`; both units read it;
+  `install.sh --service` runs it. The Claude adapter also checks the usual install folders.
+  Refusals now say which proof failed.
+- Verified: with the service's own environment, a probe pane on the real socket got the
+  owner's PATH; with a bare PATH the adapter finds `claude` and proves a running session.
+  The tmux service was not restarted, so no session was touched. 78 tests pass.
+- Still assumed until the reboot test: standing sessions come back.

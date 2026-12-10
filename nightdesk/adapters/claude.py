@@ -83,8 +83,20 @@ class Adapter:
 
     # ---- executable ------------------------------------------------------
 
+    # Where the installers put it, for when PATH does not say (a service started by systemd
+    # gets a bare PATH). The first that exists wins.
+    CANDIDATES = ("~/.local/bin/claude", "~/.claude/local/claude", "~/.npm-global/bin/claude",
+                  "/usr/local/bin/claude", "/opt/homebrew/bin/claude", "/usr/bin/claude")
+
     def executable(self) -> str | None:
-        return shutil.which("claude")
+        found = shutil.which("claude")
+        if found:
+            return found
+        for c in self.CANDIDATES:
+            path = os.path.expanduser(c)
+            if os.path.isfile(path) and os.access(path, os.X_OK):
+                return path
+        return None
 
     def is_agent_process(self, pid: int) -> bool:
         """True only when pid's executable is the same binary `claude` resolves to,

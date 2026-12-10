@@ -36,6 +36,9 @@ class FakeAdapter:
     def is_agent_process(self, pid):
         return self.genuine
 
+    def executable(self):
+        return "/usr/bin/claude-test"
+
 
 @unittest.skipUnless(shutil.which("tmux"), "tmux is not installed")
 class ControlTest(TempCase):
@@ -233,8 +236,8 @@ class AdoptRefusalsTest(TempCase):
     def test_refuses_and_touches_nothing(self):
         for running, genuine, expect in [
             ({}, True, "nothing to move"),
-            ({"conv": self.info(proc_start=1)}, True, "Could not prove"),
-            ({"conv": self.info()}, False, "Could not prove"),
+            ({"conv": self.info(proc_start=1)}, True, "start time changed"),
+            ({"conv": self.info()}, False, "Could not confirm"),
             ({"conv": self.info(activity="working")}, True, "busy"),
             ({"conv": self.info(activity=None)}, True, "busy"),
         ]:
@@ -244,3 +247,22 @@ class AdoptRefusalsTest(TempCase):
             self.assertIn(expect, str(cm.exception))
             self.assertEqual(self.status(self.sid), "live")          # the row was not claimed
         self.assertIsNotNone(procs.proc_start(os.getpid()))          # and this test process is still here
+
+
+class ExecutableTest(TempCase):
+    def test_found_without_path(self):
+        from nightdesk.adapters.claude import Adapter
+        home = self.tmp / "home"
+        (home / ".local" / "bin").mkdir(parents=True)
+        exe = home / ".local" / "bin" / "claude"
+        exe.write_text("#!/bin/sh\n")
+        exe.chmod(0o755)
+        old = {k: os.environ.get(k) for k in ("PATH", "HOME")}
+        os.environ.update(PATH="/nonexistent", HOME=str(home))
+        try:
+            self.assertEqual(Adapter(self.tmp).executable(), str(exe))
+            exe.chmod(0o644)                                  # not executable: not used
+            self.assertIn(Adapter(self.tmp).executable(), (None, "/usr/local/bin/claude", "/usr/bin/claude", "/opt/homebrew/bin/claude"))
+        finally:
+            for k, v in old.items():
+                os.environ[k] = v

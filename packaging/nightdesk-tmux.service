@@ -5,6 +5,8 @@
 Description=Nightdesk tmux server (holds the agent sessions)
 
 [Service]
+# Your shell's PATH, saved by `nd env capture`. Every agent session inherits it.
+EnvironmentFile=-@CONFIG@/env
 Type=forking
 ExecStart=/usr/bin/env tmux -L nightdesk -f @REPO@/packaging/tmux.conf start-server
 ExecStop=/usr/bin/env tmux -L nightdesk kill-server

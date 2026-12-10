@@ -6,6 +6,8 @@ Wants=nightdesk-tmux.service
 After=nightdesk-tmux.service
 
 [Service]
+# Your shell's PATH, saved by `nd env capture`. Every agent session inherits it.
+EnvironmentFile=-@CONFIG@/env
 Type=simple
 WorkingDirectory=@REPO@
 ExecStart=@REPO@/.venv/bin/python -m nightdesk serve

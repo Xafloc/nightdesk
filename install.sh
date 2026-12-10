@@ -28,8 +28,11 @@ if [ "${1:-}" = "--service" ]; then
   need systemctl "The boot service needs systemd. Run '.venv/bin/nd serve' another way."
   unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
   mkdir -p "$unit_dir"
+  config_dir="${NIGHTDESK_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/nightdesk}"
+  # systemd starts services with a bare PATH; sessions need the one this shell has.
+  .venv/bin/nd env capture
   for unit in nightdesk-tmux.service nightdesk.service; do
-    sed "s|@REPO@|$REPO|g" "packaging/$unit" > "$unit_dir/$unit"
+    sed -e "s|@REPO@|$REPO|g" -e "s|@CONFIG@|$config_dir|g" "packaging/$unit" > "$unit_dir/$unit"
   done
   systemctl --user daemon-reload
   systemctl --user enable --now nightdesk-tmux.service
