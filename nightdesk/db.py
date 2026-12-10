@@ -108,6 +108,25 @@ CREATE TABLE IF NOT EXISTS standing(
 
 -- Tokens as the vendor reported them on each reply, summed per session and local day.
 -- kind: main = the conversation itself, sub = sub-agents it started.
+-- Workspaces group projects that share rules: personal, a client, an employer.
+CREATE TABLE IF NOT EXISTS workspaces(
+  id         INTEGER PRIMARY KEY,
+  name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  colour     TEXT,
+  position   INTEGER NOT NULL DEFAULT 0,
+  archived   INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+-- A project is a folder on disk. Folders sessions ran in are projects without a row here;
+-- a row exists once the owner names it, files it in a workspace, or creates it.
+CREATE TABLE IF NOT EXISTS projects(
+  cwd          TEXT PRIMARY KEY,
+  name         TEXT,
+  workspace_id INTEGER REFERENCES workspaces(id),
+  created_at   TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS token_days(
   session_id  TEXT NOT NULL,
   day         TEXT NOT NULL,
@@ -205,6 +224,9 @@ class DB:
 
     def _migrate(self):
         """Small additive changes to tables that already exist in someone's database."""
+        scols = {r[1] for r in self.conn.execute("PRAGMA table_info(sessions)")}
+        if "workspace_id" not in scols:   # set only when one session was moved on its own
+            self.conn.execute("ALTER TABLE sessions ADD COLUMN workspace_id INTEGER REFERENCES workspaces(id)")
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(import_state)")}
         if "last_msg" not in cols:
             self.conn.execute("ALTER TABLE import_state ADD COLUMN last_msg TEXT")

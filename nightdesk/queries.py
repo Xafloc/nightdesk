@@ -20,12 +20,32 @@ NOISE_SQL = f"""(
   OR (COALESCE(s.turns, 0) = 0 AND s.status NOT IN ('live', 'starting'))
 )"""
 
+# A session's workspace: its own, if it was moved on its own; otherwise its project's.
+SESSION_WS = "COALESCE(s.workspace_id, (SELECT pw.workspace_id FROM projects pw WHERE pw.cwd = s.cwd))"
+# A folder's workspace (plans and projects have no workspace of their own).
+FOLDER_WS = "(SELECT pw.workspace_id FROM projects pw WHERE pw.cwd = {col})"
+
+
+def ws_clause(ws, expr: str = SESSION_WS) -> tuple[str, list]:
+    """ws is None (every workspace), "none" (Unassigned) or a workspace id."""
+    if ws is None:
+        return "1=1", []
+    if ws == "none":
+        return f"{expr} IS NULL", []
+    return f"{expr} = ?", [int(ws)]
+
+
+def ws_match(ws, wsid) -> bool:
+    return ws is None or (wsid is None if ws == "none" else wsid == ws)
+
+
 LIST_COLUMNS = """s.session_id, s.agent, s.agent_session_id, s.name, s.name_source, s.cwd, s.model,
   s.status, s.end_reason, s.activity, s.activity_at, s.started_at, s.last_seen, s.ended_at,
   s.turns, s.first_message, s.summary, s.context_tokens, s.tmux_target, s.entrypoint,
   EXISTS(SELECT 1 FROM standing st WHERE st.agent_session_id = s.agent_session_id) AS standing,
   (SELECT r.ctx_pct FROM readings r WHERE r.agent = s.agent
-     AND r.agent_session_id = s.agent_session_id) AS context_pct"""
+     AND r.agent_session_id = s.agent_session_id) AS context_pct,
+  s.workspace_id AS workspace_override, """ + SESSION_WS + " AS workspace_id"
 
 # What the Sessions table may be sorted by. Anything else falls back to the default.
 SORTS = {
@@ -43,10 +63,13 @@ def _row(r) -> dict:
 
 
 def sessions(db: DB, *, q: str = "", scope: str = "all", noise: bool = False,
-             limit: int = 100, offset: int = 0, sort: str = "", desc: bool = True) -> dict:
+             limit: int = 100, offset: int = 0, sort: str = "", desc: bool = True, ws=None) -> dict:
     where, params = ["1=1"], []
     if not noise:
         where.append(f"NOT {NOISE_SQL}")
+    c, p = ws_clause(ws)
+    where.append(c)
+    params += p
     if scope == "live":
         where.append("s.status IN ('live', 'starting')")
     q = q.strip()
@@ -87,27 +110,29 @@ def fts_query(q: str) -> str:
     return " ".join('"' + t.replace('"', '""') + '"' for t in q.split())
 
 
-def search(db: DB, q: str, limit: int = 50) -> list[dict]:
+def search(db: DB, q: str, limit: int = 50, ws=None) -> list[dict]:
     match = fts_query(q)
     if not match:
         return []
+    c, p = ws_clause(ws)
     rows = db.query(
         "SELECT t.session_id, t.role, t.ts, snippet(turns_fts, 0, char(2), char(3), ' … ', 16) AS snippet,"
         f" {LIST_COLUMNS} FROM turns_fts JOIN turns t ON t.id = turns_fts.rowid"
         " JOIN sessions s ON s.session_id = t.session_id"
-        " WHERE turns_fts MATCH ? ORDER BY t.ts DESC LIMIT ?",
-        (match, max(1, min(limit, 200))))
+        f" WHERE turns_fts MATCH ? AND {c} ORDER BY t.ts DESC LIMIT ?",
+        [match, *p, max(1, min(limit, 200))])
     return [_row(r) for r in rows]
 
 
-def live_summary(db: DB) -> dict:
+def live_summary(db: DB, ws=None) -> dict:
     """A small payload for the page's poll and for agents: who is live and what each is doing."""
+    c, p = ws_clause(ws)
     rows = db.query(
         "SELECT s.session_id, s.agent_session_id, s.name, s.summary, s.cwd, s.status, s.activity,"
         " s.context_tokens, s.last_seen, (SELECT r.ctx_pct FROM readings r WHERE r.agent = s.agent"
-        " AND r.agent_session_id = s.agent_session_id) AS context_pct"
-        " FROM sessions s WHERE s.status IN ('live','starting')"
-        f" AND NOT {NOISE_SQL} ORDER BY s.last_seen DESC")
+        " AND r.agent_session_id = s.agent_session_id) AS context_pct,"
+        f" {SESSION_WS} AS workspace_id FROM sessions s WHERE s.status IN ('live','starting')"
+        f" AND NOT {NOISE_SQL} AND {c} ORDER BY s.last_seen DESC", p)
     live = [_row(r) for r in rows]
     total = db.query("SELECT COUNT(*), MAX(last_seen) FROM sessions")[0]
     digest = hashlib.sha1(repr((total[0], total[1], [(r["session_id"], r["status"]) for r in live]))
@@ -115,13 +140,15 @@ def live_summary(db: DB) -> dict:
     return {"digest": digest, "live": live}
 
 
-def office(db: DB) -> list[dict]:
+def office(db: DB, ws=None) -> list[dict]:
     """One desk per standing session, in the owner's order. Lit when its session is live."""
+    c, p = ws_clause(ws)
     rows = db.query(
-        "SELECT st.name, st.agent, s.session_id, s.status, s.activity, st.last_error FROM standing st"
+        "SELECT st.name, st.agent, s.session_id, s.status, s.activity, st.last_error,"
+        f" {SESSION_WS} AS workspace_id FROM standing st"
         " LEFT JOIN sessions s ON s.agent = st.agent AND s.agent_session_id = st.agent_session_id"
-        " ORDER BY st.position, st.name")
-    return [{"name": r["name"], "agent": r["agent"], "session_id": r["session_id"],
+        f" WHERE {c} ORDER BY st.position, st.name", p)
+    return [{"name": r["name"], "agent": r["agent"], "session_id": r["session_id"], "workspace_id": r["workspace_id"],
              "lit": r["status"] in ("live", "starting"), "activity": r["activity"],
              "problem": r["last_error"]} for r in rows]
 
@@ -140,9 +167,12 @@ def conversation(db: DB, sid: str, limit: int = 30, before: int = 0) -> dict | N
     return {"session": head, "turns": [dict(r) for r in reversed(rows[:limit])], "earlier": more}
 
 
-def plans(db: DB) -> list[dict]:
+def plans(db: DB, ws=None) -> list[dict]:
     out = []
-    for r in db.query("SELECT * FROM plans WHERE started_session_id IS NULL ORDER BY id DESC"):
+    expr = FOLDER_WS.format(col="pl.cwd")
+    c, p = ws_clause(ws, expr)
+    for r in db.query(f"SELECT pl.*, {expr} AS workspace_id FROM plans pl WHERE pl.started_session_id IS NULL"
+                      f" AND {c} ORDER BY pl.id DESC", p):
         d = dict(r)
         d["project"] = os.path.basename(d["cwd"].rstrip("/"))
         d["words"] = len((d["prompt"] or "").split())
@@ -150,36 +180,47 @@ def plans(db: DB) -> list[dict]:
     return out
 
 
-def folders(db: DB, limit: int = 40) -> list[dict]:
-    """Folders sessions have run in, most recent first: the shortcuts in the New session panel."""
-    rows = db.query(
-        "SELECT cwd, MAX(last_seen) AS seen, COUNT(*) AS n FROM sessions s WHERE cwd IS NOT NULL"
-        f" AND NOT {NOISE_SQL} GROUP BY cwd ORDER BY seen DESC LIMIT ?", (limit,))
-    return [{"cwd": r["cwd"], "project": os.path.basename(r["cwd"].rstrip("/")), "sessions": r["n"]}
-            for r in rows if os.path.isdir(r["cwd"])]
+def folders(db: DB, ws=None, limit: int = 40) -> list[dict]:
+    """Project folders that still exist, most recent first: the shortcuts in the New session panel."""
+    ps = [p for p in projects(db, ws) if p["exists"]]
+    ps.sort(key=lambda p: p["last_worked"] or p["started"] or "", reverse=True)
+    return [{"cwd": p["cwd"], "project": p["project"], "sessions": p["sessions"]} for p in ps[:limit]]
 
 
-def projects(db: DB) -> list[dict]:
-    """One entry per folder sessions have run in."""
-    rows = db.query(
+def projects(db: DB, ws=None) -> list[dict]:
+    """One entry per project: every folder sessions have run in, plus folders registered as
+    projects before any session ran there."""
+    agg = {r["cwd"]: r for r in db.query(
         "SELECT s.cwd, MIN(s.started_at) AS started, MAX(s.last_seen) AS last_worked, COUNT(*) AS sessions,"
         " SUM(s.status IN ('live','starting')) AS live, SUM(COALESCE(s.turns, 0)) AS turns"
-        f" FROM sessions s WHERE s.cwd IS NOT NULL AND NOT {NOISE_SQL} GROUP BY s.cwd")
-    return [{"cwd": r["cwd"], "project": os.path.basename(r["cwd"].rstrip("/")) or r["cwd"],
-             "started": r["started"], "last_worked": r["last_worked"], "sessions": r["sessions"],
-             "live": r["live"] or 0, "turns": r["turns"], "exists": os.path.isdir(r["cwd"])} for r in rows]
+        f" FROM sessions s WHERE s.cwd IS NOT NULL AND NOT {NOISE_SQL} GROUP BY s.cwd")}
+    reg = {r["cwd"]: r for r in db.query("SELECT * FROM projects")}
+    out = []
+    for cwd in set(agg) | {c for c, r in reg.items() if r["workspace_id"] is not None or c not in agg}:
+        a, r = agg.get(cwd), reg.get(cwd)
+        wsid = r["workspace_id"] if r else None
+        if not ws_match(ws, wsid):
+            continue
+        out.append({"cwd": cwd, "project": (r and r["name"]) or os.path.basename(cwd.rstrip("/")) or cwd,
+                    "workspace_id": wsid, "started": a["started"] if a else r["created_at"],
+                    "last_worked": a["last_worked"] if a else None, "sessions": a["sessions"] if a else 0,
+                    "live": (a["live"] or 0) if a else 0, "turns": a["turns"] if a else 0,
+                    "exists": os.path.isdir(cwd)})
+    return out
 
 
-def heatmap(db: DB, year: int) -> dict:
+def heatmap(db: DB, year: int, ws=None) -> dict:
     """Prompts typed per local day in one year."""
+    c, p = ws_clause(ws)
     rows = db.query(
         "SELECT date(t.ts, 'localtime') AS d, COUNT(*) AS n, COUNT(DISTINCT t.session_id) AS s FROM turns t"
         " JOIN sessions s ON s.session_id = t.session_id WHERE t.role='user' AND t.ts IS NOT NULL"
-        f" AND strftime('%Y', t.ts, 'localtime') = ? AND NOT {NOISE_SQL} GROUP BY d", (f"{year:04d}",))
+        f" AND strftime('%Y', t.ts, 'localtime') = ? AND NOT {NOISE_SQL} AND {c} GROUP BY d", [f"{year:04d}", *p])
     days = {r["d"]: {"turns": r["n"], "sessions": r["s"]} for r in rows if r["d"]}
     sessions_n = db.query(
         "SELECT COUNT(DISTINCT t.session_id) FROM turns t JOIN sessions s ON s.session_id = t.session_id"
-        f" WHERE t.role='user' AND strftime('%Y', t.ts, 'localtime') = ? AND NOT {NOISE_SQL}", (f"{year:04d}",))[0][0]
+        f" WHERE t.role='user' AND strftime('%Y', t.ts, 'localtime') = ? AND NOT {NOISE_SQL} AND {c}",
+        [f"{year:04d}", *p])[0][0]
     years = [int(r[0]) for r in db.query(
         "SELECT DISTINCT strftime('%Y', ts, 'localtime') FROM turns WHERE ts IS NOT NULL ORDER BY 1") if r[0]]
     busiest = max(days.items(), key=lambda kv: kv[1]["turns"], default=(None, None))
@@ -188,17 +229,18 @@ def heatmap(db: DB, year: int) -> dict:
             "busiest": {"day": busiest[0], "turns": busiest[1]["turns"]} if busiest[0] else None}
 
 
-def token_weeks(db: DB, weeks: int = 12) -> list[dict]:
+def token_weeks(db: DB, weeks: int = 12, ws=None) -> list[dict]:
     """Tokens per week (Monday to Sunday, local time), by project, newest week first.
 
     `tokens` is what was newly processed: input + output + cache writes. Cache reads, the
     re-reading of context already paid for once, are reported beside it and not added in.
     """
     from datetime import date, timedelta
+    c, p = ws_clause(ws)
     rows = db.query(
         "SELECT td.day, td.kind, s.cwd, SUM(td.input) AS i, SUM(td.output) AS o, SUM(td.cache_read) AS cr,"
         " SUM(td.cache_write) AS cw, SUM(td.replies) AS n FROM token_days td JOIN sessions s"
-        " ON s.session_id = td.session_id GROUP BY td.day, td.kind, s.cwd")
+        f" ON s.session_id = td.session_id WHERE {c} GROUP BY td.day, td.kind, s.cwd", p)
     by_week: dict[str, dict] = {}
     for r in rows:
         try:

@@ -18,6 +18,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from . import auth, control, importer, inbox, liveness, mail, queries, readings, registry, standing, term, tmuxctl, uploads
+from . import workspaces
 from .config import Settings
 from .ledger import now_iso as ledger_now
 from .db import DB
@@ -168,6 +169,16 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             for r in rows:
                 r["managed"] = None
 
+    def ws_param(request):
+        """?ws= is empty (every workspace), "none" (Unassigned) or a workspace id."""
+        v = request.query_params.get("ws", "")
+        if v == "none":
+            return "none"
+        try:
+            return int(v)
+        except ValueError:
+            return None
+
     def _int(request, key, default):
         try:
             return int(request.query_params.get(key, default))
@@ -180,7 +191,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             result = queries.sessions(
                 db, q=p.get("q", ""), scope=p.get("scope", "all"), noise=p.get("noise") == "1",
                 limit=_int(request, "limit", 100), offset=_int(request, "offset", 0),
-                sort=p.get("sort", ""), desc=p.get("dir") != "asc")
+                sort=p.get("sort", ""), desc=p.get("dir") != "asc", ws=ws_param(request))
             mark_managed(result["sessions"])
             return result
         return JSONResponse(await asyncio.to_thread(build))
@@ -197,11 +208,11 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
 
     async def api_search(request: Request):
         q = request.query_params.get("q", "")
-        hits = await asyncio.to_thread(queries.search, db, q, _int(request, "limit", 50))
+        hits = await asyncio.to_thread(queries.search, db, q, _int(request, "limit", 50), ws_param(request))
         return JSONResponse({"hits": hits})
 
     async def api_live(request: Request):
-        return JSONResponse(await asyncio.to_thread(queries.live_summary, db))
+        return JSONResponse(await asyncio.to_thread(queries.live_summary, db, ws_param(request)))
 
     # ---- control (phase 2) -------------------------------------------------
 
@@ -227,7 +238,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         def build():
             return {"agents": [{"name": name, "models": a.models(), "efforts": a.efforts(),
                                 "named_agents": a.named_agents()} for name, a in adapters.items()],
-                    "roots": list(settings.launch_roots), "folders": queries.folders(db)}
+                    "roots": list(settings.launch_roots), "folders": queries.folders(db, ws_param(request))}
         return JSONResponse(await asyncio.to_thread(build))
 
     async def api_launch(request: Request):
@@ -235,10 +246,14 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         adapter = adapters.get(str(b.get("agent") or next(iter(adapters), "")))
         if adapter is None:
             return JSONResponse({"error": "No such agent."}, 400)
-        return await act(control.launch, db, data, tmux, adapter, settings, cwd=str(b.get("cwd") or ""),
-                         name=str(b.get("name") or ""), prompt=b.get("prompt") and str(b["prompt"]),
-                         model=b.get("model") or None, effort=b.get("effort") or None,
-                         agent_name=b.get("agent_name") or None)
+        def do():
+            res = control.launch(db, data, tmux, adapter, settings, cwd=str(b.get("cwd") or ""),
+                                 name=str(b.get("name") or ""), prompt=b.get("prompt") and str(b["prompt"]),
+                                 model=b.get("model") or None, effort=b.get("effort") or None,
+                                 agent_name=b.get("agent_name") or None)
+            workspaces.file_new_folder(db, control.check_folder(str(b.get("cwd") or ""), settings), b.get("workspace_id"))
+            return res
+        return await act(do)
 
     async def api_resume(request: Request):
         sid = request.path_params["sid"]
@@ -320,7 +335,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
 
     async def api_plans(request: Request):
         if request.method == "GET":
-            return JSONResponse({"plans": queries.plans(db)})
+            return JSONResponse({"plans": queries.plans(db, ws_param(request))})
         b = await body_of(request)
 
         def add():
@@ -333,6 +348,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                     "INSERT INTO plans(name, cwd, prompt, model, effort, agent_name, created_at) VALUES (?,?,?,?,?,?,?)",
                     (name, cwd, (str(b.get("prompt") or "").strip() or None), b.get("model") or None,
                      b.get("effort") or None, b.get("agent_name") or None, ledger_now()))
+            workspaces.file_new_folder(db, cwd, b.get("workspace_id"))
             return {"id": cur.lastrowid}
         return await act(add)
 
@@ -387,28 +403,57 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         await term.bridge(websocket, tmux.attach_argv(pane.session, read_only), read_only)
 
     async def api_projects(request: Request):
-        return JSONResponse({"projects": await asyncio.to_thread(queries.projects, db)})
+        if request.method == "GET":
+            return JSONResponse({"projects": await asyncio.to_thread(queries.projects, db, ws_param(request))})
+        b = await body_of(request)
+        return await act(workspaces.create_project, db, data, settings, b.get("workspace_id"),
+                         path=b.get("path"), parent=b.get("parent"), folder=b.get("folder"), name=b.get("name"))
+
+    async def api_project_move(request: Request):
+        b = await body_of(request)
+        return await act(workspaces.assign_project, db, data, str(b.get("cwd") or ""), b.get("workspace_id"))
+
+    async def api_session_workspace(request: Request):
+        b = await body_of(request)
+        return await act(workspaces.assign_session, db, data, request.path_params["sid"], b.get("workspace_id"))
+
+    async def api_workspaces(request: Request):
+        if request.method == "GET":
+            return JSONResponse(await asyncio.to_thread(workspaces.overview, db, True))
+        b = await body_of(request)
+        return await act(workspaces.create, db, b.get("name"), b.get("colour"))
+
+    async def api_workspace(request: Request):
+        wid = request.path_params["wid"]
+        b = await body_of(request)
+        if b.get("delete"):
+            return await act(workspaces.delete, db, wid)
+        if b.get("move"):
+            return await act(workspaces.move, db, wid, int(b["move"]))
+        return await act(workspaces.update, db, wid, name=b.get("name"), colour=b.get("colour"),
+                         archived=b.get("archived"))
 
     async def api_heatmap(request: Request):
         year = _int(request, "year", time.localtime().tm_year)
-        return JSONResponse(await asyncio.to_thread(queries.heatmap, db, year))
+        return JSONResponse(await asyncio.to_thread(queries.heatmap, db, year, ws_param(request)))
 
     async def api_tokens(request: Request):
         def build():
             agents = [{"name": n, "display": r.get("display", n), "usage": readings.usage(db, n)}
                       for n, r in registry.rows().items()]
-            return {"weeks": queries.token_weeks(db, _int(request, "weeks", 12)), "agents": agents}
+            return {"weeks": queries.token_weeks(db, _int(request, "weeks", 12), ws_param(request)), "agents": agents}
         return JSONResponse(await asyncio.to_thread(build))
 
-    def shell():
+    def shell(ws=None):
         """Everything the page frame needs in one small answer."""
         agents = [{"name": name, "display": row.get("display", name),
                    "short": row.get("display_short", name.upper()), "usage": readings.usage(db, name)}
                   for name, row in registry.rows().items()]
-        return {**queries.live_summary(db), "agents": agents, "office": queries.office(db)}
+        return {**queries.live_summary(db, ws), "agents": agents, "office": queries.office(db, ws),
+                **workspaces.overview(db)}
 
     async def api_shell(request: Request):
-        return JSONResponse(await asyncio.to_thread(shell))
+        return JSONResponse(await asyncio.to_thread(shell, ws_param(request)))
 
     async def api_standing(request: Request):
         return JSONResponse({"standing": [dict(r) for r in standing.rows(db)]})
@@ -435,7 +480,11 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/search", api_search),
         Route("/api/live", api_live),
         Route("/api/shell", api_shell),
-        Route("/api/projects", api_projects),
+        Route("/api/projects", api_projects, methods=["GET", "POST"]),
+        Route("/api/projects/move", api_project_move, methods=["POST"]),
+        Route("/api/workspaces", api_workspaces, methods=["GET", "POST"]),
+        Route("/api/workspaces/{wid:int}", api_workspace, methods=["POST"]),
+        Route("/api/sessions/{sid}/workspace", api_session_workspace, methods=["POST"]),
         Route("/api/heatmap", api_heatmap),
         Route("/api/tokens", api_tokens),
         Route("/api/options", api_options),

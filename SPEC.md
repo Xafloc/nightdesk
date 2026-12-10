@@ -112,7 +112,9 @@ and `backups/`. It must not be inside a synced folder; the installer checks and 
 | Which sessions are standing (restored at boot) | `standing` table |
 | Agent CLIs and their adapters | `agents.toml` in the repo (one row today: Claude Code) |
 | Named agents (roles) | `~/.claude/agents/<name>.md`, installed from templates |
-| Workspaces, their projects and their rules | `workspaces` tables, edited in the page |
+| Workspaces | `workspaces` table, edited in the page |
+| Projects (folders) and the workspace each is filed in | `projects` table; a folder with no row is an unfiled project |
+| A session's workspace | its own `sessions.workspace_id` if it was moved on its own, otherwise its project's |
 | Notification channels | `channels` table, edited in the page |
 | Messages between sessions | `messages` table; mail files are delivery copies |
 | Whiteboard items, notes, button presses | `items`, `notes`, `presses` tables |
@@ -166,10 +168,18 @@ To be proven in phase 2: that mail injection and the idle wake behave as describ
 - A **workspace** groups projects that share rules (for example personal, a client, an
   employer). Every session and whiteboard item belongs to one. Each workspace sets what night
   work may do and whether its content may appear in summaries.
-- Workspaces are managed in the page, with no restart: create, rename, recolour, reorder and
-  archive them, move a project from one to another, and edit a workspace's rules. A project in
-  no workspace is shown as **Unassigned**, never guessed into one. Moving a project re-files
-  its sessions and open items, and the move is logged.
+- Workspaces are managed in the page, with no restart: create, rename, recolour, reorder,
+  archive and delete (only when empty). A project in no workspace is shown as **Unassigned**,
+  never guessed into one. Moving a project re-files its sessions, except any session that was
+  moved on its own. Every move is logged.
+- **A project is a folder on disk.** Every folder a session ran in is a project. New projects
+  can be created from the page on an existing folder, or on a new folder made inside one of
+  the launch roots. A session launched while a workspace is selected files an unfiled folder
+  into that workspace.
+- A workspace filter at the top of the page applies to every view: Sprint, Sessions, search,
+  Projects, Heatmap, token usage and the office. The usage band stays account-wide, because
+  the vendor's limits are per account.
+- Built ahead of phase 4. Per-workspace night-shift rules arrive with phase 6.
 - A **desk** is a standing conversation shown in the office. Two kinds: **project desks** (one
   per project) and **role desks** (a named agent such as the chief or support).
 - Role agents are Claude Code agent files created from templates in `templates/agents/`. The

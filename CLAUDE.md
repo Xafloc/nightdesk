@@ -30,6 +30,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/tmuxctl.py`, `standing.py` | tmux on the `nightdesk` socket; restore after boot. |
 | `nightdesk/control.py` | launch, resume, end. Folder checks, proof before ending, the actions log. |
 | `nightdesk/mail.py` | replies: typed into an idle session, queued otherwise. The `messages` table. |
+| `nightdesk/workspaces.py` | workspaces, filing projects and sessions, creating project folders. |
 | `nightdesk/uploads.py` | attachments, stored by the hash of their bytes. Never executed, never served back. |
 | `nightdesk/term.py` | the in-page terminal: a pty running `tmux attach`, over a WebSocket. |
 | `nightdesk/auth.py`, `server.py`, `queries.py` | login, API, read queries. |
@@ -69,6 +70,14 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - `pane_current_command` reads `tmux` for a moment after a pane starts.
 - Claude Code's transcript format and `~/.claude/sessions/<pid>.json` are undocumented. Read
   them defensively and expect them to change.
+
+## Workspace rules
+
+- A session's workspace is `queries.SESSION_WS`: its own override, else its project's. Every
+  query that lists sessions takes `ws` and applies `queries.ws_clause()`. A new view must too.
+- `ws` is None (every workspace), "none" (Unassigned) or an id; `?ws=` carries it in the API.
+- A project folder is only ever created inside a launch root, one level deep, with a plain
+  name. Nothing is ever filed into a workspace by guessing.
 
 ## Counting rules
 

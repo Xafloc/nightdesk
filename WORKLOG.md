@@ -201,3 +201,25 @@ Each entry says what was done, what was **Verified** (run and seen) and what is 
   are filed under where they started.
 - No history of the vendor's allowance percentage, so past weeks show none.
 - Timed launches (phase 6).
+
+## 2026-12-10 · Workspaces (ahead of phase 4) · Claude Code
+
+### Done
+
+- Workspaces group projects; a project is a folder; a session follows its project unless it
+  was moved on its own. A workspace bar filters every view. Projects are grouped by workspace
+  under All. Projects and sessions can be moved; new projects can be made on an existing or a
+  new folder; workspaces are managed in Admin. `nd workspace list|add|assign`.
+
+### Verified
+
+- 76 tests pass, including: sessions follow their project; a session moved on its own stays
+  put when its project moves; folder creation refuses names with `..`, hidden names, existing
+  folders and parents outside the launch roots; a launch files only an unfiled folder.
+- On a copy of the real data: the owner's split (5 personal, 3 client, 1 partner) renders on
+  the Projects tab, the Sprint tab filters to one workspace, and the office shows only that
+  workspace's desks. Desktop and phone screenshots viewed.
+
+### Assumed
+
+- Folder creation from the page on the real machine. Tested only in temporary folders.

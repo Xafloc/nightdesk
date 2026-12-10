@@ -39,7 +39,12 @@ const COLUMNS = [   // the Sessions table; `sort` is the key the server accepts
   { id: "turns", label: "Turns", sort: "turns" }, { id: "context", label: "Context", sort: "context" },
   { id: "created", label: "Created", sort: "created" }, { id: "modified", label: "Modified", sort: "modified" },
 ];
-const state = { tab: "sprint", q: "", deep: false, live: false, noise: false, sort: "", desc: true,
+// The workspace filter: null = every workspace, "none" = Unassigned, or a workspace id. Kept per browser.
+const savedWs = (() => { const v = localStorage.getItem("nightdesk.ws"); return v === null || v === "" ? null : v === "none" ? "none" : Number(v); })();
+const wsVal = () => state.ws === null ? "" : String(state.ws);
+const wsAmp = () => state.ws === null ? "" : "&ws=" + encodeURIComponent(wsVal());
+const wsById = (id) => state.workspaces.find((w) => w.id === id) || null;
+const state = { ws: savedWs, workspaces: [], unassigned: { live: 0, projects: 0 }, tab: "sprint", q: "", deep: false, live: false, noise: false, sort: "", desc: true,
   digest: null, needsMe: true, shell: null };
 const BUSY = new Set(["working", "waiting"]);   // the states that earn a tint and a glow
 const notYet = (phase) => "Not built yet. Arrives with phase " + phase + ".";
@@ -157,6 +162,69 @@ function drawFrame() {
   SWITCHES.forEach((s) => { const b = el("button", "switch off", s.label); b.appendChild(el("span", "state", DASH));
     b.setAttribute("aria-disabled", "true"); b.title = notYet(s.phase); sw.appendChild(b); });
 }
+function setWs(v) { state.ws = v; localStorage.setItem("nightdesk.ws", v === null ? "" : String(v)); state.digest = null;
+  $("desks").dataset.key = ""; $("usage").dataset.key = ""; drawWsBar(); load(); poll(); }
+const wsLabel = (id) => id === null || id === "none" ? "Unassigned" : (wsById(id) || { name: "?" }).name;
+function wsTag(id, title) {
+  const w = id === null || id === undefined ? null : wsById(id);
+  const t = el("span", "wstag", w ? w.name : "Unassigned"); if (w) t.style.setProperty("--ws", w.colour); else t.classList.add("none");
+  if (title) t.title = title; return t;
+}
+function drawWsBar() {
+  const bar = $("wsbar"); bar.textContent = ""; bar.appendChild(el("span", "label", "Workspace"));
+  const chip = (value, label, colour, live, title) => { const b = el("button", "wschip"); b.setAttribute("aria-pressed", String(state.ws === value));
+    if (colour) { const d = el("i", "wsdot"); d.style.background = colour; b.appendChild(d); }
+    b.appendChild(document.createTextNode(label)); if (live) b.appendChild(el("span", "wslive", String(live)));
+    if (title) b.title = title; b.addEventListener("click", () => setWs(value)); bar.appendChild(b); };
+  chip(null, "All", null, 0, "Every workspace");
+  state.workspaces.forEach((w) => chip(w.id, w.name, w.colour, w.live, w.projects + " projects · " + w.live + " live"));
+  if (state.unassigned.projects || state.ws === "none") chip("none", "Unassigned", "#5a5852", state.unassigned.live, state.unassigned.projects + " projects not filed in a workspace");
+  const add = el("button", "wschip ghost", "+"); add.title = "New workspace"; add.addEventListener("click", () => newWorkspace()); bar.appendChild(add);
+}
+async function newWorkspace() {
+  const m = modal("New workspace", "small"); const name = el("input", "finput"); name.placeholder = "e.g. Personal, a client's name"; name.maxLength = 40; m.body.appendChild(name);
+  const go = async () => { try { const r = await post("/api/workspaces", { name: name.value }); m.close(); await poll(); setWs(r.id); toast("Created. File projects into it from the Projects tab."); }
+    catch (e) { if (e.message !== "signed out") toast(e.message, true); } };
+  name.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+  m.foot.appendChild(btn("Cancel", "", () => m.close())); m.foot.appendChild(btn("Create", "primary", go)); name.focus();
+}
+// Resolves to a workspace id, null (Unassigned, or "follow its project" when allowFollow), or undefined when cancelled.
+function pickWorkspace(title, current, allowFollow) {
+  return new Promise((resolve) => {
+    const m = modal(title, "small"); let done = false; m.onclose = () => { if (!done) resolve(undefined); };
+    const pickOne = (v) => { done = true; m.close(); resolve(v); };
+    const list = el("div", "wslist");
+    state.workspaces.forEach((w) => { const b = el("button", "wschip big"); b.setAttribute("aria-pressed", String(current === w.id));
+      const d = el("i", "wsdot"); d.style.background = w.colour; b.appendChild(d); b.appendChild(document.createTextNode(w.name));
+      b.addEventListener("click", () => pickOne(w.id)); list.appendChild(b); });
+    const none = el("button", "wschip big", allowFollow ? "Follow its project" : "Unassigned"); none.setAttribute("aria-pressed", String(current === null));
+    none.addEventListener("click", () => pickOne(null)); list.appendChild(none);
+    if (!state.workspaces.length) m.body.appendChild(el("p", "ctext", "There are no workspaces yet. Create one with the + in the workspace bar."));
+    m.body.appendChild(list); m.foot.appendChild(btn("Cancel", "", () => m.close()));
+  });
+}
+function workspaceAdmin(body) {
+  body.textContent = "";
+  body.appendChild(el("p", "ftext", "A workspace groups projects. A session belongs to its project's workspace unless you move that one session. A project nobody has filed is Unassigned."));
+  api("/api/workspaces").then((r) => {
+    const reload = async () => { await poll(); workspaceAdmin(body); };
+    const call = async (id, b) => { try { await post("/api/workspaces/" + id, b); } catch (e) { toast(e.message, true); } await reload(); };
+    r.workspaces.forEach((w, i) => {
+      const row = el("div", "wsrow" + (w.archived ? " archived" : ""));
+      const c = el("input"); c.type = "color"; c.value = w.colour || "#888888"; c.title = "Colour"; c.addEventListener("change", () => call(w.id, { colour: c.value })); row.appendChild(c);
+      const n = el("input", "finput"); n.value = w.name; n.maxLength = 40; n.addEventListener("change", () => call(w.id, { name: n.value })); row.appendChild(n);
+      row.appendChild(el("span", "cmeta", w.projects + " projects · " + w.live + " live"));
+      const up = btn("↑", "tiny", () => call(w.id, { move: -1 })); up.disabled = i === 0; up.title = "Move up"; row.appendChild(up);
+      const dn = btn("↓", "tiny", () => call(w.id, { move: 1 })); dn.disabled = i === r.workspaces.length - 1; dn.title = "Move down"; row.appendChild(dn);
+      row.appendChild(btn(w.archived ? "Unarchive" : "Archive", "tiny", () => call(w.id, { archived: !w.archived })));
+      row.appendChild(btn("Delete", "tiny danger", async () => { if (await confirmBox("Delete the workspace " + w.name + "? Only an empty workspace can be deleted.", "Delete", true)) call(w.id, { delete: true }); }));
+      body.appendChild(row);
+    });
+    const add = el("div", "wsrow"); const name = el("input", "finput"); name.placeholder = "new workspace name"; name.maxLength = 40; add.appendChild(name);
+    add.appendChild(btn("Add", "primary", async () => { try { await post("/api/workspaces", { name: name.value }); } catch (e) { return toast(e.message, true); } reload(); }));
+    body.appendChild(add);
+  }).catch((e) => body.appendChild(el("div", "empty", e.message)));
+}
 function goTab(id, q) { state.tab = id; state.q = q || ""; $("q").value = state.q; state.deep = false; drawFrame(); load(); }
 function drawUsage(agents) {
   const u = $("usage"); u.textContent = "";
@@ -226,6 +294,7 @@ function rowFor(s, hit) {
   r.dataset.sid = s.session_id; r.tabIndex = 0;
   const a = el("div", "td agent"); a.appendChild(el("span", "tag", "#" + s.agent)); r.appendChild(a);
   const n = el("div", "td name", titleOf(s)); n.title = titleOf(s);
+  if (state.ws === null && s.workspace_id && wsById(s.workspace_id)) { const d = el("i", "wsdot"); d.style.background = wsById(s.workspace_id).colour; d.title = wsById(s.workspace_id).name; n.prepend(d); }
   if (s.standing) { const c = el("span", "chip", "desk"); c.title = "A standing session: brought back after a reboot"; n.appendChild(c); }
   if (hit) { const h = el("span", "hit"); markInto(h, hit); n.appendChild(h); n.style.whiteSpace = "normal"; }
   r.appendChild(n);
@@ -270,11 +339,11 @@ async function loadSessions() {
   const main = $("content");
   let rows, total, noteText = "";
   if (state.deep && state.q.trim()) {
-    const r = await api("/api/search?q=" + encodeURIComponent(state.q));
+    const r = await api("/api/search?q=" + encodeURIComponent(state.q) + wsAmp());
     rows = r.hits.map((h) => rowFor(h, h.snippet)); total = rows.length;
     noteText = rows.length ? "matches inside conversations, newest first" : "Nothing in any conversation matches that.";
   } else {
-    const p = new URLSearchParams({ q: state.q, scope: state.live ? "live" : "all", noise: state.noise ? "1" : "0",
+    const p = new URLSearchParams({ ws: wsVal(), q: state.q, scope: state.live ? "live" : "all", noise: state.noise ? "1" : "0",
       limit: "300", sort: state.sort, dir: state.desc ? "desc" : "asc" });
     const r = await api("/api/sessions?" + p);
     rows = r.sessions.map((s) => rowFor(s)); total = r.total;
@@ -300,7 +369,10 @@ async function load() {
 async function poll() {
   if ($("app").hidden || document.hidden) return;
   try {
-    const r = await api("/api/shell"); state.shell = r;
+    const r = await api("/api/shell?ws=" + encodeURIComponent(wsVal())); state.shell = r;
+    const wkey = JSON.stringify([r.workspaces, r.unassigned]);
+    if (wkey !== state.wkey) { state.wkey = wkey; state.workspaces = r.workspaces; state.unassigned = r.unassigned;
+      if (typeof state.ws === "number" && !wsById(state.ws)) { setWs(null); return; } drawWsBar(); }
     const ukey = JSON.stringify(r.agents.map((a) => a.usage.windows));
     if ($("usage").dataset.key !== ukey) { $("usage").dataset.key = ukey; drawUsage(r.agents); }
     drawOffice(r.office);
@@ -425,6 +497,7 @@ function sessionCard(s) {
   const word = pillFor(s); const live = word !== "ended";
   const c = el("div", "scard" + (BUSY.has(word) ? " busy" : "")); c.dataset.search = (titleOf(s) + " " + (s.project || "")).toLowerCase();
   const top = el("div", "ctop"); top.appendChild(el("span", "tag", "#" + s.agent));
+  if (state.ws === null && s.workspace_id) top.appendChild(wsTag(s.workspace_id));
   if (s.standing) top.appendChild(el("span", "tag solid", "desk"));
   if (s.managed === false) { const o = el("span", "tag white", "outside"); o.title = "Running in a terminal outside Nightdesk. You can read it here; to reply, end it or open its terminal, move it in."; top.appendChild(o); }
   const p = pill(s); const why = endedWhy(s); if (why) p.title = why; p.classList.add("right"); top.appendChild(p); c.appendChild(top);
@@ -453,7 +526,7 @@ function planCard(p) {
   return c;
 }
 async function loadSprint() {
-  const [plans, all] = await Promise.all([api("/api/plans"), api("/api/sessions?limit=80")]);
+  const [plans, all] = await Promise.all([api("/api/plans?ws=" + wsVal()), api("/api/sessions?limit=80" + wsAmp())]);
   const live = all.sessions.filter((s) => s.status === "live" || s.status === "starting");
   const ended = all.sessions.filter((s) => s.status !== "live" && s.status !== "starting").slice(0, 20);
   const order = (a, b) => (BUSY.has(pillFor(b)) - BUSY.has(pillFor(a)));
@@ -492,6 +565,13 @@ async function interact(sid) {
     const key = JSON.stringify([d.turns.length && d.turns[d.turns.length - 1].id, d.turns.length, sess.status, sess.activity, sess.context_pct, d.pending.map((p) => [p.id, p.note])]);
     if (key === lastKey && !force) return; lastKey = key;
     sub.textContent = ""; sub.appendChild(el("span", "tag", "#" + sess.agent)); sub.appendChild(el("span", "ititle", titleOf(sess)));
+    const wb = el("button", "wsbtn"); wb.appendChild(wsTag(sess.workspace_id)); if (sess.workspace_override !== null) wb.appendChild(el("span", "cmeta", " moved on its own"));
+    wb.title = "Move this session to another workspace"; wb.addEventListener("click", async () => {
+      const to = await pickWorkspace("Move this session to", sess.workspace_override === null ? undefined : sess.workspace_override, true);
+      if (to === undefined) return;
+      try { await post("/api/sessions/" + sid + "/workspace", { workspace_id: to }); toast(to === null ? "It follows its project again." : "Moved to " + wsLabel(to) + "."); refresh(true); load(); }
+      catch (e) { toast(e.message, true); } });
+    sub.appendChild(wb);
     const r = el("span", "iright"); r.appendChild(ctx(sess)); r.appendChild(pill(sess));
     if (d.earlier) r.appendChild(btn("Show earlier", "tiny", () => { limit += 40; refresh(true); })); sub.appendChild(r);
     const atBottom = convo.scrollHeight - convo.scrollTop - convo.clientHeight < 60;
@@ -563,9 +643,11 @@ async function terminal(s) {
 
 // ---- New session ---------------------------------------------------------
 async function newSession(folder) {
-  let o; try { o = await api("/api/options"); } catch (e) { return toast(e.message, true); }
+  let o; try { o = await api("/api/options?ws=" + wsVal()); } catch (e) { return toast(e.message, true); }
   const ag = o.agents[0]; const pick = { agent: ag.name, agent_name: "", model: "", effort: "", cwd: folder || (o.folders[0] && o.folders[0].cwd) || o.roots[0] || "" };
   const m = modal("New session", "narrow");
+  const wsNow = typeof state.ws === "number" ? wsById(state.ws) : null;
+  if (wsNow) m.head.appendChild(wsTag(wsNow.id, "Launched in " + wsNow.name + ". A folder not yet filed is filed there."));
   const field = (label, node) => { m.body.appendChild(el("div", "label flabel", label)); m.body.appendChild(node); return node; };
   const chips = (key, options, onpick) => { const row = el("div", "picker");
     options.forEach(([value, label, title]) => { const c = el("button", "pchip", label); if (title) c.title = title;
@@ -593,7 +675,7 @@ async function newSession(folder) {
   const name = field("Name", el("input", "finput")); name.placeholder = "a short session name"; name.maxLength = 80;
   const pc = composer("what the session should do first (leave empty to open it and wait)"); field("Prompt", pc.wrap); m.onclose = () => pc.clear();
   const timer = btn("Timer", "off"); timer.title = notYet(6); timer.setAttribute("aria-disabled", "true"); const left = el("div", "fleft"); left.appendChild(timer); m.foot.appendChild(left);
-  const body = () => ({ agent: pick.agent, agent_name: pick.agent_name, model: pick.model, effort: pick.effort, cwd: path.value.trim(), name: name.value.trim(), prompt: pc.text() });
+  const body = () => ({ agent: pick.agent, agent_name: pick.agent_name, model: pick.model, effort: pick.effort, cwd: path.value.trim(), name: name.value.trim(), prompt: pc.text(), workspace_id: typeof state.ws === "number" ? state.ws : null });
   const go = async (pathname, done) => { if (pc.busy()) return toast("An attachment is still uploading."); try { await post(pathname, body()); m.close(); toast(done); await load(); await poll(); } catch (e) { if (e.message !== "signed out") toast(e.message, true); } };
   m.foot.appendChild(btn("Cancel", "", () => m.close()));
   m.foot.appendChild(btn("Sprint", "", () => go("/api/plans", "Filed on the sprint plan.")));
@@ -603,37 +685,88 @@ async function newSession(folder) {
 
 // ---- Projects ------------------------------------------------------------
 async function loadProjects() {
-  const r = await api("/api/projects"); const key = state.psort || "recent";
+  const r = await api("/api/projects?ws=" + wsVal()); const key = state.psort || "recent";
   const sorted = r.projects.slice().sort(key === "name" ? (a, b) => a.project.localeCompare(b.project)
-    : key === "sessions" ? (a, b) => b.sessions - a.sessions : (a, b) => (b.last_worked || "").localeCompare(a.last_worked || ""));
+    : key === "sessions" ? (a, b) => b.sessions - a.sessions : (a, b) => (b.last_worked || b.started || "").localeCompare(a.last_worked || a.started || ""));
   const main = $("content"); main.textContent = "";
   const head = el("div", "heading"); const l = el("span", "label", "Projects"); l.appendChild(el("span", "n", String(sorted.length))); head.appendChild(l);
   const sorts = el("div", "sorts");
   [["name", "A–Z"], ["sessions", "Sessions"], ["recent", "Recent"]].forEach(([k, label]) => { const b = el("button", "", label);
     b.setAttribute("aria-pressed", String(k === key)); b.addEventListener("click", () => { state.psort = k; load(); }); sorts.appendChild(b); });
-  head.appendChild(sorts); main.appendChild(head);
-  const grid = el("div", "pgrid");
-  sorted.forEach((p) => {
+  head.appendChild(sorts); const np = btn("New project", "primary right", () => newProject(r.projects)); head.appendChild(np); main.appendChild(head);
+  const tile = (p) => {
     const t = el("div", "ptile" + (p.live ? " lit" : "")); t.dataset.search = (p.project + " " + p.cwd).toLowerCase(); t.tabIndex = 0;
+    if (p.workspace_id && wsById(p.workspace_id)) t.style.setProperty("--ws", wsById(p.workspace_id).colour);
     const top = el("div", "ptop"); top.appendChild(el("div", "pname", p.project));
     const copy = btn("Path", "tiny", async (e) => { e.stopPropagation(); try { await navigator.clipboard.writeText(p.cwd); toast("Path copied."); } catch (_) { toast(p.cwd); } }); copy.title = p.cwd;
     const start = btn("+", "tiny primary", (e) => { e.stopPropagation(); newSession(p.cwd); }); start.title = "New session in this folder";
     if (!p.exists) { start.disabled = true; start.title = "This folder no longer exists."; }
     top.appendChild(copy); top.appendChild(start); t.appendChild(top);
     const row = (k, v) => { const d = el("div", "prow2"); d.appendChild(el("span", "k", k)); d.appendChild(el("span", "", v)); t.appendChild(d); };
-    row("Started", stamp(p.started)); row("Last worked", stamp(p.last_worked));
-    t.appendChild(el("div", "pcount", p.sessions + (p.sessions === 1 ? " session" : " sessions") + (p.live ? " · " + p.live + " live" : "") + (p.exists ? "" : " · folder gone")));
+    row("Started", stamp(p.started)); row("Last worked", p.last_worked ? stamp(p.last_worked) : "not yet");
+    const foot = el("div", "pfoot");
+    foot.appendChild(el("span", "pcount", p.sessions + (p.sessions === 1 ? " session" : " sessions") + (p.live ? " · " + p.live + " live" : "") + (p.exists ? "" : " · folder gone")));
+    const mv = el("button", "wsbtn"); mv.appendChild(wsTag(p.workspace_id)); mv.title = "Move this project to another workspace";
+    mv.addEventListener("click", async (e) => { e.stopPropagation();
+      const to = await pickWorkspace("Move " + p.project + " to", p.workspace_id, false); if (to === undefined || to === p.workspace_id) return;
+      try { await post("/api/projects/move", { cwd: p.cwd, workspace_id: to }); toast(p.project + " moved to " + wsLabel(to) + ". Its sessions follow."); await poll(); load(); }
+      catch (err) { toast(err.message, true); } });
+    foot.appendChild(mv); t.appendChild(foot);
     const open = () => goTab("sessions", p.cwd);
     t.addEventListener("click", open); t.addEventListener("keydown", (e) => { if (e.key === "Enter") open(); });
-    grid.appendChild(t);
+    return t;
+  };
+  // With every workspace shown, group the tiles by workspace, in the owner's order.
+  const groups = state.ws !== null ? [[null, sorted]] : state.workspaces.map((w) => [w, sorted.filter((p) => p.workspace_id === w.id)])
+    .concat([[{ id: null, name: "Unassigned", colour: "#5a5852" }, sorted.filter((p) => !p.workspace_id || !wsById(p.workspace_id))]]);
+  groups.forEach(([w, list]) => {
+    if (!list.length) return;
+    if (w) { const h = el("div", "wshead"); const d = el("i", "wsdot"); d.style.background = w.colour; h.appendChild(d); h.appendChild(el("span", "", w.name)); h.appendChild(el("span", "n", String(list.length))); main.appendChild(h); }
+    const grid = el("div", "pgrid"); list.forEach((p) => grid.appendChild(tile(p))); main.appendChild(grid);
   });
-  if (!sorted.length) grid.appendChild(el("div", "empty", "No projects yet. A project appears when a session runs in its folder."));
-  main.appendChild(grid); filterCards();
+  if (!sorted.length) main.appendChild(el("div", "empty", state.ws === null ? "No projects yet. A project appears when a session runs in its folder, or with New project."
+    : "No projects in " + wsLabel(state.ws) + " yet. Use New project, or move one here from All."));
+  filterCards();
+}
+async function newProject(known) {
+  const m = modal("New project", "narrow"); let wsPick = typeof state.ws === "number" ? state.ws : null, mode = "new";
+  const label = (t) => m.body.appendChild(el("div", "label flabel", t));
+  label("Workspace"); const wrow = el("div", "picker"); m.body.appendChild(wrow);
+  const drawW = () => { wrow.textContent = ""; state.workspaces.concat([{ id: null, name: "Unassigned", colour: "#5a5852" }]).forEach((w) => {
+    const c = el("button", "pchip", w.name); c.setAttribute("aria-pressed", String(wsPick === w.id)); c.addEventListener("click", () => { wsPick = w.id; drawW(); }); wrow.appendChild(c); }); };
+  drawW();
+  label("Folder"); const mrow = el("div", "picker"); m.body.appendChild(mrow);
+  const newBox = el("div", "pnew"), oldBox = el("div", "pnew"); m.body.appendChild(newBox); m.body.appendChild(oldBox);
+  // The usual parent folder: where most projects already live.
+  const counts = {}; known.forEach((p) => { const parent = p.cwd.replace(/\/[^/]+\/?$/, ""); counts[parent] = (counts[parent] || 0) + 1; });
+  const parentGuess = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] || "";
+  newBox.appendChild(el("div", "cmeta", "Inside"));
+  const parent = el("input", "finput"); parent.value = parentGuess; parent.spellcheck = false; newBox.appendChild(parent);
+  newBox.appendChild(el("div", "cmeta", "Folder name"));
+  const folder = el("input", "finput"); folder.placeholder = "my-new-project"; folder.maxLength = 80; folder.spellcheck = false; newBox.appendChild(folder);
+  const preview = el("div", "cmeta"); newBox.appendChild(preview);
+  const showPreview = () => { preview.textContent = folder.value.trim() ? "Creates " + parent.value.replace(/\/$/, "") + "/" + folder.value.trim() : ""; };
+  folder.addEventListener("input", showPreview); parent.addEventListener("input", showPreview);
+  oldBox.appendChild(el("div", "cmeta", "Path of a folder that already exists"));
+  const path = el("input", "finput"); path.placeholder = parentGuess ? parentGuess + "/…" : "/path/to/folder"; path.spellcheck = false; oldBox.appendChild(path);
+  label("Display name (optional)"); const name = el("input", "finput"); name.placeholder = "defaults to the folder name"; name.maxLength = 80; m.body.appendChild(name);
+  const drawM = () => { mrow.textContent = ""; [["new", "Create a new folder"], ["old", "Use an existing folder"]].forEach(([k, t]) => {
+    const c = el("button", "pchip", t); c.setAttribute("aria-pressed", String(mode === k)); c.addEventListener("click", () => { mode = k; drawM(); }); mrow.appendChild(c); });
+    newBox.hidden = mode !== "new"; oldBox.hidden = mode !== "old"; };
+  drawM();
+  const go = async (thenSession) => {
+    const body = mode === "new" ? { workspace_id: wsPick, parent: parent.value.trim(), folder: folder.value.trim(), name: name.value }
+      : { workspace_id: wsPick, path: path.value.trim(), name: name.value };
+    try { const r = await post("/api/projects", body); m.close(); toast("Project ready: " + r.cwd); await poll(); await load(); if (thenSession) newSession(r.cwd); }
+    catch (e) { if (e.message !== "signed out") toast(e.message, true); }
+  };
+  m.foot.appendChild(btn("Cancel", "", () => m.close())); m.foot.appendChild(btn("Create", "", () => go(false))); m.foot.appendChild(btn("Create and start a session", "primary", () => go(true)));
+  folder.focus();
 }
 
 // ---- Heatmap -------------------------------------------------------------
 async function loadHeatmap() {
-  const year = state.year || new Date().getFullYear(); const h = await api("/api/heatmap?year=" + year);
+  const year = state.year || new Date().getFullYear(); const h = await api("/api/heatmap?year=" + year + wsAmp());
   const main = $("content"); main.textContent = "";
   const head = el("div", "heading"); const l = el("span", "label", "Prompts per day"); head.appendChild(l);
   const sorts = el("div", "sorts");
@@ -684,8 +817,9 @@ function fold(title, right, open, build) {
   const go = () => { if (!built && d.open) { built = true; build(body); } }; d.addEventListener("toggle", go); go(); return d;
 }
 async function loadAdmin() {
-  const r = await api("/api/tokens?weeks=12"); const main = $("content"); main.textContent = "";
-  const outer = fold("Weekly token usage", "by week · newest first", true, (body) => {
+  const r = await api("/api/tokens?weeks=12" + wsAmp()); const main = $("content"); main.textContent = "";
+  main.appendChild(fold("Workspaces", "group projects · set their order and colour", false, (b) => workspaceAdmin(b)));
+  const outer = fold("Weekly token usage", (state.ws === null ? "every workspace" : wsLabel(state.ws)) + " · by week · newest first", true, (body) => {
     body.appendChild(fold("How it is counted", null, false, (b) => {
       ["Every reply Claude Code receives carries the vendor's own token figures. Nightdesk adds those figures up from the transcripts on this machine, once per reply. Nothing is estimated.",
        "“Tokens” is what was newly processed that week: input, output and cache writes. Cache reads (context that was already paid for and is read again) are shown beside it and not added in, because they would swamp everything else.",

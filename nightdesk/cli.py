@@ -174,6 +174,39 @@ def cmd_adopt(args):
     print(f"Moved. It is resuming in tmux session {out['tmux_session']}.")
 
 
+def cmd_workspace(args):
+    from . import control, workspaces
+    db = _db()
+    data = paths.data_dir()
+    ov = workspaces.overview(db, include_archived=True)
+    by_name = {w["name"].lower(): w["id"] for w in ov["workspaces"]}
+
+    def wid(name):
+        if name.lower() in ("none", "unassigned"):
+            return None
+        if name.lower() not in by_name:
+            sys.exit(f"There is no workspace called {name!r}. See `nd workspace list`.")
+        return by_name[name.lower()]
+    try:
+        if args.action == "list":
+            for w in ov["workspaces"]:
+                print(f"{w['name']:28} {w['projects']:3} projects  {w['live']:2} live{'  (archived)' if w['archived'] else ''}")
+            print(f"{'Unassigned':28} {ov['unassigned']['projects']:3} projects  {ov['unassigned']['live']:2} live")
+        elif args.action == "add":
+            for name in args.names:
+                workspaces.create(db, name)
+                print(f"Added {name}.")
+        elif args.action == "assign":
+            if len(args.names) < 2:
+                sys.exit("usage: nd workspace assign <workspace|none> <folder> [<folder> ...]")
+            w = wid(args.names[0])
+            for folder in args.names[1:]:
+                workspaces.assign_project(db, data, os.path.realpath(os.path.expanduser(folder)), w)
+                print(f"{folder} -> {args.names[0]}")
+    except control.Refused as e:
+        sys.exit(str(e))
+
+
 def cmd_doctor(args):
     import shutil
     data, cfg = paths.data_dir(), paths.config_dir()
@@ -227,6 +260,11 @@ def main(argv=None):
     s.add_argument("key", help="a name, a project, or the start of a session id")
     s.add_argument("--yes", action="store_true")
     s.set_defaults(fn=cmd_adopt)
+
+    s = sub.add_parser("workspace", help="list, add, or file project folders into workspaces")
+    s.add_argument("action", choices=["list", "add", "assign"])
+    s.add_argument("names", nargs="*")
+    s.set_defaults(fn=cmd_workspace)
 
     sub.add_parser("doctor", help="check the installation").set_defaults(fn=cmd_doctor)
 

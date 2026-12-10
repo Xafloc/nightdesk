@@ -107,6 +107,7 @@ Nothing personal is stored in the repository.
 | `nd hooks install`, `uninstall`, `status` | manage the Claude Code hooks |
 | `nd standing add`, `rm`, `list`, `up` | sessions brought back after a reboot |
 | `nd adopt <name>` | move a session running elsewhere into Nightdesk's tmux |
+| `nd workspace list`, `add`, `assign` | group project folders into workspaces |
 | `nd status` | list live sessions in the terminal |
 | `nd import` | import transcripts now |
 | `nd doctor` | check the installation |
