@@ -79,6 +79,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
   the tmux session recorded in `launches`; `prove()` uses that for a `starting` session, so its
   terminal can be opened and it can be ended. It is never expired while that pane lives, and
   `resume()` refuses while one exists, or a second copy of the conversation would start.
+- A resumed session can reattach to its old Remote Control link only for a few hours. After
+  that it starts with Remote Control off and its screen says to run /remote-control.
+  `standing.reconnect_remote()` does that for idle standing sessions with an empty input box.
 - `pane_current_command` reads `tmux` for a moment after a pane starts.
 - Claude Code's transcript format and `~/.claude/sessions/<pid>.json` are undocumented. Read
   them defensively and expect them to change.

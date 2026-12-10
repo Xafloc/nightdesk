@@ -119,5 +119,14 @@ class Tmux:
         time.sleep(0.25)   # let the agent's input box take the paste before Enter arrives
         self._run("send-keys", "-t", pane_id, "Enter")
 
+    def type_command(self, pane_id: str, command: str):
+        """Type a slash command as keystrokes, then Enter. For slash commands only: anything the
+        person says goes through mail, which pastes."""
+        if not command.startswith("/") or "\n" in command:
+            raise ValueError("only a one-line slash command may be typed")
+        self._run("send-keys", "-t", pane_id, "-l", command)
+        time.sleep(0.6)   # let the command picker settle before Enter, or it may take the Enter
+        self._run("send-keys", "-t", pane_id, "Enter")
+
     def attach_argv(self, session: str, read_only: bool = False) -> list[str]:
         return ["tmux", "-L", self.socket, "attach-session", "-t", f"={session}"] + (["-r"] if read_only else [])

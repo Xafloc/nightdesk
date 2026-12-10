@@ -105,6 +105,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                 asyncio.create_task(loop("import_live", LIVE_IMPORT_SECONDS, import_live)),
                 asyncio.create_task(loop("readings", LIVENESS_SECONDS, lambda: readings.ingest(db, data))),
                 asyncio.create_task(loop("mail", DRAIN_SECONDS, lambda: mail.deliver(db, tmux, adapters))),
+                asyncio.create_task(loop("remote", 60, lambda: standing.reconnect_remote(db, tmux, adapters))),
                 asyncio.create_task(loop("expire", 30, lambda: control.expire_unstarted(db, tmux=tmux, adapters=adapters))),
             ]
         yield

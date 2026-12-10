@@ -93,3 +93,55 @@ class SafetyTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(shutil.which("tmux"), "tmux is not installed")
+class ReconnectTest(TempCase):
+    """A standing session that lost Remote Control gets /remote-control typed, once, only when safe."""
+
+    def setUp(self):
+        super().setUp()
+        self.tmux = tmuxctl.Tmux(f"nd-test-{os.getpid()}")
+        standing._last_reconnect.clear()
+
+    def tearDown(self):
+        self.tmux.kill_server()
+        super().tearDown()
+
+    def run_case(self, screen, activity="idle", remote=False):
+        out = self.tmp / "typed.txt"
+        if out.exists():
+            out.unlink()
+        name = f"nd-r{len(self.tmux.panes())}"
+        self.tmux.new_session(name, str(self.tmp), ["sh", "-c", f"printf '{screen}'; cat > {out}"])
+        time.sleep(0.4)
+        pane = next(p for p in self.tmux.panes() if p.session == name)
+        info = type("I", (), {"pid": pane.pid, "remote_control": remote, "activity": activity})()
+
+        class A:
+            name = "claude"
+            def live(self):
+                return {"conv": info}
+        with self.db as conn:
+            conn.execute("DELETE FROM standing")
+        standing.add(self.db, "claude", "conv", "Desk", str(self.tmp))
+        done = standing.reconnect_remote(self.db, self.tmux, {"claude": A()})
+        time.sleep(0.9)
+        return done, (out.read_text() if out.exists() else "")
+
+    def test_only_when_safe(self):
+        lost = "Remote Control disconnected - run /remote-control\\n❯ \\n"
+        self.assertEqual(self.run_case(lost), (["Desk"], "/remote-control\n"))
+        standing._last_reconnect.clear()
+        self.assertEqual(self.run_case(lost, activity="working"), ([], ""))          # busy
+        self.assertEqual(self.run_case(lost, remote=True), ([], ""))                 # already connected
+        self.assertEqual(self.run_case("all fine\\n❯ \\n"), ([], ""))                # never lost it
+        self.assertEqual(self.run_case("Remote Control disconnected\\n❯ half-typed\\n"), ([], ""))   # the owner is typing
+        self.assertEqual(self.run_case("Remote Control disconnected\\n❯ 1. Yes\\n  2. No\\n"), ([], ""))  # a dialog
+        self.assertEqual(self.run_case(lost)[0], ["Desk"])
+        self.assertEqual(self.run_case(lost)[0], [])                                  # not again within ten minutes
+
+    def test_type_command_refuses_anything_but_a_slash_command(self):
+        for bad in ("hello", "/x\nrm -rf /"):
+            with self.assertRaises(ValueError):
+                self.tmux.type_command("%0", bad)

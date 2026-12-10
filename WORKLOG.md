@@ -322,3 +322,24 @@ Each entry says what was done, what was **Verified** (run and seen) and what is 
   wipe or swap each other's text, which hid the race in tests. Each delivery now has its own.
 - Verified: with unique buffers, a test with three simultaneous deliveries types the message
   three times on the old delivery code and once on the new.
+
+## 2026-12-10 · First reboot test · Claude Code
+
+### Verified
+
+- After a reboot, both units started with no login; 6 s after boot Nightdesk restored all ten
+  standing sessions. Each process: `--resume` of the same conversation id the standing list
+  holds, the owner's full PATH, no duplicate copy, no question on screen, no retry needed,
+  idle. Ten SessionStart hooks arrived. No run from the old boot was left open. The page
+  answers locally and over the tailnet. The old tab launcher opened nothing; Hermes desktop
+  started as before.
+- Remote Control came back on 4 of 10. The other 6 said "Couldn't reconnect to your Remote
+  Control session ... run /remote-control". Typing `/remote-control` into one idle session
+  reconnected it at once, to its same remote session id, with no model turn.
+
+### Done
+
+- `standing.reconnect_remote()`: every minute, a standing session that should have Remote
+  Control, is idle, shows the disconnected line, has an empty input box and no dialog, gets
+  `/remote-control` typed, at most once per ten minutes. Typing is limited to one-line slash
+  commands (`tmuxctl.type_command`).
