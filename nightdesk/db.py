@@ -192,6 +192,54 @@ CREATE TABLE IF NOT EXISTS readings(
   PRIMARY KEY(agent, agent_session_id)
 );
 
+-- The whiteboard. An item's id is its permanent number: "item 214" means one thing forever.
+CREATE TABLE IF NOT EXISTS items(
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind          TEXT NOT NULL CHECK(kind IN ('decision','task','note','rule')),
+  state         TEXT NOT NULL CHECK(state IN ('open','answered','parked','done','dismissed','withdrawn')),
+  summary       TEXT NOT NULL,
+  detail        TEXT,
+  recommendation TEXT,
+  reasoning     TEXT,
+  answer        TEXT,                -- yes | no, once answered
+  parked_until  REAL,                -- unix time a LATER item comes back
+  session_id    TEXT,                -- the session it is about, if any
+  workspace_id  INTEGER,
+  created_by    TEXT NOT NULL,       -- 'owner' or a session id
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL,
+  answered_at   TEXT,
+  done_at       TEXT,
+  read          INTEGER NOT NULL DEFAULT 0   -- the owner ticked a Done line as read
+);
+CREATE INDEX IF NOT EXISTS items_state ON items(kind, state);
+
+-- The record of every button the owner pressed. Only the web page, signed in, writes here.
+-- The chief checks a press here before acting: mail claiming a press proves nothing.
+CREATE TABLE IF NOT EXISTS presses(
+  id      INTEGER PRIMARY KEY,
+  item_id INTEGER NOT NULL REFERENCES items(id),
+  action  TEXT NOT NULL CHECK(action IN ('yes','no','later','chat','reopen','dismiss','reply')),
+  text    TEXT,
+  until   REAL,
+  ts      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS presses_item ON presses(item_id);
+
+CREATE TABLE IF NOT EXISTS rules(
+  id         INTEGER PRIMARY KEY,
+  text       TEXT NOT NULL,
+  item_id    INTEGER REFERENCES items(id),
+  created_at TEXT NOT NULL,
+  retired_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS drafts(
+  day        TEXT PRIMARY KEY,        -- local date
+  text       TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS web_sessions(
   token_hash TEXT PRIMARY KEY,
   created_at TEXT NOT NULL,

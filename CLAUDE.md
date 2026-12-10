@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-10 by Claude Code (phase 4, Office).
+Last worked on: 2026-12-10 by Claude Code (phase 5, Chief).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -142,8 +142,17 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - A scratch server must use its own tmux socket (`[tmux] socket` in its config). With the real
   socket, its mail loop would type into the owner's real sessions.
 
+## Whiteboard rules
+
+- `board.press()` is the only writer of `presses`, and `server.api_press` (signed in, same
+  origin) is its only caller. A test greps for this. Never add a CLI or mail path that presses.
+- A press is mailed to the chief; the mail is a notice, not proof. The chief template tells it
+  to run `nd press verify N`. Keep that sentence in the template.
+- The board page never redraws while an inline LATER or CHAT box is open.
+
 ## Short read forms for agents
 
 Sessions use the `nd` command, not the HTTP API: `nd live` (who is running, a few lines),
 `nd sessions --q WORDS`, `nd read NAME --turns N`, `nd mail send --to NAME "TEXT"`,
-`nd mail log`, `nd launch`. The templates name these; keep them in step.
+`nd mail log`, `nd launch`, `nd board ...`, `nd press verify N`, `nd rules`. The templates
+name these; keep them in step.

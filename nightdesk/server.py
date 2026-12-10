@@ -19,7 +19,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from . import auth, control, importer, inbox, liveness, mail, queries, readings, registry, standing, term, tmuxctl, uploads
-from . import agents, workspaces
+from . import agents, board, workspaces
 from .config import Settings
 from .ledger import now_iso as ledger_now
 from .db import DB
@@ -105,6 +105,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                 asyncio.create_task(loop("import_live", LIVE_IMPORT_SECONDS, import_live)),
                 asyncio.create_task(loop("readings", LIVENESS_SECONDS, lambda: readings.ingest(db, data))),
                 asyncio.create_task(loop("mail", DRAIN_SECONDS, lambda: mail.deliver(db, tmux, adapters))),
+                asyncio.create_task(loop("unpark", 60, lambda: board.unpark(db))),
                 asyncio.create_task(loop("remote", 60, lambda: standing.reconnect_remote(db, tmux, adapters))),
                 asyncio.create_task(loop("expire", 30, lambda: control.expire_unstarted(db, tmux=tmux, adapters=adapters))),
             ]
@@ -502,6 +503,35 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
     async def api_desk_call(request: Request):
         return await act(agents.call, db, data, tmux, adapters["claude"], settings, request.path_params["role"])
 
+    async def api_board(request: Request):
+        return JSONResponse(await asyncio.to_thread(board.view, db, ws_param(request), request.query_params.get("day") or None))
+
+    async def api_press(request: Request):
+        b = await body_of(request)
+        item = request.path_params["iid"]
+
+        def do():
+            out = board.press(db, item, str(b.get("action") or ""), text=b.get("text"), later=b.get("later"))
+            control.log_action(data, f"press item={item} action={out['action']}")
+            mail.deliver(db, tmux, adapters)
+            return out
+        return await act(do)
+
+    async def api_read(request: Request):
+        b = await body_of(request)
+        return await act(board.set_read, db, request.path_params["iid"], bool(b.get("read")))
+
+    async def api_poke(request: Request):
+        def do():
+            chief = board.chief_session(db)
+            if chief is None:
+                raise control.Refused("No chief has a desk yet. Install it in Admin, then call it in from the office.")
+            mail.send(db, chief, "The owner poked you. Look over the whiteboard and the sessions, bring it up to date, "
+                      "and tell them in one line what needs them.", sender="board", kind="board")
+            mail.deliver(db, tmux, adapters)
+            return {}
+        return await act(do)
+
     async def api_workspaces(request: Request):
         if request.method == "GET":
             return JSONResponse(await asyncio.to_thread(workspaces.overview, db, True))
@@ -538,7 +568,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                   for name, row in registry.rows().items()]
         claude = adapters.get("claude")
         office = agents_mod.desks(db, claude, ws) if claude else queries.office(db, ws)
-        return {**queries.live_summary(db, ws), "agents": agents, "office": office,
+        return {**queries.live_summary(db, ws), "agents": agents, "office": office, "waiting": board.waiting_count(db),
                 **workspaces.overview(db)}
 
     async def api_shell(request: Request):
@@ -573,6 +603,10 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/projects/move", api_project_move, methods=["POST"]),
         Route("/api/workspaces", api_workspaces, methods=["GET", "POST"]),
         Route("/api/messages", api_messages),
+        Route("/api/board", api_board),
+        Route("/api/board/poke", api_poke, methods=["POST"]),
+        Route("/api/items/{iid:int}/press", api_press, methods=["POST"]),
+        Route("/api/items/{iid:int}/read", api_read, methods=["POST"]),
         Route("/api/broadcast", api_broadcast, methods=["POST"]),
         Route("/api/agents", api_agents, methods=["GET", "POST"]),
         Route("/api/desks/{role}/call", api_desk_call, methods=["POST"]),

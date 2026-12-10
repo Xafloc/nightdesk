@@ -343,3 +343,27 @@ Each entry says what was done, what was **Verified** (run and seen) and what is 
   Control, is idle, shows the disconnected line, has an empty input box and no dialog, gets
   `/remote-control` typed, at most once per ten minutes. Typing is limited to one-line slash
   commands (`tmuxctl.type_command`).
+
+## 2026-12-10 · Phase 5 (Chief) · Claude Code
+
+### Done
+
+- The whiteboard: Waiting on you (YES, NO, LATER, CHAT, "more"), Parked, In process, Done
+  with read ticks, earlier days and answered today, sticky notes (DISMISS, REPLY), draft of the
+  day, rule proposals and agreed rules. `nd board`, `nd press verify`, `nd rules`. The Chief tab
+  glows with the waiting count. Open, Poke work; routines, autopilot and Talk are inactive.
+- The chief template now carries the whiteboard commands and the verify-before-acting rule.
+
+### Verified
+
+- Live, isolated scratch server, small model as a stand-in chief told to verify every press:
+  a YES pressed through the page's route was mailed, verified and confirmed ("VERIFIED-YES 1");
+  another session's forged mail claiming a YES on item 2 was checked and refused
+  ("NOT-VERIFIED 2"); item 2 stayed waiting with no press recorded.
+- 90 tests pass, including a check that only the page's route can record a press.
+- Screenshots at desktop and phone width.
+
+### Assumed
+
+- The real chief agent, installed from the template, follows the verify rule as the stand-in
+  did. It has not been installed on this machine yet.

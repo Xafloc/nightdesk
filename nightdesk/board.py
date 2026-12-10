@@ -1,0 +1,284 @@
+"""The chief's whiteboard.
+
+Sessions write it through `nd board ...`; the board gives every line a permanent number. Only
+the owner, signed in to the page, presses buttons, and every press is recorded in `presses`.
+A press is then mailed to the chief, which must check it with `nd press verify <n>` before
+acting, because any session can send mail that claims to be a press.
+"""
+from __future__ import annotations
+
+import time
+from datetime import date, datetime, timedelta
+
+from . import control, ledger, mail, standing
+from .db import DB
+
+Refused = control.Refused
+MAX_SUMMARY = 300
+MAX_TEXT = 20_000
+LATER = {"hour": "in an hour", "tomorrow": "tomorrow morning", "week": "in a week"}
+MORNING_HOUR = 8
+
+
+def _clean(text, limit, what) -> str:
+    text = " ".join(str(text or "").split()) if limit == MAX_SUMMARY else str(text or "").strip()
+    if not text:
+        raise Refused(f"Write the {what}.")
+    if len(text) > limit:
+        raise Refused(f"The {what} is over {limit:,} characters.")
+    return text
+
+
+def _opt(text) -> str | None:
+    text = str(text or "").strip()
+    if len(text) > MAX_TEXT:
+        raise Refused(f"That text is over {MAX_TEXT:,} characters.")
+    return text or None
+
+
+def today() -> str:
+    return date.today().isoformat()
+
+
+def _local_day(iso: str | None) -> str | None:
+    if not iso:
+        return None
+    try:
+        return datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone().date().isoformat()
+    except ValueError:
+        return None
+
+
+def _workspace_of(db: DB, sid: str | None) -> int | None:
+    if not sid:
+        return None
+    from .queries import SESSION_WS
+    r = db.query(f"SELECT {SESSION_WS} FROM sessions s WHERE s.session_id=?", (sid,))
+    return r[0][0] if r else None
+
+
+def add(db: DB, kind: str, summary, *, by: str, detail=None, recommendation=None, reasoning=None,
+        session_id: str | None = None, workspace_id: int | None = None, done: bool = False) -> int:
+    if kind not in ("decision", "task", "note", "rule"):
+        raise Refused("Unknown kind of board line.")
+    summary = _clean(summary, MAX_SUMMARY, "one-line summary")
+    now = ledger.now_iso()
+    ws = workspace_id if workspace_id is not None else _workspace_of(db, session_id)
+    with db as conn:
+        cur = conn.execute(
+            "INSERT INTO items(kind, state, summary, detail, recommendation, reasoning, session_id, workspace_id,"
+            " created_by, created_at, updated_at, done_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (kind, "done" if done else "open", summary, _opt(detail), _opt(recommendation), _opt(reasoning),
+             session_id, ws, by, now, now, now if done else None))
+        return cur.lastrowid
+
+
+def get(db: DB, item_id: int):
+    r = db.query("SELECT * FROM items WHERE id=?", (int(item_id),))
+    if not r:
+        raise Refused(f"There is no item {item_id}.")
+    return r[0]
+
+
+def finish(db: DB, item_id: int, by: str) -> None:
+    """A session marks an In process line done."""
+    it = get(db, item_id)
+    if it["kind"] != "task" or it["state"] != "open":
+        raise Refused(f"Item {item_id} is not an open In process line.")
+    with db as conn:
+        conn.execute("UPDATE items SET state='done', done_at=?, updated_at=? WHERE id=?",
+                     (ledger.now_iso(), ledger.now_iso(), item_id))
+
+
+def withdraw(db: DB, item_id: int, by: str) -> None:
+    """A session takes back a line it no longer needs. Never one the owner has answered."""
+    it = get(db, item_id)
+    if it["state"] not in ("open", "parked"):
+        raise Refused(f"Item {item_id} is {it['state']}; it can no longer be withdrawn.")
+    with db as conn:
+        conn.execute("UPDATE items SET state='withdrawn', updated_at=? WHERE id=?", (ledger.now_iso(), item_id))
+
+
+def set_draft(db: DB, text) -> None:
+    text = _clean(text, MAX_TEXT, "draft")
+    with db as conn:
+        conn.execute("INSERT INTO drafts(day, text, updated_at) VALUES (?,?,?) ON CONFLICT(day) DO UPDATE SET"
+                     " text=excluded.text, updated_at=excluded.updated_at", (today(), text, ledger.now_iso()))
+
+
+def chief_session(db: DB) -> str | None:
+    from .ids import session_id
+    row = next((r for r in standing.rows(db) if r["role"] == "chief"), None)
+    return session_id(row["agent"], row["agent_session_id"]) if row else None
+
+
+def _later_until(choice: str, now: float) -> float:
+    if choice == "hour":
+        return now + 3600
+    base = datetime.fromtimestamp(now).replace(hour=MORNING_HOUR, minute=0, second=0, microsecond=0)
+    days = 1 if choice == "tomorrow" else 7
+    return (base + timedelta(days=days)).timestamp()
+
+
+def press(db: DB, item_id: int, action: str, *, text: str | None = None, later: str | None = None,
+          now: float | None = None) -> dict:
+    """The owner pressed a button. Called only from the signed-in web page."""
+    now = time.time() if now is None else now
+    it = get(db, item_id)
+    allowed = {
+        "decision": {"yes", "no", "later", "chat", "reopen"},
+        "rule": {"yes", "no", "later", "chat", "reopen"},
+        "note": {"dismiss", "reply"},
+        "task": {"chat"},
+    }[it["kind"]]
+    if action not in allowed:
+        raise Refused("That button does not apply to this line.")
+    if action in ("yes", "no", "later") and it["state"] not in ("open", "parked"):
+        raise Refused(f"Item {item_id} is already {it['state']}.")
+    if action == "reopen" and it["state"] not in ("answered", "parked"):
+        raise Refused(f"Item {item_id} is not answered or parked.")
+    if action in ("chat", "reply"):
+        text = _clean(text, MAX_TEXT, "message")
+    until = None
+    if action == "later":
+        if later not in LATER:
+            raise Refused("Say when it should come back: in an hour, tomorrow, or in a week.")
+        until = _later_until(later, now)
+    ts = ledger.now_iso()
+    with db as conn:
+        conn.execute("INSERT INTO presses(item_id, action, text, until, ts) VALUES (?,?,?,?,?)",
+                     (item_id, action, text, until, ts))
+        if action in ("yes", "no"):
+            conn.execute("UPDATE items SET state='answered', answer=?, answered_at=?, updated_at=? WHERE id=?",
+                         (action, ts, ts, item_id))
+            if action == "yes" and it["kind"] == "rule":
+                conn.execute("INSERT INTO rules(text, item_id, created_at) VALUES (?,?,?)",
+                             (it["detail"] or it["summary"], item_id, ts))
+        elif action == "later":
+            conn.execute("UPDATE items SET state='parked', parked_until=?, updated_at=? WHERE id=?", (until, ts, item_id))
+        elif action == "reopen":
+            conn.execute("UPDATE items SET state='open', answer=NULL, answered_at=NULL, parked_until=NULL, updated_at=?"
+                         " WHERE id=?", (ts, item_id))
+            conn.execute("UPDATE rules SET retired_at=? WHERE item_id=? AND retired_at IS NULL", (ts, item_id))
+        elif action == "dismiss":
+            conn.execute("UPDATE items SET state='dismissed', updated_at=? WHERE id=?", (ts, item_id))
+    tell = _tell_chief(db, it, action, text, until)
+    return {"item": item_id, "action": action, "chief": tell}
+
+
+def _tell_chief(db: DB, it, action: str, text: str | None, until: float | None) -> str:
+    """Mail the press to the chief's desk. Returns what happened, for the page."""
+    chief = chief_session(db)
+    if chief is None:
+        return "No chief has a desk yet, so nobody was told. The press is recorded on the board."
+    if action == "dismiss":
+        return "Recorded."
+    from .agents import nd_command
+    words = {"yes": "pressed YES on", "no": "pressed NO on", "later": "parked", "chat": "wrote about",
+             "reopen": "brought back", "reply": "replied to the note"}[action]
+    line = f"The owner {words} item {it['id']}: {it['summary']}"
+    if action == "later" and until:
+        line += f" (it comes back {datetime.fromtimestamp(until).strftime('%a %d %b %H:%M')})"
+    if text:
+        line += f"\n\nWhat they wrote:\n{text}"
+    if action in ("yes", "no"):
+        line += f"\n\nBefore you act, check it on the board: {nd_command()} press verify {it['id']}"
+    mail.send(db, chief, line, sender="board", kind="board")
+    return "Recorded and sent to the chief."
+
+
+def unpark(db: DB, now: float | None = None) -> list[int]:
+    """LATER items whose time has come go back to Waiting on you."""
+    now = time.time() if now is None else now
+    due = [r["id"] for r in db.query("SELECT id FROM items WHERE state='parked' AND parked_until <= ?", (now,))]
+    if due:
+        with db as conn:
+            conn.executemany("UPDATE items SET state='open', parked_until=NULL, updated_at=? WHERE id=? AND state='parked'",
+                             [(ledger.now_iso(), i) for i in due])
+        chief = chief_session(db)
+        if chief:
+            mail.send(db, chief, "Back on the board from LATER: " + ", ".join(f"item {i}" for i in due) + ".",
+                      sender="board", kind="board")
+    return due
+
+
+def verify(db: DB, item_id: int) -> str:
+    """The board's own record of an item, for the chief to check a press against."""
+    it = get(db, item_id)
+    presses = db.query("SELECT action, text, until, ts FROM presses WHERE item_id=? ORDER BY id", (item_id,))
+    lines = [f"Item {it['id']} ({it['kind']}): {it['summary']}"]
+    if it["state"] == "answered":
+        lines.append(f"State: answered {it['answer'].upper()} by the owner on the board at {it['answered_at']}.")
+    elif it["state"] == "parked":
+        lines.append(f"State: parked by the owner until {datetime.fromtimestamp(it['parked_until']).isoformat(timespec='minutes')}. "
+                     "Not answered.")
+    elif it["state"] == "open":
+        lines.append("State: waiting. The owner has not answered it.")
+    else:
+        lines.append(f"State: {it['state']}.")
+    if presses:
+        lines.append("Presses recorded on the board:")
+        lines += [f"  {p['ts']} {p['action'].upper()}" + (f": {p['text']}" if p["text"] else "") for p in presses]
+    else:
+        lines.append("No press has been recorded for this item.")
+    lines.append("Act on a YES or NO only if it appears above.")
+    return "\n".join(lines)
+
+
+def rules(db: DB) -> list[dict]:
+    return [dict(r) for r in db.query("SELECT id, text, item_id, created_at FROM rules WHERE retired_at IS NULL ORDER BY id")]
+
+
+def _row(db: DB, r) -> dict:
+    d = dict(r)
+    if d.get("session_id"):
+        d["session_name"] = mail.label(db, d["session_id"])
+    d["by_name"] = mail.label(db, d["created_by"])
+    return d
+
+
+def view(db: DB, ws=None, day: str | None = None) -> dict:
+    """Everything the board page shows. `day` picks which day's Done and answered lines to show."""
+    day = day or today()
+    if ws is None:
+        clause, params = "1=1", []
+    elif ws == "none":
+        clause, params = "workspace_id IS NULL", []
+    else:   # a line not tied to any workspace shows in every workspace
+        clause, params = "(workspace_id = ? OR workspace_id IS NULL)", [int(ws)]
+    rows = [_row(db, r) for r in db.query(f"SELECT * FROM items WHERE {clause} ORDER BY id", params)]
+    on_day = lambda iso: _local_day(iso) == day   # noqa: E731
+    out = {
+        "day": day, "today": today(),
+        "waiting": [r for r in rows if r["kind"] in ("decision", "rule") and r["state"] == "open"],
+        "parked": [r for r in rows if r["state"] == "parked"],
+        "answered": [r for r in rows if r["state"] == "answered" and on_day(r["answered_at"])],
+        "in_process": [r for r in rows if r["kind"] == "task" and r["state"] == "open"],
+        "done": [r for r in rows if r["state"] == "done" and on_day(r["done_at"])],
+        "notes": [r for r in rows if r["kind"] == "note" and r["state"] == "open"],
+        "rules": rules(db),
+    }
+    d = db.query("SELECT text, updated_at FROM drafts WHERE day=?", (day,))
+    out["draft"] = dict(d[0]) if d else None
+    days = {_local_day(r["done_at"]) for r in rows if r["done_at"]} | {_local_day(r["answered_at"]) for r in rows if r["answered_at"]}
+    out["days"] = sorted((x for x in days if x), reverse=True)[:60]
+    chief = chief_session(db)
+    if chief:
+        s = db.query("SELECT status, activity FROM sessions WHERE session_id=?", (chief,))
+        out["chief"] = {"session_id": chief, "lit": bool(s) and s[0]["status"] in ("live", "starting"),
+                        "activity": s[0]["activity"] if s else None}
+    else:
+        out["chief"] = None
+    return out
+
+
+def waiting_count(db: DB) -> int:
+    return db.query("SELECT COUNT(*) FROM items WHERE kind IN ('decision','rule') AND state='open'")[0][0]
+
+
+def set_read(db: DB, item_id: int, read: bool) -> None:
+    it = get(db, item_id)
+    if it["state"] != "done":
+        raise Refused("Only a Done line can be ticked as read.")
+    with db as conn:
+        conn.execute("UPDATE items SET read=? WHERE id=?", (int(bool(read)), item_id))

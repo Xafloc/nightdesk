@@ -117,7 +117,10 @@ and `backups/`. It must not be inside a synced folder; the installer checks and 
 | A session's workspace | its own `sessions.workspace_id` if it was moved on its own, otherwise its project's |
 | Notification channels | `channels` table, edited in the page |
 | Messages between sessions | `messages` table; mail files are delivery copies |
-| Whiteboard items, notes, button presses | `items`, `notes`, `presses` tables |
+| Whiteboard lines (decisions, In process, Done, notes, rule proposals) | `items` table; its id is the line's permanent number |
+| The owner's button presses | `presses` table, written only by the signed-in page |
+| Agreed triage rules | `rules` table, a row only after the owner's YES |
+| Draft of the day | `drafts` table |
 | Triage rules | `rules` table, each approved by the owner |
 | Routines and queued night work | `jobs` table (one list for both) |
 | Routine health | each job's own log, read-only |
@@ -224,6 +227,13 @@ in. The owner edits the installed file to make the role their own.
   restricted workspace into items.
 - **Rules.** On request the chief reviews past presses and proposes triage rules as waiting
   items. A rule exists only after a YES.
+- **What is built (phase 5).** Sessions write the board with `nd board ask | note | doing | done |
+  withdraw | draft | rule`. Only the signed-in page writes `presses`; a test checks that no other
+  code does. Each press is mailed to the chief's desk as `[Nightdesk whiteboard]` with the exact
+  `nd press verify N` to run. LATER parks a line for an hour, until 08:00 tomorrow, or a week,
+  and the clock brings it back. A line not tied to a workspace shows in every workspace. The
+  Chief tab glows and shows the count while anything waits. Routines, autopilot and Talk are
+  shown inactive until phases 6 and 7.
 - **Quick question.** A small chat backed by `claude -p` on the small model, with no tools, for
   questions that should not spend the chief's context.
 

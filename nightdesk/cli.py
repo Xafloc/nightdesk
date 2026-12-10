@@ -349,6 +349,71 @@ def cmd_desk(args):
     print("Already at its desk." if out.get("already") else "Called in. It greets you in one line and waits.")
 
 
+@_refusal
+def cmd_board(args):
+    """The whiteboard, for sessions (usually the chief). Sessions write lines; only the owner presses."""
+    from . import board, mail
+    db = _db()
+    me = _me()
+    text = " ".join(args.text).strip() if args.text else ""
+    sid = mail.resolve(db, args.session) if args.session else None
+    ws = None
+    if args.workspace:
+        from . import workspaces
+        names = {w["name"].lower(): w["id"] for w in workspaces.overview(db, True)["workspaces"]}
+        if args.workspace.lower() not in names:
+            sys.exit(f"There is no workspace called {args.workspace!r}.")
+        ws = names[args.workspace.lower()]
+    a = args.action
+    if a == "show":
+        v = board.view(db)
+        def block(title, items, extra=lambda i: ""):
+            print(f"## {title} ({len(items)})")
+            for i in items:
+                print(f"  {i['id']:>4}  {i['summary']}{extra(i)}")
+        block("Waiting on you", v["waiting"], lambda i: "  [rule]" if i["kind"] == "rule" else "")
+        block("Parked", v["parked"])
+        block("Answered today", v["answered"], lambda i: f"  -> {i['answer'].upper()}")
+        block("In process", v["in_process"])
+        block("Done today", v["done"])
+        block("Notes", v["notes"])
+        if v["draft"]:
+            print("## Draft of the day\n" + v["draft"]["text"])
+        return
+    if a in ("ask", "doing", "note", "rule") or (a == "done" and not text.isdigit()):
+        kind = {"ask": "decision", "doing": "task", "note": "note", "rule": "rule", "done": "task"}[a]
+        if not text:
+            sys.exit("Write the line, e.g. nd board ask \"Archive the two old test folders?\" --recommend yes --why ...")
+        n = board.add(db, kind, text, by=me, detail=args.detail, recommendation=args.recommend, reasoning=args.why,
+                      session_id=sid, workspace_id=ws, done=(a == "done"))
+        print(f"Item {n} is on the board.")
+    elif a == "done":
+        board.finish(db, int(text), me)
+        print(f"Item {text} moved to Done today.")
+    elif a == "withdraw":
+        board.withdraw(db, int(text), me)
+        print(f"Item {text} withdrawn.")
+    elif a == "draft":
+        board.set_draft(db, text or sys.stdin.read())
+        print("Draft of the day updated.")
+
+
+@_refusal
+def cmd_press(args):
+    from . import board
+    print(board.verify(_db(), args.item))
+
+
+@_refusal
+def cmd_rules(args):
+    from . import board
+    rows = board.rules(_db())
+    if not rows:
+        print("No rules yet. Propose one with: nd board rule \"...\" --detail \"the rule in full\" --why \"...\"")
+    for r in rows:
+        print(f"{r['id']:>3}. {r['text']}  (agreed on the board, item {r['item_id']})")
+
+
 def cmd_doctor(args):
     import shutil
     data, cfg = paths.data_dir(), paths.config_dir()
@@ -451,6 +516,23 @@ def main(argv=None):
     s = sub.add_parser("desk", help="call a named agent to its desk")
     s.add_argument("role")
     s.set_defaults(fn=cmd_desk)
+
+    s = sub.add_parser("board", help="the whiteboard: show, ask, doing, done, note, rule, withdraw, draft")
+    s.add_argument("action", choices=["show", "ask", "doing", "done", "note", "rule", "withdraw", "draft"])
+    s.add_argument("text", nargs="*")
+    s.add_argument("--detail", help="what sits behind the 'more' pill")
+    s.add_argument("--recommend", help="your recommendation (a decision)")
+    s.add_argument("--why", help="your reasoning")
+    s.add_argument("--session", help="the session the line is about")
+    s.add_argument("--workspace", help="the workspace it belongs to (default: the session's)")
+    s.set_defaults(fn=cmd_board)
+
+    s = sub.add_parser("press", help="check the owner's press on a board item: nd press verify N")
+    s.add_argument("verb", choices=["verify"])
+    s.add_argument("item", type=int)
+    s.set_defaults(fn=cmd_press)
+
+    sub.add_parser("rules", help="the triage rules the owner has agreed").set_defaults(fn=cmd_rules)
 
     s = sub.add_parser("env", help="save this shell's PATH for the services (capture) or show it")
     s.add_argument("action", choices=["capture", "show"])

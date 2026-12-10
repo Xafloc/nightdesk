@@ -7,7 +7,7 @@ tmux, so it survives closed browser tabs, sleeping laptops and restarts. You ope
 from whatever you are holding (a desktop browser or your phone) to see every session, past and
 live, and to find the one where the work happened.
 
-**Status: early.** Phases 1 to 4 (Record, Control, Insight, Office) work. The phases that follow are listed below
+**Status: early.** Phases 1 to 5 (Record, Control, Insight, Office, Chief) work. The phases that follow are listed below
 and specified in [SPEC.md](SPEC.md).
 
 ## The idea
@@ -113,6 +113,8 @@ Nothing personal is stored in the repository.
 | `nd launch --name N --cwd DIR "prompt"` | start a session (from inside one: a worker) |
 | `nd agents list`, `nd agents install chief` | named agents from the templates |
 | `nd desk chief` | call a named agent to its desk |
+| `nd board show`, `nd board ask "..." --recommend ... --why ...` | read and write the whiteboard |
+| `nd press verify N` | the board's record of what the owner pressed on item N |
 | `nd status` | list live sessions in the terminal |
 | `nd import` | import transcripts now |
 | `nd doctor` | check the installation |
@@ -130,6 +132,6 @@ browser, with sessions in tmux.
 
 MIT. See [LICENSE](LICENSE).
 
-The bundled fonts in `web/static/fonts/` are Barlow Condensed and JetBrains Mono, each under the
+The bundled fonts in `web/static/fonts/` are Barlow Condensed, JetBrains Mono and Caveat, each under the
 SIL Open Font License 1.1. The terminal in `web/static/vendor/xterm/` is xterm.js, under the MIT
 licence. Their licence texts sit beside the files.

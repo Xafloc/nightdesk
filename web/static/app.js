@@ -9,7 +9,7 @@ const DASH = "–";   // "no reading" is a real state
 // Tabs, in order. `phase` marks a screen that is not built yet: it is shown, but inactive.
 const TABS = [
   { id: "sprint", label: "Sprint", search: "search the board" },
-  { id: "chief", label: "Chief", phase: 5 },
+  { id: "chief", label: "Chief" },
   { id: "sessions", label: "Sessions", search: "search sessions", deep: true },
   { id: "projects", label: "Projects", search: "search projects" },
   { id: "heatmap", label: "Heatmap" },
@@ -138,12 +138,13 @@ function drawBrand() {
 function drawFrame() {
   const tabs = $("tabs"); tabs.textContent = "";
   TABS.forEach((t) => {
-    const b = el("button", "tab" + (t.phase ? " off" : ""), t.label); b.setAttribute("role", "tab");
+    const b = el("button", "tab" + (t.phase ? " off" : ""), t.label); b.setAttribute("role", "tab"); b.dataset.tab = t.id;
     b.setAttribute("aria-selected", String(t.id === state.tab));
     if (t.phase) { b.setAttribute("aria-disabled", "true"); b.title = notYet(t.phase); }
     else b.addEventListener("click", () => goTab(t.id));
     tabs.appendChild(b);
   });
+  markChiefTab();
   const tab = TABS.find((t) => t.id === state.tab);
   $("q").placeholder = tab.search || "nothing to search here"; $("q").disabled = !tab.search;
   $("deep").hidden = !tab.deep;
@@ -401,7 +402,7 @@ async function loadSessions() {
 }
 async function load() {
   $("deep").setAttribute("aria-pressed", String(state.deep));
-  try { await ({ sessions: loadSessions, sprint: loadSprint, projects: loadProjects, heatmap: loadHeatmap, admin: loadAdmin })[state.tab](); }
+  try { await ({ chief: loadBoard, sessions: loadSessions, sprint: loadSprint, projects: loadProjects, heatmap: loadHeatmap, admin: loadAdmin })[state.tab](); }
   catch (e) { if (e.message !== "signed out") { $("content").textContent = ""; $("content").appendChild(el("div", "empty", e.message)); } }
 }
 // The poll repaints the frame and the status pills in place. It never rebuilds the table under an open row.
@@ -422,6 +423,8 @@ async function poll() {
         const row = p.closest(".tr, .scard"); if (row) row.classList.toggle("busy", BUSY.has(word)); }
     });
     document.querySelectorAll("[data-ctx]").forEach((c) => { const s = byId.get(c.dataset.ctx); if (s) fillCtx(c, s); });
+    markChiefTab(r.waiting);
+    if (state.tab === "chief" && !modalOpen()) refreshBoard();
     if (state.digest !== null && r.digest !== state.digest && !modalOpen() && !(state.deep && state.q)
         && (state.tab === "sprint" || state.tab === "sessions")) await load();
     state.digest = r.digest;
@@ -1030,6 +1033,137 @@ function agentAdmin(body) {
     if (others.length) body.appendChild(el("p", "ftext", "Also installed: " + others.join(", ") + "."));
     body.appendChild(el("p", "cmeta", "Agent files live in " + r.folder + ". Desks run in " + r.office + "."));
   }).catch((e) => body.appendChild(el("div", "empty", e.message)));
+}
+
+// ---- the chief's whiteboard ------------------------------------------------
+function markChiefTab(n) {   // the tab glows while anything waits on the owner
+  if (n === undefined) n = state.waiting || 0; state.waiting = n;
+  const t = document.querySelector('.tab[data-tab="chief"]'); if (!t) return;
+  t.classList.toggle("glow", n > 0); t.textContent = n > 0 ? "Chief · " + n : "Chief";
+}
+const boardState = { day: null, open: new Set(), hide: false, answered: false, earlier: false, key: "", editing: false };
+async function refreshBoard() {
+  if (boardState.editing || document.querySelector(".chalk .inline")) return;   // never redraw under the owner's typing
+  try { const v = await api("/api/board?ws=" + wsVal() + (boardState.day ? "&day=" + boardState.day : ""));
+    const key = JSON.stringify(v); if (key !== boardState.key) { boardState.key = key; drawBoard(v); } } catch (_) {}
+}
+async function loadBoard() { boardState.key = ""; await refreshBoard(); }
+async function pressItem(id, action, extra) {
+  try { const r = await post("/api/items/" + id + "/press", Object.assign({ action }, extra || {})); toast(r.chief); boardState.key = ""; await refreshBoard(); await poll(); return true; }
+  catch (e) { if (e.message !== "signed out") toast(e.message, true); return false; }
+}
+function chalkSection(title, count, open, build, extraHead) {
+  const d = el("details", "csec"); d.open = open; const sm = el("summary"); sm.appendChild(el("span", "chead", title));
+  sm.appendChild(el("span", "ccount", String(count))); if (extraHead) sm.appendChild(extraHead); d.appendChild(sm);
+  const body = el("div", "cbody"); build(body); d.appendChild(body);
+  d.addEventListener("toggle", () => { boardState["sec_" + title] = d.open; });
+  if (boardState["sec_" + title] !== undefined) d.open = boardState["sec_" + title];
+  return d;
+}
+function lineMore(it, li) {
+  const has = it.detail || it.recommendation || it.reasoning; if (!has) return null;
+  const b = el("button", "more", boardState.open.has(it.id) ? "less" : "more");
+  b.addEventListener("click", () => { boardState.open.has(it.id) ? boardState.open.delete(it.id) : boardState.open.add(it.id); boardState.key = ""; refreshBoard(); });
+  if (boardState.open.has(it.id)) {
+    const m = el("div", "cmore");
+    if (it.recommendation) { const r = el("div", "crec"); r.appendChild(el("span", "label", "Recommends")); r.appendChild(md(it.recommendation)); m.appendChild(r); }
+    if (it.reasoning) { const r = el("div", "crec"); r.appendChild(el("span", "label", "Why")); r.appendChild(md(it.reasoning)); m.appendChild(r); }
+    if (it.detail) m.appendChild(md(it.detail));
+    m.appendChild(el("div", "cmeta", "Item " + it.id + " · from " + it.by_name + " · " + ago(it.created_at)));
+    li.after(m);
+  }
+  return b;
+}
+function sessionChip(it) {
+  if (!it.session_id) return null;
+  const c = el("button", "wstag cses", it.session_name || "session"); c.title = "Open this session"; c.addEventListener("click", () => interact(it.session_id)); return c;
+}
+function waitingLine(it) {
+  const wrap = el("div"); const li = el("div", "cline2"); wrap.appendChild(li);
+  if (it.kind === "rule") li.appendChild(el("span", "rulechip", "rule"));
+  li.appendChild(el("span", "ctext2", it.summary));
+  const chip = sessionChip(it); if (chip) li.appendChild(chip);
+  const more = lineMore(it, li); if (more) li.appendChild(more);
+  const btns = el("span", "cbtns");
+  const yes = btn("Yes", "yes", () => pressItem(it.id, "yes")); yes.title = it.kind === "rule" ? "Agree the rule" : "Yes";
+  btns.appendChild(yes); btns.appendChild(btn("No", "", () => pressItem(it.id, "no")));
+  btns.appendChild(btn("Later", "", () => laterMenu(it, wrap))); btns.appendChild(btn("Chat", "", () => chatBox(it, wrap, "chat")));
+  li.appendChild(btns); return wrap;
+}
+function laterMenu(it, wrap) {
+  if (wrap.querySelector(".inline")) return wrap.querySelector(".inline").remove();
+  const box = el("div", "inline"); box.appendChild(el("span", "cmeta", "Bring it back"));
+  [["hour", "in an hour"], ["tomorrow", "tomorrow morning"], ["week", "in a week"]].forEach(([k, t]) =>
+    box.appendChild(btn(t, "", () => pressItem(it.id, "later", { later: k }))));
+  box.appendChild(btn("Cancel", "", () => box.remove())); wrap.appendChild(box);
+}
+function chatBox(it, wrap, action) {
+  if (wrap.querySelector(".inline")) return wrap.querySelector(".inline").remove();
+  const box = el("div", "inline col"); const t = el("textarea", "msg"); t.placeholder = action === "reply" ? "your reply to this note" : "what you want to tell the chief about this";
+  t.maxLength = 20000; box.appendChild(t); const row = el("div", "crow");
+  const send = async () => { if (!t.value.trim()) return; if (await pressItem(it.id, action, { text: t.value })) box.remove(); };
+  t.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+  row.appendChild(btn("Cancel", "", () => box.remove())); row.appendChild(btn("Send", "primary", send)); box.appendChild(row);
+  wrap.appendChild(box); t.focus();
+}
+function drawBoard(v) {
+  const main = $("content"); main.textContent = "";
+  const head = el("div", "bhead"); head.appendChild(el("span", "section-name", "Chief's whiteboard"));
+  const routines = el("span", "pill off", "routines"); routines.title = notYet(6); head.appendChild(routines);
+  const right = el("span", "right bacts");
+  const auto = el("span", "pill off", "autopilot"); auto.title = "The chief opening its own desk on a schedule. " + notYet(6); right.appendChild(auto);
+  const chief = v.chief;
+  right.appendChild(btn("Open", chief && chief.lit ? "primary" : "", () => {
+    if (chief && chief.lit) return interact(chief.session_id);
+    const desk = (state.shell && state.shell.office || []).find((d) => d.role === "chief");
+    if (!desk) return goTab("admin");
+    act(() => post("/api/desks/chief/call"), "Calling the chief to its desk.");
+  }));
+  const talk = btn("Talk", "off"); talk.title = "Speaking to the chief. " + notYet(7); right.appendChild(talk);
+  right.appendChild(btn("Poke", "", () => act(() => post("/api/board/poke"), "Poked. The chief will bring the board up to date.")));
+  head.appendChild(right); main.appendChild(head);
+  if (!chief) { const n = el("div", "bnote"); n.appendChild(el("span", "", "No chief has a desk yet. Install the chief in Admin, then click Chief in the office to call it in. Until then the board only shows what sessions put on it."));
+    n.appendChild(btn("Go to Admin", "tiny", () => goTab("admin"))); main.appendChild(n); }
+  if (v.day !== v.today) { const n = el("div", "bnote"); n.appendChild(el("span", "", "Showing " + v.day + ".")); n.appendChild(btn("Back to today", "tiny", () => { boardState.day = null; loadBoard(); })); main.appendChild(n); }
+
+  const chalk = el("div", "chalk"); const col = el("div", "ccol"); const side = el("div", "cside"); chalk.appendChild(col); chalk.appendChild(side);
+  if (v.day === v.today) col.appendChild(chalkSection("Waiting on you", v.waiting.length, true, (b) => {
+    v.waiting.forEach((it) => b.appendChild(waitingLine(it)));
+    if (!v.waiting.length) b.appendChild(el("div", "cempty", "Nothing is waiting on you."));
+  }));
+  if (v.parked.length && v.day === v.today) col.appendChild(chalkSection("Parked", v.parked.length, false, (b) => v.parked.forEach((it) => {
+    const li = el("div", "cline2"); li.appendChild(el("span", "ctext2", it.summary));
+    li.appendChild(el("span", "cmeta", "back " + new Date(it.parked_until * 1000).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })));
+    const bb = el("span", "cbtns"); bb.appendChild(btn("Bring back now", "", () => pressItem(it.id, "reopen"))); li.appendChild(bb); b.appendChild(li); })));
+  if (v.day === v.today) col.appendChild(chalkSection("In process", v.in_process.length, true, (b) => {
+    v.in_process.forEach((it) => { const li = el("div", "cline2"); li.appendChild(el("span", "ctext2", it.summary)); const c = sessionChip(it); if (c) li.appendChild(c); const m = lineMore(it, li); if (m) li.appendChild(m); b.appendChild(li); });
+    if (!v.in_process.length) b.appendChild(el("div", "cempty", "Nothing is in process."));
+  }));
+  col.appendChild(chalkSection(v.day === v.today ? "Done today" : "Done", v.done.length, true, (b) => {
+    const pills = el("div", "cpills");
+    const p1 = btn("earlier days", "cpill", () => { boardState.earlier = !boardState.earlier; boardState.key = ""; refreshBoard(); }); p1.setAttribute("aria-pressed", String(boardState.earlier));
+    const p2 = btn("answered " + (v.day === v.today ? "today" : "") + " · " + v.answered.length, "cpill", () => { boardState.answered = !boardState.answered; boardState.key = ""; refreshBoard(); }); p2.setAttribute("aria-pressed", String(boardState.answered));
+    const p3 = btn("hide completed", "cpill", () => { boardState.hide = !boardState.hide; boardState.key = ""; refreshBoard(); }); p3.setAttribute("aria-pressed", String(boardState.hide));
+    pills.appendChild(p1); pills.appendChild(p2); pills.appendChild(p3); b.appendChild(pills);
+    if (boardState.earlier) { const days = el("div", "cpills"); v.days.forEach((d) => { const x = btn(d === v.today ? "today" : d, "cpill", () => { boardState.day = d === v.today ? null : d; loadBoard(); }); x.setAttribute("aria-pressed", String(d === v.day)); days.appendChild(x); });
+      if (!v.days.length) days.appendChild(el("span", "cmeta", "No earlier days yet.")); b.appendChild(days); }
+    if (boardState.answered) v.answered.forEach((it) => { const li = el("div", "cline2 dim"); li.appendChild(el("span", "ans " + it.answer, it.answer));
+      li.appendChild(el("span", "ctext2", it.summary)); const bb = el("span", "cbtns"); bb.appendChild(btn("Bring back", "", () => pressItem(it.id, "reopen"))); li.appendChild(bb); b.appendChild(li); });
+    v.done.filter((it) => !(boardState.hide && it.read)).forEach((it) => { const li = el("label", "cline2 done"); const cb = el("input"); cb.type = "checkbox"; cb.checked = !!it.read; cb.title = "Mark as read";
+      cb.addEventListener("change", async () => { try { await post("/api/items/" + it.id + "/read", { read: cb.checked }); boardState.key = ""; refreshBoard(); } catch (e) { toast(e.message, true); } });
+      li.appendChild(cb); li.appendChild(el("span", "ctext2", it.summary)); b.appendChild(li); });
+    if (!v.done.length) b.appendChild(el("div", "cempty", "Nothing finished yet."));
+  }));
+  if (v.draft) col.appendChild(chalkSection("Draft of the day", "·", true, (b) => b.appendChild(md(v.draft.text))));
+  if (v.rules.length) col.appendChild(chalkSection("Rules agreed", v.rules.length, false, (b) => v.rules.forEach((r) => b.appendChild(el("div", "cline2", r.text)))));
+  // sticky notes: answers, never decisions
+  const stack = el("div", "notes"); v.notes.forEach((it, i) => { const n = el("div", "sticky"); n.style.setProperty("--tilt", (i % 2 ? 1.2 : -1.6) + "deg");
+    n.appendChild(md(it.summary + (it.detail ? "\n\n" + it.detail : "")));
+    const w = el("div"); const r = el("div", "crow"); r.appendChild(btn("Dismiss", "", () => pressItem(it.id, "dismiss"))); r.appendChild(btn("Reply", "", () => chatBox(it, w, "reply")));
+    n.appendChild(r); n.appendChild(w); stack.appendChild(n); });
+  if (v.notes.length) side.appendChild(stack);
+  side.appendChild(el("div", "ncount", v.notes.length + (v.notes.length === 1 ? " note" : " notes")));
+  main.appendChild(chalk);
 }
 
 // ---- sign in -------------------------------------------------------------

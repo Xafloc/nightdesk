@@ -6,6 +6,7 @@
 @font-face { font-family: "Nightdesk Display"; font-weight: 800; font-display: swap; src: url("fonts/BarlowCondensed-ExtraBold.ttf") format("truetype"); }
 @font-face { font-family: "Nightdesk Mono"; font-weight: 400; font-display: swap; src: url("fonts/JetBrainsMono-Regular.woff2") format("woff2"); }
 @font-face { font-family: "Nightdesk Mono"; font-weight: 700; font-display: swap; src: url("fonts/JetBrainsMono-Bold.woff2") format("woff2"); }
+@font-face { font-family: "Nightdesk Hand"; font-weight: 400 700; font-display: swap; src: url("fonts/Caveat.ttf") format("truetype"); }
 
 :root {
   --bg: #050505;          /* page */
@@ -32,6 +33,10 @@
              "Arial Narrow", Impact, sans-serif;
   --mono: "Nightdesk Mono", ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas,
           "DejaVu Sans Mono", monospace;
+  --hand: "Nightdesk Hand", "Caveat", "Segoe Print", "Bradley Hand", cursive;   /* the whiteboard only */
+  --board: #121615;       /* the whiteboard's chalkboard */
+  --paper: #ebe3c9;       /* sticky notes */
+  --paper-ink: #24211b;
   --body: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
 
   --radius: 8px;

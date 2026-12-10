@@ -18,13 +18,16 @@ MAX_CHARS = 20_000
 # A session may not send more than this many messages an hour: two agents answering each other
 # forever would burn tokens nobody is watching.
 AGENT_PER_HOUR = 30
-KINDS = ("reply", "broadcast", "mail")
+KINDS = ("reply", "broadcast", "mail", "board")
+SYSTEM = ("owner", "board")   # senders that are not sessions
 
 
 def label(db: DB, sid: str) -> str:
     """A session's name as people see it: its desk, its own name, its title or its folder."""
     if sid == "owner":
         return "the owner"
+    if sid == "board":
+        return "the whiteboard"
     r = db.query("SELECT s.name, s.summary, s.cwd, st.name AS desk FROM sessions s LEFT JOIN standing st"
                  " ON st.agent = s.agent AND st.agent_session_id = s.agent_session_id WHERE s.session_id=?", (sid,))
     if not r:
@@ -61,6 +64,8 @@ def framed(db: DB, m) -> str:
     anything from a session, or a broadcast, says where it came from and how to answer."""
     if m["sender"] == "owner" and m["kind"] == "reply":
         return m["text"]
+    if m["kind"] == "board":
+        return f"[Nightdesk whiteboard]\n{m['text']}"
     if m["sender"] == "owner":
         return f"[Nightdesk broadcast from the owner]\n{m['text']}"
     from .agents import nd_command
@@ -80,7 +85,7 @@ def send(db: DB, to_sid: str, text: str, *, sender: str = "owner", kind: str = "
         raise control.Refused("There is no such session.")
     if kind not in KINDS:
         raise control.Refused("Unknown kind of message.")
-    if sender != "owner":
+    if sender not in SYSTEM:
         if sender == to_sid:
             raise control.Refused("A session cannot send mail to itself.")
         n = db.query("SELECT COUNT(*) FROM messages WHERE sender=? AND ts > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 hour')",
