@@ -264,3 +264,13 @@ Each entry says what was done, what was **Verified** (run and seen) and what is 
   start, and ended. 83 tests pass.
 - Not known: why the prompt appeared for a folder an earlier session had worked in. The
   folder is marked trusted now.
+
+## 2026-12-10 · Invisible typing; resizable windows · Claude Code
+
+- Text areas did not inherit the page's text colour, so typed text was black on black. Fixed
+  for every text area and input, with a visible caret and placeholder.
+- The Interact, New session and Terminal windows resize from the bottom-right corner on
+  desktop and remember their size per kind of window. The conversation grows with the window.
+- Verified by screenshot on a scratch copy. A real drag-resize has not been tried.
+- This session was moved into Nightdesk and is answering from tmux session nd-nightdesk; the
+  owner's queued reply was delivered to it as its next turn.

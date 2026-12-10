@@ -427,7 +427,19 @@ function modal(title, cls) {
   const head = el("div", "mhead"); head.appendChild(el("div", "section-name", title)); box.appendChild(head);
   const body = el("div", "mbody"); box.appendChild(body); const foot = el("div", "mfoot"); box.appendChild(foot);
   veil.appendChild(box); document.body.appendChild(veil);
-  const m = { veil, box, head, body, foot, onclose: null, close() { if (!veil.isConnected) return; veil.remove(); document.removeEventListener("keydown", esc); if (m.onclose) m.onclose(); } };
+  // Remember the size the person dragged a resizable window to, per kind of window.
+  const kind = ["wide", "narrow", "term"].find((k) => (cls || "").split(" ").includes(k));
+  let sizer = null;
+  if (kind && innerWidth > 820) {
+    const key = "nightdesk.size." + kind;
+    try { const sz = JSON.parse(localStorage.getItem(key) || "null");
+      if (sz) { box.style.width = Math.min(sz.w, innerWidth * 0.98) + "px"; box.style.height = Math.min(sz.h, innerHeight * 0.96) + "px"; } } catch (_) {}
+    let first = true;
+    sizer = new ResizeObserver(() => { if (first) { first = false; return; }
+      localStorage.setItem(key, JSON.stringify({ w: box.offsetWidth, h: box.offsetHeight })); });
+    sizer.observe(box);
+  }
+  const m = { veil, box, head, body, foot, onclose: null, close() { if (!veil.isConnected) return; if (sizer) sizer.disconnect(); veil.remove(); document.removeEventListener("keydown", esc); if (m.onclose) m.onclose(); } };
   const esc = (e) => { if (e.key === "Escape" && document.querySelector(".veil:last-of-type") === veil) m.close(); };
   document.addEventListener("keydown", esc);
   veil.addEventListener("mousedown", (e) => { if (e.target === veil) m.close(); });
