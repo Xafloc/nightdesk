@@ -28,9 +28,13 @@ if [ "${1:-}" = "--service" ]; then
   need systemctl "The boot service needs systemd. Run '.venv/bin/nd serve' another way."
   unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
   mkdir -p "$unit_dir"
-  sed "s|@REPO@|$REPO|g" packaging/nightdesk.service > "$unit_dir/nightdesk.service"
+  for unit in nightdesk-tmux.service nightdesk.service; do
+    sed "s|@REPO@|$REPO|g" "packaging/$unit" > "$unit_dir/$unit"
+  done
   systemctl --user daemon-reload
-  systemctl --user enable --now nightdesk.service
+  systemctl --user enable --now nightdesk-tmux.service
+  systemctl --user enable nightdesk.service
+  systemctl --user restart nightdesk.service
   echo "Service started. Logs: journalctl --user -u nightdesk -f"
   if command -v loginctl >/dev/null 2>&1 && [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" != "yes" ]; then
     echo "To start at boot without logging in, run: sudo loginctl enable-linger $(id -un)"

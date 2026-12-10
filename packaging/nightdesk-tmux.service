@@ -1,0 +1,14 @@
+# The tmux server that holds every agent session. It has its own unit so the sessions belong
+# to it, not to whatever happened to start them, and survive a restart of nightdesk.service.
+# Stopping THIS unit ends every session in it.
+[Unit]
+Description=Nightdesk tmux server (holds the agent sessions)
+
+[Service]
+Type=forking
+ExecStart=/usr/bin/env tmux -L nightdesk -f @REPO@/packaging/tmux.conf start-server
+ExecStop=/usr/bin/env tmux -L nightdesk kill-server
+Restart=no
+
+[Install]
+WantedBy=default.target

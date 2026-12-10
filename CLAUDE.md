@@ -54,6 +54,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
   `KillMode=process` so the tmux server and the agent sessions survive a Nightdesk restart.
 - Transcript entries with model `<synthetic>` carry zero usage. They are not context readings.
 - After a compact there is no context figure until the next turn. The value is unknown, not 0.
+- A process started from a transient systemd scope (a cron job, another agent's shell) is
+  killed when that scope ends. The tmux server therefore runs as its own unit,
+  `nightdesk-tmux.service`; sessions fork from it and belong to it wherever they were
+  requested from. Never start the `nightdesk` tmux server by hand.
 - `pane_current_command` reads `tmux` for a moment after a pane starts.
 - Claude Code's transcript format and `~/.claude/sessions/<pid>.json` are undocumented. Read
   them defensively and expect them to change.

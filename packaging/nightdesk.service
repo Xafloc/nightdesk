@@ -2,7 +2,8 @@
 # ~/.config/systemd/user/nightdesk.service
 [Unit]
 Description=Nightdesk: a home for Claude Code agents
-After=default.target
+Wants=nightdesk-tmux.service
+After=nightdesk-tmux.service
 
 [Service]
 Type=simple
@@ -10,8 +11,8 @@ WorkingDirectory=@REPO@
 ExecStart=@REPO@/.venv/bin/python -m nightdesk serve
 Restart=on-failure
 RestartSec=3
-# Only the server is stopped on restart. The tmux server it started, and every agent
-# session inside it, must keep running.
+# Only the server process is stopped on restart. Agent sessions live in
+# nightdesk-tmux.service; this is a second guard in case tmux was started from here.
 KillMode=process
 
 [Install]

@@ -32,6 +32,14 @@ Each entry says what was done, what was **Verified** (run and seen) and what is 
   duplicate event, Stop before Start, hook with garbage input, settings merge and exact
   uninstall, sign-in lockout, cross-origin POST refused, shell text not executed by tmux.
 
+- The server answers over HTTP on 127.0.0.1: unsigned requests get 401, a POST without a
+  matching Origin gets 403, sign-in works, and the page lists and searches sessions in Chrome
+  with no script errors of its own. (Seen through the accessibility tree; no screenshot was
+  possible, so the layout itself has not been looked at.)
+- Both systemd user units install and start. A session started from an unrelated shell lands
+  in `nightdesk-tmux.service`'s control group with no `CLAUDE*` variables, and survives
+  `systemctl --user restart nightdesk`.
+
 ### Assumed (from documentation, not yet seen here)
 
 - Hook payload fields and the `source` / `reason` values. The hook has not yet fired inside a
@@ -51,6 +59,10 @@ Each entry says what was done, what was **Verified** (run and seen) and what is 
 ### Unfinished in phase 1
 
 - Hooks not yet installed into real settings (needs the owner's yes).
+- No passphrase set yet (the owner types it; `nd passwd`).
+- An existing watchdog on this machine reopens terminal tabs when it does not see the old
+  command lines. It must be switched off before sessions move into tmux, or it will open a
+  second copy of each conversation.
 - Existing sessions not yet moved into tmux; old boot launcher still in place.
 - Service not yet proven across a real reboot.
 - Private-network access not yet set up.
