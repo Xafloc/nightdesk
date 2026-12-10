@@ -367,3 +367,13 @@ Each entry says what was done, what was **Verified** (run and seen) and what is 
 
 - The real chief agent, installed from the template, follows the verify rule as the stand-in
   did. It has not been installed on this machine yet.
+
+## 2026-12-10 · Bug: the board did not update while a window was open · Claude Code
+
+- The owner asked the chief, through its Open window, to put things on the board; six lines
+  arrived but the board stayed as it was until a manual reload. The board and the lists only
+  redrew when no window was open, and closing a window did not redraw them.
+- Fixed: views redraw behind open windows (windows are not inside the view), and closing a
+  window refreshes at once. The board still holds still while a LATER or CHAT box is open.
+- Verified on an isolated copy: a line added by a session while a window was open appeared on
+  the board behind it within one poll.

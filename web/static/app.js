@@ -424,8 +424,9 @@ async function poll() {
     });
     document.querySelectorAll("[data-ctx]").forEach((c) => { const s = byId.get(c.dataset.ctx); if (s) fillCtx(c, s); });
     markChiefTab(r.waiting);
-    if (state.tab === "chief" && !modalOpen()) refreshBoard();
-    if (state.digest !== null && r.digest !== state.digest && !modalOpen() && !(state.deep && state.q)
+    // Windows sit on top of the page, so the view behind one can redraw safely.
+    if (state.tab === "chief") refreshBoard();
+    if (state.digest !== null && r.digest !== state.digest && !(state.deep && state.q)
         && (state.tab === "sprint" || state.tab === "sessions")) await load();
     state.digest = r.digest;
   } catch (e) { /* the next poll says so if it is still down */ }
@@ -454,7 +455,7 @@ function modal(title, cls) {
       localStorage.setItem(key, JSON.stringify({ w: box.offsetWidth, h: box.offsetHeight })); });
     sizer.observe(box);
   }
-  const m = { veil, box, head, body, foot, onclose: null, close() { if (!veil.isConnected) return; if (sizer) sizer.disconnect(); veil.remove(); document.removeEventListener("keydown", esc); if (m.onclose) m.onclose(); } };
+  const m = { veil, box, head, body, foot, onclose: null, close() { if (!veil.isConnected) return; if (sizer) sizer.disconnect(); veil.remove(); setTimeout(refreshView, 0); document.removeEventListener("keydown", esc); if (m.onclose) m.onclose(); } };
   const esc = (e) => { if (e.key === "Escape" && document.querySelector(".veil:last-of-type") === veil) m.close(); };
   document.addEventListener("keydown", esc);
   veil.addEventListener("mousedown", (e) => { if (e.target === veil) m.close(); });
@@ -1036,6 +1037,8 @@ function agentAdmin(body) {
 }
 
 // ---- the chief's whiteboard ------------------------------------------------
+// After a window closes, show what changed while it was open.
+function refreshView() { if (modalOpen()) return; if (state.tab === "chief") { boardState.key = ""; refreshBoard(); } else if (state.tab === "sprint" || state.tab === "sessions") load(); }
 function markChiefTab(n) {   // the tab glows while anything waits on the owner
   if (n === undefined) n = state.waiting || 0; state.waiting = n;
   const t = document.querySelector('.tab[data-tab="chief"]'); if (!t) return;
