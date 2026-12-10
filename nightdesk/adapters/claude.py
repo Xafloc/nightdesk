@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Iterator
 
@@ -58,6 +59,9 @@ class Scan:
     context_tokens: int | None = None
     context_known: bool = False        # True when this pass saw a usage figure or a compact
     skipped: dict[str, int] = field(default_factory=dict)
+    # (local day, kind) -> [input, output, cache_read, cache_write, replies]
+    tokens: dict[tuple[str, str], list[int]] = field(default_factory=dict)
+    last_msg: str | None = None        # the last reply counted, so one reply is never counted twice
 
 
 def _text_of(content) -> str:
@@ -140,9 +144,50 @@ class Adapter:
             except OSError:
                 continue
 
-    def scan(self, path: Path, offset: int = 0) -> Scan:
-        """Read complete lines from `offset` to the end of the file."""
-        s = Scan(offset=offset)
+    def subagent_transcripts(self) -> Iterator[tuple[Path, str]]:
+        """(file, parent conversation id) for sub-agent transcripts: projects/<slug>/<id>/subagents/*.jsonl"""
+        root = self.config_dir / "projects"
+        try:
+            projects = [p for p in os.scandir(root) if p.is_dir()]
+        except OSError:
+            return
+        for proj in projects:
+            try:
+                parents = [d for d in os.scandir(proj.path) if d.is_dir()]
+            except OSError:
+                continue
+            for parent in parents:
+                try:
+                    for f in os.scandir(os.path.join(parent.path, "subagents")):
+                        if f.name.endswith(".jsonl") and f.is_file():
+                            yield Path(f.path), parent.name
+                except OSError:
+                    continue
+
+    def _count(self, d: dict, s: Scan, kind: str):
+        """Add one reply's token figures. Claude Code writes a reply as several lines that
+        repeat the same figures, so a reply is counted once, by its message id."""
+        msg = d.get("message") if isinstance(d.get("message"), dict) else {}
+        u, mid = msg.get("usage"), msg.get("id")
+        if not isinstance(u, dict) or not mid or mid == s.last_msg or str(msg.get("model") or "").startswith("<"):
+            return
+        s.last_msg = mid
+        try:
+            day = datetime.fromisoformat(str(d.get("timestamp")).replace("Z", "+00:00")).astimezone().date().isoformat()
+            nums = [int(u.get(k) or 0) for k in ("input_tokens", "output_tokens", "cache_read_input_tokens",
+                                                 "cache_creation_input_tokens")]
+        except (TypeError, ValueError):
+            return
+        slot = s.tokens.setdefault((day, kind), [0, 0, 0, 0, 0])
+        for i, n in enumerate(nums):
+            slot[i] += n
+        slot[4] += 1
+
+    def scan(self, path: Path, offset: int = 0, *, last_msg: str | None = None,
+             tokens_only_as: str | None = None) -> Scan:
+        """Read complete lines from `offset` to the end of the file. With tokens_only_as,
+        only token figures are collected, all filed under that kind."""
+        s = Scan(offset=offset, last_msg=last_msg)
         with open(path, "rb") as f:
             f.seek(offset)
             for line in f:
@@ -156,7 +201,12 @@ class Adapter:
                 except ValueError:
                     s.skipped["unparseable"] = s.skipped.get("unparseable", 0) + 1
                     continue
-                if isinstance(d, dict):
+                if not isinstance(d, dict):
+                    continue
+                if tokens_only_as:
+                    if d.get("type") == "assistant":
+                        self._count(d, s, tokens_only_as)
+                else:
                     self._entry(d, s)
         return s
 
@@ -177,6 +227,8 @@ class Adapter:
             return
         if t not in ("user", "assistant"):
             return  # the cheap test matched text inside some other entry
+        if t == "assistant":
+            self._count(d, s, "sub" if d.get("isSidechain") else "main")
         if d.get("isSidechain"):
             return
         ts = d.get("timestamp")

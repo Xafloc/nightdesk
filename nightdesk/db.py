@@ -7,6 +7,7 @@ import threading
 from pathlib import Path
 
 SCHEMA_VERSION = 1
+IMPORT_VERSION = 2      # bump when the importer reads something it did not read before
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
@@ -105,6 +106,21 @@ CREATE TABLE IF NOT EXISTS standing(
   last_error       TEXT
 );
 
+-- Tokens as the vendor reported them on each reply, summed per session and local day.
+-- kind: main = the conversation itself, sub = sub-agents it started.
+CREATE TABLE IF NOT EXISTS token_days(
+  session_id  TEXT NOT NULL,
+  day         TEXT NOT NULL,
+  kind        TEXT NOT NULL,
+  input       INTEGER NOT NULL DEFAULT 0,
+  output      INTEGER NOT NULL DEFAULT 0,
+  cache_read  INTEGER NOT NULL DEFAULT 0,
+  cache_write INTEGER NOT NULL DEFAULT 0,
+  replies     INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(session_id, day, kind)
+);
+CREATE INDEX IF NOT EXISTS token_days_day ON token_days(day);
+
 CREATE TABLE IF NOT EXISTS launches(
   token            TEXT PRIMARY KEY,
   agent            TEXT NOT NULL,
@@ -180,11 +196,26 @@ class DB:
         self.conn.execute("PRAGMA busy_timeout=30000")
         with self.lock:
             self.conn.executescript(SCHEMA)
+            self._migrate()
             self.conn.execute(
                 "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)",
                 (str(SCHEMA_VERSION),),
             )
             self.conn.commit()
+
+    def _migrate(self):
+        """Small additive changes to tables that already exist in someone's database."""
+        cols = {r[1] for r in self.conn.execute("PRAGMA table_info(import_state)")}
+        if "last_msg" not in cols:
+            self.conn.execute("ALTER TABLE import_state ADD COLUMN last_msg TEXT")
+        # When the importer learns to read something new, every transcript is read again.
+        # Turns are keyed by uuid, so a second read adds nothing twice.
+        row = self.conn.execute("SELECT value FROM meta WHERE key='import_version'").fetchone()
+        if row is None or row[0] != str(IMPORT_VERSION):
+            self.conn.execute("DELETE FROM import_state")
+            self.conn.execute("DELETE FROM token_days")
+            self.conn.execute("INSERT INTO meta(key, value) VALUES ('import_version', ?)"
+                              " ON CONFLICT(key) DO UPDATE SET value=excluded.value", (str(IMPORT_VERSION),))
 
     def __enter__(self) -> sqlite3.Connection:
         self.lock.acquire()

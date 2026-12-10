@@ -100,3 +100,56 @@ class ImporterTest(TempCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TokenTest(ImporterTest):
+    def reply(self, uuid, mid, ts, tokens=(1, 2, 3, 4), **extra):
+        return line(type="assistant", uuid=uuid, sessionId="sess-1", timestamp=ts,
+                    message={"id": mid, "model": "claude-test-1", "content": [{"type": "text", "text": "ok " + uuid}],
+                             "usage": {"input_tokens": tokens[0], "output_tokens": tokens[1],
+                                       "cache_read_input_tokens": tokens[2], "cache_creation_input_tokens": tokens[3]}},
+                    **extra)
+
+    def totals(self):
+        return {(r["kind"]): (r["input"], r["output"], r["cache_read"], r["cache_write"], r["replies"])
+                for r in self.db.query("SELECT kind, SUM(input) input, SUM(output) output, SUM(cache_read) cache_read,"
+                                       " SUM(cache_write) cache_write, SUM(replies) replies FROM token_days GROUP BY kind")}
+
+    def test_a_reply_written_as_several_lines_is_counted_once(self):
+        ts = "2026-03-04T12:00:00.000Z"
+        self.file.write_text(user("u1", "go") + self.reply("a1", "msg-1", ts) + self.reply("a2", "msg-1", ts))
+        self.run_import()
+        self.assertEqual(self.totals(), {"main": (1, 2, 3, 4, 1)})
+        with open(self.file, "a") as f:                       # the same reply continues in the next pass
+            f.write(self.reply("a3", "msg-1", ts) + self.reply("a4", "msg-2", ts, tokens=(10, 20, 30, 40)))
+        self.run_import()
+        self.assertEqual(self.totals(), {"main": (11, 22, 33, 44, 2)})
+
+    def test_sub_agents_are_counted_apart_and_weeks_add_up(self):
+        from nightdesk import queries
+        self.file.write_text(user("u1", "go") + self.reply("a1", "m1", "2026-03-04T12:00:00.000Z", tokens=(100, 50, 7, 50)))
+        sub = self.proj / "sess-1" / "subagents"
+        sub.mkdir(parents=True)
+        (sub / "agent-x.jsonl").write_text(self.reply("s1", "sm1", "2026-03-05T12:00:00.000Z", tokens=(10, 20, 9, 70)))
+        self.run_import()
+        self.assertEqual(self.totals(), {"main": (100, 50, 7, 50, 1), "sub": (10, 20, 9, 70, 1)})
+        self.assertEqual(self.db.query("SELECT COUNT(*) FROM sessions")[0][0], 1)     # filed under the parent
+        self.assertEqual(self.db.query("SELECT COUNT(*) FROM turns")[0][0], 2)        # sub-agent prose is not kept
+        w = queries.token_weeks(self.db)
+        self.assertEqual(len(w), 1)
+        self.assertEqual((w[0]["start"], w[0]["tokens"], w[0]["output"], w[0]["cache_read"], w[0]["sub_tokens"]),
+                         ("2026-03-02", 300, 70, 16, 100))
+        self.assertEqual([(p["project"], p["share"]) for p in w[0]["projects"]], [("demo", 100.0)])
+        self.run_import()
+        self.assertEqual(self.totals()["sub"], (10, 20, 9, 70, 1))                    # a second pass adds nothing
+
+    def test_projects_and_heatmap(self):
+        from nightdesk import queries
+        self.file.write_text(user("u1", "one", ts="2026-03-04T12:00:00.000Z") + user("u2", "two", ts="2026-03-04T13:00:00.000Z")
+                             + user("u3", "three", ts="2026-05-01T12:00:00.000Z"))
+        self.run_import()
+        p = queries.projects(self.db)
+        self.assertEqual([(x["project"], x["sessions"], x["turns"]) for x in p], [("demo", 1, 3)])
+        h = queries.heatmap(self.db, 2026)
+        self.assertEqual((h["turns"], h["sessions"], h["active_days"], h["busiest"]["turns"], h["years"]), (3, 1, 2, 2, [2026]))
+        self.assertEqual(queries.heatmap(self.db, 2020)["turns"], 0)

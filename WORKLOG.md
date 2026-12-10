@@ -168,3 +168,36 @@ Each entry says what was done, what was **Verified** (run and seen) and what is 
 - `nd adopt`, to move a session running elsewhere into tmux.
 - Timed launches (the Timer button is inactive until phase 6).
 - Waking a session with mail from another agent (phase 4); only owner replies exist.
+
+## 2026-12-10 · Phase 2 leftovers and phase 3 (Insight) · Claude Code
+
+### Done
+
+- Message box: paste, drop or pick images and files; dictation where the browser offers it.
+- Moving a session that runs outside Nightdesk into its tmux: `nd adopt`, and a button on the
+  card and in the Interact window. Such sessions are marked "outside".
+- Projects, Heatmap and Admin (weekly token usage by project, with sub-agents' share).
+
+### Verified
+
+- Live, scratch server, small model: an uploaded PNG containing two words was named in a
+  reply as "Attached image: <path>", and the session answered with those words.
+- Live: a session started in a different tmux server showed as "outside"; End refused it; a
+  reply queued with the reason; after the move the same conversation was live inside
+  Nightdesk's tmux and the queued reply was delivered and answered.
+- Token counting on the real history: one week's figures and the per-project split render.
+- 68 tests pass. Screenshots of Projects, Heatmap and Admin viewed.
+
+### Assumed
+
+- Dictation: the button is built on the browser's speech recognition, which headless Chrome
+  cannot exercise. Not heard working. Safari on iOS may not offer it inside an installed app.
+- Attachment types other than PNG (HEIC photos from an iPhone, PDFs) reach the session as a
+  path it can read. Only PNG was tried.
+
+### Unfinished
+
+- Project attribution is by the folder a session ran in. Sessions that work across folders
+  are filed under where they started.
+- No history of the vendor's allowance percentage, so past weeks show none.
+- Timed launches (phase 6).

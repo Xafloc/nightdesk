@@ -11,9 +11,9 @@ const TABS = [
   { id: "sprint", label: "Sprint", search: "search the board" },
   { id: "chief", label: "Chief", phase: 5 },
   { id: "sessions", label: "Sessions", search: "search sessions", deep: true },
-  { id: "projects", label: "Projects", phase: 3 },
-  { id: "heatmap", label: "Heatmap", phase: 3 },
-  { id: "admin", label: "Admin", phase: 3 },
+  { id: "projects", label: "Projects", search: "search projects" },
+  { id: "heatmap", label: "Heatmap" },
+  { id: "admin", label: "Admin" },
 ];
 const ICONS = {
   refresh: "M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6",
@@ -26,7 +26,7 @@ const ICONS = {
 const ROUNDS = [
   { id: "refresh", label: "Refresh" },
   { id: "plus", label: "New session", cls: "plus" },
-  { id: "folder", label: "Projects", phase: 3 },
+  { id: "folder", label: "Projects" },
   { id: "broadcast", label: "Broadcast to every live session", phase: 4 },
   { id: "mail", label: "Agent mail", phase: 4 },
   { id: "chat", label: "Quick chat", phase: 7 },
@@ -136,7 +136,7 @@ function drawFrame() {
     const b = el("button", "tab" + (t.phase ? " off" : ""), t.label); b.setAttribute("role", "tab");
     b.setAttribute("aria-selected", String(t.id === state.tab));
     if (t.phase) { b.setAttribute("aria-disabled", "true"); b.title = notYet(t.phase); }
-    else b.addEventListener("click", () => { state.tab = t.id; state.q = ""; $("q").value = ""; drawFrame(); load(); });
+    else b.addEventListener("click", () => goTab(t.id));
     tabs.appendChild(b);
   });
   const tab = TABS.find((t) => t.id === state.tab);
@@ -150,12 +150,14 @@ function drawFrame() {
     if (r.phase) b.setAttribute("aria-disabled", "true");
     else if (r.id === "refresh") b.addEventListener("click", async () => { await load(); await poll(); });
     else if (r.id === "plus") b.addEventListener("click", () => newSession());
+    else if (r.id === "folder") b.addEventListener("click", () => goTab("projects"));
     rounds.appendChild(b);
   });
   const sw = $("switches"); sw.textContent = "";
   SWITCHES.forEach((s) => { const b = el("button", "switch off", s.label); b.appendChild(el("span", "state", DASH));
     b.setAttribute("aria-disabled", "true"); b.title = notYet(s.phase); sw.appendChild(b); });
 }
+function goTab(id, q) { state.tab = id; state.q = q || ""; $("q").value = state.q; state.deep = false; drawFrame(); load(); }
 function drawUsage(agents) {
   const u = $("usage"); u.textContent = "";
   const lg = el("div", "legend"); const a = el("div", "u"); a.appendChild(el("i")); a.appendChild(document.createTextNode("Used"));
@@ -291,7 +293,7 @@ async function loadSessions() {
 }
 async function load() {
   $("deep").setAttribute("aria-pressed", String(state.deep));
-  try { if (state.tab === "sessions") await loadSessions(); else if (state.tab === "sprint") await loadSprint(); }
+  try { await ({ sessions: loadSessions, sprint: loadSprint, projects: loadProjects, heatmap: loadHeatmap, admin: loadAdmin })[state.tab](); }
   catch (e) { if (e.message !== "signed out") { $("content").textContent = ""; $("content").appendChild(el("div", "empty", e.message)); } }
 }
 // The poll repaints the frame and the status pills in place. It never rebuilds the table under an open row.
@@ -309,7 +311,8 @@ async function poll() {
         const row = p.closest(".tr, .scard"); if (row) row.classList.toggle("busy", BUSY.has(word)); }
     });
     document.querySelectorAll("[data-ctx]").forEach((c) => { const s = byId.get(c.dataset.ctx); if (s) fillCtx(c, s); });
-    if (state.digest !== null && r.digest !== state.digest && !modalOpen() && !(state.deep && state.q)) await load();
+    if (state.digest !== null && r.digest !== state.digest && !modalOpen() && !(state.deep && state.q)
+        && (state.tab === "sprint" || state.tab === "sessions")) await load();
     state.digest = r.digest;
   } catch (e) { /* the next poll says so if it is still down */ }
 }
@@ -467,7 +470,7 @@ async function loadSprint() {
 }
 function filterCards() {
   const q = state.q.trim().toLowerCase();
-  document.querySelectorAll(".scard").forEach((c) => { c.hidden = !!q && !c.dataset.search.includes(q); });
+  document.querySelectorAll(".scard, .ptile").forEach((c) => { c.hidden = !!q && !c.dataset.search.includes(q); });
 }
 
 // ---- Interact: read one session's conversation and reply -----------------
@@ -559,9 +562,9 @@ async function terminal(s) {
 }
 
 // ---- New session ---------------------------------------------------------
-async function newSession() {
+async function newSession(folder) {
   let o; try { o = await api("/api/options"); } catch (e) { return toast(e.message, true); }
-  const ag = o.agents[0]; const pick = { agent: ag.name, agent_name: "", model: "", effort: "", cwd: (o.folders[0] && o.folders[0].cwd) || o.roots[0] || "" };
+  const ag = o.agents[0]; const pick = { agent: ag.name, agent_name: "", model: "", effort: "", cwd: folder || (o.folders[0] && o.folders[0].cwd) || o.roots[0] || "" };
   const m = modal("New session", "narrow");
   const field = (label, node) => { m.body.appendChild(el("div", "label flabel", label)); m.body.appendChild(node); return node; };
   const chips = (key, options, onpick) => { const row = el("div", "picker");
@@ -598,6 +601,119 @@ async function newSession() {
   name.focus();
 }
 
+// ---- Projects ------------------------------------------------------------
+async function loadProjects() {
+  const r = await api("/api/projects"); const key = state.psort || "recent";
+  const sorted = r.projects.slice().sort(key === "name" ? (a, b) => a.project.localeCompare(b.project)
+    : key === "sessions" ? (a, b) => b.sessions - a.sessions : (a, b) => (b.last_worked || "").localeCompare(a.last_worked || ""));
+  const main = $("content"); main.textContent = "";
+  const head = el("div", "heading"); const l = el("span", "label", "Projects"); l.appendChild(el("span", "n", String(sorted.length))); head.appendChild(l);
+  const sorts = el("div", "sorts");
+  [["name", "A–Z"], ["sessions", "Sessions"], ["recent", "Recent"]].forEach(([k, label]) => { const b = el("button", "", label);
+    b.setAttribute("aria-pressed", String(k === key)); b.addEventListener("click", () => { state.psort = k; load(); }); sorts.appendChild(b); });
+  head.appendChild(sorts); main.appendChild(head);
+  const grid = el("div", "pgrid");
+  sorted.forEach((p) => {
+    const t = el("div", "ptile" + (p.live ? " lit" : "")); t.dataset.search = (p.project + " " + p.cwd).toLowerCase(); t.tabIndex = 0;
+    const top = el("div", "ptop"); top.appendChild(el("div", "pname", p.project));
+    const copy = btn("Path", "tiny", async (e) => { e.stopPropagation(); try { await navigator.clipboard.writeText(p.cwd); toast("Path copied."); } catch (_) { toast(p.cwd); } }); copy.title = p.cwd;
+    const start = btn("+", "tiny primary", (e) => { e.stopPropagation(); newSession(p.cwd); }); start.title = "New session in this folder";
+    if (!p.exists) { start.disabled = true; start.title = "This folder no longer exists."; }
+    top.appendChild(copy); top.appendChild(start); t.appendChild(top);
+    const row = (k, v) => { const d = el("div", "prow2"); d.appendChild(el("span", "k", k)); d.appendChild(el("span", "", v)); t.appendChild(d); };
+    row("Started", stamp(p.started)); row("Last worked", stamp(p.last_worked));
+    t.appendChild(el("div", "pcount", p.sessions + (p.sessions === 1 ? " session" : " sessions") + (p.live ? " · " + p.live + " live" : "") + (p.exists ? "" : " · folder gone")));
+    const open = () => goTab("sessions", p.cwd);
+    t.addEventListener("click", open); t.addEventListener("keydown", (e) => { if (e.key === "Enter") open(); });
+    grid.appendChild(t);
+  });
+  if (!sorted.length) grid.appendChild(el("div", "empty", "No projects yet. A project appears when a session runs in its folder."));
+  main.appendChild(grid); filterCards();
+}
+
+// ---- Heatmap -------------------------------------------------------------
+async function loadHeatmap() {
+  const year = state.year || new Date().getFullYear(); const h = await api("/api/heatmap?year=" + year);
+  const main = $("content"); main.textContent = "";
+  const head = el("div", "heading"); const l = el("span", "label", "Prompts per day"); head.appendChild(l);
+  const sorts = el("div", "sorts");
+  (h.years.includes(year) ? h.years : h.years.concat([year]).sort()).forEach((y) => { const b = el("button", "", String(y)); b.setAttribute("aria-pressed", String(y === year));
+    b.addEventListener("click", () => { state.year = y; state.day = null; load(); }); sorts.appendChild(b); });
+  head.appendChild(sorts);
+  head.appendChild(el("span", "note", h.turns.toLocaleString() + " prompts · " + h.sessions + " sessions · " + h.active_days + " days"));
+  main.appendChild(head);
+  const max = Math.max(1, ...Object.values(h.days).map((d) => d.turns));
+  const level = (n) => n === 0 ? 0 : Math.min(4, 1 + Math.floor(4 * Math.log(n) / Math.log(max + 1)));   // a log ramp: one huge day does not flatten the rest
+  const wrap = el("div", "hwrap"); const grid = el("div", "hgrid");
+  const iso = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  const first = new Date(year, 0, 1); const start = new Date(first); start.setDate(1 - first.getDay());
+  const months = el("div", "hmonths"); let lastMonth = -1, col = 0; const today = iso(new Date());
+  const info = el("div", "hinfo");
+  const showDay = (key) => { const d = h.days[key]; info.textContent = key + ": " + (d ? d.turns + (d.turns === 1 ? " prompt" : " prompts") + " in " + d.sessions + (d.sessions === 1 ? " session" : " sessions") : "nothing typed"); };
+  for (let d = new Date(start); d.getFullYear() <= year; col++) {
+    const colEl = el("div", "hcol");
+    for (let w = 0; w < 7; w++) {
+      const key = iso(d); const inYear = d.getFullYear() === year; const n = inYear && h.days[key] ? h.days[key].turns : 0;
+      const c = el("button", "hday l" + level(n) + (inYear ? "" : " out") + (key === state.day ? " sel" : "") + (key > today ? " future" : ""));
+      if (inYear) { c.setAttribute("aria-label", key + ", " + n + " prompts"); c.addEventListener("click", () => { state.day = key;
+          grid.querySelectorAll(".sel").forEach((x) => x.classList.remove("sel")); c.classList.add("sel"); showDay(key); });
+        if (d.getDate() === 1 && d.getMonth() !== lastMonth) { lastMonth = d.getMonth(); const m = el("span", "", d.toLocaleString(undefined, { month: "short" })); m.style.gridColumn = String(col + 1); months.appendChild(m); } }
+      else c.disabled = true;
+      colEl.appendChild(c); d.setDate(d.getDate() + 1);
+    }
+    grid.appendChild(colEl);
+    if (d.getFullYear() > year) break;
+  }
+  months.style.gridTemplateColumns = "repeat(" + (col + 1) + ", var(--hcell))";
+  const days = el("div", "hdays"); ["S", "M", "T", "W", "T", "F", "S"].forEach((x) => days.appendChild(el("span", "", x)));
+  const body = el("div", "hbody"); body.appendChild(days); const right = el("div"); right.appendChild(months); right.appendChild(grid); body.appendChild(right);
+  wrap.appendChild(el("div", "hyear", String(year))); wrap.appendChild(body); main.appendChild(wrap);
+  const leg = el("div", "hlegend"); leg.appendChild(el("span", "", "less")); for (let i = 0; i <= 4; i++) leg.appendChild(el("i", "hday l" + i)); leg.appendChild(el("span", "", "more"));
+  if (h.busiest) leg.appendChild(el("span", "hbusy", "busiest day " + h.busiest.day + " · " + h.busiest.turns + " prompts"));
+  main.appendChild(leg); main.appendChild(info);
+  if (state.day) showDay(state.day); else info.textContent = h.turns ? "Click a day to see its count." : "Nothing was typed in " + year + ".";
+}
+
+// ---- Admin ---------------------------------------------------------------
+const PALETTE = ["#ff5a1f", "#3b9eff", "#41c98a", "#b07cf7", "#e8c33c", "#ff6fa5", "#39c5cf", "#c9976b"];
+const big = (n) => n >= 1e9 ? (n / 1e9).toFixed(2) + " billion" : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e8 ? 0 : 1) + " million" : n.toLocaleString();
+function fold(title, right, open, build) {
+  const d = el("details", "fold"); d.open = !!open; const sm = el("summary"); sm.appendChild(el("span", "ftitle", title));
+  if (right) sm.appendChild(el("span", "label right", right)); d.appendChild(sm);
+  const body = el("div", "fbody"); d.appendChild(body); let built = false;
+  const go = () => { if (!built && d.open) { built = true; build(body); } }; d.addEventListener("toggle", go); go(); return d;
+}
+async function loadAdmin() {
+  const r = await api("/api/tokens?weeks=12"); const main = $("content"); main.textContent = "";
+  const outer = fold("Weekly token usage", "by week · newest first", true, (body) => {
+    body.appendChild(fold("How it is counted", null, false, (b) => {
+      ["Every reply Claude Code receives carries the vendor's own token figures. Nightdesk adds those figures up from the transcripts on this machine, once per reply. Nothing is estimated.",
+       "“Tokens” is what was newly processed that week: input, output and cache writes. Cache reads (context that was already paid for and is read again) are shown beside it and not added in, because they would swamp everything else.",
+       "Sub-agents a session started are counted and filed under that session's project. Their share is shown for each week.",
+       "A week runs Monday to Sunday in this machine's time zone. Transcripts Claude Code has already deleted cannot be counted; whatever was imported before that stays.",
+       "The allowance figure is the vendor's current reading for the 7-day window. Nightdesk does not yet keep a history of it, so past weeks show none."].forEach((t) => b.appendChild(el("p", "ftext", t)));
+    }));
+    if (!r.weeks.length) body.appendChild(el("div", "empty", "No token figures have been imported yet."));
+    const seven = (r.agents[0] && r.agents[0].usage.windows.find((w) => w.key === "seven_day")) || null;
+    r.weeks.forEach((w, idx) => {
+      const allowance = idx === 0 && seven && seven.used_pct !== null ? "allowance used " + Math.round(seven.used_pct) + "% (7-day window now)" : "";
+      body.appendChild(fold("Week of " + w.start + " to " + w.end + (idx === 0 ? " (this week so far)" : ""), allowance, idx === 0, (b) => {
+        const colour = new Map(); w.projects.forEach((p, i) => colour.set(p.project, i < PALETTE.length - 1 ? PALETTE[i] : "#77746d"));
+        const stack = el("div", "stack"); w.projects.forEach((p) => { if (!p.tokens) return; const seg = el("i", "", p.share >= 6 ? Math.round(p.share) + "%" : "");
+          seg.style.width = p.share + "%"; seg.style.background = colour.get(p.project); seg.title = p.project + " " + p.share + "%"; stack.appendChild(seg); });
+        b.appendChild(stack);
+        const t = el("div", "ttable"); const hr = el("div", "trow thd"); ["What the tokens went to", "Share", "Replies", "Tokens", "Of which output", "Cache reads"].forEach((x) => hr.appendChild(el("span", "", x))); t.appendChild(hr);
+        w.projects.forEach((p) => { const row = el("div", "trow"); const name = el("span", "tname"); const sw = el("i"); sw.style.background = colour.get(p.project); name.appendChild(sw); name.appendChild(document.createTextNode(p.project)); row.appendChild(name);
+          [p.share === null ? DASH : p.share.toFixed(1) + "%", p.replies.toLocaleString(), big(p.tokens), big(p.output), big(p.cache_read)].forEach((x) => row.appendChild(el("span", "", x))); t.appendChild(row); });
+        const tot = el("div", "trow ttot"); ["Counted on this machine", "", w.replies.toLocaleString(), big(w.tokens), big(w.output), big(w.cache_read)].forEach((x) => tot.appendChild(el("span", "", x))); t.appendChild(tot);
+        b.appendChild(t);
+        b.appendChild(el("p", "ftext", "Sub-agents account for " + (w.tokens ? (100 * w.sub_tokens / w.tokens).toFixed(1) + "%" : DASH) + " of this week's tokens."));
+      }));
+    });
+  });
+  main.appendChild(outer);
+}
+
 // ---- sign in -------------------------------------------------------------
 function showLogin(msg) { $("app").hidden = true; $("login").hidden = false; $("login-err").textContent = msg || ""; $("pass").focus(); }
 async function showApp() { $("login").hidden = true; $("app").hidden = false; drawFrame(); await load(); await poll(); }
@@ -613,7 +729,7 @@ $("signout").addEventListener("click", async () => { try { await api("/api/logou
 
 let typing = null;
 $("q").addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => { state.q = $("q").value;
-  if (state.tab === "sprint") filterCards(); else load(); }, 220); });
+  if (state.tab === "sprint" || state.tab === "projects") filterCards(); else load(); }, 220); });
 $("deep").addEventListener("click", () => { state.deep = !state.deep; load(); });
 hoverCard($("usage"), usageText);
 

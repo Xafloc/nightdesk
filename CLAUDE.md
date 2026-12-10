@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-10 by Claude Code (phase 2, Control).
+Last worked on: 2026-12-10 by Claude Code (phase 3, Insight).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -30,6 +30,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/tmuxctl.py`, `standing.py` | tmux on the `nightdesk` socket; restore after boot. |
 | `nightdesk/control.py` | launch, resume, end. Folder checks, proof before ending, the actions log. |
 | `nightdesk/mail.py` | replies: typed into an idle session, queued otherwise. The `messages` table. |
+| `nightdesk/uploads.py` | attachments, stored by the hash of their bytes. Never executed, never served back. |
 | `nightdesk/term.py` | the in-page terminal: a pty running `tmux attach`, over a WebSocket. |
 | `nightdesk/auth.py`, `server.py`, `queries.py` | login, API, read queries. |
 | `nightdesk/readings.py` | context and usage figures from the status line, never estimated. |
@@ -68,6 +69,16 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - `pane_current_command` reads `tmux` for a moment after a pane starts.
 - Claude Code's transcript format and `~/.claude/sessions/<pid>.json` are undocumented. Read
   them defensively and expect them to change.
+
+## Counting rules
+
+- Token figures are the vendor's, read from each reply in the transcripts and counted once per
+  message id (a reply is written as several lines that repeat the same figures).
+- "Tokens" means input + output + cache writes. Cache reads are reported beside it.
+- Sub-agent transcripts (`<project>/<session id>/subagents/*.jsonl`) contribute token figures
+  only, filed under the parent session.
+- When the importer learns to read something new, bump `IMPORT_VERSION` in `db.py`; every
+  transcript is then read again on the next start.
 
 ## Control rules
 

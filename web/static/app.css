@@ -224,6 +224,52 @@ button.th:hover { color: var(--accent); }
 .toast.bad { border-color: var(--bad); }
 button.desk { cursor: pointer; }
 
+/* ---- Projects ---------------------------------------------------------- */
+.pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.ptile { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; display: grid; gap: 5px; cursor: pointer; min-width: 0; }
+.ptile:hover { border-color: var(--dim); } .ptile.lit { border-color: var(--accent); }
+.ptop { display: flex; align-items: center; gap: 6px; }
+.pname { font: 700 19px/1.15 var(--display); letter-spacing: .02em; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prow2 { font: 12px/1.3 var(--mono); display: flex; gap: 10px; } .prow2 .k { color: var(--faint); min-width: 92px; }
+.pcount { font: 12px/1.3 var(--mono); margin-top: 3px; }
+
+/* ---- Heatmap ----------------------------------------------------------- */
+main { --hcell: 15px; }
+.hwrap { overflow-x: auto; padding-bottom: 8px; }
+.hyear { font: 800 22px/1 var(--display); margin: 4px 0 10px; }
+.hbody { display: flex; gap: 8px; }
+.hdays { display: grid; grid-template-rows: repeat(7, var(--hcell)); gap: 3px; margin-top: 21px; font: 9px/var(--hcell) var(--mono); color: var(--dim); }
+.hmonths { display: grid; gap: 3px; height: 18px; font: 10px/1 var(--mono); color: var(--dim); }
+.hmonths span { white-space: nowrap; }
+.hgrid { display: flex; gap: 3px; }
+.hcol { display: grid; grid-template-rows: repeat(7, var(--hcell)); gap: 3px; }
+.hday { width: var(--hcell); height: var(--hcell); border-radius: 2px; border: 0; padding: 0; background: #2a2a2d; display: inline-block; }
+.hday.l1 { background: #5a2a17; } .hday.l2 { background: #94401c; } .hday.l3 { background: #cf4d1c; } .hday.l4 { background: var(--accent); }
+.hday.out { visibility: hidden; } .hday.future { opacity: .45; }
+.hday.sel { outline: 2px solid var(--ink); outline-offset: 1px; }
+.hlegend { display: flex; align-items: center; gap: 4px; margin-top: 14px; font: 11px/1 var(--mono); color: var(--dim); }
+.hlegend span { margin: 0 6px; } .hbusy { color: var(--ink); margin-left: 18px !important; }
+.hinfo { font: 12.5px/1.4 var(--mono); margin-top: 14px; min-height: 1.4em; }
+
+/* ---- Admin ------------------------------------------------------------- */
+.fold { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 8px; max-width: 1100px; }
+.fold > summary { display: flex; align-items: center; gap: 10px; padding: 11px 14px; cursor: pointer; list-style: none; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::before { content: "\25B8"; color: var(--dim); font-size: 11px; } .fold[open] > summary::before { content: "\25BE"; }
+.ftitle { font: 700 15px/1.2 var(--display); letter-spacing: .05em; }
+.fold > summary .ftitle { text-transform: none; } main > .fold > summary .ftitle { text-transform: uppercase; font-size: 17px; }
+.fbody { padding: 2px 14px 12px; } .fbody .fold { background: var(--panel-2); }
+.ftext { margin: 6px 0; color: var(--ink); max-width: 80ch; font-size: 13.5px; line-height: 1.5; }
+.stack { display: flex; height: 22px; border-radius: 3px; overflow: hidden; margin: 6px 0 12px; background: #2a2a2d; }
+.stack i { display: block; font: 700 10.5px/22px var(--mono); text-align: center; color: #0b0b0d; font-style: normal; min-width: 2px; }
+.ttable { display: grid; font: 12.5px/1.3 var(--mono); }
+.trow { display: grid; grid-template-columns: minmax(160px, 1fr) 70px 80px 110px 120px 120px; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.trow span:not(:first-child) { text-align: right; }
+.trow.thd { font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
+.trow.ttot { font-weight: 700; border-bottom: 0; }
+.tname { display: flex; align-items: center; gap: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tname i { width: 10px; height: 10px; flex: none; }
+
 /* sign in */
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
 .login { max-width: 360px; margin: 10px auto 60px; padding: 22px; }
@@ -264,6 +310,9 @@ button.desk { cursor: pointer; }
   .veil { padding: 0; } .modal, .modal.term { width: 100%; max-height: 100dvh; min-height: 100dvh; border-radius: 0; border: 0; }
   .cbar .btn { padding: 10px 12px; font-size: 11px; }
   .convo { max-height: none; flex: 1; } .msg { font-size: 16px; } .finput { font-size: 16px; }
+  main { --hcell: 12px; }
+  .ttable { overflow-x: auto; } .trow { min-width: 640px; }
+  .ptile .btn { padding: 9px 12px; }
   /* rows become cards */
   .tr.thead { display: none; }
   .table { border: 0; display: grid; gap: 12px; }

@@ -7,7 +7,7 @@ tmux, so it survives closed browser tabs, sleeping laptops and restarts. You ope
 from whatever you are holding (a desktop browser or your phone) to see every session, past and
 live, and to find the one where the work happened.
 
-**Status: early.** Phases 1 (Record) and 2 (Control) work. The phases that follow are listed below
+**Status: early.** Phases 1 to 3 (Record, Control, Insight) work. The phases that follow are listed below
 and specified in [SPEC.md](SPEC.md).
 
 ## The idea
@@ -106,6 +106,7 @@ Nothing personal is stored in the repository.
 | `nd passwd` | set the passphrase and sign out every browser |
 | `nd hooks install`, `uninstall`, `status` | manage the Claude Code hooks |
 | `nd standing add`, `rm`, `list`, `up` | sessions brought back after a reboot |
+| `nd adopt <name>` | move a session running elsewhere into Nightdesk's tmux |
 | `nd status` | list live sessions in the terminal |
 | `nd import` | import transcripts now |
 | `nd doctor` | check the installation |

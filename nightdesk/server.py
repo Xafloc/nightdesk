@@ -386,6 +386,20 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         control.log_action(data, f"terminal {'view' if read_only else 'attach'} session={sid}")
         await term.bridge(websocket, tmux.attach_argv(pane.session, read_only), read_only)
 
+    async def api_projects(request: Request):
+        return JSONResponse({"projects": await asyncio.to_thread(queries.projects, db)})
+
+    async def api_heatmap(request: Request):
+        year = _int(request, "year", time.localtime().tm_year)
+        return JSONResponse(await asyncio.to_thread(queries.heatmap, db, year))
+
+    async def api_tokens(request: Request):
+        def build():
+            agents = [{"name": n, "display": r.get("display", n), "usage": readings.usage(db, n)}
+                      for n, r in registry.rows().items()]
+            return {"weeks": queries.token_weeks(db, _int(request, "weeks", 12)), "agents": agents}
+        return JSONResponse(await asyncio.to_thread(build))
+
     def shell():
         """Everything the page frame needs in one small answer."""
         agents = [{"name": name, "display": row.get("display", name),
@@ -421,6 +435,9 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/search", api_search),
         Route("/api/live", api_live),
         Route("/api/shell", api_shell),
+        Route("/api/projects", api_projects),
+        Route("/api/heatmap", api_heatmap),
+        Route("/api/tokens", api_tokens),
         Route("/api/options", api_options),
         Route("/api/launch", api_launch, methods=["POST"]),
         Route("/api/plans", api_plans, methods=["GET", "POST"]),

@@ -32,7 +32,8 @@ class ServerTest(TempCase):
                      "/api/sessions/x/reply", "/api/sessions/x/archive", "/api/messages/1/cancel"):
             self.assertEqual(self.client.post(path, json={}, headers=ORIGIN).status_code, 401, path)
             self.assertEqual(self.client.post(path, json={}).status_code, 403, path)     # and never cross-site
-        for path in ("/api/options", "/api/plans", "/api/sessions/x/turns"):
+        for path in ("/api/options", "/api/plans", "/api/sessions/x/turns", "/api/projects", "/api/heatmap",
+                     "/api/tokens"):
             self.assertEqual(self.client.get(path).status_code, 401, path)
         from starlette.websockets import WebSocketDisconnect
         with self.assertRaises(WebSocketDisconnect):
@@ -48,6 +49,13 @@ class ServerTest(TempCase):
         r = self.client.post("/api/sessions/nope/reply", json={"text": "hi"}, headers=ORIGIN)
         self.assertEqual((r.status_code, r.json()["error"]), (409, "There is no such session."))
         self.assertEqual(self.client.post("/api/sessions/nope/end", json={}, headers=ORIGIN).status_code, 404)
+        self.assertEqual(self.client.post("/api/sessions/nope/adopt", json={}, headers=ORIGIN).status_code, 404)
+        up = self.client.post("/api/uploads", content=b"\x89PNG\r\n\x1a\nabc", headers={**ORIGIN, "x-filename": "a%20b.png"})
+        self.assertEqual((up.status_code, up.json()["name"], up.json()["image"]), (200, "a b.png", True))
+        self.assertEqual(self.client.post("/api/uploads", content=b"", headers=ORIGIN).status_code, 400)
+        self.assertEqual(self.client.get("/api/projects").json(), {"projects": []})
+        self.assertEqual(self.client.get("/api/heatmap?year=2026").json()["turns"], 0)
+        self.assertEqual(self.client.get("/api/tokens").json()["weeks"], [])
 
     def test_login_needs_a_passphrase_to_exist(self):
         r = self.client.post("/api/login", json={"passphrase": "anything"}, headers=ORIGIN)
