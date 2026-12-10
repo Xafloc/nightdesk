@@ -68,3 +68,39 @@ Each entry says what was done, what was **Verified** (run and seen) and what is 
 - Private-network access not yet set up.
 - The page has not been looked at in a real browser on a phone.
 - Fonts are a system stack; bundled fonts come with the theme work in phase 7.
+
+## 2026-12-10 · Phase 1, live on the first machine · Claude Code
+
+### Verified
+
+- Hooks installed into real settings (9 events plus the status line), with a backup.
+- **Running sessions pick up the new hooks without a restart:** a session started hours
+  earlier fired `SessionEnd` through the hook when it was ended.
+- `SessionStart` with `source: resume` arrives from a session resumed inside tmux, carrying
+  the tmux socket and pane id. Hook run time is about 2 ms.
+- The status line receives `context_window` (with `used_percentage` and
+  `context_window_size`) and, once a session has had an API response, `rate_limits` with
+  `five_hour` and `seven_day`, each with `used_percentage` and `resets_at`.
+- `claude --resume <id> --remote-control <name>` in tmux restores the same conversation. Nine
+  sessions were moved this way, one at a time, each only while idle. The helper stopped the
+  old tab wrapper first, so it could not start a fresh session when the old process exited.
+- tmux 3.7 puts each pane in its own systemd scope (`tmux-spawn-*.scope`).
+- Published on a private network with `tailscale serve` on its own HTTPS port; an unsigned
+  request through it gets 401.
+
+### Found
+
+- **Resuming does not always reconnect Remote Control to the same remote session.** Five of
+  nine kept their remote session id. Four showed "Couldn't reconnect to your Remote Control
+  session" and were given a new one. The conversation is intact either way, but in the Claude
+  apps those four appear as new entries. Cause unknown; expect the same after a reboot.
+- The name in Claude's status file is its own generated title, not the `--remote-control`
+  name. Nightdesk's own name (from the standing list) is what the board shows.
+
+### Still unfinished in phase 1
+
+- A real reboot has not been tried. Until it has, "standing sessions come back at boot" is
+  assumed.
+- The page has not been looked at by a person on a desktop or a phone.
+- Moving a running session into tmux was done with a one-off script. It should become a
+  command (`nd adopt`) with the phase 2 proof-before-ending rules.
