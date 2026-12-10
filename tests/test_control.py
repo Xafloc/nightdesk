@@ -1,0 +1,180 @@
+"""Launch, resume, end and reply, on a throwaway tmux socket with `sleep` and `cat` as stand-ins."""
+import os
+import shutil
+import time
+import unittest
+
+from nightdesk import control, ledger, mail, procs, tmuxctl
+from nightdesk.config import Settings
+from tests.util import TempCase
+
+
+class FakeAdapter:
+    name = "claude"
+    genuine = True
+    argv = ["sleep", "300"]
+
+    def live(self):
+        return {}
+
+    def launch_argv(self, asid, **kw):
+        self.last = kw
+        return list(self.argv)
+
+    def resume_argv(self, asid, **kw):
+        return list(self.argv)
+
+    def models(self):
+        return [{"id": "model-a", "label": "a", "main": True}]
+
+    def efforts(self):
+        return ["low", "high"]
+
+    def named_agents(self):
+        return []
+
+    def is_agent_process(self, pid):
+        return self.genuine
+
+
+@unittest.skipUnless(shutil.which("tmux"), "tmux is not installed")
+class ControlTest(TempCase):
+    def setUp(self):
+        super().setUp()
+        (self.data / "launches").mkdir()
+        self.tmux = tmuxctl.Tmux(f"nd-test-{os.getpid()}")
+        self.a = FakeAdapter()
+        self.work = self.tmp / "work"
+        self.work.mkdir()
+        self.settings = Settings(launch_roots=(str(self.tmp),), remote_control=False)
+
+    def tearDown(self):
+        self.tmux.kill_server()
+        super().tearDown()
+
+    def launch(self, **kw):
+        kw.setdefault("cwd", str(self.work))
+        kw.setdefault("name", "demo")
+        return control.launch(self.db, self.data, self.tmux, self.a, self.settings, **kw)
+
+    def come_alive(self, res, activity="idle"):
+        """Do what the SessionStart hook would do: tie the pane's process to the session."""
+        pane = next(p for p in self.tmux.panes() if p.session == res["tmux_session"])
+        with self.db as conn:
+            ledger.open_run(conn, res["session_id"], pane.pid, procs.proc_start(pane.pid), procs.boot_id(), None, "t")
+            ledger.set_live(conn, res["session_id"])
+            ledger.set_activity(conn, res["session_id"], activity, "t")
+        return pane
+
+    def test_launch_then_end(self):
+        res = self.launch(prompt="do the thing; rm -rf /", model="model-a", effort="high")
+        self.assertEqual(self.status(res["session_id"]), "starting")
+        self.assertEqual(self.a.last["prompt"], "do the thing; rm -rf /")       # one argv element, untouched
+        self.assertEqual(len(list((self.data / "launches").glob("*.prompt.txt"))), 1)
+        pane = self.come_alive(res)
+        out = control.end(self.db, self.data, self.tmux, self.a, res["session_id"])
+        self.assertEqual(out, {"ended": True, "pid": pane.pid})
+        self.assertIsNone(procs.proc_start(pane.pid))                           # the consequence, not the call
+        self.assertEqual(self.status(res["session_id"]), "killed")
+        self.assertIn("end session=", (self.data / "logs" / "actions.log").read_text())
+
+    def test_refusals_say_why(self):
+        cases = [
+            (dict(cwd="/"), "outside the folders"),
+            (dict(cwd=str(self.tmp / "nope")), "no folder"),
+            (dict(name="   "), "name"),
+            (dict(model="made-up"), "does not list a model"),
+            (dict(effort="ludicrous"), "does not list an effort"),
+            (dict(agent_name="ghost"), "no agent file"),
+            (dict(prompt="x" * (control.MAX_PROMPT_CHARS + 1)), "characters"),
+        ]
+        for kw, expect in cases:
+            with self.assertRaises(control.Refused) as cm:
+                self.launch(**kw)
+            self.assertIn(expect, str(cm.exception))
+        self.assertEqual(self.tmux.panes(), [])                                 # nothing was started
+        (self.tmp / "link").symlink_to("/")
+        with self.assertRaises(control.Refused):
+            self.launch(cwd=str(self.tmp / "link"))                             # a link out of the root is still out
+
+    def test_never_a_second_copy(self):
+        res = self.launch()
+        with self.assertRaises(control.Refused) as cm:
+            control.resume(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"])
+        self.assertIn("already running", str(cm.exception))
+        self.assertEqual(len(self.tmux.panes()), 1)
+        again = self.launch()                                                    # same name: a distinct tmux session
+        self.assertNotEqual(again["tmux_session"], res["tmux_session"])
+
+    def test_end_refuses_without_proof(self):
+        res = self.launch()
+        with self.assertRaises(control.Refused):                                # still starting: no process on record
+            control.end(self.db, self.data, self.tmux, self.a, res["session_id"])
+        pane = self.come_alive(res)
+        self.a.genuine = False
+        with self.assertRaises(control.Refused) as cm:
+            control.end(self.db, self.data, self.tmux, self.a, res["session_id"])
+        self.assertIn("not the Claude Code program", str(cm.exception))
+        self.a.genuine = True
+        with self.db as conn:                                                   # a process outside our tmux
+            sid, _ = ledger.ensure_session(conn, "claude", "elsewhere")
+            ledger.open_run(conn, sid, os.getpid(), procs.proc_start(os.getpid()), procs.boot_id(), None, "t")
+        with self.assertRaises(control.Refused) as cm:
+            control.end(self.db, self.data, self.tmux, self.a, sid)
+        self.assertIn("not running inside Nightdesk's tmux", str(cm.exception))
+        self.assertIsNotNone(procs.proc_start(pane.pid))                        # and nothing was killed
+        self.assertEqual(self.status(res["session_id"]), "live")
+
+    def test_resume_an_ended_session_and_expire_one_that_never_starts(self):
+        res = self.launch()
+        self.come_alive(res)
+        control.end(self.db, self.data, self.tmux, self.a, res["session_id"])
+        control.resume(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"])
+        self.assertEqual(self.status(res["session_id"]), "starting")
+        self.assertEqual(control.expire_unstarted(self.db), 0)
+        self.assertEqual(control.expire_unstarted(self.db, now=time.time() + 500), 1)
+        row = self.db.query("SELECT status, end_reason FROM sessions WHERE session_id=?", (res["session_id"],))[0]
+        self.assertEqual(tuple(row), ("lost", "did not start"))
+
+    def test_reply_is_typed_only_into_an_idle_session(self):
+        out = self.work / "typed.txt"
+        self.a.argv = ["sh", "-c", f"cat > {out}"]
+        res = self.launch()
+        self.come_alive(res, activity="working")
+        sid = res["session_id"]
+        mid = mail.send(self.db, sid, "hello $(touch pwned) `id`\nsecond line")
+        self.assertEqual(mail.deliver(self.db, self.tmux, {"claude": self.a}), 0)
+        self.assertIn("busy", mail.pending(self.db, sid)[0]["note"])
+        with self.db as conn:
+            ledger.set_activity(conn, sid, "idle", "t")
+        self.assertEqual(mail.deliver(self.db, self.tmux, {"claude": self.a}), 1)
+        time.sleep(0.4)
+        self.assertEqual(out.read_text(), "hello $(touch pwned) `id`\nsecond line\n")
+        self.assertFalse((self.work / "pwned").exists())
+        self.assertEqual(mail.pending(self.db, sid), [])
+        self.assertEqual(self.db.query("SELECT state FROM messages WHERE id=?", (mid,))[0][0], "delivered")
+        mail.send(self.db, sid, "one more")                                     # the session now counts as working
+        self.assertEqual(mail.deliver(self.db, self.tmux, {"claude": self.a}), 0)
+
+    def test_reply_waits_while_a_dialog_is_open(self):
+        self.a.argv = ["sh", "-c", "printf 'Do you want to proceed?\\n❯ 1. Yes\\n  2. No\\n'; sleep 300"]
+        res = self.launch()
+        self.come_alive(res)
+        time.sleep(0.4)
+        mid = mail.send(self.db, res["session_id"], "hello")
+        self.assertEqual(mail.deliver(self.db, self.tmux, {"claude": self.a}), 0)
+        self.assertIn("dialog", mail.pending(self.db, res["session_id"])[0]["note"])
+        self.assertTrue(mail.cancel(self.db, mid))
+        self.assertFalse(mail.cancel(self.db, mid))
+
+    def test_empty_and_oversized_messages_are_refused(self):
+        res = self.launch()
+        for text in ("", "   \n", "x" * (mail.MAX_CHARS + 1)):
+            with self.assertRaises(control.Refused):
+                mail.send(self.db, res["session_id"], text)
+        with self.assertRaises(control.Refused):
+            mail.send(self.db, "no-such", "hi")
+
+
+if __name__ == "__main__":
+    unittest.main()

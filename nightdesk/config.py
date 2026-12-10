@@ -14,6 +14,9 @@ class Settings:
     port: int = 4747
     tmux_socket: str = "nightdesk"
     restore_standing: bool = True
+    # Sessions may only be launched in folders under one of these. Default: the home folder.
+    launch_roots: tuple[str, ...] = ()
+    remote_control: bool = True
 
 
 def load(config: Path) -> Settings:
@@ -27,6 +30,11 @@ def load(config: Path) -> Settings:
         s.port = int(server.get("port", s.port))
         s.tmux_socket = str(data.get("tmux", {}).get("socket", s.tmux_socket))
         s.restore_standing = bool(data.get("standing", {}).get("restore_at_start", s.restore_standing))
+        launch = data.get("launch", {})
+        s.launch_roots = tuple(str(Path(r).expanduser()) for r in launch.get("roots", ()))
+        s.remote_control = bool(launch.get("remote_control", s.remote_control))
+    if not s.launch_roots:
+        s.launch_roots = (str(Path.home()),)
     if s.host not in LOOPBACK:
         raise SystemExit(
             f"Refusing to listen on {s.host}. Nightdesk can type into your sessions, so it only "

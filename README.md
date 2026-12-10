@@ -122,3 +122,6 @@ browser, with sessions in tmux.
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
+
+The bundled fonts in `web/static/fonts/` are Barlow Condensed and JetBrains Mono, each under the
+SIL Open Font License 1.1; their licence texts sit beside the files.

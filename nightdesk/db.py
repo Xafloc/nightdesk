@@ -105,6 +105,45 @@ CREATE TABLE IF NOT EXISTS standing(
   last_error       TEXT
 );
 
+CREATE TABLE IF NOT EXISTS launches(
+  token            TEXT PRIMARY KEY,
+  agent            TEXT NOT NULL,
+  agent_session_id TEXT NOT NULL,
+  kind             TEXT NOT NULL,      -- launch | resume
+  name             TEXT,
+  cwd              TEXT,
+  tmux_session     TEXT,
+  requested_at     TEXT NOT NULL,
+  requested_epoch  REAL NOT NULL
+);
+
+-- Work that is planned but not started: the left column of the Sprint board.
+CREATE TABLE IF NOT EXISTS plans(
+  id         INTEGER PRIMARY KEY,
+  name       TEXT NOT NULL,
+  cwd        TEXT NOT NULL,
+  prompt     TEXT,
+  model      TEXT,
+  effort     TEXT,
+  agent_name TEXT,
+  created_at TEXT NOT NULL,
+  started_session_id TEXT              -- set when it was launched; the card then leaves the plan
+);
+
+-- Everything said to a session through Nightdesk, in order. The readable log.
+CREATE TABLE IF NOT EXISTS messages(
+  id            INTEGER PRIMARY KEY,
+  ts            TEXT NOT NULL,
+  sender        TEXT NOT NULL,          -- 'owner' or a session id
+  to_session_id TEXT NOT NULL,
+  kind          TEXT NOT NULL,          -- reply | broadcast | mail
+  text          TEXT NOT NULL,
+  state         TEXT NOT NULL CHECK(state IN ('queued','delivered','cancelled')),
+  delivered_at  TEXT,
+  note          TEXT                    -- why it is still queued, in plain words
+);
+CREATE INDEX IF NOT EXISTS messages_queue ON messages(state, to_session_id);
+
 CREATE TABLE IF NOT EXISTS readings(
   agent            TEXT NOT NULL,
   agent_session_id TEXT NOT NULL,

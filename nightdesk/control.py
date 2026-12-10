@@ -1,0 +1,202 @@
+"""Launch, resume and end agent sessions in tmux.
+
+Rules (SPEC section 3):
+  * no shell ever parses a name, a folder or a prompt;
+  * a running session is never given a second copy;
+  * ending requires proof that the process is the one we mean, and says
+    plainly which check failed when it cannot be given.
+"""
+from __future__ import annotations
+
+import os
+import secrets
+import time
+import uuid
+from pathlib import Path
+
+from . import ledger, procs, tmuxctl
+from .config import Settings
+from .db import DB
+
+MAX_PROMPT_CHARS = 100_000      # one argv element; the kernel's limit is about 128 KB
+MAX_NAME_CHARS = 80
+START_GRACE_SECONDS = 120
+
+
+class Refused(Exception):
+    """The action was not carried out. The message is a sentence for the person."""
+
+
+def log_action(data: Path, line: str):
+    try:
+        with open(data / "logs" / "actions.log", "a") as f:
+            f.write(f"{ledger.now_iso()} {line}\n")
+    except OSError:
+        pass
+
+
+def check_folder(cwd: str, settings: Settings) -> str:
+    real = os.path.realpath(os.path.expanduser(cwd or ""))
+    if not os.path.isdir(real):
+        raise Refused(f"There is no folder at {cwd!r}.")
+    for root in settings.launch_roots or (str(Path.home()),):
+        root_real = os.path.realpath(root)
+        try:
+            if os.path.commonpath([real, root_real]) == root_real:
+                return real
+        except ValueError:
+            continue
+    raise Refused("That folder is outside the folders Nightdesk may start sessions in "
+                  f"({', '.join(settings.launch_roots or (str(Path.home()),))}).")
+
+
+def _free_tmux_name(tmux: tmuxctl.Tmux, name: str, asid: str) -> str:
+    base = tmuxctl.session_name(name)
+    return base if not tmux.has(base) else f"{base}-{asid[:6]}"
+
+
+def _clean_name(name: str) -> str:
+    name = " ".join((name or "").split())[:MAX_NAME_CHARS]
+    if not name:
+        raise Refused("Give the session a name.")
+    tmuxctl.session_name(name)
+    return name
+
+
+def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, *, cwd: str, name: str,
+           prompt: str | None = None, model: str | None = None, effort: str | None = None,
+           agent_name: str | None = None) -> dict:
+    try:
+        name = _clean_name(name)
+    except ValueError as e:
+        raise Refused(str(e))
+    cwd = check_folder(cwd, settings)
+    prompt = (prompt or "").strip() or None
+    if prompt and len(prompt) > MAX_PROMPT_CHARS:
+        raise Refused(f"That prompt is over {MAX_PROMPT_CHARS:,} characters. Put the long part in a file "
+                      "and point the session at it.")
+    # Options must be ones the agent itself lists; anything else adds no flag at all.
+    if model and model not in {m["id"] for m in adapter.models()}:
+        raise Refused(f"Claude Code does not list a model called {model!r}.")
+    if effort and effort not in adapter.efforts():
+        raise Refused(f"Claude Code does not list an effort level called {effort!r}.")
+    if agent_name and agent_name not in adapter.named_agents():
+        raise Refused(f"There is no agent file named {agent_name!r}.")
+
+    asid = str(uuid.uuid4())
+    token = secrets.token_hex(8)
+    tname = _free_tmux_name(tmux, name, asid)
+    if prompt:
+        (data / "launches" / f"{token}.prompt.txt").write_text(prompt)   # the record of what was asked
+    with db as conn:
+        sid, _ = ledger.ensure_session(conn, adapter.name, asid, status_if_new="starting", cwd=cwd,
+                                       name=name, name_source="user", first_message=prompt and prompt[:500])
+        conn.execute("INSERT INTO launches(token, agent, agent_session_id, kind, name, cwd, tmux_session,"
+                     " requested_at, requested_epoch) VALUES (?,?,?,?,?,?,?,?,?)",
+                     (token, adapter.name, asid, "launch", name, cwd, tname, ledger.now_iso(), time.time()))
+    argv = adapter.launch_argv(asid, name=name, prompt=prompt, model=model, effort=effort,
+                               agent_name=agent_name, remote_control=settings.remote_control)
+    try:
+        tmux.new_session(tname, cwd, argv, env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name})
+    except Exception as e:
+        with db as conn:
+            ledger.set_ended(conn, sid, "lost", "could not start", ledger.now_iso())
+        raise Refused(f"tmux could not start the session: {e}")
+    log_action(data, f"launch name={name!r} cwd={cwd!r} session={asid} tmux={tname}")
+    return {"session_id": sid, "agent_session_id": asid, "tmux_session": tname}
+
+
+def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, sid: str) -> dict:
+    rows = db.query("SELECT * FROM sessions WHERE session_id=?", (sid,))
+    if not rows:
+        raise Refused("There is no such session.")
+    s = rows[0]
+    if s["status"] in ("live", "starting"):
+        raise Refused("That session is already running. Nightdesk never opens a second copy of one conversation.")
+    if s["agent_session_id"] in adapter.live():
+        raise Refused("Claude Code says that conversation is already running somewhere on this machine.")
+    if not s["cwd"] or not os.path.isdir(s["cwd"]):
+        raise Refused(f"The session's folder is gone: {s['cwd'] or 'unknown'}.")
+    name = s["name"] if s["name_source"] == "user" and s["name"] else os.path.basename(s["cwd"].rstrip("/")) or "session"
+    try:
+        name = _clean_name(name)
+    except (ValueError, Refused):
+        name = "session"
+    token = secrets.token_hex(8)
+    tname = _free_tmux_name(tmux, name, s["agent_session_id"])
+    with db as conn:
+        conn.execute("UPDATE sessions SET status='starting', ended_at=NULL, end_reason=NULL WHERE session_id=?", (sid,))
+        conn.execute("INSERT INTO launches(token, agent, agent_session_id, kind, name, cwd, tmux_session,"
+                     " requested_at, requested_epoch) VALUES (?,?,?,?,?,?,?,?,?)",
+                     (token, adapter.name, s["agent_session_id"], "resume", name, s["cwd"], tname,
+                      ledger.now_iso(), time.time()))
+    try:
+        tmux.new_session(tname, s["cwd"],
+                         adapter.resume_argv(s["agent_session_id"], name=name, remote_control=settings.remote_control),
+                         env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name})
+    except Exception as e:
+        with db as conn:
+            ledger.set_ended(conn, sid, "lost", "could not start", ledger.now_iso())
+        raise Refused(f"tmux could not start the session: {e}")
+    log_action(data, f"resume session={s['agent_session_id']} tmux={tname}")
+    return {"session_id": sid, "tmux_session": tname}
+
+
+def expire_unstarted(db: DB, now: float | None = None) -> int:
+    """A session still 'starting' long after it was asked for never came up. Say so."""
+    now = time.time() if now is None else now
+    n = 0
+    with db as conn:
+        for r in conn.execute(
+            "SELECT s.session_id FROM sessions s WHERE s.status='starting' AND NOT EXISTS (SELECT 1 FROM launches l"
+            " WHERE l.agent=s.agent AND l.agent_session_id=s.agent_session_id AND l.requested_epoch > ?)",
+            (now - START_GRACE_SECONDS,)).fetchall():
+            ledger.set_ended(conn, r["session_id"], "lost", "did not start", ledger.now_iso())
+            n += 1
+    return n
+
+
+def prove(db: DB, tmux: tmuxctl.Tmux, adapter, sid: str) -> tuple[dict, tmuxctl.Pane]:
+    """Find the one pane on our tmux socket that is this session. Raises Refused with the failed check."""
+    rows = db.query("SELECT * FROM sessions WHERE session_id=?", (sid,))
+    if not rows:
+        raise Refused("There is no such session.")
+    s = dict(rows[0])
+    if s["status"] != "live":
+        raise Refused("That session is not running.")
+    runs = db.query("SELECT * FROM runs WHERE session_id=? AND ended_at IS NULL", (sid,))
+    if not runs:
+        raise Refused("Nightdesk has no record of a process for that session.")
+    for run in runs:
+        if procs.alive(run["pid"], run["proc_start"], run["boot_id"]) is not True:
+            continue
+        if not adapter.is_agent_process(run["pid"]):
+            raise Refused(f"Process {run['pid']} is not the Claude Code program, so Nightdesk will not touch it.")
+        pane = tmux.pane_for_pid(run["pid"])
+        if pane is None:
+            raise Refused("That session is not running inside Nightdesk's tmux (it was started somewhere else), "
+                          "so Nightdesk cannot reach it. Use its own window.")
+        return s, pane
+    raise Refused("The process recorded for that session is no longer the same one (its start time changed).")
+
+
+def end(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, sid: str, wait_seconds: float = 10) -> dict:
+    s, pane = prove(db, tmux, adapter, sid)
+    pid, start = pane.pid, procs.proc_start(pane.pid)
+    with db as conn:   # claim before the kill, so the poll and late events cannot undo it
+        ledger.set_ended(conn, sid, "killed", "ended from Nightdesk", ledger.now_iso())
+    log_action(data, f"end session={s['agent_session_id']} pid={pid} tmux={pane.session}")
+    try:
+        tmux.kill_session(pane.session)
+    except tmuxctl.TmuxError as e:
+        raise Refused(f"tmux would not close the session: {e}")
+    deadline = time.time() + wait_seconds
+    while time.time() < deadline:
+        if procs.proc_start(pid) != start:
+            with db as conn:
+                for run in ledger.open_runs(conn, sid):
+                    ledger.close_run(conn, run["run_id"], ledger.now_iso())
+            return {"ended": True, "pid": pid}
+        time.sleep(0.2)
+    raise Refused(f"Nightdesk closed the tmux session, but process {pid} is still running after "
+                  f"{int(wait_seconds)} seconds. It was not forced.")

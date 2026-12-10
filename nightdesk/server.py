@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import time
 from pathlib import Path
@@ -13,11 +14,12 @@ from starlette.middleware import Middleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse
-from starlette.routing import Mount, Route
+from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
-from . import auth, importer, inbox, liveness, queries, readings, registry, standing, tmuxctl
+from . import auth, control, importer, inbox, liveness, mail, queries, readings, registry, standing, term, tmuxctl
 from .config import Settings
+from .ledger import now_iso as ledger_now
 from .db import DB
 from .paths import REPO
 
@@ -35,6 +37,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                background: bool = True) -> Starlette:
     settings = settings or Settings()
     limiter = auth.Limiter()
+    tmux = tmuxctl.Tmux(settings.tmux_socket)
     health = {"started_at": time.time(), "import": "not started", "last_drain": None,
               "last_poll": None, "errors": {}}
 
@@ -67,7 +70,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
     def startup_once():
         liveness.poll(db, adapters)
         if settings.restore_standing:
-            standing.restore(db, tmuxctl.Tmux(settings.tmux_socket), adapters, log=log.info)
+            standing.restore(db, tmux, adapters, log=log.info)
         inbox.prune_processed(data)
 
     @contextlib.asynccontextmanager
@@ -82,6 +85,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                                          lambda: importer.import_all(db, adapters, progress=log.info))),
                 asyncio.create_task(loop("import_live", LIVE_IMPORT_SECONDS, import_live)),
                 asyncio.create_task(loop("readings", LIVENESS_SECONDS, lambda: readings.ingest(db, data))),
+                asyncio.create_task(loop("mail", DRAIN_SECONDS, lambda: mail.deliver(db, tmux, adapters))),
+                asyncio.create_task(loop("expire", 30, lambda: control.expire_unstarted(db))),
             ]
         yield
         for t in tasks:
@@ -183,6 +188,158 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
     async def api_live(request: Request):
         return JSONResponse(await asyncio.to_thread(queries.live_summary, db))
 
+    # ---- control (phase 2) -------------------------------------------------
+
+    async def body_of(request: Request) -> dict:
+        try:
+            b = await request.json()
+            return b if isinstance(b, dict) else {}
+        except Exception:
+            return {}
+
+    async def act(fn, *args, **kwargs):
+        """Run a control action off the event loop; a refusal becomes a sentence for the page."""
+        try:
+            return JSONResponse({"ok": True, **(await asyncio.to_thread(fn, *args, **kwargs) or {})})
+        except control.Refused as e:
+            return JSONResponse({"error": str(e)}, 409)
+
+    def adapter_for(sid: str):
+        rows = db.query("SELECT agent FROM sessions WHERE session_id=?", (sid,))
+        return adapters.get(rows[0]["agent"]) if rows else None
+
+    async def api_options(request: Request):
+        def build():
+            return {"agents": [{"name": name, "models": a.models(), "efforts": a.efforts(),
+                                "named_agents": a.named_agents()} for name, a in adapters.items()],
+                    "roots": list(settings.launch_roots), "folders": queries.folders(db)}
+        return JSONResponse(await asyncio.to_thread(build))
+
+    async def api_launch(request: Request):
+        b = await body_of(request)
+        adapter = adapters.get(str(b.get("agent") or next(iter(adapters), "")))
+        if adapter is None:
+            return JSONResponse({"error": "No such agent."}, 400)
+        return await act(control.launch, db, data, tmux, adapter, settings, cwd=str(b.get("cwd") or ""),
+                         name=str(b.get("name") or ""), prompt=b.get("prompt") and str(b["prompt"]),
+                         model=b.get("model") or None, effort=b.get("effort") or None,
+                         agent_name=b.get("agent_name") or None)
+
+    async def api_resume(request: Request):
+        sid = request.path_params["sid"]
+        adapter = adapter_for(sid)
+        if adapter is None:
+            return JSONResponse({"error": "No such session."}, 404)
+        return await act(control.resume, db, data, tmux, adapter, settings, sid)
+
+    async def api_end(request: Request):
+        sid = request.path_params["sid"]
+        adapter = adapter_for(sid)
+        if adapter is None:
+            return JSONResponse({"error": "No such session."}, 404)
+        return await act(control.end, db, data, tmux, adapter, sid)
+
+    async def api_reply(request: Request):
+        b = await body_of(request)
+        sid = request.path_params["sid"]
+
+        def do():
+            mid = mail.send(db, sid, str(b.get("text") or ""))
+            control.log_action(data, f"reply session={sid} message={mid}")
+            mail.deliver(db, tmux, adapters)
+            row = db.query("SELECT state, note FROM messages WHERE id=?", (mid,))[0]
+            return {"message_id": mid, "state": row["state"], "note": row["note"]}
+        return await act(do)
+
+    async def api_cancel_message(request: Request):
+        ok = await asyncio.to_thread(mail.cancel, db, int(request.path_params["mid"]))
+        return JSONResponse({"ok": ok})
+
+    async def api_turns(request: Request):
+        sid = request.path_params["sid"]
+        def fresh():
+            # Read whatever the session has written since the last pass, so the view is current.
+            row = db.query("SELECT agent, transcript_path FROM sessions WHERE session_id=? AND status='live'", (sid,))
+            if row and row[0]["transcript_path"] and row[0]["agent"] in adapters:
+                try:
+                    importer.import_file(db, adapters[row[0]["agent"]], Path(row[0]["transcript_path"]))
+                except Exception:
+                    log.exception("could not refresh the transcript")
+            return queries.conversation(db, sid, _int(request, "limit", 30), _int(request, "before", 0))
+        d = await asyncio.to_thread(fresh)
+        if d is None:
+            return JSONResponse({"error": "No such session."}, 404)
+        d["pending"] = mail.pending(db, sid)
+        return JSONResponse(d)
+
+    async def api_plans(request: Request):
+        if request.method == "GET":
+            return JSONResponse({"plans": queries.plans(db)})
+        b = await body_of(request)
+
+        def add():
+            name = " ".join(str(b.get("name") or "").split())[:control.MAX_NAME_CHARS]
+            if not name:
+                raise control.Refused("Give the card a name.")
+            cwd = control.check_folder(str(b.get("cwd") or ""), settings)
+            with db as conn:
+                cur = conn.execute(
+                    "INSERT INTO plans(name, cwd, prompt, model, effort, agent_name, created_at) VALUES (?,?,?,?,?,?,?)",
+                    (name, cwd, (str(b.get("prompt") or "").strip() or None), b.get("model") or None,
+                     b.get("effort") or None, b.get("agent_name") or None, ledger_now()))
+            return {"id": cur.lastrowid}
+        return await act(add)
+
+    async def api_plan(request: Request):
+        pid = int(request.path_params["pid"])
+        rows = db.query("SELECT * FROM plans WHERE id=? AND started_session_id IS NULL", (pid,))
+        if not rows:
+            return JSONResponse({"error": "That card is gone."}, 404)
+        p = rows[0]
+        if request.method == "DELETE":
+            with db as conn:
+                conn.execute("DELETE FROM plans WHERE id=?", (pid,))
+            return JSONResponse({"ok": True})
+
+        def start():
+            adapter = next(iter(adapters.values()))
+            res = control.launch(db, data, tmux, adapter, settings, cwd=p["cwd"], name=p["name"], prompt=p["prompt"],
+                                 model=p["model"], effort=p["effort"], agent_name=p["agent_name"])
+            with db as conn:
+                conn.execute("UPDATE plans SET started_session_id=? WHERE id=?", (res["session_id"], pid))
+            return res
+        return await act(start)
+
+    async def api_archive(request: Request):
+        with db as conn:
+            n = conn.execute("UPDATE sessions SET archived=1 WHERE session_id=? AND status NOT IN ('live','starting')",
+                             (request.path_params["sid"],)).rowcount
+        return JSONResponse({"ok": bool(n)} if n else {"error": "Only a session that has ended can be filed."},
+                            200 if n else 409)
+
+    async def ws_term(websocket):
+        """The in-page terminal. The HTTP gate does not cover WebSockets, so check here."""
+        origin = websocket.headers.get("origin") or ""
+        host = websocket.headers.get("x-forwarded-host") or websocket.headers.get("host") or ""
+        if urlparse(origin).netloc != host or not auth.check_session(db, websocket.cookies.get(auth.COOKIE)):
+            await websocket.close(code=4401)
+            return
+        sid = websocket.path_params["sid"]
+        read_only = websocket.query_params.get("mode") == "ro"
+        try:
+            adapter = adapter_for(sid)
+            if adapter is None:
+                raise control.Refused("There is no such session.")
+            _, pane = await asyncio.to_thread(control.prove, db, tmux, adapter, sid)
+        except control.Refused as e:
+            await websocket.accept()
+            await websocket.send_text(json.dumps({"error": str(e)}))
+            await websocket.close(code=4409)
+            return
+        await websocket.accept()
+        control.log_action(data, f"terminal {'view' if read_only else 'attach'} session={sid}")
+        await term.bridge(websocket, tmux.attach_argv(pane.session, read_only), read_only)
+
     def shell():
         """Everything the page frame needs in one small answer."""
         agents = [{"name": name, "display": row.get("display", name),
@@ -218,6 +375,17 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/search", api_search),
         Route("/api/live", api_live),
         Route("/api/shell", api_shell),
+        Route("/api/options", api_options),
+        Route("/api/launch", api_launch, methods=["POST"]),
+        Route("/api/plans", api_plans, methods=["GET", "POST"]),
+        Route("/api/plans/{pid:int}", api_plan, methods=["POST", "DELETE"]),
+        Route("/api/sessions/{sid}/resume", api_resume, methods=["POST"]),
+        Route("/api/sessions/{sid}/end", api_end, methods=["POST"]),
+        Route("/api/sessions/{sid}/reply", api_reply, methods=["POST"]),
+        Route("/api/sessions/{sid}/archive", api_archive, methods=["POST"]),
+        Route("/api/sessions/{sid}/turns", api_turns),
+        Route("/api/messages/{mid:int}/cancel", api_cancel_message, methods=["POST"]),
+        WebSocketRoute("/ws/term/{sid}", ws_term),
         Route("/api/standing", api_standing),
         Route("/api/health", api_health),
         Mount("/static", StaticFiles(directory=WEB / "static"), name="static"),

@@ -16,15 +16,13 @@ button { cursor: pointer; }
 .off { opacity: .32; cursor: not-allowed !important; }
 
 /* ---- 1. masthead ------------------------------------------------------ */
-.masthead { text-align: center; padding: 10px 12px 18px; }
-.wordmark { display: inline-flex; flex-direction: column; align-items: stretch; font-family: var(--display);
-  font-weight: 800; text-transform: uppercase; line-height: .86; }
-.wordmark .w1 { font-size: clamp(72px, 10.5vw, 150px); letter-spacing: .01em; color: var(--ink);
-  padding-bottom: .06em; border-bottom: 2px solid var(--accent); }
-.wordmark .w2 { font-size: clamp(30px, 4.4vw, 64px); color: var(--accent); display: flex; justify-content: space-between;
-  padding-top: .16em; }
-.tagline { font: 500 clamp(10px, 1.15vw, 16px)/1 var(--display); letter-spacing: .3em; text-transform: uppercase;
-  margin-top: 14px; color: var(--ink); padding-left: .3em; }
+/* One compact line: the board has a personality, but the work gets the room. */
+.masthead { display: flex; align-items: baseline; justify-content: center; gap: 22px; padding: 12px 16px 10px; }
+.wordmark { display: inline-flex; align-items: baseline; gap: .22em; font-family: var(--display); font-weight: 800;
+  text-transform: uppercase; line-height: 1; font-size: clamp(34px, 3.6vw, 52px); }
+.wordmark .w1 { color: var(--ink); letter-spacing: .02em; }
+.wordmark .w2 { color: var(--accent); display: inline-flex; gap: .32em; border-bottom: 2px solid var(--accent); padding-bottom: .04em; }
+.tagline { font: 500 12px/1 var(--display); letter-spacing: .3em; text-transform: uppercase; color: var(--dim); }
 
 /* ---- 2. tab row -------------------------------------------------------- */
 .tabrow { display: flex; align-items: flex-end; gap: 16px; padding: 0 36px; border-bottom: 1px solid var(--line); }
@@ -137,7 +135,7 @@ button.th:hover { color: var(--accent); }
 .th[aria-sort] { color: var(--accent); }
 .th[aria-sort=descending]::after { content: " \25BE"; } .th[aria-sort=ascending]::after { content: " \25B4"; }
 .td { text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12.5px/1.2 var(--mono); }
-.td.name { text-align: left; font: 700 15px/1.2 var(--display); letter-spacing: .03em; text-transform: uppercase; }
+.td.name { text-align: left; font: 700 16px/1.2 var(--display); letter-spacing: .04em; text-transform: uppercase; }
 .td.name .hit { display: block; font: 11.5px/1.4 var(--mono); letter-spacing: 0; text-transform: none; color: var(--dim);
   white-space: normal; margin-top: 3px; }
 .hit mark { background: none; color: var(--accent); font-weight: 700; }
@@ -174,7 +172,8 @@ button.th:hover { color: var(--accent); }
 
 /* ---- phone ------------------------------------------------------------- */
 @media (max-width: 820px) {
-  .masthead { padding: 10px 8px 14px; }
+  .masthead { flex-direction: column; align-items: center; gap: 6px; padding: 10px 8px 10px; }
+  .tagline { font-size: 9.5px; }
   .tabrow { padding: 0 0 0 8px; gap: 0; align-items: stretch; }
   .tab { font-size: 13px; padding: 12px 9px 10px; min-width: 0; }
   .tabs { gap: 2px; flex: 1; }

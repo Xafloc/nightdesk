@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
+import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator
@@ -73,6 +75,7 @@ class Adapter:
     def __init__(self, config_dir: str | os.PathLike | None = None):
         self.config_dir = Path(config_dir or os.environ.get("CLAUDE_CONFIG_DIR")
                                or os.path.expanduser("~/.claude"))
+        self._efforts: list[str] | None = None
 
     # ---- executable ------------------------------------------------------
 
@@ -216,7 +219,66 @@ class Adapter:
         if d.get("uuid"):
             s.turns.append({"uuid": d["uuid"], "role": "user", "ts": ts, "text": text[:MAX_TURN_CHARS]})
 
+    # ---- what the agent itself offers ------------------------------------
+
+    def models(self) -> list[dict]:
+        """Models from Claude Code's own catalogue cache. Empty when it cannot be read;
+        the page then offers only "default"."""
+        folder = self.config_dir / "cache" / "model-catalog"
+        try:
+            files = sorted((f for f in os.scandir(folder) if f.name.endswith("-cc.json")),
+                           key=lambda f: f.stat().st_mtime, reverse=True)
+            with open(files[0].path) as f:
+                listed = json.load(f)["catalog"]["config"]["models"]
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            return []
+        out = []
+        for m in listed:
+            if isinstance(m, dict) and isinstance(m.get("id"), str):
+                out.append({"id": m["id"], "label": m["id"].removeprefix("claude-"),
+                            "main": m.get("section") == "main"})
+        return out
+
+    def efforts(self) -> list[str]:
+        """Effort levels as `claude --help` lists them. Empty when they cannot be read."""
+        if self._efforts is None:
+            self._efforts = []
+            try:
+                text = subprocess.run([self.executable() or "claude", "--help"], capture_output=True,
+                                      text=True, timeout=20).stdout
+                m = re.search(r"--effort\s+<\w+>.*?\(([^)]*)\)", text, re.S)
+                if m:
+                    self._efforts = [w.strip() for w in m.group(1).split(",") if w.strip().isalnum()]
+            except (OSError, subprocess.SubprocessError):
+                pass
+        return self._efforts
+
+    def named_agents(self) -> list[str]:
+        """Agent files the owner has defined for every project."""
+        try:
+            return sorted(f.name[:-3] for f in os.scandir(self.config_dir / "agents") if f.name.endswith(".md"))
+        except OSError:
+            return []
+
     # ---- launching -------------------------------------------------------
+
+    def launch_argv(self, agent_session_id: str, *, name: str, prompt: str | None = None,
+                    model: str | None = None, effort: str | None = None, agent_name: str | None = None,
+                    remote_control: bool = True) -> list[str]:
+        """A new conversation with an id we choose. An absent option adds no flag:
+        the session then gets whatever Claude Code would give it."""
+        argv = [self.executable() or "claude", "--session-id", agent_session_id, "--name", name]
+        if model:
+            argv += ["--model", model]
+        if effort:
+            argv += ["--effort", effort]
+        if agent_name:
+            argv += ["--agent", agent_name]
+        if remote_control:
+            argv += ["--remote-control", name]
+        if prompt:
+            argv += ["--", prompt] if prompt.startswith("-") else [prompt]
+        return argv
 
     def resume_argv(self, agent_session_id: str, *, name: str | None = None,
                     remote_control: bool = True) -> list[str]:

@@ -5,8 +5,10 @@ its own tmux session, so each viewer can have its own window size.
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
+import time
 from dataclasses import dataclass
 
 from . import registry
@@ -84,3 +86,25 @@ class Tmux:
 
     def kill_server(self):
         self._run("kill-server", check=False)
+
+    def pane_for_pid(self, pid: int) -> Pane | None:
+        """The pane whose own process is `pid`, if it is on this socket."""
+        return next((p for p in self.panes() if p.pid == int(pid) and not p.dead), None)
+
+    def capture(self, pane_id: str, lines: int = 40) -> str:
+        return self._run("capture-pane", "-p", "-t", pane_id, "-S", f"-{lines}", check=False).stdout
+
+    def paste_and_enter(self, pane_id: str, text: str):
+        """Put text into the pane as one bracketed paste, then press Enter.
+        The text travels on stdin and is never parsed by a shell or by tmux."""
+        buf = f"nd-{os.getpid()}"
+        p = subprocess.run(["tmux", "-L", self.socket, "load-buffer", "-b", buf, "-"], input=text,
+                           text=True, capture_output=True, env=registry.scrubbed_env(), timeout=15)
+        if p.returncode != 0:
+            raise TmuxError(p.stderr.strip() or "could not load the text into tmux")
+        self._run("paste-buffer", "-p", "-d", "-b", buf, "-t", pane_id)
+        time.sleep(0.25)   # let the agent's input box take the paste before Enter arrives
+        self._run("send-keys", "-t", pane_id, "Enter")
+
+    def attach_argv(self, session: str, read_only: bool = False) -> list[str]:
+        return ["tmux", "-L", self.socket, "attach-session", "-t", f"={session}"] + (["-r"] if read_only else [])

@@ -120,3 +120,36 @@ def office(db: DB) -> list[dict]:
     return [{"name": r["name"], "agent": r["agent"], "session_id": r["session_id"],
              "lit": r["status"] in ("live", "starting"), "activity": r["activity"],
              "problem": r["last_error"]} for r in rows]
+
+
+def conversation(db: DB, sid: str, limit: int = 30, before: int = 0) -> dict | None:
+    """Prose turns, oldest first, ending just before turn id `before` (0 = the newest)."""
+    head = session(db, sid, turns=0)
+    if head is None:
+        return None
+    limit = max(1, min(limit, 200))
+    rows = db.query(
+        "SELECT id, role, ts, text FROM turns WHERE session_id=? AND (?=0 OR id<?) ORDER BY id DESC LIMIT ?",
+        (sid, before, before, limit + 1))
+    more = len(rows) > limit
+    head.pop("recent_turns", None)
+    return {"session": head, "turns": [dict(r) for r in reversed(rows[:limit])], "earlier": more}
+
+
+def plans(db: DB) -> list[dict]:
+    out = []
+    for r in db.query("SELECT * FROM plans WHERE started_session_id IS NULL ORDER BY id DESC"):
+        d = dict(r)
+        d["project"] = os.path.basename(d["cwd"].rstrip("/"))
+        d["words"] = len((d["prompt"] or "").split())
+        out.append(d)
+    return out
+
+
+def folders(db: DB, limit: int = 40) -> list[dict]:
+    """Folders sessions have run in, most recent first: the shortcuts in the New session panel."""
+    rows = db.query(
+        "SELECT cwd, MAX(last_seen) AS seen, COUNT(*) AS n FROM sessions s WHERE cwd IS NOT NULL"
+        f" AND NOT {NOISE_SQL} GROUP BY cwd ORDER BY seen DESC LIMIT ?", (limit,))
+    return [{"cwd": r["cwd"], "project": os.path.basename(r["cwd"].rstrip("/")), "sessions": r["n"]}
+            for r in rows if os.path.isdir(r["cwd"])]
