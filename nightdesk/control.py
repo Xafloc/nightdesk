@@ -156,6 +156,64 @@ def expire_unstarted(db: DB, now: float | None = None) -> int:
     return n
 
 
+def managed_ids(db: DB, tmux: tmuxctl.Tmux) -> set[str]:
+    """Sessions whose process is a pane on Nightdesk's tmux socket: the ones it can reach."""
+    pids = {p.pid for p in tmux.panes() if not p.dead}
+    if not pids:
+        return set()
+    return {r["session_id"] for r in db.query("SELECT session_id, pid FROM runs WHERE ended_at IS NULL")
+            if r["pid"] in pids}
+
+
+def adopt(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, sid: str,
+          wait_seconds: float = 20) -> dict:
+    """Move a session that is running somewhere else (a terminal tab, an SSH login) into
+    Nightdesk's tmux: end that process, then resume the same conversation here.
+
+    Proof needed before the process is touched: Claude Code's own status file names this
+    conversation for that pid, the start time matches, and the executable is Claude Code.
+    The session must be idle, so no turn is cut off. Nothing is ever forced.
+    """
+    rows = db.query("SELECT * FROM sessions WHERE session_id=?", (sid,))
+    if not rows:
+        raise Refused("There is no such session.")
+    s = rows[0]
+    if sid in managed_ids(db, tmux):
+        raise Refused("That session already runs inside Nightdesk.")
+    info = adapter.live().get(s["agent_session_id"])
+    if info is None:
+        raise Refused("Claude Code does not report that conversation as running, so there is nothing to move. "
+                      "Use Resume instead.")
+    if procs.proc_start(info.pid) != info.proc_start or not adapter.is_agent_process(info.pid):
+        raise Refused(f"Could not prove that process {info.pid} is this Claude Code session. Nothing was touched.")
+    if info.activity != "idle":
+        raise Refused("That session is busy or waiting on a prompt. Move it when it is idle, so no turn is cut off.")
+    if not s["cwd"] or not os.path.isdir(s["cwd"]):
+        raise Refused(f"The session's folder is gone: {s['cwd'] or 'unknown'}.")
+
+    with db as conn:   # claimed first, so the poll and the SessionEnd hook cannot undo it
+        ledger.set_ended(conn, sid, "killed", "moved into Nightdesk", ledger.now_iso())
+    log_action(data, f"adopt session={s['agent_session_id']} pid={info.pid}")
+    try:
+        os.kill(info.pid, 15)
+    except ProcessLookupError:
+        pass
+    deadline = time.time() + wait_seconds
+    while procs.proc_start(info.pid) == info.proc_start:
+        if time.time() > deadline:
+            with db as conn:
+                ledger.set_live(conn, sid)
+            raise Refused(f"Process {info.pid} was asked to stop and is still running after {int(wait_seconds)} "
+                          "seconds. It was not forced, and nothing else was changed.")
+        time.sleep(0.2)
+    with db as conn:
+        for run in ledger.open_runs(conn, sid):
+            ledger.close_run(conn, run["run_id"], ledger.now_iso())
+    out = resume(db, data, tmux, adapter, settings, sid)
+    out["old_pid"] = info.pid
+    return out
+
+
 def prove(db: DB, tmux: tmuxctl.Tmux, adapter, sid: str) -> tuple[dict, tmuxctl.Pane]:
     """Find the one pane on our tmux socket that is this session. Raises Refused with the failed check."""
     rows = db.query("SELECT * FROM sessions WHERE session_id=?", (sid,))

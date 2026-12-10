@@ -147,6 +147,33 @@ def cmd_standing(args):
         standing.restore(db, tmuxctl.Tmux(settings.tmux_socket), adapters)
 
 
+def cmd_adopt(args):
+    from . import control
+    db = _db()
+    settings = config_mod.load(paths.config_dir())
+    adapters = registry.adapters()
+    liveness.poll(db, adapters)
+    key = args.key.lower()
+    matches = [s for s in queries.live_summary(db)["live"]
+               if s["session_id"].startswith(key) or s["agent_session_id"].startswith(key)
+               or key in (s["name"] or "").lower() or key == (s["project"] or "").lower()]
+    if len(matches) != 1:
+        sys.exit(f"{len(matches)} running sessions match {args.key!r}. Give a name, a project, or the start of an id "
+                 "that matches exactly one. See `nd status`.")
+    s = matches[0]
+    label = s["name"] or s["summary"] or s["project"]
+    if not _confirm(f"Move “{label}” into Nightdesk? Its current process is ended and the same conversation "
+                    "is resumed in tmux.", args.yes):
+        print("Nothing changed.")
+        return
+    try:
+        out = control.adopt(db, paths.data_dir(), tmuxctl.Tmux(settings.tmux_socket), adapters["claude"], settings,
+                            s["session_id"])
+    except control.Refused as e:
+        sys.exit(str(e))
+    print(f"Moved. It is resuming in tmux session {out['tmux_session']}.")
+
+
 def cmd_doctor(args):
     import shutil
     data, cfg = paths.data_dir(), paths.config_dir()
@@ -195,6 +222,11 @@ def main(argv=None):
     s.add_argument("--cwd")
     s.add_argument("--no-remote-control", action="store_true")
     s.set_defaults(fn=cmd_standing)
+
+    s = sub.add_parser("adopt", help="move a session running elsewhere into Nightdesk's tmux")
+    s.add_argument("key", help="a name, a project, or the start of a session id")
+    s.add_argument("--yes", action="store_true")
+    s.set_defaults(fn=cmd_adopt)
 
     sub.add_parser("doctor", help="check the installation").set_defaults(fn=cmd_doctor)
 

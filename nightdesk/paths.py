@@ -10,7 +10,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 
-DATA_SUBDIRS = ("inbox", "processed", "status", "mail", "launches", "logs", "backups")
+DATA_SUBDIRS = ("inbox", "processed", "status", "mail", "launches", "logs", "backups", "uploads")
 
 
 def data_dir() -> Path:

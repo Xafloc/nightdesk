@@ -7,7 +7,7 @@ import json
 import logging
 import time
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -17,7 +17,7 @@ from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
-from . import auth, control, importer, inbox, liveness, mail, queries, readings, registry, standing, term, tmuxctl
+from . import auth, control, importer, inbox, liveness, mail, queries, readings, registry, standing, term, tmuxctl, uploads
 from .config import Settings
 from .ledger import now_iso as ledger_now
 from .db import DB
@@ -72,6 +72,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         if settings.restore_standing:
             standing.restore(db, tmux, adapters, log=log.info)
         inbox.prune_processed(data)
+        uploads.prune(data)
 
     @contextlib.asynccontextmanager
     async def lifespan(app):
@@ -157,6 +158,16 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         resp.delete_cookie(auth.COOKIE, path="/")
         return resp
 
+    def mark_managed(rows: list[dict]):
+        """managed = Nightdesk can reach it (terminal, reply, end). None for a session that is not running."""
+        if any(r["status"] == "live" for r in rows):
+            inside = control.managed_ids(db, tmux)
+            for r in rows:
+                r["managed"] = r["session_id"] in inside if r["status"] == "live" else None
+        else:
+            for r in rows:
+                r["managed"] = None
+
     def _int(request, key, default):
         try:
             return int(request.query_params.get(key, default))
@@ -165,17 +176,21 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
 
     async def api_sessions(request: Request):
         p = request.query_params
-        result = await asyncio.to_thread(
-            queries.sessions, db, q=p.get("q", ""), scope=p.get("scope", "all"),
-            noise=p.get("noise") == "1", limit=_int(request, "limit", 100),
-            offset=_int(request, "offset", 0), sort=p.get("sort", ""), desc=p.get("dir") != "asc")
-        return JSONResponse(result)
+        def build():
+            result = queries.sessions(
+                db, q=p.get("q", ""), scope=p.get("scope", "all"), noise=p.get("noise") == "1",
+                limit=_int(request, "limit", 100), offset=_int(request, "offset", 0),
+                sort=p.get("sort", ""), desc=p.get("dir") != "asc")
+            mark_managed(result["sessions"])
+            return result
+        return JSONResponse(await asyncio.to_thread(build))
 
     async def api_session(request: Request):
         d = await asyncio.to_thread(queries.session, db, request.path_params["sid"],
                                     _int(request, "turns", 12))
         if d is None:
             return JSONResponse({"error": "No such session."}, 404)
+        await asyncio.to_thread(mark_managed, [d])
         adapter = adapters.get(d["agent"])
         d["resume_hint"] = adapter.resume_hint(d["agent_session_id"]) if adapter else None
         return JSONResponse(d)
@@ -232,6 +247,34 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             return JSONResponse({"error": "No such session."}, 404)
         return await act(control.resume, db, data, tmux, adapter, settings, sid)
 
+    async def api_adopt(request: Request):
+        sid = request.path_params["sid"]
+        adapter = adapter_for(sid)
+        if adapter is None:
+            return JSONResponse({"error": "No such session."}, 404)
+        return await act(control.adopt, db, data, tmux, adapter, settings, sid)
+
+    async def api_upload(request: Request):
+        """One attached file, sent as the raw request body."""
+        try:
+            declared = int(request.headers.get("content-length") or 0)
+        except ValueError:
+            declared = 0
+        if declared > uploads.MAX_BYTES:
+            return JSONResponse({"error": f"That file is over {uploads.MAX_BYTES // (1024 * 1024)} MB."}, 413)
+        chunks, size = [], 0
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > uploads.MAX_BYTES:
+                return JSONResponse({"error": f"That file is over {uploads.MAX_BYTES // (1024 * 1024)} MB."}, 413)
+            chunks.append(chunk)
+        try:
+            saved = await asyncio.to_thread(uploads.save, data, b"".join(chunks),
+                                            unquote(request.headers.get("x-filename", "")))
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, 400)
+        return JSONResponse(saved)
+
     async def api_end(request: Request):
         sid = request.path_params["sid"]
         adapter = adapter_for(sid)
@@ -265,7 +308,10 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                     importer.import_file(db, adapters[row[0]["agent"]], Path(row[0]["transcript_path"]))
                 except Exception:
                     log.exception("could not refresh the transcript")
-            return queries.conversation(db, sid, _int(request, "limit", 30), _int(request, "before", 0))
+            d = queries.conversation(db, sid, _int(request, "limit", 30), _int(request, "before", 0))
+            if d:
+                mark_managed([d["session"]])
+            return d
         d = await asyncio.to_thread(fresh)
         if d is None:
             return JSONResponse({"error": "No such session."}, 404)
@@ -381,6 +427,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/plans/{pid:int}", api_plan, methods=["POST", "DELETE"]),
         Route("/api/sessions/{sid}/resume", api_resume, methods=["POST"]),
         Route("/api/sessions/{sid}/end", api_end, methods=["POST"]),
+        Route("/api/sessions/{sid}/adopt", api_adopt, methods=["POST"]),
+        Route("/api/uploads", api_upload, methods=["POST"]),
         Route("/api/sessions/{sid}/reply", api_reply, methods=["POST"]),
         Route("/api/sessions/{sid}/archive", api_archive, methods=["POST"]),
         Route("/api/sessions/{sid}/turns", api_turns),

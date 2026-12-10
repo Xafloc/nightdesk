@@ -357,6 +357,65 @@ async function endSession(s) {
   return !!(await act(() => post("/api/sessions/" + s.session_id + "/end"), "Ended."));
 }
 
+// ---- the message box: text, attachments, voice ---------------------------
+// Attachments are uploaded to the host and named by the hash of their bytes. The session is
+// given the path and reads the file itself.
+function composer(placeholder) {
+  const wrap = el("div", "composer"); const box = el("textarea", "msg"); box.placeholder = placeholder; wrap.appendChild(box);
+  const files = el("div", "afiles"); wrap.appendChild(files); const bar = el("div", "cbar"); wrap.appendChild(bar);
+  const attached = [];
+  function draw() { files.textContent = "";
+    attached.forEach((a, i) => { const c = el("span", "afile"); if (a.thumb) { const im = el("img"); im.src = a.thumb; im.alt = ""; c.appendChild(im); }
+      c.appendChild(el("span", "", a.name + (a.path ? "" : " …"))); const x = el("button", "ax", "×"); x.title = "Remove";
+      x.addEventListener("click", () => { attached.splice(i, 1); draw(); }); c.appendChild(x); files.appendChild(c); }); }
+  async function add(file) {
+    if (!file) return;
+    const item = { name: file.name || "screenshot.png", path: null, image: (file.type || "").startsWith("image/"), thumb: null };
+    if (item.image) item.thumb = URL.createObjectURL(file);
+    attached.push(item); draw();
+    try {
+      const r = await fetch("/api/uploads", { method: "POST", credentials: "same-origin", body: file,
+        headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(item.name) } });
+      const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "The upload failed.");
+      item.path = j.path; item.image = j.image; draw();
+    } catch (e) { attached.splice(attached.indexOf(item), 1); draw(); toast(item.name + ": " + e.message, true); }
+  }
+  box.addEventListener("paste", (e) => { const fs = [...(e.clipboardData ? e.clipboardData.files : [])];
+    if (fs.length) { e.preventDefault(); fs.forEach(add); } });
+  wrap.addEventListener("dragover", (e) => { e.preventDefault(); wrap.classList.add("drop"); });
+  wrap.addEventListener("dragleave", () => wrap.classList.remove("drop"));
+  wrap.addEventListener("drop", (e) => { e.preventDefault(); wrap.classList.remove("drop"); [...e.dataTransfer.files].forEach(add); });
+  const input = el("input"); input.type = "file"; input.multiple = true; input.hidden = true; wrap.appendChild(input);
+  input.addEventListener("change", () => { [...input.files].forEach(add); input.value = ""; });
+  const ab = btn("Image or file", "tiny", () => input.click()); ab.title = "Attach a screenshot, photo or file. You can also paste or drop one into the box."; bar.appendChild(ab);
+
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (SR) {   // shown only where the browser can do it
+    const mic = btn("Speak", "tiny"); mic.title = "Dictate into the box. Your browser turns the speech into text, using its maker's speech service."; let rec = null, base = "";
+    const stop = () => { if (rec) { try { rec.stop(); } catch (_) {} rec = null; } mic.textContent = "Speak"; mic.classList.remove("rec"); };
+    mic.addEventListener("click", () => {
+      if (rec) return stop();
+      rec = new SR(); rec.continuous = true; rec.interimResults = true; rec.lang = navigator.language || "en-US"; base = box.value ? box.value.replace(/\s*$/, " ") : "";
+      rec.onresult = (e) => { let t = ""; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; box.value = base + t; };
+      rec.onerror = (e) => { if (e.error !== "no-speech" && e.error !== "aborted") toast(e.error === "not-allowed" ? "The browser was not allowed to use the microphone." : "Dictation stopped: " + e.error, true); stop(); };
+      rec.onend = stop;
+      try { rec.start(); mic.textContent = "Listening · stop"; mic.classList.add("rec"); } catch (_) { stop(); }
+    });
+    bar.appendChild(mic); wrap.stopVoice = stop;
+  }
+  return { wrap, box,
+    busy: () => attached.some((a) => !a.path),
+    text() { const t = box.value.trim(); const lines = attached.filter((a) => a.path).map((a) => (a.image ? "Attached image: " : "Attached file: ") + a.path);
+      return lines.length ? (t ? t + "\n\n" : "") + lines.join("\n") : t; },
+    clear() { box.value = ""; attached.length = 0; draw(); if (wrap.stopVoice) wrap.stopVoice(); } };
+}
+
+async function adoptSession(s) {
+  if (!(await confirmBox("Move “" + titleOf(s) + "” into Nightdesk? Its current process is ended and the same conversation is resumed here, in tmux. "
+    + "It must be idle. If you are typing in that terminal now, this closes it.", "Move it", true))) return false;
+  return !!(await act(() => post("/api/sessions/" + s.session_id + "/adopt"), "Moved. It is resuming here and appears as live in a few seconds."));
+}
+
 // ---- Sprint --------------------------------------------------------------
 function chipRow(items) { const r = el("div", "crow"); items.forEach((i) => i && r.appendChild(i)); return r; }
 function sessionCard(s) {
@@ -364,12 +423,14 @@ function sessionCard(s) {
   const c = el("div", "scard" + (BUSY.has(word) ? " busy" : "")); c.dataset.search = (titleOf(s) + " " + (s.project || "")).toLowerCase();
   const top = el("div", "ctop"); top.appendChild(el("span", "tag", "#" + s.agent));
   if (s.standing) top.appendChild(el("span", "tag solid", "desk"));
+  if (s.managed === false) { const o = el("span", "tag white", "outside"); o.title = "Running in a terminal outside Nightdesk. You can read it here; to reply, end it or open its terminal, move it in."; top.appendChild(o); }
   const p = pill(s); const why = endedWhy(s); if (why) p.title = why; p.classList.add("right"); top.appendChild(p); c.appendChild(top);
   c.appendChild(el("div", "ctitle", titleOf(s)));
   const cx = el("div", "cctx"); cx.appendChild(ctx(s)); c.appendChild(cx);
   c.appendChild(el("div", "cline", [s.project, shortModel(s.model), live ? (s.activity || "activity unknown") : "ended", ago(s.last_seen)].filter((x) => x && x !== DASH).join(" · ")));
   const open = btn("Open", live ? "primary" : "", () => interact(s.session_id));
-  if (live) c.appendChild(chipRow([open, btn("Terminal", "", () => terminal(s)), btn(s.standing ? "Break time" : "End", "danger", () => endSession(s))]));
+  if (live && s.managed === false) c.appendChild(chipRow([open, btn("Move into Nightdesk", "", () => adoptSession(s))]));
+  else if (live) c.appendChild(chipRow([open, btn("Terminal", "", () => terminal(s)), btn(s.standing ? "Break time" : "End", "danger", () => endSession(s))]));
   else c.appendChild(chipRow([btn("Resume", "primary", () => resumeSession(s.session_id)), open,
     btn("Done", "", () => act(() => post("/api/sessions/" + s.session_id + "/archive"), "Filed. It stays in Sessions under Show noise."))]));
   return c;
@@ -417,10 +478,10 @@ async function interact(sid) {
   const activity = el("div", "activity"); m.body.appendChild(activity);
   const pend = el("div", "pending"); m.body.appendChild(pend);
   m.body.appendChild(el("div", "label", "Your message"));
-  const box = el("textarea", "msg"); box.placeholder = "what you want to say to this session — Enter sends, Shift+Enter starts a new line"; m.body.appendChild(box);
+  const comp = composer("what you want to say to this session — Enter sends, Shift+Enter starts a new line. Paste a screenshot here."); const box = comp.box; m.body.appendChild(comp.wrap);
   const left = el("div", "fleft"); m.foot.appendChild(left);
   const send = btn("Send", "primary"); m.foot.appendChild(btn("Close", "", () => m.close())); m.foot.appendChild(send);
-  m.onclose = () => clearInterval(timer);
+  m.onclose = () => { clearInterval(timer); comp.clear(); };
 
   async function refresh(force) {
     let d; try { d = await api("/api/sessions/" + sid + "/turns?limit=" + limit); } catch (e) { convo.textContent = e.message; return; }
@@ -443,7 +504,8 @@ async function interact(sid) {
     d.pending.forEach((p) => { const row = el("div", "prow"); row.appendChild(el("span", "", "Queued: “" + (p.text.length > 80 ? p.text.slice(0, 80) + "…" : p.text) + "”. " + (p.note || "")));
       row.appendChild(btn("Cancel", "tiny", async () => { await post("/api/messages/" + p.id + "/cancel"); refresh(true); })); pend.appendChild(row); });
     left.textContent = "";
-    if (live) { left.appendChild(btn("Terminal", "", () => terminal(sess)));
+    if (live && sess.managed === false) left.appendChild(btn("Move into Nightdesk", "", async () => { if (await adoptSession(sess)) refresh(true); }));
+    else if (live) { left.appendChild(btn("Terminal", "", () => terminal(sess)));
       left.appendChild(btn(sess.standing ? "Break time" : "End", "danger", async () => { if (await endSession(sess)) refresh(true); })); }
     else left.appendChild(btn("Resume", "primary", async () => { await resumeSession(sid); refresh(true); }));
     box.disabled = send.disabled = false;
@@ -451,9 +513,10 @@ async function interact(sid) {
     send.title = live ? "" : "The session is not running. The message is delivered when it is resumed.";
   }
   async function doSend() {
-    const text = box.value.trim(); if (!text) return;   // never send an empty line
+    if (comp.busy()) return toast("An attachment is still uploading.");
+    const text = comp.text(); if (!text) return;   // never send an empty line
     send.disabled = true;
-    try { const r = await post("/api/sessions/" + sid + "/reply", { text }); box.value = "";
+    try { const r = await post("/api/sessions/" + sid + "/reply", { text }); comp.clear();
       toast(r.state === "delivered" ? "Sent." : "Queued. " + (r.note || "")); }
     catch (e) { if (e.message !== "signed out") toast(e.message, true); }
     send.disabled = false; refresh(true);
@@ -525,10 +588,10 @@ async function newSession() {
     frow.appendChild(c); });
   m.body.appendChild(path);
   const name = field("Name", el("input", "finput")); name.placeholder = "a short session name"; name.maxLength = 80;
-  const prompt = field("Prompt", el("textarea", "msg")); prompt.placeholder = "what the session should do first (leave empty to open it and wait)";
+  const pc = composer("what the session should do first (leave empty to open it and wait)"); field("Prompt", pc.wrap); m.onclose = () => pc.clear();
   const timer = btn("Timer", "off"); timer.title = notYet(6); timer.setAttribute("aria-disabled", "true"); const left = el("div", "fleft"); left.appendChild(timer); m.foot.appendChild(left);
-  const body = () => ({ agent: pick.agent, agent_name: pick.agent_name, model: pick.model, effort: pick.effort, cwd: path.value.trim(), name: name.value.trim(), prompt: prompt.value });
-  const go = async (pathname, done) => { try { await post(pathname, body()); m.close(); toast(done); await load(); await poll(); } catch (e) { if (e.message !== "signed out") toast(e.message, true); } };
+  const body = () => ({ agent: pick.agent, agent_name: pick.agent_name, model: pick.model, effort: pick.effort, cwd: path.value.trim(), name: name.value.trim(), prompt: pc.text() });
+  const go = async (pathname, done) => { if (pc.busy()) return toast("An attachment is still uploading."); try { await post(pathname, body()); m.close(); toast(done); await load(); await poll(); } catch (e) { if (e.message !== "signed out") toast(e.message, true); } };
   m.foot.appendChild(btn("Cancel", "", () => m.close()));
   m.foot.appendChild(btn("Sprint", "", () => go("/api/plans", "Filed on the sprint plan.")));
   m.foot.appendChild(btn("Launch", "primary", () => go("/api/launch", "Launching. It appears as live in a few seconds.")));

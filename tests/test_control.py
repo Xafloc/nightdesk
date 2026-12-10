@@ -178,3 +178,69 @@ class ControlTest(TempCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UploadsTest(TempCase):
+    def test_stored_by_hash_and_typed_by_bytes(self):
+        from nightdesk import uploads
+        png = b"\x89PNG\r\n\x1a\n" + b"x" * 50
+        a = uploads.save(self.data, png, "../../etc/passwd.exe")
+        b = uploads.save(self.data, png, "second name.png")
+        self.assertEqual(a["path"], b["path"])                      # the same bytes are stored once
+        self.assertTrue(a["path"].endswith(".png") and a["image"])  # the bytes decide, not the name
+        self.assertEqual(os.path.dirname(a["path"]), str(self.data / "uploads"))
+        self.assertEqual(os.stat(a["path"]).st_mode & 0o777, 0o600)
+        self.assertEqual(a["name"], "passwd.exe")
+        doc = uploads.save(self.data, b"hello", "notes.TXT")
+        self.assertEqual((doc["path"][-4:], doc["image"]), (".txt", False))
+        with self.assertRaises(ValueError):
+            uploads.save(self.data, b"", "empty.png")
+        with self.assertRaises(uploads.TooBig):
+            uploads.save(self.data, b"x" * (uploads.MAX_BYTES + 1), "big.bin")
+        os.utime(a["path"], (1, 1))
+        self.assertEqual(uploads.prune(self.data), 1)
+
+
+class AdoptRefusalsTest(TempCase):
+    """Adopt touches a process outside tmux, so every way it can decline is tested without one."""
+
+    class A(FakeAdapter):
+        def __init__(self):
+            self.running = {}
+
+        def live(self):
+            return self.running
+
+    def setUp(self):
+        super().setUp()
+        self.tmux = tmuxctl.Tmux(f"nd-test-{os.getpid()}")
+        self.a = self.A()
+        with self.db as conn:
+            self.sid, _ = ledger.ensure_session(conn, "claude", "conv", cwd=str(self.tmp))
+
+    def tearDown(self):
+        self.tmux.kill_server()
+        super().tearDown()
+
+    def adopt(self):
+        return control.adopt(self.db, self.data, self.tmux, self.a, Settings(launch_roots=(str(self.tmp),)), self.sid)
+
+    def info(self, **kw):
+        base = dict(pid=os.getpid(), proc_start=procs.proc_start(os.getpid()), activity="idle")
+        base.update(kw)
+        return type("Info", (), base)()
+
+    def test_refuses_and_touches_nothing(self):
+        for running, genuine, expect in [
+            ({}, True, "nothing to move"),
+            ({"conv": self.info(proc_start=1)}, True, "Could not prove"),
+            ({"conv": self.info()}, False, "Could not prove"),
+            ({"conv": self.info(activity="working")}, True, "busy"),
+            ({"conv": self.info(activity=None)}, True, "busy"),
+        ]:
+            self.a.running, self.a.genuine = running, genuine
+            with self.assertRaises(control.Refused) as cm:
+                self.adopt()
+            self.assertIn(expect, str(cm.exception))
+            self.assertEqual(self.status(self.sid), "live")          # the row was not claimed
+        self.assertIsNotNone(procs.proc_start(os.getpid()))          # and this test process is still here

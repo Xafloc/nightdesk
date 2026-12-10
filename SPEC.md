@@ -92,6 +92,14 @@ and `backups/`. It must not be inside a synced folder; the installer checks and 
   process is the Claude executable by full path, and pid plus start time match the run. If any
   check fails, Nightdesk refuses and says which one. The status is claimed as `killed` before
   the kill, and the result is confirmed by the process being gone.
+- **Moving a session in ("adopt").** A session running somewhere else (a terminal tab, an SSH
+  login) can be read on the board, but not typed into, ended or opened as a terminal. Moving it
+  in ends that process and resumes the same conversation in Nightdesk's tmux. The proof needed
+  first: Claude Code's own status file names the conversation for that pid, the start time
+  matches, and the executable is Claude Code. The session must be idle. Nothing is forced.
+- **Attachments** (screenshots, images, files) are stored under `uploads/` in the data folder,
+  named by the hash of their bytes, and the session is given the path. They are pruned after
+  30 days unused.
 - **Transcripts** are copied into the database (prose turns, timestamps, usage figures), since
   Claude Code deletes old transcript files. The format is undocumented and unstable, so the
   importer ignores entry types it does not know and records what it skipped.

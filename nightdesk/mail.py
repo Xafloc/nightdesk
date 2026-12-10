@@ -56,7 +56,11 @@ def deliver(db: DB, tmux: tmuxctl.Tmux, adapters: dict) -> int:
         try:
             _, pane = control.prove(db, tmux, adapters[m["agent"]], sid)
         except (control.Refused, KeyError) as e:
-            _hold(db, m["id"], str(e))
+            why = str(e)
+            if "not running inside Nightdesk" in why:
+                why = ("This session runs outside Nightdesk, so nothing can be typed into it. "
+                       "Move it into Nightdesk and the message will be delivered.")
+            _hold(db, m["id"], why)
             continue
         if DIALOG.search(tmux.capture(pane.pane_id, 30)):
             _hold(db, m["id"], "A dialog is open in the session. It will be delivered when the dialog is closed.")
