@@ -19,7 +19,16 @@ NOISE_SQL = """(
 LIST_COLUMNS = """s.session_id, s.agent, s.agent_session_id, s.name, s.name_source, s.cwd, s.model,
   s.status, s.end_reason, s.activity, s.activity_at, s.started_at, s.last_seen, s.ended_at,
   s.turns, s.first_message, s.summary, s.context_tokens, s.tmux_target, s.entrypoint,
-  EXISTS(SELECT 1 FROM standing st WHERE st.agent_session_id = s.agent_session_id) AS standing"""
+  EXISTS(SELECT 1 FROM standing st WHERE st.agent_session_id = s.agent_session_id) AS standing,
+  (SELECT r.ctx_pct FROM readings r WHERE r.agent = s.agent
+     AND r.agent_session_id = s.agent_session_id) AS context_pct"""
+
+# What the Sessions table may be sorted by. Anything else falls back to the default.
+SORTS = {
+    "name": "COALESCE(s.name, s.summary, s.first_message)", "status": "s.status", "project": "s.cwd",
+    "model": "s.model", "turns": "s.turns", "context": "COALESCE(context_pct, -1)",
+    "created": "s.started_at", "modified": "s.last_seen",
+}
 
 
 def _row(r) -> dict:
@@ -30,7 +39,7 @@ def _row(r) -> dict:
 
 
 def sessions(db: DB, *, q: str = "", scope: str = "all", noise: bool = False,
-             limit: int = 100, offset: int = 0) -> dict:
+             limit: int = 100, offset: int = 0, sort: str = "", desc: bool = True) -> dict:
     where, params = ["1=1"], []
     if not noise:
         where.append(f"NOT {NOISE_SQL}")
@@ -44,9 +53,13 @@ def sessions(db: DB, *, q: str = "", scope: str = "all", noise: bool = False,
         params += [like] * 5
     clause = " AND ".join(where)
     total = db.query(f"SELECT COUNT(*) FROM sessions s WHERE {clause}", params)[0][0]
+    if sort in SORTS:
+        order = f"{SORTS[sort]} {'DESC' if desc else 'ASC'} NULLS LAST, s.last_seen DESC"
+    else:
+        order = "(s.status IN ('live','starting')) DESC, s.last_seen DESC"
     rows = db.query(
         f"SELECT {LIST_COLUMNS} FROM sessions s WHERE {clause}"
-        " ORDER BY (s.status IN ('live','starting')) DESC, s.last_seen DESC LIMIT ? OFFSET ?",
+        f" ORDER BY {order} LIMIT ? OFFSET ?",
         params + [max(1, min(limit, 500)), max(0, offset)])
     return {"total": total, "sessions": [_row(r) for r in rows]}
 
@@ -86,11 +99,24 @@ def search(db: DB, q: str, limit: int = 50) -> list[dict]:
 def live_summary(db: DB) -> dict:
     """A small payload for the page's poll and for agents: who is live and what each is doing."""
     rows = db.query(
-        "SELECT s.session_id, s.name, s.summary, s.cwd, s.status, s.activity, s.context_tokens,"
-        " s.last_seen FROM sessions s WHERE s.status IN ('live','starting')"
+        "SELECT s.session_id, s.agent_session_id, s.name, s.summary, s.cwd, s.status, s.activity,"
+        " s.context_tokens, s.last_seen, (SELECT r.ctx_pct FROM readings r WHERE r.agent = s.agent"
+        " AND r.agent_session_id = s.agent_session_id) AS context_pct"
+        " FROM sessions s WHERE s.status IN ('live','starting')"
         f" AND NOT {NOISE_SQL} ORDER BY s.last_seen DESC")
     live = [_row(r) for r in rows]
     total = db.query("SELECT COUNT(*), MAX(last_seen) FROM sessions")[0]
     digest = hashlib.sha1(repr((total[0], total[1], [(r["session_id"], r["status"]) for r in live]))
                           .encode()).hexdigest()[:12]
     return {"digest": digest, "live": live}
+
+
+def office(db: DB) -> list[dict]:
+    """One desk per standing session, in the owner's order. Lit when its session is live."""
+    rows = db.query(
+        "SELECT st.name, st.agent, s.session_id, s.status, s.activity, st.last_error FROM standing st"
+        " LEFT JOIN sessions s ON s.agent = st.agent AND s.agent_session_id = st.agent_session_id"
+        " ORDER BY st.position, st.name")
+    return [{"name": r["name"], "agent": r["agent"], "session_id": r["session_id"],
+             "lit": r["status"] in ("live", "starting"), "activity": r["activity"],
+             "problem": r["last_error"]} for r in rows]

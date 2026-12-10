@@ -111,7 +111,7 @@ and `backups/`. It must not be inside a synced folder; the installer checks and 
 | Triage rules | `rules` table, each approved by the owner |
 | Routines and queued night work | `jobs` table (one list for both) |
 | Routine health | each job's own log, read-only |
-| Usage and context numbers | latest status-line reading, with its age |
+| Usage and context numbers | `readings` table, filled from status-line readings, each with its age |
 | Settings | `config.toml` in the config folder |
 
 ## 5. Security
@@ -226,6 +226,60 @@ Shipped templates: `chief`, `support`, and a blank role.
   Themes are CSS variable sets, so a new one is a single file. Motion is subtle by default and
   can be turned up or off.
 
+## 11a. Interface
+
+The layout, density and component vocabulary follow the board that inspired the project. The
+identity is Nightdesk's own: its wordmark, tagline, accent colour and agent names.
+
+**One frame on every screen, top to bottom:**
+
+1. **Masthead.** A large centred wordmark in a heavy condensed face, the second word in the
+   accent colour with wide letter spacing, and a small spaced tagline.
+2. **Tab row.** Sprint, Chief, Sessions, Projects, Heatmap, Admin as squared tabs, the active
+   one outlined in the accent. A search box at the right whose placeholder follows the tab,
+   with a DEEP toggle inside it on Sessions and a disabled state where search does not apply.
+3. **Action row.** Six round buttons (refresh, new session, open project folder, broadcast,
+   mailbox, quick chat); two pill switches, NIGHT and AFK; and the usage band: a legend and
+   one cell per agent CLI with two thin bars per limit window, share used and share of the
+   window elapsed.
+4. **Office strip.** "THE OFFICE" on the left, one chip per desk on the right. Lit means that
+   desk's session is running.
+5. **Content** for the active tab.
+
+At phone width the same frame stacks: smaller wordmark, tabs in one scrolling row, round
+buttons beside the usage cells, switches on their own line, office chips wrapped, then
+single-column cards.
+
+**Visual language.** Near-black page; panels and cards one step lighter with thin borders and
+gently rounded corners. One accent, used sparingly: active tab, primary buttons, live state,
+thin bars. A working card glows at its edge. Three type roles: heavy condensed display for the
+wordmark, titles and section names; monospace small capitals for labels, chips, buttons and
+metadata; a clean sans for body text. The whiteboard alone uses a handwritten face for its
+headings and paper-textured notes. Buttons are small squared outlines. Agent tags and statuses
+are pill chips; status pills carry a dot. Rows and cards are dense.
+
+**Show only what is real.** A tab, button, switch or cell for a phase not yet built is visibly
+inactive and says which phase brings it. Nothing is ever filled with sample data.
+
+**The theme lives in one place:** `web/static/theme.css` (colours, fonts) and
+`web/static/theme.js` (wordmark words, tagline). Another user's branding is a change to those
+two files.
+
+**Screens and the phase that builds each:**
+
+| Screen | Phase |
+|---|---|
+| Frame, Sessions table, usage band, office chips for standing sessions | 1 |
+| Sprint (plan and in-process cards), Interact (conversation, reply, terminal), New session | 2 |
+| Projects, Heatmap, Admin (weekly token usage) | 3 |
+| Named-agent desks, Broadcast, Agent mail | 4 |
+| Chief's whiteboard and sticky notes | 5 |
+| Routines and night shift, NIGHT and AFK switches | 6 |
+| Quick chat, further themes, celebrations | 7 |
+
+The Sprint board is fed from Nightdesk's own database: live sessions are "in process" cards,
+and planned or resumable work is "sprint plan" cards. No outside task tool is involved.
+
 ## 12. Installing hooks
 
 `nd hooks install` shows the exact change, asks, backs up `settings.json` into the data folder,
@@ -269,7 +323,8 @@ home paths, hostnames and tokens.
 ## 16. Not in the first version
 
 Other agent CLIs (the adapter boundary and registry exist; only Claude Code is implemented), a
-reporter for sessions on other machines, voice, a task board, Claude Code background sessions,
+reporter for sessions on other machines, voice, syncing with an outside task tool, Claude Code
+background sessions,
 reading stored credentials, and any public-internet access.
 
 ## 17. Settled with the owner
@@ -279,7 +334,7 @@ reading stored credentials, and any public-internet access.
 3. Notifications: web push first, behind a channel interface open to others.
 4. Night work: local commits only by default, 30% weekly budget, both configurable.
 5. No terminal window on the host desktop.
-6. Theme: dark tech noir, subtle motion.
+6. Theme: dark tech noir, subtle motion, laid out as section 11a describes.
 7. Workspaces are edited in the page.
 8. First agents: one chief, project desks grouped by workspace, then a support desk.
 9. Launched sessions use the permission mode the owner's sessions use today.

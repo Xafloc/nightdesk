@@ -105,6 +105,19 @@ CREATE TABLE IF NOT EXISTS standing(
   last_error       TEXT
 );
 
+CREATE TABLE IF NOT EXISTS readings(
+  agent            TEXT NOT NULL,
+  agent_session_id TEXT NOT NULL,
+  read_at          REAL NOT NULL,      -- when the agent reported it (unix seconds)
+  model_id         TEXT,
+  model_name       TEXT,
+  ctx_pct          REAL,               -- NULL = the agent did not say
+  ctx_tokens       INTEGER,
+  ctx_size         INTEGER,
+  rate_limits      TEXT,               -- JSON exactly as the vendor reported it, or NULL
+  PRIMARY KEY(agent, agent_session_id)
+);
+
 CREATE TABLE IF NOT EXISTS web_sessions(
   token_hash TEXT PRIMARY KEY,
   created_at TEXT NOT NULL,

@@ -16,7 +16,7 @@ from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import auth, importer, inbox, liveness, queries, standing, tmuxctl
+from . import auth, importer, inbox, liveness, queries, readings, registry, standing, tmuxctl
 from .config import Settings
 from .db import DB
 from .paths import REPO
@@ -81,6 +81,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                 asyncio.create_task(loop("import", FULL_IMPORT_SECONDS,
                                          lambda: importer.import_all(db, adapters, progress=log.info))),
                 asyncio.create_task(loop("import_live", LIVE_IMPORT_SECONDS, import_live)),
+                asyncio.create_task(loop("readings", LIVENESS_SECONDS, lambda: readings.ingest(db, data))),
             ]
         yield
         for t in tasks:
@@ -102,7 +103,11 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         path = request.url.path
         if request.method not in ("GET", "HEAD") and not same_origin(request):
             return JSONResponse({"error": "This request did not come from the Nightdesk page."}, 403)
-        if path in OPEN_PATHS or path.startswith("/static/"):
+        if path.startswith("/static/"):
+            resp = await call_next(request)
+            resp.headers["Cache-Control"] = "no-cache"   # no build step: always revalidate
+            return resp
+        if path in OPEN_PATHS:
             return await call_next(request)
         if not authed(request):
             return JSONResponse({"error": "Sign in first."}, 401)
@@ -158,7 +163,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         result = await asyncio.to_thread(
             queries.sessions, db, q=p.get("q", ""), scope=p.get("scope", "all"),
             noise=p.get("noise") == "1", limit=_int(request, "limit", 100),
-            offset=_int(request, "offset", 0))
+            offset=_int(request, "offset", 0), sort=p.get("sort", ""), desc=p.get("dir") != "asc")
         return JSONResponse(result)
 
     async def api_session(request: Request):
@@ -177,6 +182,16 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
 
     async def api_live(request: Request):
         return JSONResponse(await asyncio.to_thread(queries.live_summary, db))
+
+    def shell():
+        """Everything the page frame needs in one small answer."""
+        agents = [{"name": name, "display": row.get("display", name),
+                   "short": row.get("display_short", name.upper()), "usage": readings.usage(db, name)}
+                  for name, row in registry.rows().items()]
+        return {**queries.live_summary(db), "agents": agents, "office": queries.office(db)}
+
+    async def api_shell(request: Request):
+        return JSONResponse(await asyncio.to_thread(shell))
 
     async def api_standing(request: Request):
         return JSONResponse({"standing": [dict(r) for r in standing.rows(db)]})
@@ -202,6 +217,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/sessions/{sid}", api_session),
         Route("/api/search", api_search),
         Route("/api/live", api_live),
+        Route("/api/shell", api_shell),
         Route("/api/standing", api_standing),
         Route("/api/health", api_health),
         Mount("/static", StaticFiles(directory=WEB / "static"), name="static"),

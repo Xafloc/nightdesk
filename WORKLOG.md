@@ -104,3 +104,30 @@ Each entry says what was done, what was **Verified** (run and seen) and what is 
 - The page has not been looked at by a person on a desktop or a phone.
 - Moving a running session into tmux was done with a one-off script. It should become a
   command (`nd adopt`) with the phase 2 proof-before-ending rules.
+
+## 2026-12-10 · Interface rebuilt around the reference frame · Claude Code
+
+### Done
+
+- `SPEC.md` section 11a records the frame, the visual language, the "show only what is real"
+  rule, where the theme lives, and which phase builds which screen. The Sprint board is now in
+  scope, fed from Nightdesk's own database.
+- The page is now a frame (masthead, tab row, action row, office strip, content) with the
+  Sessions table inside it. Theme split into `theme.css` and `theme.js`.
+- Real data moved forward because it already existed: the usage band (5-hour and 7-day, used
+  and time elapsed), context bars from Claude Code's own percentage, and office chips for
+  standing sessions.
+- Sortable columns, server side. `scripts/shot.py` for read-only screenshots.
+
+### Verified
+
+- Screenshots at 1600x1000 and 390x844 compared side by side with the two reference images.
+- 48 tests pass.
+
+### Known differences from the reference
+
+- Fonts are a system stack, so the display face varies by device and is lighter than the
+  reference's. Bundled fonts are the fix.
+- No "closed" column (Nightdesk has no closeout concept yet) and no agent filter (one agent).
+- The usage cell is labelled with the agent's short name instead of a vendor logo.
+- Tabs and buttons for unbuilt phases are dimmed.

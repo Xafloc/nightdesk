@@ -29,7 +29,11 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/adapters/claude.py` | everything Claude-specific. |
 | `nightdesk/tmuxctl.py`, `standing.py` | tmux on the `nightdesk` socket; restore after boot. |
 | `nightdesk/auth.py`, `server.py`, `queries.py` | login, API, read queries. |
-| `web/index.html` | the whole page. No build step. |
+| `nightdesk/readings.py` | context and usage figures from the status line, never estimated. |
+| `web/index.html` | the page skeleton: masthead, tab row, action row, office strip, content. |
+| `web/static/theme.css`, `theme.js` | the theme: colours, fonts, wordmark, tagline. Nothing else holds them. |
+| `web/static/app.css`, `app.js` | components and behaviour. No build step. |
+| `scripts/shot.py` | read-only screenshots with headless Chrome (refuses every non-GET). |
 
 ## Contracts that must not drift
 
@@ -61,6 +65,19 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - `pane_current_command` reads `tmux` for a moment after a pane starts.
 - Claude Code's transcript format and `~/.claude/sessions/<pid>.json` are undocumented. Read
   them defensively and expect them to change.
+
+## Interface rules
+
+- The frame and its vocabulary are specified in `SPEC.md` section 11a. Each phase builds its
+  screen inside that frame.
+- A control for an unbuilt phase is rendered with the `off` class and a title naming the
+  phase. Never fill a screen with sample data.
+- Only `working` and `waiting` earn a tint or glow. Idle and ended stay dark.
+- Before a session's first reply the status line reports 0 tokens and 0%. That is stored as
+  unknown, and the page shows a dash or the transcript's token count.
+- Check interface work with `scripts/shot.py` at 1600x1000 and at 390x844 `--mobile`, against a
+  scratch server (`NIGHTDESK_DATA=... nd serve --port 4799`), never the real one. Reference
+  screenshots of other people's boards stay outside the repository.
 
 ## Short read forms for agents
 

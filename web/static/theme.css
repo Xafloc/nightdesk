@@ -1,0 +1,32 @@
+/* The theme. Colours and fonts live here and nowhere else.
+   The wordmark and tagline are in theme.js. */
+:root {
+  --bg: #050505;          /* page */
+  --band: #0e0e0f;        /* the action row and office strip */
+  --panel: #161617;       /* cards, rows, modals */
+  --panel-2: #1e1e20;     /* tabs, hover, alternate rows */
+  --line: #2c2c30;        /* thin borders */
+  --line-strong: #e9e6df; /* the frame's rules and outlined controls */
+  --ink: #f4f1ea;
+  --dim: #a09d96;
+  --faint: #6a6862;
+
+  --accent: #ff5a1f;      /* used sparingly: active tab, primary buttons, live state, bars */
+  --accent-soft: rgba(255, 90, 31, .14);
+  --accent-glow: rgba(255, 90, 31, .45);
+  --time: #f4f1ea;        /* the "time elapsed" bar */
+  --ok: #7fd18b;
+  --wait: #ffc53d;
+  --bad: #ff4d5e;
+
+  /* Three type roles. Bundled font files, when added, go first in each stack. */
+  --display: "Nightdesk Display", "Avenir Next Condensed", "DIN Condensed", "Bahnschrift",
+             "Barlow Condensed", "Roboto Condensed", "Open Sans Condensed", "Liberation Sans Narrow",
+             "Arial Narrow", Impact, sans-serif;
+  --mono: "Nightdesk Mono", ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas,
+          "DejaVu Sans Mono", monospace;
+  --body: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+
+  --radius: 8px;
+  --radius-small: 3px;
+}

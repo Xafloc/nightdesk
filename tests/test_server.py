@@ -22,7 +22,7 @@ class ServerTest(TempCase):
 
     def test_nothing_is_readable_without_signing_in(self):
         for path in ("/api/sessions", "/api/live", "/api/search?q=x", "/api/health", "/api/sessions/abc",
-                     "/api/standing"):
+                     "/api/standing", "/api/shell"):
             self.assertEqual(self.client.get(path).status_code, 401, path)
         self.assertEqual(self.client.get("/").status_code, 200)
         self.assertEqual(self.client.get("/api/state").json(), {"configured": False, "authed": False})
@@ -61,6 +61,10 @@ class ServerTest(TempCase):
         self.assertEqual(d["resume_hint"], None)
         self.assertIsNone(d["context_tokens"])       # unknown stays unknown
         self.assertEqual(self.client.get("/api/sessions/nope").status_code, 404)
+        shell = self.client.get("/api/shell").json()
+        self.assertEqual(shell["agents"][0]["usage"]["windows"], [])    # no reading is an empty list, not zeros
+        self.assertEqual(shell["office"], [])
+        self.assertEqual(self.client.get("/static/theme.css").headers["cache-control"], "no-cache")
         self.client.post("/api/logout", headers=ORIGIN)
         self.assertEqual(self.client.get("/api/live").status_code, 401)
 
