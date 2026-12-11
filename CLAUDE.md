@@ -145,6 +145,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - Auto mode's "Blocked ... ctrl+x o to allow once and retry" is not a numbered dialog and leaves
   the session idle. `prompts.extract_blocked` finds it (idle sessions are read too); its one
   answer, "allow", sends Ctrl+X then o, and only to a screen that shows that block.
+- Auto mode has a second block with no shortcut: "Blocked by auto mode … · /permissions to review".
+  No key approves it, so its one answer, "approve", types the owner's approval into the
+  conversation as their own reply (`prompts.approval`), only while the screen shows that exact
+  block (hash) and the session is idle; the session then retries. Kinds: `prompts.kind_of`.
 - A blocked command can be long (a heredoc, a script): `extract_blocked` looks up to `BLOCK_SPAN`
   lines below "Blocked by auto mode" for the allow hint, screens are read `CAPTURE` lines deep,
   and `press` re-reads the same depth so the hash matches. A long body is shortened in the middle.

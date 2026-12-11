@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.11
+
+- **The other auto-mode block.** "Blocked by auto mode · /permissions to review" offers no
+  allow-once key, so it went unseen and nobody knew where to approve. It now shows on the
+  session's card with the blocked command and **Approve it and retry**, which sends your approval
+  into the session's conversation as your own message; the session retries.
+
 ## 0.1.10
 
 - **The sign-in button can't be missed.** A sign-in under way is listed first under In process,

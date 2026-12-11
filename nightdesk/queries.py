@@ -135,7 +135,7 @@ def search(db: DB, q: str, limit: int = 50, ws=None) -> list[dict]:
 def _prompt(q) -> dict:
     opts = json.loads(q["options"])
     return {"text": q["text"], "options": opts, "hash": q["hash"],
-            "kind": "blocked" if any(o["key"] == "allow" for o in opts) else "dialog",
+            "kind": "blocked" if any(o["key"] == "allow" for o in opts) else "review" if any(o["key"] == "approve" for o in opts) else "dialog",
             "form": json.loads(q["form"]) if q["form"] else None}
 
 

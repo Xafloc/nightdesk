@@ -47,7 +47,7 @@
   function caption(s) {
     const k = kind(s);
     if (k === "starting") return "switching on…";
-    if (k === "waiting") return s.prompt && s.prompt.kind === "blocked" ? "blocked: needs you" : "needs you";
+    if (k === "waiting") return s.prompt && (s.prompt.kind === "blocked" || s.prompt.kind === "review") ? "blocked: needs you" : "needs you";
     if (k === "working") return s.doing || (s.beat != null && s.beat > 120 ? "quiet " + since(new Date(Date.now() - s.beat * 1000).toISOString()) : "working");
     const t = since(s.activity_at);
     return (unread(s) ? "new reply" : "idle") + (t ? " · " + t : "");

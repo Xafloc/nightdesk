@@ -564,6 +564,16 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   for every such question; fixed before release. `scripts/shot.py --console` now reports
   console.error and exceptions in its own --eval script.
 
+## 2026-12-11 · The block with no allow-once · Claude Code
+
+- MJWeb's production apply was refused by auto mode in a second form, "Blocked by auto mode:
+  Destructive or Unwanted Actions · /permissions to review", with no ctrl+x o line. Nightdesk
+  only knew the allow-once form, so the card showed nothing and the owner could not find where to
+  approve; the chief told them to type yes in the window.
+- Now `prompts._review` recognises it (the newest block, nothing after it), shows the blocked
+  command, and offers Approve it and retry, which types the owner's approval as their reply. Checked
+  read-only on MJWeb's real screen: found, with its command. Nothing was sent.
+
 ## 2026-12-11 · The sign-in button, where it can be seen · Claude Code
 
 - The owner pressed YES on item 74 and found no way to open the host screen. MJWeb had started

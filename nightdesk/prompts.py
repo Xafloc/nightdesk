@@ -19,11 +19,15 @@ RULE = re.compile(r"^\s*[─━]{12,}\s*$")
 OPTION = re.compile(r"^\s*(?:[❯›>]\s*)?(\d{1,2})\.\s+(\S.*?)\s*$")
 DIVIDER = re.compile(r"^[\s─━╌┄┈═\-_]{8,}$")
 FOOTER = re.compile(r"(to navigate|to select|esc to cancel|enter to confirm)", re.I)
-KEYS = {str(n) for n in range(1, 10)} | {"Up", "Down", "Left", "Right", "Enter", "Escape", "Tab", "allow"}
+KEYS = {str(n) for n in range(1, 10)} | {"Up", "Down", "Left", "Right", "Enter", "Escape", "Tab", "allow", "approve"}
 # Auto mode refused a tool call and Claude Code offers a shortcut to allow it once. It is not a
 # numbered dialog and the session is idle, not waiting, so it is looked for separately.
 BLOCKED = re.compile(r"Blocked by auto mode", re.I)
 ALLOW_HINT = re.compile(r"ctrl\+x o to allow once", re.I)
+# A block with no allow-once shortcut ("· /permissions to review"): no key approves it. The owner
+# approves in the conversation instead, and the session retries.
+REVIEW = re.compile(r"Blocked by auto mode.*/permissions to review", re.I)
+COMMAND = re.compile(r"^\s*(?:⎿\s*)?\$\s+(\S.*)$")
 LATER_OUTPUT = re.compile(r"^\s*[●⏺✻✽✢✳✶]")
 NOTIFY_AFTER = 20          # seconds a question stays unanswered before the phone is told
 MAX_LINES = 40
@@ -69,6 +73,8 @@ def extract_blocked(screen: str) -> dict | None:
     if idx is None:
         return None
     hint = next((j for j in range(idx, min(idx + BLOCK_SPAN, len(lines))) if ALLOW_HINT.search(lines[j])), None)
+    if hint is None and REVIEW.search(lines[idx]):
+        return _review(lines, idx)
     if hint is None or any(LATER_OUTPUT.match(l) for l in lines[hint + 1:]):
         return None                                   # answered, or the conversation moved on
     body = [l.strip().lstrip("•●│|").strip() for l in lines[idx:hint + 1] if l.strip().lstrip("│|").strip()]
@@ -77,6 +83,31 @@ def extract_blocked(screen: str) -> dict | None:
     text = "\n".join(body)
     return {"text": text, "kind": "blocked", "options": [{"key": "allow", "label": "Allow once and retry"}],
             "hash": hashlib.sha1(text.encode()).hexdigest()[:16]}
+
+
+def _review(lines: list[str], idx: int) -> dict | None:
+    """The "· /permissions to review" form: the newest block, if nothing came after it. The blocked
+    command is the last "$ ..." line above it."""
+    if any(LATER_OUTPUT.match(l) for l in lines[idx + 1:]):
+        return None
+    cmd = next((m.group(1).strip() for l in reversed(lines[max(0, idx - 40):idx]) if (m := COMMAND.match(l))), "")
+    head = lines[idx].strip().lstrip("•●").strip()
+    text = head.split("·")[0].strip() + ("\n" + cmd if cmd else "") + "\nNo key approves this one. Approve it and the session retries."
+    return {"text": text, "kind": "review", "command": cmd,
+            "options": [{"key": "approve", "label": "Approve it and retry"}],
+            "hash": hashlib.sha1(text.encode()).hexdigest()[:16]}
+
+
+def kind_of(options: list[dict]) -> str:
+    keys = {o.get("key") for o in options}
+    return "blocked" if "allow" in keys else "review" if "approve" in keys else "dialog"
+
+
+def approval(cmd: str) -> str:
+    """What the owner's Approve button says in the session's conversation."""
+    shown = (cmd[:300] + "…") if len(cmd) > 300 else cmd
+    return ("I approve the command auto mode just blocked" + (f": {shown}" if shown else "") +
+            ". Please run it now. (Sent from the Nightdesk page.)")
 
 
 def extract_any(screen: str) -> dict | None:
@@ -150,7 +181,7 @@ def current(db: DB, sid: str) -> dict | None:
         return None
     opts = json.loads(r[0]["options"])
     return {"text": r[0]["text"], "options": opts, "hash": r[0]["hash"], "since": r[0]["first_seen"],
-            "kind": "blocked" if any(o["key"] == "allow" for o in opts) else "dialog"}
+            "kind": kind_of(opts)}
 
 
 def due(db: DB, now: float | None = None) -> list:
@@ -175,8 +206,14 @@ def press(db: DB, tmux: tmuxctl.Tmux, adapter, sid: str, key: str, seen: str) ->
         raise control.Refused("There is no question on its screen now.")
     if p["hash"] != seen:
         raise control.Refused("The question on its screen changed. Look again before answering.")
-    if (key == "allow") != (p["kind"] == "blocked"):
+    if (key == "allow") != (p["kind"] == "blocked") or (key == "approve") != (p["kind"] == "review"):
         raise control.Refused("That answer does not fit the question on its screen.")
+    if key == "approve":
+        # No key approves this block: the owner's approval goes into the conversation as their
+        # own reply, typed now (the session is idle, no dialog is open), and the session retries.
+        mail.send(db, sid, approval(p.get("command", "")), sender="owner", kind="reply")
+        mail.deliver(db, tmux, {adapter.name: adapter} if getattr(adapter, "name", None) else {"claude": adapter})
+        return {"prompt": None, "label": mail.label(db, sid), "sent": True}
     if key == "allow":
         tmux.send_key(pane.pane_id, "C-x")
         time.sleep(0.2)
