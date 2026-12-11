@@ -10,3 +10,7 @@ dist/
 *.sqlite-shm
 /data/
 .env
+
+node_modules/
+test-results/
+evidence/

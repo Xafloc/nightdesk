@@ -529,3 +529,22 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   (the plugin is loaded) and set up (its `/govkit-init` has written `govkit.json` here) are now
   shown apart, with "Set up here" typing the plugin's own setup command. govkit and docs-kit are
   listed. Checked live: nightdesk set up for neither, bidclear for govkit.
+
+## 2026-12-10 · govkit adopted · Claude Code
+
+- The owner chose a tailored init: `dev` working branch, `main` protected by the pre-push hook
+  (active in this clone), trackers (`docs/PROJECT-HUB.md`, `PRIORITY-ROADMAP.md`, `STANDARDS.md`,
+  `LESSONS.md`, filled from this log), doc-sync mapped to our code and docs, the release gate
+  running the Python tests and the privacy check through a dev-only `package.json`, CI recorded
+  as `test.yml`. Versioning and Supabase skipped with reasons in `govkit.json`.
+- Opt-ins: agents (CLAUDE.md as the instruction file; force-push denied in the committed
+  `.claude/settings.json`; no sensitive-path check on a solo repo, reason recorded); the evidence
+  pack (default control mapping); the GitHub Issues tracker (17 labels created, decision register
+  #1 created, seeded with two owner items and pinned, issue forms; no daily report, reason
+  recorded).
+- Verified: `govkit-doctor` 9 ok, 2 skipped by decision, 0 missing; tests and privacy check pass;
+  `docs:sync-check` reads the repo and finds the trackers current. The evidence pack's first run
+  on v0.1.0 reported 28 commits on `main` without a pull request and `main` and tags unprotected:
+  true of everything before today.
+- Not done (govkit leaves these to the owner): `npm i -D tsx` so the release gate runs; GitHub
+  protection for `main` and `v*` tags; merge settings for the `dev` → `main` pair.

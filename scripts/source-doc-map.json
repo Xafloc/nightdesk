@@ -1,0 +1,68 @@
+{
+  "_comment": "govkit-docsync registry for Nightdesk. severity 'gate' fails a PR to main if the mapped doc is not updated in the same PR; 'warn' only comments. Globs: ** = any path, * = any non-slash run.",
+  "mappings": [
+    {
+      "source": [
+        "hooks/**",
+        "nightdesk/ids.py",
+        "nightdesk/paths.py",
+        "nightdesk/ledger.py"
+      ],
+      "docs": [
+        "CLAUDE.md",
+        "SPEC.md"
+      ],
+      "severity": "gate"
+    },
+    {
+      "source": [
+        "nightdesk/auth.py",
+        "nightdesk/server.py",
+        "nightdesk/prompts.py",
+        "nightdesk/channels/**"
+      ],
+      "docs": [
+        "SECURITY.md",
+        "SPEC.md"
+      ],
+      "severity": "warn"
+    },
+    {
+      "source": [
+        "nightdesk/cli.py"
+      ],
+      "docs": [
+        "README.md"
+      ],
+      "severity": "warn"
+    },
+    {
+      "source": [
+        "nightdesk/config.py"
+      ],
+      "docs": [
+        "config.example.toml"
+      ],
+      "severity": "gate"
+    },
+    {
+      "source": [
+        "templates/agents/**"
+      ],
+      "docs": [
+        "CLAUDE.md"
+      ],
+      "severity": "warn"
+    },
+    {
+      "source": [
+        "nightdesk/**",
+        "web/**"
+      ],
+      "docs": [
+        "WORKLOG.md"
+      ],
+      "severity": "warn"
+    }
+  ]
+}
