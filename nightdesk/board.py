@@ -324,6 +324,30 @@ def _link(db: DB, rows: list[dict]) -> None:
         r["followed_by"] = after.get(r["id"], [])
 
 
+def search(db: DB, q: str, ws=None, limit: int = 100) -> dict:
+    """Every line the board ever had, any day and any state, whose words (or the owner's CHAT and
+    reply texts about it) contain all of the words typed. Newest first."""
+    words = [w.lower() for w in str(q or "").split() if w][:8]
+    if not words:
+        return {"q": "", "results": [], "total": 0}
+    text = ("lower(COALESCE(i.summary,'') || ' ' || COALESCE(i.detail,'') || ' ' || COALESCE(i.recommendation,'') || ' ' ||"
+            " COALESCE(i.reasoning,'') || ' ' || COALESCE((SELECT group_concat(p.text, ' ') FROM presses p WHERE p.item_id=i.id), ''))")
+    where = " AND ".join(f"instr({text}, ?) > 0" for _ in words)
+    params: list = list(words)
+    if ws == "none":
+        where += " AND i.workspace_id IS NULL"
+    elif ws is not None:
+        where += " AND (i.workspace_id = ? OR i.workspace_id IS NULL)"
+        params.append(int(ws))
+    total = db.query(f"SELECT COUNT(*) FROM items i WHERE {where}", params)[0][0]
+    rows = [_row(db, r) for r in db.query(f"SELECT i.* FROM items i WHERE {where} ORDER BY i.id DESC LIMIT ?",
+                                          params + [max(1, min(limit, 300))])]
+    for r in rows:
+        r["chats"] = [dict(p) for p in db.query("SELECT action, text, ts FROM presses WHERE item_id=? AND text IS NOT NULL"
+                                                 " ORDER BY id", (r["id"],))]
+    return {"q": " ".join(words), "results": rows, "total": total}
+
+
 def waiting_count(db: DB) -> int:
     return db.query("SELECT COUNT(*) FROM items WHERE kind IN ('decision','rule') AND state='open'")[0][0]
 

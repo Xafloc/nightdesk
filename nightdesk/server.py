@@ -610,6 +610,9 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             return out
         return JSONResponse(await asyncio.to_thread(build))
 
+    async def api_board_search(request: Request):
+        return JSONResponse(await asyncio.to_thread(board.search, db, request.query_params.get("q", "")[:200], ws_param(request)))
+
     async def api_press(request: Request):
         b = await body_of(request)
         item = request.path_params["iid"]
@@ -705,7 +708,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
 
     async def api_heatmap(request: Request):
         year = _int(request, "year", time.localtime().tm_year)
-        return JSONResponse(await asyncio.to_thread(queries.heatmap, db, year, ws_param(request)))
+        return JSONResponse(await asyncio.to_thread(queries.heatmap, db, year, ws_param(request),
+                                                    request.query_params.get("q", "")[:200]))
 
     async def api_tokens(request: Request):
         def build():
@@ -917,6 +921,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/workspaces", api_workspaces, methods=["GET", "POST"]),
         Route("/api/messages", api_messages),
         Route("/api/board", api_board),
+        Route("/api/board/search", api_board_search),
         Route("/api/clock", api_clock, methods=["GET", "POST"]),
         Route("/api/jobs", api_jobs, methods=["POST"]),
         Route("/api/jobs/{jid:int}", api_job, methods=["POST"]),

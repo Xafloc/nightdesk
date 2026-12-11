@@ -9,11 +9,11 @@ const DASH = "–";   // "no reading" is a real state
 // Tabs, in order. `phase` marks a screen that is not built yet: it is shown, but inactive.
 const TABS = [
   { id: "sprint", label: "Sprint", search: "search the board" },
-  { id: "chief", label: "Chief" },
+  { id: "chief", label: "Chief", search: "search the whiteboard, every day" },
   { id: "sessions", label: "Sessions", search: "search sessions", deep: true },
   { id: "projects", label: "Projects", search: "search projects" },
-  { id: "heatmap", label: "Heatmap" },
-  { id: "admin", label: "Admin" },
+  { id: "heatmap", label: "Heatmap", search: "days you typed…" },
+  { id: "admin", label: "Admin", search: "search settings" },
 ];
 const ICONS = {
   refresh: "M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6",
@@ -146,7 +146,7 @@ function drawFrame() {
   });
   markChiefTab();
   const tab = TABS.find((t) => t.id === state.tab);
-  $("q").placeholder = tab.search || "nothing to search here"; $("q").disabled = !tab.search;
+  $("q").placeholder = tab.search || "search"; $("q").disabled = false;
   $("deep").hidden = !tab.deep;
 
   const rounds = $("rounds"); rounds.textContent = "";
@@ -405,7 +405,8 @@ async function loadSessions() {
 }
 async function load() {
   $("deep").setAttribute("aria-pressed", String(state.deep));
-  try { await ({ chief: loadBoard, sessions: loadSessions, sprint: loadSprint, projects: loadProjects, heatmap: loadHeatmap, admin: loadAdmin })[state.tab](); }
+  try { await ({ chief: loadBoard, sessions: loadSessions, sprint: loadSprint, projects: loadProjects, heatmap: loadHeatmap, admin: loadAdmin })[state.tab]();
+    if (state.tab === "admin" && state.q.trim()) filterAdmin(); }
   catch (e) { if (e.message !== "signed out") { $("content").textContent = ""; $("content").appendChild(el("div", "empty", e.message)); } }
 }
 // The poll repaints the frame and the status pills in place. It never rebuilds the table under an open row.
@@ -854,14 +855,16 @@ async function newProject(known) {
 
 // ---- Heatmap -------------------------------------------------------------
 async function loadHeatmap() {
-  const year = state.year || new Date().getFullYear(); const h = await api("/api/heatmap?year=" + year + wsAmp());
+  const year = state.year || new Date().getFullYear(); const q = state.q.trim();
+  const h = await api("/api/heatmap?year=" + year + wsAmp() + (q ? "&q=" + encodeURIComponent(q) : ""));
   const main = $("content"); main.textContent = "";
-  const head = el("div", "heading"); const l = el("span", "label", "Prompts per day"); head.appendChild(l);
+  const head = el("div", "heading"); const l = el("span", "label", q ? "Prompts with “" + q + "” per day" : "Prompts per day"); head.appendChild(l);
   const sorts = el("div", "sorts");
   (h.years.includes(year) ? h.years : h.years.concat([year]).sort()).forEach((y) => { const b = el("button", "", String(y)); b.setAttribute("aria-pressed", String(y === year));
     b.addEventListener("click", () => { state.year = y; state.day = null; load(); }); sorts.appendChild(b); });
   head.appendChild(sorts);
-  head.appendChild(el("span", "note", h.turns.toLocaleString() + " prompts · " + h.sessions + " sessions · " + h.active_days + " days"));
+  const n = (k, one, many) => k.toLocaleString() + " " + (k === 1 ? one : many);
+  head.appendChild(el("span", "note", n(h.turns, "prompt", "prompts") + " · " + n(h.sessions, "session", "sessions") + " · " + n(h.active_days, "day", "days")));
   main.appendChild(head);
   const max = Math.max(1, ...Object.values(h.days).map((d) => d.turns));
   const level = (n) => n === 0 ? 0 : Math.min(4, 1 + Math.floor(4 * Math.log(n) / Math.log(max + 1)));   // a log ramp: one huge day does not flatten the rest
@@ -892,12 +895,36 @@ async function loadHeatmap() {
   const leg = el("div", "hlegend"); leg.appendChild(el("span", "", "less")); for (let i = 0; i <= 4; i++) leg.appendChild(el("i", "hday l" + i)); leg.appendChild(el("span", "", "more"));
   if (h.busiest) leg.appendChild(el("span", "hbusy", "busiest day " + h.busiest.day + " · " + h.busiest.turns + " prompts"));
   main.appendChild(leg); main.appendChild(info);
-  if (state.day) showDay(state.day); else info.textContent = h.turns ? "Click a day to see its count." : "Nothing was typed in " + year + ".";
+  if (state.day) showDay(state.day); else info.textContent = h.turns ? "Click a day to see its count." + (q ? " Sessions, with Deep, shows the prompts themselves." : "")
+    : q ? "No prompt in " + year + " has those words." : "Nothing was typed in " + year + ".";
 }
 
 // ---- Admin ---------------------------------------------------------------
 const PALETTE = ["#ff5a1f", "#3b9eff", "#41c98a", "#b07cf7", "#e8c33c", "#ff6fa5", "#39c5cf", "#c9976b"];
 const big = (n) => n >= 1e9 ? (n / 1e9).toFixed(2) + " billion" : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e8 ? 0 : 1) + " million" : n.toLocaleString();
+// Admin search: open every section so its contents exist, then show only the sections and rows
+// that mention the words. Sections fill in as their data arrives, so the filter runs again then.
+let adminWatch = null;
+function filterAdmin() {
+  const main = $("content"); const words = state.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const has = (node) => { const t = node.textContent.toLowerCase(); return words.every((w) => t.includes(w)); };
+  if (adminWatch) { adminWatch.disconnect(); adminWatch = null; }
+  const folds = main.querySelectorAll("details.fold");
+  folds.forEach((d) => {
+    if (!words.length) { d.hidden = false; d.querySelectorAll("[data-sh]").forEach((n) => { n.hidden = false; delete n.dataset.sh; }); return; }
+    if (!d.open) d.open = true;
+    const titleHit = has(d.querySelector("summary"));
+    const rows = d.querySelectorAll(".fbody > *");
+    let any = titleHit;
+    rows.forEach((n) => { const hit = titleHit || has(n); n.hidden = !hit; n.dataset.sh = "1"; if (hit) any = true; });
+    d.hidden = !any;
+  });
+  let none = main.querySelector(".adminnone");
+  if (words.length && ![...folds].some((d) => !d.hidden)) { if (!none) { none = el("div", "empty adminnone", "No setting mentions that."); main.appendChild(none); } }
+  else if (none) none.remove();
+  if (words.length) { adminWatch = new MutationObserver(() => { clearTimeout(adminWatch.t); adminWatch.t = setTimeout(filterAdmin, 120); });
+    adminWatch.observe(main, { childList: true, subtree: true }); }
+}
 function fold(title, right, open, build) {
   const d = el("details", "fold"); d.open = !!open; const sm = el("summary"); sm.appendChild(el("span", "ftitle", title));
   if (right) sm.appendChild(el("span", "label right", right)); d.appendChild(sm);
@@ -1074,12 +1101,37 @@ function markChiefTab(n) {   // the tab glows while anything waits on the owner
 const boardState = { day: null, open: new Set(), hide: false, answered: false, earlier: false, key: "", editing: false };
 async function refreshBoard() {
   if (boardState.editing || document.querySelector(".chalk .inline")) return;   // never redraw under the owner's typing
+  if (state.q.trim()) {          // the search box on the Chief tab searches every line the board ever had
+    try { const r = await api("/api/board/search?ws=" + wsVal() + "&q=" + encodeURIComponent(state.q));
+      const key = JSON.stringify(["search", r]); if (key !== boardState.key) { boardState.key = key; drawBoardSearch(r); } } catch (_) {}
+    return;
+  }
   try { const [v, rg] = await Promise.all([api("/api/board?ws=" + wsVal() + (boardState.day ? "&day=" + boardState.day : "")),
       api("/api/registers?ws=" + wsVal()).catch(() => null)]);
     boardState.regs = rg;
     const sh = state.shell || {}; const key = JSON.stringify([v, sh.switches, sh.routines, rg]); if (key !== boardState.key) { boardState.key = key; drawBoard(v); } } catch (_) {}
 }
 async function loadBoard() { boardState.key = ""; await refreshBoard(); }
+const STATE_WORDS = { open: "waiting", answered: "answered", parked: "parked", done: "done", dismissed: "dismissed", withdrawn: "replaced" };
+function drawBoardSearch(r) {
+  const main = $("content"); main.textContent = "";
+  const head = el("div", "bhead"); head.appendChild(el("span", "section-name", "Whiteboard search"));
+  head.appendChild(el("span", "cmeta", r.total + (r.total === 1 ? " line" : " lines") + " with “" + r.q + "”" + (r.total > r.results.length ? ", newest " + r.results.length + " shown" : "")));
+  const right = el("span", "right bacts"); right.appendChild(btn("Clear", "", () => { $("q").value = ""; state.q = ""; loadBoard(); })); head.appendChild(right);
+  main.appendChild(head);
+  const box = el("div", "chalk searchres"); const col = el("div", "ccol"); box.appendChild(col); main.appendChild(box);
+  if (!r.results.length) col.appendChild(el("div", "cempty", "No line on the board, on any day, has those words."));
+  r.results.forEach((it) => { const wrap = el("div", "sres"); const li = el("div", "cline2"); wrap.appendChild(li);
+    const st = it.answer && it.state !== "open" ? it.answer : (STATE_WORDS[it.state] || it.state);
+    li.appendChild(el("span", "ans " + (it.answer || "") + " sstate", st)); li.appendChild(lineText(it));
+    li.appendChild(el("span", "cmeta", (it.kind === "task" ? (it.yours ? "your to-do" : "in process") : it.kind) + " · " + new Date(it.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })));
+    const c = sessionChip(it); if (c) li.appendChild(c);
+    if (it.state === "open" && (it.kind === "decision" || it.kind === "rule")) { const bb = el("span", "cbtns"); bb.appendChild(btn("Go to it", "tiny", () => { $("q").value = ""; state.q = ""; loadBoard().then(() => goItem(it.id)); })); li.appendChild(bb); }
+    const more = []; if (it.detail) more.push(it.detail); if (it.recommendation) more.push("Recommends: " + it.recommendation);
+    (it.chats || []).forEach((p) => more.push("You (" + p.action.toUpperCase() + "): " + p.text));
+    if (more.length) wrap.appendChild(el("div", "cmeta sdetail", more.join("\n")));
+    col.appendChild(wrap); });
+}
 async function pressItem(id, action, extra) {
   try { const r = await post("/api/items/" + id + "/press", Object.assign({ action }, extra || {})); toast(r.chief); boardState.key = ""; await refreshBoard(); await poll(); return true; }
   catch (e) { if (e.message !== "signed out") toast(e.message, true); return false; }
@@ -1781,7 +1833,7 @@ $("signout").addEventListener("click", async () => { try { await api("/api/logou
 
 let typing = null;
 $("q").addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => { state.q = $("q").value;
-  if (state.tab === "sprint" || state.tab === "projects") filterCards(); else load(); }, 220); });
+  if (state.tab === "sprint" || state.tab === "projects") filterCards(); else if (state.tab === "admin") filterAdmin(); else load(); }, 220); });
 $("deep").addEventListener("click", () => { state.deep = !state.deep; load(); });
 hoverCard($("usage"), usageText);
 
