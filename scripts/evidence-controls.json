@@ -1,0 +1,78 @@
+{
+  "$comment": "Which controls each evidence item may support. govkit's default (0.23.0, #67, decision D-011; E2, E3, E11, E13, E14 and E15 added in 0.24.0 with IDs already checked for 0.23.0): US government sources only, cited by ID or section number with govkit's own one-line topic, never the publisher's text. SOC 2, ISO/IEC 27001 and PCI DSS are not shipped until a lawyer confirms that a list of IDs is allowed under their terms; the CRI Profile is never shipped (CC BY-NC-ND 4.0). A team with its auditor's mapping points guardrails.evidence-pack.controls at its own file in this shape. checked: 'publisher' means the ID was read in the publisher's own document; 'secondary' means only from another agency's notice. The FFIEC section numbers were read on the FFIEC InfoBase; its booklet dates come from member-agency notices. strength: 'supports', or 'weak' where the link is indirect: ask the auditor.",
+  "schema": "govkit-evidence-controls/1",
+  "frameworks": {
+    "nist-csf-2.0": {
+      "name": "NIST Cybersecurity Framework",
+      "version": "2.0, CSWP 29, 2024-02-26",
+      "source": "https://doi.org/10.6028/NIST.CSWP.29"
+    },
+    "ffiec-dam": {
+      "name": "FFIEC IT Handbook, Development, Acquisition, and Maintenance",
+      "version": "August 2024",
+      "source": "https://ithandbook.ffiec.gov/it-booklets/development-acquisition-and-maintenance/"
+    },
+    "ffiec-is": {
+      "name": "FFIEC IT Handbook, Information Security",
+      "version": "September 2016",
+      "source": "https://ithandbook.ffiec.gov/it-booklets/information-security/"
+    },
+    "ncua-748": {
+      "name": "NCUA 12 CFR Part 748",
+      "version": "eCFR, current as of 2026-11-30",
+      "source": "https://www.ecfr.gov/current/title-12/chapter-VII/subchapter-A/part-748"
+    }
+  },
+  "controls": [
+    { "item": "E1", "framework": "nist-csf-2.0", "id": "ID.RA-09", "topic": "The integrity of software is checked before use", "checked": "publisher", "strength": "weak" },
+    { "item": "E1", "framework": "ffiec-dam", "id": "§ VII.B.2(c)", "topic": "Code repository controls", "checked": "publisher", "strength": "supports" },
+
+    { "item": "E4", "framework": "nist-csf-2.0", "id": "ID.RA-07", "topic": "Changes are managed, assessed for risk, recorded and tracked", "checked": "publisher", "strength": "supports" },
+    { "item": "E4", "framework": "ffiec-dam", "id": "§ VII.B", "topic": "Change management", "checked": "publisher", "strength": "supports" },
+    { "item": "E4", "framework": "ffiec-is", "id": "§ II.C.10", "topic": "Change management in the IT environment", "checked": "publisher", "strength": "supports" },
+    { "item": "E4", "framework": "ncua-748", "id": "App. A § III.C.1.d", "topic": "Changes to member information systems are consistent with the security program", "checked": "publisher", "strength": "supports" },
+
+    { "item": "E5", "framework": "nist-csf-2.0", "id": "PR.AA-05", "topic": "Access and authorizations follow least privilege and separation of duties", "checked": "publisher", "strength": "supports" },
+    { "item": "E5", "framework": "ffiec-is", "id": "§ II.C.7(c)", "topic": "Segregation of duties", "checked": "publisher", "strength": "supports" },
+    { "item": "E5", "framework": "ncua-748", "id": "App. A § III.C.1.e", "topic": "Dual control and segregation of duties", "checked": "publisher", "strength": "supports" },
+
+    { "item": "E6", "framework": "nist-csf-2.0", "id": "PR.PS-06", "topic": "Secure development practices are part of the life cycle and monitored", "checked": "publisher", "strength": "supports" },
+    { "item": "E6", "framework": "ffiec-dam", "id": "§ V.B", "topic": "Testing", "checked": "publisher", "strength": "supports" },
+
+    { "item": "E7", "framework": "ffiec-dam", "id": "§ IV.L", "topic": "Documentation standards", "checked": "publisher", "strength": "supports" },
+
+    { "item": "E8", "framework": "ffiec-dam", "id": "§ VII.B.3(c)", "topic": "Emergency changes", "checked": "publisher", "strength": "weak" },
+    { "item": "E8", "framework": "nist-csf-2.0", "id": "PR.PS-06", "topic": "Secure development practices are part of the life cycle and monitored", "checked": "publisher", "strength": "supports" },
+
+    { "item": "E9", "framework": "ffiec-dam", "id": "§ VII.B.4(a)", "topic": "Change requests", "checked": "publisher", "strength": "supports" },
+    { "item": "E9", "framework": "nist-csf-2.0", "id": "ID.RA-07", "topic": "Changes are managed, assessed for risk, recorded and tracked", "checked": "publisher", "strength": "supports" },
+
+    { "item": "E10", "framework": "nist-csf-2.0", "id": "GV.SC-05", "topic": "Requirements are set for suppliers (an AI agent treated as one)", "checked": "publisher", "strength": "weak" },
+    { "item": "E10", "framework": "ncua-748", "id": "App. A § III.D", "topic": "Oversight of service providers (an AI agent treated as one)", "checked": "publisher", "strength": "weak" },
+
+    { "item": "E12", "framework": "nist-csf-2.0", "id": "ID.RA-07", "topic": "Exceptions to the change process are recorded and tracked", "checked": "publisher", "strength": "supports" },
+    { "item": "E12", "framework": "ffiec-dam", "id": "§ VII.B", "topic": "Change management", "checked": "publisher", "strength": "supports" },
+
+    { "item": "E2", "framework": "ffiec-dam", "id": "§ VII.B.2(c)", "topic": "Code repository controls: a released version can't be changed", "checked": "publisher", "strength": "supports" },
+    { "item": "E2", "framework": "nist-csf-2.0", "id": "ID.RA-09", "topic": "The integrity of software is checked before use", "checked": "publisher", "strength": "weak" },
+
+    { "item": "E3", "framework": "nist-csf-2.0", "id": "PR.AA-05", "topic": "Access and authorizations follow least privilege and separation of duties", "checked": "publisher", "strength": "supports" },
+    { "item": "E3", "framework": "ffiec-dam", "id": "§ VII.B.2(c)", "topic": "Code repository controls", "checked": "publisher", "strength": "supports" },
+    { "item": "E3", "framework": "ffiec-is", "id": "§ II.C.10", "topic": "Change management in the IT environment", "checked": "publisher", "strength": "supports" },
+    { "item": "E3", "framework": "ncua-748", "id": "App. A § III.C.1.d", "topic": "Changes to member information systems are consistent with the security program", "checked": "publisher", "strength": "supports" },
+
+    { "item": "E11", "framework": "ffiec-is", "id": "§ II.C.7(c)", "topic": "Segregation of duties", "checked": "publisher", "strength": "supports" },
+    { "item": "E11", "framework": "ncua-748", "id": "App. A § III.C.1.e", "topic": "Dual control and segregation of duties", "checked": "publisher", "strength": "supports" },
+    { "item": "E11", "framework": "nist-csf-2.0", "id": "PR.PS-06", "topic": "Secure development practices are part of the life cycle and monitored", "checked": "publisher", "strength": "supports" },
+
+    { "item": "E13", "framework": "nist-csf-2.0", "id": "ID.RA-07", "topic": "Changes are managed, assessed for risk, recorded and tracked", "checked": "publisher", "strength": "weak" },
+    { "item": "E13", "framework": "ffiec-dam", "id": "§ VII.B", "topic": "Change management", "checked": "publisher", "strength": "weak" },
+
+    { "item": "E14", "framework": "ffiec-dam", "id": "§ VII.B", "topic": "Change management: the change controls were in place", "checked": "publisher", "strength": "supports" },
+    { "item": "E14", "framework": "nist-csf-2.0", "id": "PR.PS-06", "topic": "Secure development practices are part of the life cycle and monitored", "checked": "publisher", "strength": "weak" },
+
+    { "item": "E15", "framework": "nist-csf-2.0", "id": "PR.AA-05", "topic": "Access and authorizations follow least privilege (an AI agent's limits)", "checked": "publisher", "strength": "supports" },
+    { "item": "E15", "framework": "nist-csf-2.0", "id": "GV.SC-05", "topic": "Requirements are set for suppliers (an AI agent treated as one)", "checked": "publisher", "strength": "weak" },
+    { "item": "E15", "framework": "ncua-748", "id": "App. A § III.D", "topic": "Oversight of service providers (an AI agent treated as one)", "checked": "publisher", "strength": "weak" }
+  ]
+}

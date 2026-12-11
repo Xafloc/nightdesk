@@ -1,0 +1,18 @@
+{
+  "name": "nightdesk-dev-tools",
+  "private": true,
+  "description": "Development tooling only (govkit guardrails). Nightdesk itself is Python: see pyproject.toml.",
+  "scripts": {
+    "prepare": "git config core.hooksPath .githooks || exit 0",
+    "release-gate": "tsx scripts/release-gate.ts",
+    "release-gate:full": "tsx scripts/release-gate.ts --full",
+    "docs:sync-check": "node scripts/docs-sync-check.mjs",
+    "docs:sync-check:ci": "node scripts/docs-sync-check.mjs --ci",
+    "docsync:audit": "node scripts/govkit-docsync.mjs audit --warn",
+    "docsync:gate": "node scripts/govkit-docsync.mjs audit --gate",
+    "docsync:report": "node scripts/govkit-docsync.mjs report",
+    "govkit:doctor": "node scripts/govkit-doctor.mjs",
+    "govkit:config": "node scripts/govkit-doctor.mjs config",
+    "govkit:evidence": "node scripts/govkit-evidence.mjs"
+  }
+}

@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from pathlib import Path
 
 from . import control, tmuxctl
 from .db import DB
@@ -29,6 +30,41 @@ def suggestions() -> list[dict]:
         return [s for s in d.get("suggested", []) if PLUGIN_ID.match(str(s.get("id", "")))]
     except (OSError, ValueError):
         return []
+
+
+SLASH = re.compile(r"^/[a-z0-9][a-z0-9:_-]{0,60}$")
+MARKER = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
+
+
+def setups() -> dict[str, dict]:
+    """Plugins that need setting up in each project: id -> {marker, command}."""
+    try:
+        d = json.loads((REPO / "templates" / "plugins.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return {x["id"]: x for x in d.get("setup", []) if PLUGIN_ID.match(str(x.get("id", "")))
+            and MARKER.match(str(x.get("marker", ""))) and SLASH.match(str(x.get("command", "")))}
+
+
+def repo_root(cwd: str | None) -> Path | None:
+    """The repository a folder belongs to (the nearest parent with .git), else the folder."""
+    if not cwd:
+        return None
+    p = Path(cwd)
+    for q in (p, *p.parents):
+        if (q / ".git").exists():
+            return q
+    return p
+
+
+def setup_state(plugin_id: str, cwd: str | None) -> dict | None:
+    """None when the plugin needs no per-project setup; else whether this project has it."""
+    s = setups().get(plugin_id)
+    if s is None:
+        return None
+    root = repo_root(cwd)
+    return {"command": s["command"], "marker": s["marker"], "done": bool(root and (root / s["marker"]).exists()),
+            "root": str(root) if root else None}
 
 
 def catalog(adapter, fresh: bool = False) -> dict:
@@ -50,9 +86,10 @@ def view(db: DB, adapter, sid: str | None, q: str = "", fresh: bool = False) -> 
     def here(p):                                   # installed for every session, or for this project
         return p.get("scope") == "user" or (cwd and p.get("projectPath") == cwd)
     installed = [{"id": p["id"], "version": p.get("version"), "scope": p.get("scope"), "enabled": bool(p.get("enabled")),
-                  "project": p.get("projectPath"), "applies": bool(here(p))} for p in c["installed"]]
+                  "project": p.get("projectPath"), "applies": bool(here(p)), "setup": setup_state(p["id"], cwd)}
+                 for p in c["installed"]]
     have = {p["id"]: p for p in installed if p["applies"]}
-    sugg = [{**s, "installed": have.get(s["id"])} for s in suggestions()]
+    sugg = [{**s, "installed": have.get(s["id"]), "setup": setup_state(s["id"], cwd)} for s in suggestions()]
     words = [w for w in q.lower().split() if w]
     found = []
     if words:
@@ -94,14 +131,34 @@ def act(db: DB, adapter, sid: str | None, action: str, plugin: str, scope: str) 
     return {"message": msg}
 
 
-def reload(db: DB, tmux, adapter, sid: str) -> dict:
-    """Type /reload-plugins into an idle session whose input box is empty, so a new plugin loads
-    without a restart. Refused while it works, waits on a question, or has a draft typed."""
+def type_slash(db: DB, tmux, adapter, sid: str, command: str) -> dict:
+    """Type a slash command into an idle session whose input line is empty. Refused while it
+    works, waits on a question, or has a draft typed."""
+    if not SLASH.match(command):
+        raise control.Refused("That is not a slash command.")
     s, pane = control.prove(db, tmux, adapter, sid)
     if s.get("activity") != "idle":
-        raise control.Refused("It is busy. Try again when it is idle, or restart it.")
+        raise control.Refused("It is busy. Try again when it is idle.")
     screen = tmux.capture(pane.pane_id, 60)
     if control.DIALOG.search(screen) or not tmuxctl.input_is_empty(tmux.capture_styled(pane.pane_id)):
-        raise control.Refused("Its screen has a question or a half-typed message. Load the plugin from its terminal.")
-    tmux.type_command(pane.pane_id, "/reload-plugins")
-    return {"message": "Typed /reload-plugins."}
+        raise control.Refused("Its screen has a question or a half-typed message. Run it from its terminal.")
+    tmux.type_command(pane.pane_id, command)
+    return {"message": f"Typed {command}."}
+
+
+def reload(db: DB, tmux, adapter, sid: str) -> dict:
+    """Load newly installed plugins without a restart."""
+    return type_slash(db, tmux, adapter, sid, "/reload-plugins")
+
+
+def set_up(db: DB, tmux, adapter, sid: str, plugin: str) -> dict:
+    """Run a plugin's own setup command in the session, for its project. Only commands from the
+    setup list, and only where the plugin applies and the project is not set up yet."""
+    st = setup_state(plugin, _session_cwd(db, sid))
+    if st is None:
+        raise control.Refused("Nightdesk does not know how to set that plugin up.")
+    if st["done"]:
+        raise control.Refused(f"This project is already set up ({st['marker']} exists).")
+    out = type_slash(db, tmux, adapter, sid, st["command"])
+    out["message"] += " It will ask its questions in the session; answer them there."
+    return out

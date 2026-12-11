@@ -198,7 +198,9 @@ Enter and Esc keys. A key is sent only if the screen still shows the question th
 If it stays unanswered for 20 seconds, one notification is sent (quiet hours hold it; a
 private workspace shows only its name). The link opens that session. An auto-mode block ("Blocked by
 auto mode ... ctrl+x o to allow once and retry") is treated the same way, with one button,
-"Allow once and retry".
+"Allow once and retry". A multiple-choice question with several parts is shown as a form
+(checkboxes, radio buttons, a text box for "something else") and answered in one submit; the
+answers are compared with Claude Code's own summary before it is submitted.
 
 ## 8. Workspaces, agents and the office
 

@@ -525,3 +525,41 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - Verified: tests with a fake Claude; a real install, re-install, failure and uninstall at
   local scope in a throwaway folder (JSON shapes taken from that); the real catalog (4,578)
   and this session's view read live; a screenshot on an isolated scratch server.
+- The owner noticed govkit showed as installed while this repo was never initialised. Installed
+  (the plugin is loaded) and set up (its `/govkit-init` has written `govkit.json` here) are now
+  shown apart, with "Set up here" typing the plugin's own setup command. govkit and docs-kit are
+  listed. Checked live: nightdesk set up for neither, bidclear for govkit.
+
+## 2026-12-10 · govkit adopted · Claude Code
+
+- The owner chose a tailored init: `dev` working branch, `main` protected by the pre-push hook
+  (active in this clone), trackers (`docs/PROJECT-HUB.md`, `PRIORITY-ROADMAP.md`, `STANDARDS.md`,
+  `LESSONS.md`, filled from this log), doc-sync mapped to our code and docs, the release gate
+  running the Python tests and the privacy check through a dev-only `package.json`, CI recorded
+  as `test.yml`. Versioning and Supabase skipped with reasons in `govkit.json`.
+- Opt-ins: agents (CLAUDE.md as the instruction file; force-push denied in the committed
+  `.claude/settings.json`; no sensitive-path check on a solo repo, reason recorded); the evidence
+  pack (default control mapping); the GitHub Issues tracker (17 labels created, decision register
+  #1 created, seeded with two owner items and pinned, issue forms; no daily report, reason
+  recorded).
+- Verified: `govkit-doctor` 9 ok, 2 skipped by decision, 0 missing; tests and privacy check pass;
+  `docs:sync-check` reads the repo and finds the trackers current. The evidence pack's first run
+  on v0.1.0 reported 28 commits on `main` without a pull request and `main` and tags unprotected:
+  true of everything before today.
+- Not done (govkit leaves these to the owner): `npm i -D tsx` so the release gate runs; GitHub
+  protection for `main` and `v*` tags; merge settings for the `dev` → `main` pair.
+
+## 2026-12-10 · Multiple-choice questions as a form · Claude Code
+
+- The owner could not answer a multi-select question from the page: the panel had one button
+  per option but no way to tick several and move on. Now such a question is a form.
+- Learned on a throwaway session (Claude Code 2.1, small model): a digit toggles a multi-select
+  box and stays; → moves tabs; a single-select digit picks and moves on; the digit after the
+  last option opens a text field; the Submit tab lists every answer; Esc cancels everything.
+  A pending question is not in the transcript until answered, so the form is read from the
+  screen.
+- Verified live: the two-question probe was read as a form and answered through the code
+  (Apple and Cherry ticked, "Green, darker" typed); the session received exactly that. Tests
+  from the captured screens. A phone screenshot found a variable clash that blanked the panel
+  for every such question; fixed before release. `scripts/shot.py --console` now reports
+  console.error and exceptions in its own --eval script.

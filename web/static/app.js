@@ -664,6 +664,8 @@ async function interact(sid) {
       catch (e) { toast(e.message, true); } });
     desk.title = "A desk sits in the office and is brought back, on the same conversation, when the machine restarts."; left.appendChild(desk);
     const pl = btn("Plugins", "", () => pluginsWindow(sess)); pl.title = "Claude Code plugins for this session: suggested, installed, and the marketplaces' catalogs"; left.appendChild(pl);
+    if (live) api("/api/plugins?sid=" + sid).then((d) => { const n = pendingSetups(d).length;   // installed but not set up here: say so on the button
+      if (n) { pl.textContent = "Plugins · " + n + " to set up"; pl.classList.add("needs"); pl.title = n + " installed plugin" + (n > 1 ? "s are" : " is") + " not set up in this project yet. Open to set up."; } }).catch(() => {});
     box.disabled = send.disabled = false;
     send.textContent = live ? "Send" : "Queue";
     send.title = live ? "" : "The session is not running. The message is delivered when it is resumed.";
@@ -1329,6 +1331,10 @@ function clockAdmin(body) {
 
 // ---- plugins -----------------------------------------------------------------
 // Claude Code installs them (`claude plugin ...`); this window only asks it to.
+// Plugins that apply to the session, are on, and still need their own setup in its project.
+function pendingSetups(d) {
+  return (d.installed || []).filter((p) => p.applies && p.enabled && p.setup && !p.setup.done);
+}
 const SCOPE_TEXT = { local: "this project, this machine", project: "this project, saved in its repo", user: "every session" };
 function pluginsWindow(sess) {
   const m = modal("Plugins · " + titleOf(sess), "narrow");
@@ -1347,27 +1353,45 @@ function pluginsWindow(sess) {
     load(true);
   };
   const state_ = (p) => p.installed ? el("span", "pill " + (p.installed.enabled ? "live" : "ended"), (p.installed.enabled ? "on · " : "off · ") + SCOPE_TEXT[p.installed.scope]) : null;
+  // Installed is not the same as set up: some plugins also need their own setup in each project.
+  const setupButton = (id, st) => {
+    const b = btn("Set up " + id.split("@")[0] + " here · " + st.command, "tiny primary", async () => {
+      try { const x = await post("/api/plugins", { action: "setup", plugin: id, sid: sess.session_id }); toast(x.message); m.close(); }
+      catch (e) { if (e.message !== "signed out") toast(e.message, true); } });
+    b.title = "Types " + st.command + " into this session. It asks its own questions there."; return b;
+  };
+  const setupRow = (id, st, installed) => {
+    if (!st || !installed) return null;
+    const r = el("div", "plsetup");
+    if (st.done) { r.appendChild(el("span", "pill live", "set up in this project")); r.title = st.marker + " is in " + st.root; return r; }
+    r.classList.add("todo"); r.appendChild(el("span", "pill waiting", "not set up in this project")); r.appendChild(setupButton(id, st)); return r;
+  };
   async function load(fresh) {
     try { data = await api("/api/plugins?sid=" + sess.session_id + "&q=" + encodeURIComponent(q) + (fresh ? "&fresh=1" : "")); } catch (e) { body.textContent = e.message; return; }
     draw();
   }
   function draw() {
     body.textContent = "";
+    const todo = pendingSetups(data);
+    if (todo.length) { const ban = el("div", "plban"); ban.appendChild(el("div", "qhead", todo.length === 1 ? "1 plugin is not set up in this project" : todo.length + " plugins are not set up in this project"));
+      ban.appendChild(el("div", "ftext", "Installed means its code loads in every session. It does nothing here until its own setup has run in this project: " + todo.map((t) => t.id.split("@")[0] + " (" + t.setup.command + ")").join(", ") + "."));
+      todo.forEach((t) => ban.appendChild(setupButton(t.id, t.setup))); body.appendChild(ban); }
     const sc = el("div", "wsrow"); sc.appendChild(el("span", "ftitle cl", "Install for"));
     const chips = el("div", "swatches"); data.scopes.forEach((k) => chips.appendChild(btn(SCOPE_TEXT[k], "tiny" + (scope === k ? " primary" : ""), () => { scope = k; draw(); })));
     sc.appendChild(chips); body.appendChild(sc);
     if (!data.cwd) body.appendChild(el("p", "ftext", "This session has no project folder, so only “every session” applies."));
     if (data.suggested.length) { body.appendChild(el("div", "label", "Suggested"));
-      data.suggested.forEach((p) => { const r = el("div", "plrow sugg"); const t = el("div", "pltext"); t.appendChild(el("div", "plname", p.title || p.id)); t.appendChild(el("div", "cmeta", p.why)); r.appendChild(t);
+      data.suggested.forEach((p) => { const r = el("div", "plrow sugg" + (p.installed && p.setup && !p.setup.done ? " needs" : "")); const t = el("div", "pltext"); t.appendChild(el("div", "plname", p.title || p.id)); t.appendChild(el("div", "cmeta", p.why)); r.appendChild(t);
         const st = state_(p); if (st) r.appendChild(st);
         else { const want = data.cwd ? scope : "user"; const b = btn("Install · " + SCOPE_TEXT[want], "tiny primary"); b.addEventListener("click", () => doIt("install", p.id, want, b)); r.appendChild(b); }
-        body.appendChild(r); }); }
+        body.appendChild(r); const su = setupRow(p.id, p.setup, p.installed); if (su) r.after(su); }); }
     body.appendChild(el("div", "label", "Installed"));
     const mine = data.installed.filter((p) => p.applies && !p.id.endsWith("@builtin"));
     if (!mine.length) body.appendChild(el("div", "cempty", "No plugins apply to this session yet."));
-    mine.forEach((p) => { const r = el("div", "plrow"); const t = el("div", "pltext"); t.appendChild(el("div", "plname", p.id)); t.appendChild(el("div", "cmeta", (p.version || "") + " · " + SCOPE_TEXT[p.scope])); r.appendChild(t);
+    mine.forEach((p) => { const r = el("div", "plrow" + (p.setup && !p.setup.done && p.enabled ? " needs" : "")); const t = el("div", "pltext"); t.appendChild(el("div", "plname", p.id)); t.appendChild(el("div", "cmeta", (p.version || "") + " · " + SCOPE_TEXT[p.scope])); r.appendChild(t);
       r.appendChild(btn(p.enabled ? "on" : "off", "tiny" + (p.enabled ? " primary" : ""), (e) => doIt(p.enabled ? "disable" : "enable", p.id, p.scope, e.target)));
-      r.appendChild(btn("Uninstall", "tiny danger", () => doIt("uninstall", p.id, p.scope))); body.appendChild(r); });
+      r.appendChild(btn("Uninstall", "tiny danger", () => doIt("uninstall", p.id, p.scope))); body.appendChild(r);
+      const su = setupRow(p.id, p.setup, p); if (su) body.appendChild(su); });
     body.appendChild(el("div", "label", "Find in the marketplaces (" + data.catalog_size.toLocaleString() + " plugins)"));
     const f = el("input", "finput"); f.placeholder = "search by name or what it does"; f.value = q; body.appendChild(f);
     let t; f.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => { q = f.value; load(); }, 300); });
@@ -1384,9 +1408,53 @@ function pluginsWindow(sess) {
 // The dialog is read from the session's own screen. Each press sends one key, and the server
 // refuses it if the screen no longer shows the question shown here.
 const PROMPT_KEYS = [["↑", "Up"], ["↓", "Down"], ["←", "Left"], ["→", "Right"], ["Enter", "Enter"], ["Esc", "Escape"]];
+const QUESTION_TABS = /^\s*Ask\s{2,}.+\s{2,}Submit\s*$/;
+function isMultiQuestion(p) { const first = (p.text || "").split("\n").find((l) => l.trim()); return p.kind === "dialog" && !!first && QUESTION_TABS.test(first); }
+// A multiple-choice question (tabs and a Submit step) is answered as a form: Nightdesk reads its
+// questions from the screen, then fills them in and submits, checking the screen at each step.
+function questionForm(sid, p, form, done) {
+  const f = el("div", "qform");
+  const picks = form.map(() => ({ choices: new Set(), other: "" }));
+  form.forEach((q, i) => {
+    const sec = el("div", "qfq"); sec.appendChild(el("div", "qfh", q.header)); sec.appendChild(el("div", "qft", q.question));
+    const name = "q" + sid.slice(0, 8) + "-" + i;
+    q.options.forEach((o) => { const row = el("label", "qfo"); const inp = el("input"); inp.type = q.multiSelect ? "checkbox" : "radio"; inp.name = name;
+      inp.addEventListener("change", () => { if (q.multiSelect) { if (inp.checked) picks[i].choices.add(o.label); else picks[i].choices.delete(o.label); }
+        else { picks[i].choices = new Set([o.label]); picks[i].other = ""; if (otherText) otherText.value = ""; } });
+      row.appendChild(inp); const t = el("span"); t.appendChild(el("span", "qfl", o.label)); if (o.description) t.appendChild(el("span", "qfd", o.description)); row.appendChild(t); sec.appendChild(row); });
+    let otherText = null;
+    if (!q.multiSelect) { const row = el("label", "qfo"); const inp = el("input"); inp.type = "radio"; inp.name = name; otherText = el("input", "finput"); otherText.placeholder = "something else: type your own answer";
+      const pickOther = () => { inp.checked = true; picks[i].choices = new Set(); picks[i].other = otherText.value; };
+      inp.addEventListener("change", pickOther); otherText.addEventListener("input", pickOther); otherText.addEventListener("focus", pickOther);
+      row.appendChild(inp); row.appendChild(otherText); sec.appendChild(row); }
+    else sec.appendChild(el("div", "qfd", "Choose any number."));
+    f.appendChild(sec);
+  });
+  const go = btn("Submit answers", "primary", async () => {
+    const answers = picks.map((x) => ({ choices: [...x.choices], other: x.other.trim() || null }));
+    go.disabled = true; go.textContent = "answering…";
+    try { const r = await post("/api/sessions/" + sid + "/answer", { seen: p.hash, answers });
+      f.textContent = ""; f.appendChild(el("div", "cmeta", "Answered: " + Object.entries(r.submitted).map(([h, v]) => h + ": " + v).join(" · ")));
+      if (done) done(); }
+    catch (e) { go.disabled = false; go.textContent = "Submit answers"; if (e.message !== "signed out") toast(e.message, true); }
+  });
+  f.appendChild(go); return f;
+}
 function promptBlock(sid, p, after, sess) {
   const box = el("div", "qprompt");
+  let form = p.form || null, useKeys = false;
   const draw = () => {
+    if (isMultiQuestion(p) && !useKeys) {
+      box.textContent = ""; box.appendChild(el("div", "qhead", "A question for you"));
+      if (form) box.appendChild(questionForm(sid, p, form, () => { if (after) after(); poll(); }));
+      else { box.appendChild(el("pre", "qscreen", p.text));
+        const open = btn("Answer as a form", "primary", async () => { open.disabled = true; open.textContent = "reading the questions…";
+          try { const r = await post("/api/sessions/" + sid + "/question", { seen: p.hash }); form = r.form; p = Object.assign({}, p, { hash: r.hash, text: r.text, form: r.form }); draw(); }
+          catch (e) { open.disabled = false; open.textContent = "Answer as a form"; if (e.message !== "signed out") toast(e.message, true); } });
+        open.title = "Reads each question by moving between its tabs (no answer changes), then shows them as a form."; box.appendChild(open); }
+      const alt = el("div", "qkeys"); alt.appendChild(btn("Use keys instead", "tiny", () => { useKeys = true; draw(); }));
+      alt.appendChild(btn("Terminal", "tiny", () => terminal(sess || { session_id: sid }))); box.appendChild(alt); return;
+    }
     box.textContent = ""; box.appendChild(el("div", "qhead", p.kind === "blocked" ? "Blocked by auto mode: allow it?" : "Waiting on you"));
     box.appendChild(el("pre", "qscreen", p.text));
     if (p.options.length) { const opts = el("div", "qopts"); p.options.forEach((o) => opts.appendChild(btn(/^\d$/.test(o.key) ? o.key + ". " + o.label : o.label, "qopt", () => press(o.key)))); box.appendChild(opts); }

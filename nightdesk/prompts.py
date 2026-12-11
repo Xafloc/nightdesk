@@ -102,7 +102,7 @@ def refresh(db: DB, tmux: tmuxctl.Tmux, adapters: dict, now: float | None = None
     """Called every few seconds. Keeps one row per session that has a question on screen.
     Returns the ids of sessions whose question is new."""
     now = time.time() if now is None else now
-    waiting = db.query("SELECT session_id, agent FROM sessions WHERE status='live' AND activity IN ('waiting','idle')")
+    waiting = db.query("SELECT session_id, agent, transcript_path FROM sessions WHERE status='live' AND activity IN ('waiting','idle')")
     seen, new = set(), []
     for s in waiting:
         adapter = adapters.get(s["agent"])
@@ -118,12 +118,17 @@ def refresh(db: DB, tmux: tmuxctl.Tmux, adapters: dict, now: float | None = None
         old = db.query("SELECT hash FROM prompts WHERE session_id=?", (s["session_id"],))
         if old and old[0]["hash"] == p["hash"]:
             continue
+        # A form read earlier stays while the same question is on screen (moving between its
+        # tabs or ticking boxes changes the screen, not the question).
+        prev = db.query("SELECT text, form FROM prompts WHERE session_id=?", (s["session_id"],))
+        form = prev[0]["form"] if prev and prev[0]["form"] and tab_row(prev[0]["text"]) == tab_row(p["text"]) else None
         with db as conn:
-            conn.execute("INSERT INTO prompts(session_id, text, options, hash, first_seen, notified) VALUES (?,?,?,?,?,0)"
-                         " ON CONFLICT(session_id) DO UPDATE SET text=excluded.text, options=excluded.options,"
+            conn.execute("INSERT INTO prompts(session_id, text, options, hash, first_seen, notified, form) VALUES (?,?,?,?,?,0,?)"
+                         " ON CONFLICT(session_id) DO UPDATE SET text=excluded.text, options=excluded.options, form=excluded.form,"
                          " hash=excluded.hash, first_seen=CASE WHEN prompts.hash=excluded.hash THEN prompts.first_seen"
                          " ELSE excluded.first_seen END, notified=CASE WHEN prompts.hash=excluded.hash THEN prompts.notified ELSE 0 END",
-                         (s["session_id"], p["text"], json.dumps(p["options"]), p["hash"], now))
+                         (s["session_id"], p["text"], json.dumps(p["options"]), p["hash"], now,
+                          form))
         new.append(s["session_id"])
     with db as conn:
         for r in conn.execute("SELECT session_id FROM prompts").fetchall():
@@ -180,3 +185,211 @@ def press(db: DB, tmux: tmuxctl.Tmux, adapter, sid: str, key: str, seen: str) ->
             conn.execute("UPDATE prompts SET text=?, options=?, hash=? WHERE session_id=?",
                          (after["text"], json.dumps(after["options"]), after["hash"], sid))
     return {"prompt": after, "label": mail.label(db, sid)}
+
+
+
+# ---- answering a multiple-choice question as a form ------------------------------------------
+# Claude Code does not write a pending question to the transcript until it is answered, so the
+# form is read from the screen: ← and → move between the question's tabs without changing any
+# answer (they do not wrap). Observed in Claude Code 2.1: one tab per question and a Submit tab. In a
+# multi-select a digit toggles that option's box and stays; → goes to the next tab. In a
+# single-select a digit picks the option and moves on by itself; the digit after the last option
+# opens a text field ("Type something else"), Enter confirms it. The Submit tab lists each
+# answer as "Header:  a, b". Esc cancels the whole question, so it is never sent here.
+
+STEP_WAIT = 0.6
+TABS = re.compile(r"^\s*Ask\s{2,}(.+?)\s{2,}Submit\s*$")
+CHECKED = re.compile(r"^\s*(?:[❯›>]\s*)?(\d{1,2})\.\s+\[(.)\]\s+(.*?)\s*$")
+
+
+def tab_row(text: str) -> str | None:
+    """The question's tabs ("Ask  Fruit ✔  Color  Submit") without the answered marks, or None
+    when the dialog is not a multiple-choice question."""
+    first = next((l for l in (text or "").splitlines() if l.strip()), "")
+    if not TABS.match(first):
+        return None
+    return " ".join(w for w in re.split(r"\s{2,}", first.replace("✔", "").strip()) if w)
+
+
+def headers(text: str) -> list[str]:
+    row = tab_row(text) or ""
+    parts = [w.strip() for w in re.split(r"\s{2,}", next((l for l in text.splitlines() if l.strip()), "").replace("✔", "")) if w.strip()]
+    return [w for w in parts if w not in ("Ask", "Submit")] if row else []
+
+
+def read_question(text: str) -> dict | None:
+    """One question tab: its text, options (with descriptions), and whether it is multi-select.
+    Claude Code always adds a last option for typing your own answer; it is not listed."""
+    lines = text.splitlines()[1:]
+    opts, qtext, cur = [], [], None
+    for l in lines:
+        m = OPTION.match(l)
+        if m:
+            label = m.group(2)
+            box = re.match(r"^\[(.)\]\s+(.*)$", label)
+            cur = {"label": (box.group(2) if box else label).removesuffix(" ✔").strip(), "description": "", "box": bool(box)}
+            opts.append(cur)
+        elif not opts:
+            t = l.strip().lstrip("│|").strip()
+            if t:
+                qtext.append(t)
+        elif cur and l.startswith("     ") and l.strip() != "Next" and not FOOTER.search(l):
+            cur["description"] = (cur["description"] + " " + l.strip()).strip()
+    if len(opts) < 2 or not qtext:
+        return None
+    multi = any(o["box"] for o in opts)
+    return {"question": " ".join(qtext), "multiSelect": multi,
+            "options": [{"label": o["label"], "description": o["description"] if o["description"] != o["label"] else ""}
+                        for o in opts[:-1]]}
+
+
+def scan(db: DB, tmux: tmuxctl.Tmux, adapter, sid: str, seen: str) -> dict:
+    """Read every question of the dialog on screen by moving through its tabs, and leave it on
+    the first one. Keys sent: only ← and →. Returns the form and the screen's new hash."""
+    _, pane = control.prove(db, tmux, adapter, sid)
+    screen = _screen(tmux, pane)
+    p = extract(screen)
+    if p is None or p["hash"] != seen:
+        raise control.Refused("The question on its screen changed. Look again.")
+    hs = headers(p["text"])
+    if not hs:
+        raise control.Refused("That is not a multiple-choice question.")
+    for _ in range(len(hs) + 1):                       # to the first tab
+        tmux.send_key(pane.pane_id, "Left"); time.sleep(0.25)
+    time.sleep(STEP_WAIT)
+    form = []
+    for h in hs:
+        q = read_question((extract(_screen(tmux, pane)) or {}).get("text", ""))
+        if q is None:
+            raise control.Refused(f"Could not read the question “{h}”. Answer it in the terminal.")
+        form.append({"header": h, **q})
+        tmux.send_key(pane.pane_id, "Right"); time.sleep(STEP_WAIT)
+    for _ in range(len(hs) + 1):                       # back to the first tab
+        tmux.send_key(pane.pane_id, "Left"); time.sleep(0.25)
+    time.sleep(STEP_WAIT)
+    now = extract(_screen(tmux, pane))
+    if now is None:
+        raise control.Refused("The question left the screen while it was being read.")
+    with db as conn:
+        conn.execute("UPDATE prompts SET text=?, options=?, hash=?, form=? WHERE session_id=?",
+                     (now["text"], json.dumps(now["options"]), now["hash"], json.dumps(form), sid))
+    return {"form": form, "hash": now["hash"], "text": now["text"]}
+
+
+def _screen(tmux, pane) -> str:
+    return tmux.capture(pane.pane_id, 60)
+
+
+def _body(screen: str) -> list[str]:
+    p = extract(screen)
+    return p["text"].splitlines() if p else []
+
+
+def _on_question(screen: str, q: dict) -> bool:
+    return any(q["question"] and q["question"] in l for l in _body(screen))
+
+
+def _on_submit(screen: str) -> bool:
+    return any("Submit answers" in l for l in _body(screen))
+
+
+def _clean(text: str) -> str:
+    return " ".join(_CONTROL.sub(" ", str(text or "")).split())[:500]
+
+
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def check_answers(form: list[dict], answers) -> list[dict]:
+    """[{"choices": [labels], "other": str|None}] per question, checked against the form."""
+    if not isinstance(answers, list) or len(answers) != len(form):
+        raise control.Refused("Answer every question.")
+    out = []
+    for q, a in zip(form, answers):
+        labels = [o["label"] for o in q["options"]]
+        choices = [c for c in (a or {}).get("choices") or [] if c in labels]
+        other = _clean((a or {}).get("other")) or None
+        if len(choices) != len((a or {}).get("choices") or []):
+            raise control.Refused("An answer is not one of the question's options.")
+        if q["multiSelect"]:
+            if other:
+                raise control.Refused("Writing your own answer to a multiple-choice question is done in its terminal.")
+            if not choices:
+                raise control.Refused(f"Choose at least one answer for “{q['header']}”.")
+        elif len(choices) + (1 if other else 0) != 1:
+            raise control.Refused(f"Choose one answer for “{q['header']}”.")
+        out.append({"choices": choices, "other": other})
+    return out
+
+
+def _expected_summary(form, answers) -> dict[str, str]:
+    return {q["header"]: (a["other"] if a["other"] else ", ".join(c for c in (o["label"] for o in q["options"]) if c in a["choices"]))
+            for q, a in zip(form, answers)}
+
+
+def _summary(screen: str) -> dict[str, str]:
+    out = {}
+    for l in _body(screen):
+        m = re.match(r"^\s*([^:]{1,40}):\s{1,}(.+?)\s*$", l)
+        if m and "Submit" not in l:
+            out[m.group(1).strip()] = m.group(2).strip()
+    return out
+
+
+def answer(db: DB, tmux: tmuxctl.Tmux, adapter, sid: str, answers, seen: str) -> dict:
+    """Fill in and submit a session's multiple-choice question as the owner chose, checking the
+    screen after every step. Stops without submitting at the first thing that does not match."""
+    r = db.query("SELECT form FROM prompts WHERE session_id=?", (sid,))
+    if not r or not r[0]["form"]:
+        raise control.Refused("There is no multiple-choice question to answer for that session now.")
+    form = json.loads(r[0]["form"])
+    answers = check_answers(form, answers)
+    _, pane = control.prove(db, tmux, adapter, sid)
+    screen = _screen(tmux, pane)
+    p = extract(screen)
+    if p is None or p["hash"] != seen:
+        raise control.Refused("The question on its screen changed. Look again before answering.")
+    stop = "Nothing was submitted; finish it in the terminal."
+    for _ in range(len(form) + 1):                      # back to the first question
+        if _on_question(screen, form[0]):
+            break
+        tmux.send_key(pane.pane_id, "Left"); time.sleep(STEP_WAIT); screen = _screen(tmux, pane)
+    if not _on_question(screen, form[0]):
+        raise control.Refused("Could not find its first question on screen. " + stop)
+    for i, (q, a) in enumerate(zip(form, answers)):
+        if not _on_question(screen, q):
+            raise control.Refused(f"Expected the question “{q['header']}” on screen. " + stop)
+        labels = [o["label"] for o in q["options"]]
+        if q["multiSelect"]:
+            for n, label in enumerate(labels, 1):
+                ticked = next((m.group(2) != " " for l in _body(screen) if (m := CHECKED.match(l)) and m.group(1) == str(n)), None)
+                if ticked is None:
+                    raise control.Refused(f"Could not read the boxes for “{q['header']}”. " + stop)
+                if ticked != (label in a["choices"]):
+                    tmux.send_key(pane.pane_id, str(n)); time.sleep(STEP_WAIT); screen = _screen(tmux, pane)
+            tmux.send_key(pane.pane_id, "Right")
+        elif a["other"]:
+            tmux.send_key(pane.pane_id, str(len(labels) + 1)); time.sleep(STEP_WAIT)
+            tmux.type_text(pane.pane_id, a["other"]); time.sleep(0.3)
+            tmux.send_key(pane.pane_id, "Enter")
+        else:
+            tmux.send_key(pane.pane_id, str(labels.index(a["choices"][0]) + 1))
+        time.sleep(STEP_WAIT); screen = _screen(tmux, pane)
+    for _ in range(3):                                   # a single-select that was already answered stays put
+        if _on_submit(screen):
+            break
+        tmux.send_key(pane.pane_id, "Right"); time.sleep(STEP_WAIT); screen = _screen(tmux, pane)
+    if not _on_submit(screen):
+        raise control.Refused("Could not reach its Submit step. " + stop)
+    want, got = _expected_summary(form, answers), _summary(screen)
+    if any(got.get(h) != v for h, v in want.items()):
+        raise control.Refused("Its summary does not match your answers ("
+                              + "; ".join(f"{h}: {got.get(h, '?')}" for h in want) + "). " + stop)
+    sub = next((m.group(1) for l in _body(screen) if (m := OPTION.match(l)) and m.group(2).startswith("Submit answers")), None)
+    if sub is None:
+        raise control.Refused("Could not find “Submit answers”. " + stop)
+    tmux.send_key(pane.pane_id, sub); time.sleep(STEP_WAIT)
+    after = extract_any(_screen(tmux, pane))
+    with db as conn:
+        conn.execute("DELETE FROM prompts WHERE session_id=?", (sid,))
+    return {"submitted": want, "prompt": after}

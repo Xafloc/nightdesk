@@ -129,6 +129,13 @@ class Tmux:
             raise ValueError("not an allowed key")
         self._run("send-keys", "-t", pane_id, key)
 
+    def type_text(self, pane_id: str, text: str):
+        """Type one line of plain text as keystrokes (no Enter). For a question's own text field;
+        control characters and newlines are never sent."""
+        clean = " ".join(re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", text).split())
+        if clean:
+            self._run("send-keys", "-t", pane_id, "-l", clean)
+
     def type_command(self, pane_id: str, command: str):
         """Type a slash command as keystrokes, then Enter. For slash commands only: anything the
         person says goes through mail, which pastes."""

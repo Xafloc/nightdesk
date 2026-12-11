@@ -1,0 +1,16 @@
+{
+  "junitPath": "test-results/junit.xml",
+  "reportPath": "test-results/release-gate-report.md",
+  "checks": [
+    {
+      "label": "Unit & integration (Python)",
+      "ciJob": "test",
+      "cmd": ".venv/bin/python -W ignore -m unittest discover -s tests -t ."
+    },
+    {
+      "label": "Privacy check",
+      "ciJob": "test",
+      "cmd": "sh scripts/privacy-check.sh"
+    }
+  ]
+}
