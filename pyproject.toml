@@ -1,6 +1,6 @@
 [project]
 name = "nightdesk"
-version = "0.1.10"
+version = "0.1.11"
 description = "A self-hosted home for Claude Code agents: every session, one board, one short list of decisions."
 readme = "README.md"
 license = "MIT"

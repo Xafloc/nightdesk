@@ -6,7 +6,7 @@ import time
 import unittest
 from unittest import mock
 
-from nightdesk import clock, control, ledger, notify, prompts, tmuxctl, workspaces
+from nightdesk import clock, control, ledger, mail, notify, prompts, tmuxctl, workspaces
 from tests.util import TempCase
 
 ASK = """\
@@ -66,6 +66,21 @@ BLOCKED = """\
 ────────────────────────────────────────────────────────────────────────────
   Opus 5.5 · ctx 41% · 5h 22%
 """
+REVIEW = """\
+● Running the apply once.
+  Did not run 1 call
+  ⎿  $ timeout 300 node ./dedupe-apply.js 2>&1 | tail -30
+  ⎿  Blocked by auto mode · /permissions to review
+     │ Auto mode: [Destructive or Unwanted Actions]
+● This command deletes the 5 duplicate rows.
+✻ Cogitated for 12s · done 10:20 AM
+• Blocked by auto mode: Destructive or Unwanted Actions · /permissions to review
+                                                        ✘ Auto-update failed · Run claude doctor
+────────────────────────────────────────────────────────────────────────────
+❯  
+────────────────────────────────────────────────────────────────────────────
+  Opus 5.5 · ctx 21% · 5h 14%
+"""
 IDLE = """\
 ● Done. The tests pass.
 
@@ -124,9 +139,42 @@ class ExtractTest(unittest.TestCase):
         self.assertFalse(any(l.startswith("│") for l in lines))
         self.assertEqual(p["hash"], prompts.extract_any(screen)["hash"])     # the same screen, the same question
 
+    def test_a_block_with_no_allow_once_is_approved_in_the_conversation(self):
+        p = prompts.extract_any(REVIEW)
+        self.assertEqual((p["kind"], p["command"]), ("review", "timeout 300 node ./dedupe-apply.js 2>&1 | tail -30"))
+        self.assertEqual(p["options"], [{"key": "approve", "label": "Approve it and retry"}])
+        self.assertEqual(prompts.kind_of(p["options"]), "review")
+        self.assertEqual(prompts.question_line(p["text"]), "Blocked by auto mode: timeout 300 node ./dedupe-apply.js 2>&1 | tail -30")
+        self.assertIn("dedupe-apply.js", prompts.approval(p["command"]))
+        self.assertIsNone(prompts.extract_any(REVIEW.replace("────", "● Ran it. 5 rows merged.\n────", 1)))   # it moved on
+
     def test_no_question(self):
         self.assertIsNone(prompts.extract(IDLE))
         self.assertIsNone(prompts.extract("1. a numbered list in a reply\n2. is not a question"))
+
+
+class ApproveTest(TempCase):
+    def test_approve_sends_the_owners_reply_and_only_for_that_block(self):
+        screen = {"now": REVIEW}
+        tmux = mock.MagicMock(); tmux.capture.side_effect = lambda *a, **k: screen["now"]
+        pane = FakePane("%1")
+        with self.db as conn:
+            sid, _ = ledger.ensure_session(conn, "claude", "asid-r", name="MJWeb", name_source="user", turns=1)
+        with mock.patch.object(control, "prove", lambda *a: ({}, pane)), \
+                mock.patch.object(mail, "deliver") as deliver:
+            h = prompts.extract_any(REVIEW)["hash"]
+            with self.assertRaises(control.Refused):
+                prompts.press(self.db, tmux, object(), sid, "allow", h)            # no allow-once here
+            out = prompts.press(self.db, tmux, object(), sid, "approve", h)
+            self.assertTrue(out["sent"])
+            m = self.db.query("SELECT sender, kind, text FROM messages WHERE to_session_id=?", (sid,))[0]
+            self.assertEqual((m["sender"], m["kind"]), ("owner", "reply"))
+            self.assertIn("I approve the command auto mode just blocked: timeout 300 node", m["text"])
+            deliver.assert_called_once()
+            tmux.send_key.assert_not_called()                                      # no key pressed
+            screen["now"] = BLOCKED
+            with self.assertRaises(control.Refused):
+                prompts.press(self.db, tmux, object(), sid, "approve", prompts.extract_any(BLOCKED)["hash"])
 
 
 class FakePane:
