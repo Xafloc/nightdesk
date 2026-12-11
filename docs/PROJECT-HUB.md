@@ -24,6 +24,9 @@ last checked 2026-12-11
 ### DEC-002: Commit messages carry Co-Authored-By only
 2026-12-10 · No `Claude-Session:` links in commit messages; they were stripped from history before publishing. · The link text would be public. · Accepted.
 
+### DEC-003: The chief approves routine Nightdesk merges
+2026-12-11 · The owner delegated merge-and-deploy approval to the chief for routine changes: CI green, Nightdesk only, and not sign-in/cookies/security headers/press rights, the host screen, or data-rebuilding migrations; those still go to the owner. Agreed as a whiteboard rule (item 80) so the chief can verify it with `nd rules`. Every such release is posted as a Done line. · Why: approving routine merges was taking the owner's time. · Status: active once item 80 is pressed YES.
+
 ## Session Handoff
 
 > One entry per working session (most recent first): what shipped, test/build state, and the next step. Keeps continuity across sessions.

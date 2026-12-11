@@ -725,6 +725,11 @@ def _news():
     return news
 
 
+def _asks():
+    from . import asks
+    return asks
+
+
 def _loops():
     from . import loops
     return loops
@@ -746,6 +751,7 @@ def tick(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
                      ("commands", lambda: reap_commands(db, now)),
                      ("night", lambda: night_shift(db, data, tmux, adapters, settings_, now)),
                      ("loops", lambda: _loops().run(db, now)),
+                     ("asks", lambda: _asks().scan(db, now)),
                      ("autopilot", lambda: autopilot(db, tmux, adapters, now)),
                      ("waiting", lambda: watch_waiting(db, now)),
                      ("checkpoints", lambda: checkpoints(db, data, tmux, adapters, now)),

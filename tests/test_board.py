@@ -199,6 +199,12 @@ class BoardTest(TempCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         n = int(re.search(r"Item (\d+)", p.stdout).group(1))
         self.assertEqual(board.get(self.db, n)["created_by"], self.chief)
+        self.assertIsNone(board.get(self.db, n)["session_id"])              # the chief's own lines name no one
+        env["CLAUDE_CODE_SESSION_ID"] = "site-conv-22"
+        p = run("board", "ask", "Merge pull request #13 and deploy?")
+        m = int(re.search(r"Item (\d+)", p.stdout).group(1))
+        self.assertEqual(board.get(self.db, m)["session_id"], self.site)   # a project session's ask names itself
+        env["CLAUDE_CODE_SESSION_ID"] = "chief-conv-1"
         p = run("press", "verify", str(n))
         self.assertIn("has not answered", p.stdout)
         p = run("press", "yes", str(n))                                   # there is no such command

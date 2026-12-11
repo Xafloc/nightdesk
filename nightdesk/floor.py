@@ -99,6 +99,35 @@ def last_action(path: str) -> str | None:
     return out
 
 
+def last_text(path: str) -> str | None:
+    """The session's last words to the owner: the text of its newest reply, if the newest reply
+    has text. None if unknown."""
+    try:
+        size = os.stat(path).st_size
+        with open(path, "rb") as f:
+            f.seek(max(0, size - TAIL))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if e.get("type") != "assistant" or not isinstance(e.get("message"), dict):
+            continue
+        content = e["message"].get("content")
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            texts = [c.get("text", "") for c in content if isinstance(c, dict) and c.get("type") == "text"]
+            if texts:
+                return "\n".join(texts)
+            if any(isinstance(c, dict) and c.get("type") == "tool_use" for c in content):
+                return None            # it ended on a tool call, not on words to the owner
+    return None
+
+
 def enrich(db: DB, live: list[dict], now: float | None = None) -> list[dict]:
     """Add beat, doing and parent to each live session, in place."""
     if not live:

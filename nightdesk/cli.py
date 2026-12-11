@@ -380,6 +380,8 @@ def cmd_board(args):
     me = _me()
     text = " ".join(args.text).strip() if args.text else ""
     sid = mail.resolve(db, args.session) if args.session else None
+    if sid is None and me != "owner" and me != board.chief_session(db) and args.action in ("ask", "doing", "todo", "rule"):
+        sid = me          # a project session asking for itself: its line names it, and answers find it
     ws = None
     if args.workspace:
         from . import workspaces

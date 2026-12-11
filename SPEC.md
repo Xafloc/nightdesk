@@ -301,6 +301,11 @@ in. The owner edits the installed file to make the role their own.
 - **AFK** and **NIGHT** reach sessions through the hook, once per change, as context at their
   next prompt. While either is on, a session stuck at a permission prompt for three minutes
   gets a sticky note on the whiteboard.
+- **Questions reach the whiteboard.** At the start of every session the hook adds one line of
+  context: when it needs the owner to decide or do something, post it with `nd board ask` (which
+  names the asking session) as well as saying it. A turn that ends on a question to the owner,
+  unanswered for three minutes with nothing on the board for that session, is reported to the
+  chief once (`asks.py`), who posts it.
 - **Checkpoints**: at the set context level (75% by default) an idle session is asked for a
   handoff note in `<data>/handoffs/`, then `/compact` is typed; after the compact the hook
   points it at the note.
