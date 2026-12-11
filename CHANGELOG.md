@@ -2,6 +2,16 @@
 
 ## 0.1.6
 
+- **The Night Office.** Every running session is a lit window in a building across the top of
+  every tab. Working windows glow and flicker at the session's own pace, with what it is doing
+  underneath ("running the tests", "editing app.js"); a window waiting on you pulses amber with a
+  "?"; idle ones go dark, with a dot until you read the reply. A new session switches its light
+  on, with a spark from the + button; workers sit on the floor above; ended ones go dark. The
+  browser tab's title and icon show the count. "smaller" shrinks it to a strip of lights.
+- **Seasons, in 8-bit.** Every day has one: Christmas (Santa's sleigh and reindeer, a tree,
+  presents, a string of lights, snow on the roof), New Year and Fourth of July fireworks, winter,
+  Valentine's, St Patrick's, spring, summer, autumn, Halloween and Thanksgiving, in the sky and on
+  the street in front of the building. Admin, Look: follow the calendar, pick one, or off.
 - **You said you'd do.** Work that is yours (submit from your own Mac, make a call) has its own
   section under Waiting on you, with a Done button that tells the chief. A YES on a line the chief
   marked `--yours` lands there; `nd board todo` puts one there directly. In process now means a

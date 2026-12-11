@@ -564,6 +564,20 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   for every such question; fixed before release. `scripts/shot.py --console` now reports
   console.error and exceptions in its own --eval script.
 
+## 2026-12-11 · The Night Office and 8-bit seasons · Claude Code
+
+- The owner wanted running sessions obvious on the whole dashboard, "outside the box", and
+  seasons far more present ("super fun and funky", 8-bit, many seasons).
+- Built: `floor.py` adds a heartbeat (transcript age) and the last action (last tool call, from
+  the transcript tail, cached) to the page's poll, about 1 ms for 11 sessions. `floor.js` draws a
+  building with one window per session: working glows and flickers at its heartbeat with a
+  typing figure and a caption, waiting pulses amber with "?", idle is dark with an unread dot,
+  workers on the floor above, a spark from + when one starts, lights out when one ends, and the
+  tab title and icon carry the count. `season.js` renders sprites from rows of letters; eleven
+  seasons with something every day of the year.
+- Verified: tests (labels, the transcript tail, enrich, every sprite's palette, every season has
+  a calendar day); every season and the arrival of a worker on the demo, desktop and phone.
+
 ## 2026-12-11 · You said you'd do · Claude Code
 
 - The owner saw "MJMobile is standing by" under In process and could not tell what it waited

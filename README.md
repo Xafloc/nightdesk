@@ -66,6 +66,13 @@ Nightdesk is down.
 - **The host screen.** When something only you can do happens in the browser the agents drive
   (a store sign-in, a two-factor code), open that desktop in the page and do it from your phone.
   Off until you turn it on; needs `x11vnc`; runs only while open, on no network port.
+- **The Night Office.** Every running session is a lit window across the top of the page,
+  glowing while it works with what it is doing right now, amber when it needs you, dark when
+  idle. Starting a session switches a light on; the browser tab counts them too.
+- **Seasons.** 8-bit scenes for the time of year, from Santa's sleigh to Halloween bats.
+
+  ![Christmas in the Night Office](docs/screenshots/seasons.png)
+
 - **An office.** Named agents with desks, grouped by workspace, and a message bus between
   sessions (`nd mail`).
 - **A chief of staff** that keeps the whiteboard: Waiting on you (YES, NO, LATER, CHAT), In

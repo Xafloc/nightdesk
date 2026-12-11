@@ -49,6 +49,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/channels/` | one module per channel (`webpush.py`, `ntfy.py`) and the `CHANNELS` list. |
 | `nightdesk/plugins.py`, `templates/plugins.json` | plugins from a session's window; the suggestions list. |
 | `nightdesk/screen.py`, `web/static/screen.js` | the host screen: x11vnc per viewer on a unix socket; a small RFB client in the page. |
+| `nightdesk/floor.py`, `web/static/floor.js` | the Night Office: each live session's heartbeat and last action; the lit building. |
+| `web/static/season.js` | seasons: a pixel renderer, every sprite as rows of letters, one scene per season. |
 | `nightdesk/loops.py` | open loops: mail that expects an answer, watched until it comes back. |
 | `nightdesk/registers.py` | govkit decision registers on GitHub, read only, shown on the Chief page. |
 | `nightdesk/prompts.py` | the question a waiting session has on screen; one notification; answering by key. |
@@ -159,6 +161,13 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - Only `working` and `waiting` earn a tint or glow. Idle and ended stay dark.
 - Before a session's first reply the status line reports 0 tokens and 0%. That is stored as
   unknown, and the page shows a dash or the transcript's token count.
+- The Night Office reads only what the agent writes: `beat` is seconds since the transcript was
+  last written (None if unknown, never 0), `doing` is the last tool call in a few words, read
+  from the transcript's last 96 KB only while working and cached on mtime and size. Windows are
+  updated in place, never redrawn, so their flicker does not restart on each poll.
+- Sprites are drawn here as rows of palette letters; never copy art from elsewhere. A season has
+  a calendar day in `theme.js` (`T.season`) and a scene in `season.js`; a test checks both, and
+  that every sprite uses only palette letters. Sprites scale by whole pixels only.
 - README screenshots (`docs/screenshots/`) are taken from `scripts/demo.py` only, never from a
   real install.
 - Nothing may widen the page: grid and flex children that hold text get `min-width: 0`, and
