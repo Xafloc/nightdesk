@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.10
+
+- **The sign-in button can't be missed.** A sign-in under way is listed first under In process,
+  boxed, with a full-size Open host screen button right after its words (it used to be the last
+  and smallest thing on a long row of chips). The page itself is now always revalidated, so a
+  deploy shows at once. Ticks and badges stay on the same row as long lines.
+
 ## 0.1.9
 
 - **Sign-ins in the right order.** A host-screen question's YES now means "start it": the line

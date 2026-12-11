@@ -564,6 +564,16 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   for every such question; fixed before release. `scripts/shot.py --console` now reports
   console.error and exceptions in its own --eval script.
 
+## 2026-12-11 · The sign-in button, where it can be seen · Claude Code
+
+- The owner pressed YES on item 74 and found no way to open the host screen. MJWeb had started
+  the sign-in correctly (`nd screen env`, gcloud in the background, a tab in the host Chrome) and
+  the board did list 74 as signing in, with its button: on a copy of the real board the button
+  was there, but last on a row of four or five chips, smallest on the line, alongside three stale
+  sign-in lines (40, 43, 55) that the chief had never closed.
+- Now sign-ins under way come first, boxed, the button full size right after the words; `/` is
+  served no-cache like /static. The chief was asked to close 40, 43 and 55.
+
 ## 2026-12-11 · Sign-ins in the right order · Claude Code
 
 - The owner tried MJWeb's Google Cloud sign-in (item 55): the host screen showed nothing before

@@ -1239,10 +1239,13 @@ function drawBoard(v) {
   boardState.signing = v.signing_in || [];
   const following = v.answered.filter((it) => afterPending(it) || screenOpen(it));
   if (v.day === v.today) col.appendChild(chalkSection("In process", v.in_process.length + following.length, true, (b) => {
-    following.forEach((it) => { const li = el("div", "cline2"); li.dataset.item = it.id; li.appendChild(el("span", "ans " + it.answer, it.answer));
-      li.appendChild(lineText(it)); const aft = afterLine(it); if (aft) li.appendChild(aft);
-      if (screenOpen(it)) { li.appendChild(el("span", "ctrail live", "signing in · watch on the host screen"));
-        const sb = screenBtn(it, "tiny primary"); if (sb) li.appendChild(sb); }
+    // A sign-in under way first, its button right after its words where it cannot be missed.
+    following.sort((a, c) => Number(screenOpen(c)) - Number(screenOpen(a)));
+    following.forEach((it) => { const li = el("div", "cline2" + (screenOpen(it) ? " signing" : "")); li.dataset.item = it.id; li.appendChild(el("span", "ans " + it.answer, it.answer));
+      li.appendChild(lineText(it));
+      if (screenOpen(it)) { const sb = screenBtn(it, "primary"); if (sb) { sb.textContent = "Open host screen"; li.appendChild(sb); }
+        li.appendChild(el("span", "ctrail live", "signing in · watch it there")); }
+      const aft = afterLine(it); if (aft) li.appendChild(aft);
       b.appendChild(li); });
     v.in_process.forEach((it) => { const li = el("div", "cline2"); li.dataset.item = it.id; li.appendChild(lineText(it)); const aft = afterLine(it); if (aft) li.appendChild(aft);
       const sb = screenBtn(it, "tiny"); if (sb) li.appendChild(sb); const c = sessionChip(it); if (c) li.appendChild(c); const m = lineMore(it, li); if (m) li.appendChild(m); b.appendChild(li); });
