@@ -564,6 +564,21 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   for every such question; fixed before release. `scripts/shot.py --console` now reports
   console.error and exceptions in its own --eval script.
 
+## 2026-12-11 · Open loops: nothing lost in a session · Claude Code
+
+- The owner pressed YES on "sign in to App Store Connect" and saw nothing come back. In fact
+  MJMobile answered the chief in 30 s and the chief posted a follow-up (item 33) a minute later,
+  but nothing tied 33 to 23, item 23 just read "answered YES", and nothing would have noticed
+  had MJMobile said nothing.
+- Now: mail from the chief, and the owner's own replies from the page, open a loop that is
+  watched for free until the session answers. Finishing without an answer, stopping at a
+  question, stopping, or 90 minutes busy sends the chief one `Open loops` message. An answered
+  item stays under In process with "MJMobile: waiting for its answer" (or answered, or finished
+  without answering · chief told) and "→ 33 waiting on you"; the follow-up shows "follows 23".
+  The chief template asks for `--item`, `--fyi` and `--follows`.
+- Verified: tests for each outcome, told-once, FYI, broadcasts, queued mail picked up on
+  delivery, and the links; the demo board at desktop and phone size.
+
 ## 2026-12-10 · Decision registers on the Chief page · Claude Code
 
 - The owner asked whether govkit's decision registers should be on the Chief page. Found five

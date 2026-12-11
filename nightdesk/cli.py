@@ -317,7 +317,7 @@ def cmd_mail(args):
         to = mail.resolve(db, args.to or "")
         me = _me()
         # Always framed: only the signed-in page sends the owner's own, unframed replies.
-        mid = mail.send(db, to, text, sender=me, kind="mail")
+        mid = mail.send(db, to, text, sender=me, kind="mail", item_id=args.item, fyi=args.fyi)
         control.log_action(paths.data_dir(), f"mail {mid} from={me} to={to}")
         print(f"Queued for {mail.label(db, to)}. It is typed in as their next turn when they are idle.")
     else:
@@ -396,8 +396,11 @@ def cmd_board(args):
                 print(f"  {i['id']:>4}  {i['summary']}{extra(i)}")
         block("Waiting on you", v["waiting"], lambda i: "  [rule]" if i["kind"] == "rule" else "")
         block("Parked", v["parked"])
-        block("Answered today", v["answered"], lambda i: f"  -> {i['answer'].upper()}")
-        block("In process", v["in_process"])
+        def after(i):
+            t = [f"{x['to_name']}: {x['words']}" for x in i["trail"][:1]] + [f"see {x['id']}" for x in i["followed_by"]]
+            return f"  ({'; '.join(t)})" if t else ""
+        block("Answered today", v["answered"], lambda i: f"  -> {i['answer'].upper()}{after(i)}")
+        block("In process", v["in_process"], after)
         block("Done today", v["done"])
         block("Notes", v["notes"])
         if v["draft"]:
@@ -408,7 +411,7 @@ def cmd_board(args):
         if not text:
             sys.exit("Write the line, e.g. nd board ask \"Archive the two old test folders?\" --recommend yes --why ...")
         n = board.add(db, kind, text, by=me, detail=args.detail, recommendation=args.recommend, reasoning=args.why,
-                      session_id=sid, workspace_id=ws, done=(a == "done"))
+                      session_id=sid, workspace_id=ws, done=(a == "done"), follows=args.follows)
         print(f"Item {n} is on the board.")
     elif a == "done":
         board.finish(db, int(text), me)
@@ -598,6 +601,8 @@ def main(argv=None):
     s.add_argument("action", choices=["send", "log"])
     s.add_argument("--to")
     s.add_argument("--limit", type=int, default=20)
+    s.add_argument("--item", type=int, help="the board item this mail is about; its answer shows there")
+    s.add_argument("--fyi", action="store_true", help="no answer expected, so none is waited for")
     s.add_argument("text", nargs="*")
     s.set_defaults(fn=cmd_mail)
 
@@ -628,6 +633,7 @@ def main(argv=None):
     s.add_argument("--why", help="your reasoning")
     s.add_argument("--session", help="the session the line is about")
     s.add_argument("--workspace", help="the workspace it belongs to (default: the session's)")
+    s.add_argument("--follows", type=int, help="the item this line follows up")
     s.set_defaults(fn=cmd_board)
 
     s = sub.add_parser("press", help="check the owner's press on a board item: nd press verify N")

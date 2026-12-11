@@ -46,7 +46,7 @@ def iso(t: float) -> str:
 
 def seed(data: Path, config: Path) -> None:
     os.environ["NIGHTDESK_DATA"], os.environ["NIGHTDESK_CONFIG"] = str(data), str(config)
-    from nightdesk import auth, board, clock, ledger, news, standing, workspaces
+    from nightdesk import auth, board, clock, ledger, mail, news, standing, workspaces
     from nightdesk.db import DB
 
     for sub in ("inbox", "processed", "status", "logs", "backups"):
@@ -117,6 +117,24 @@ def seed(data: Path, config: Path) -> None:
               reasoning="It is reversible and the night budget covers it.")
     board.add(db, "rule", "Rule: always say yes to dependency patch updates that pass tests.", by=chief,
               recommendation="Agree", reasoning="You said yes to all 11 of these this month.")
+    # An answered YES whose mail is still out, and one whose answer brought a follow-up.
+    from nightdesk import loops
+    loops.run(db)
+    deploy = board.add(db, "decision", "Deploy Recipe API 2.1 to production?", by=chief, session_id=sids["recipe-api"])
+    board.press(db, deploy, "yes")
+    m = mail.send(db, sids["recipe-api"], f"The owner pressed YES on item {deploy}. Deploy 2.1 and mail me the result.",
+                  sender=chief, kind="mail", item_id=deploy)
+    keys = board.add(db, "decision", "Renew the Storefront signing key?", by=chief, session_id=sids["storefront"])
+    board.press(db, keys, "yes")
+    m2 = mail.send(db, sids["storefront"], f"Owner said YES on item {keys}. Renew the key.", sender=chief, kind="mail",
+                   item_id=keys)
+    with db as conn:
+        conn.execute("UPDATE messages SET state='delivered', delivered_at=? WHERE id IN (?,?)", (iso(now - 300), m, m2))
+    loops.run(db)
+    mail.send(db, chief, "The registrar wants a second admin approval first.", sender=sids["storefront"], kind="mail")
+    loops.run(db)
+    board.add(db, "decision", "Storefront's key renewal needs a second admin approval at the registrar. Approve it?",
+              by=chief, session_id=sids["storefront"], follows=keys)
     board.add(db, "task", "Homelab: rotating the backup keys", by=chief, session_id=sids["homelab"])
     board.add(db, "task", "Claims ETL: tracing the dropped rows", by=chief, session_id=sids["claims-etl"])
     board.add(db, "task", "Recipe API: parser tests written", by=chief, done=True)

@@ -87,7 +87,8 @@ DIALOG = control.DIALOG
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
-def send(db: DB, to_sid: str, text: str, *, sender: str = "owner", kind: str = "reply") -> int:
+def send(db: DB, to_sid: str, text: str, *, sender: str = "owner", kind: str = "reply",
+         item_id: int | None = None, fyi: bool = False) -> int:
     text = _CONTROL.sub("", (text or "").replace("\r\n", "\n")).strip()
     if not text:
         raise control.Refused("There is nothing to send.")
@@ -105,9 +106,12 @@ def send(db: DB, to_sid: str, text: str, *, sender: str = "owner", kind: str = "
         if n >= AGENT_PER_HOUR:
             raise control.Refused(f"This session has sent {n} messages in the last hour, the most allowed. "
                                   "Ask the owner before sending more.")
+    if item_id is not None and not db.query("SELECT 1 FROM items WHERE id=?", (int(item_id),)):
+        raise control.Refused(f"There is no board item {item_id}.")
     with db as conn:
-        cur = conn.execute("INSERT INTO messages(ts, sender, to_session_id, kind, text, state) VALUES (?,?,?,?,?,'queued')",
-                           (ledger.now_iso(), sender, to_sid, kind, text))
+        cur = conn.execute("INSERT INTO messages(ts, sender, to_session_id, kind, text, state, item_id, fyi)"
+                           " VALUES (?,?,?,?,?,'queued',?,?)",
+                           (ledger.now_iso(), sender, to_sid, kind, text, item_id, int(bool(fyi))))
         return cur.lastrowid
 
 

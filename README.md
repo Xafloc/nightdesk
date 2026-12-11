@@ -165,11 +165,11 @@ Nothing personal is stored in the repository.
 | `nd adopt <name>` | move a session running elsewhere into Nightdesk's tmux |
 | `nd workspace list`, `add`, `assign` | group project folders into workspaces |
 | `nd live`, `nd read <name>` | what is running; the last turns of a session |
-| `nd mail send --to <name> "..."`, `nd mail log` | message a session; read the log |
+| `nd mail send --to <name> [--item N] [--fyi] "..."`, `nd mail log` | message a session (about board item N; `--fyi`: no answer expected); read the log |
 | `nd launch --name N --cwd DIR "prompt"` | start a session (from inside one: a worker) |
 | `nd agents list`, `nd agents install chief` | named agents from the templates |
 | `nd desk chief` | call a named agent to its desk |
-| `nd board show`, `nd board ask "..." --recommend ... --why ...` | read and write the whiteboard |
+| `nd board show`, `nd board ask "..." --recommend ... --why ... [--follows N]` | read and write the whiteboard |
 | `nd press verify N` | the board's record of what the owner pressed on item N |
 | `nd night add --cwd DIR "task"`, `nd night report` | queue work for tonight; read what ran |
 | `nd switch night auto\|on\|off`, `nd switch afk\|autopilot on\|off` | the NIGHT, AFK and autopilot switches |

@@ -175,9 +175,25 @@ CREATE TABLE IF NOT EXISTS messages(
   text          TEXT NOT NULL,
   state         TEXT NOT NULL CHECK(state IN ('queued','delivered','cancelled')),
   delivered_at  TEXT,
-  note          TEXT                    -- why it is still queued, in plain words
+  note          TEXT,                   -- why it is still queued, in plain words
+  item_id       INTEGER,                -- the board item it is about, if any
+  fyi           INTEGER NOT NULL DEFAULT 0   -- the sender expects no answer
 );
 CREATE INDEX IF NOT EXISTS messages_queue ON messages(state, to_session_id);
+
+-- Mail that expects something back: from the chief or the owner to another session. Open until
+-- the recipient answers its sender, or the chief is told it finished, stopped or went quiet.
+CREATE TABLE IF NOT EXISTS loops(
+  message_id    INTEGER PRIMARY KEY,
+  to_session_id TEXT NOT NULL,
+  sender        TEXT NOT NULL,
+  item_id       INTEGER,
+  opened_at     TEXT NOT NULL,
+  state         TEXT NOT NULL CHECK(state IN ('open','answered','finished','waiting','stopped','quiet')),
+  closed_at     TEXT,
+  answer_id     INTEGER
+);
+CREATE INDEX IF NOT EXISTS loops_state ON loops(state);
 
 CREATE TABLE IF NOT EXISTS readings(
   agent            TEXT NOT NULL,
@@ -210,7 +226,8 @@ CREATE TABLE IF NOT EXISTS items(
   updated_at    TEXT NOT NULL,
   answered_at   TEXT,
   done_at       TEXT,
-  read          INTEGER NOT NULL DEFAULT 0   -- the owner ticked a Done line as read
+  read          INTEGER NOT NULL DEFAULT 0,  -- the owner ticked a Done line as read
+  follows       INTEGER              -- the item this one follows up
 );
 CREATE INDEX IF NOT EXISTS items_state ON items(kind, state);
 
@@ -368,6 +385,14 @@ class DB:
         stcols = {r[1] for r in self.conn.execute("PRAGMA table_info(standing)")}
         if "role" not in stcols:               # a named agent's desk: the agent file it was created as
             self.conn.execute("ALTER TABLE standing ADD COLUMN role TEXT")
+        mcols = {r[1] for r in self.conn.execute("PRAGMA table_info(messages)")}
+        if "item_id" not in mcols:             # mail about a board item: the answer shows on that item
+            self.conn.execute("ALTER TABLE messages ADD COLUMN item_id INTEGER")
+        if "fyi" not in mcols:                 # the sender expects no answer
+            self.conn.execute("ALTER TABLE messages ADD COLUMN fyi INTEGER NOT NULL DEFAULT 0")
+        icols = {r[1] for r in self.conn.execute("PRAGMA table_info(items)")}
+        if "follows" not in icols:             # a follow-up names the item it follows
+            self.conn.execute("ALTER TABLE items ADD COLUMN follows INTEGER")
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(import_state)")}
         if "last_msg" not in cols:
             self.conn.execute("ALTER TABLE import_state ADD COLUMN last_msg TEXT")
