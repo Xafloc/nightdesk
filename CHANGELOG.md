@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.8
+
+- **Fix:** auto mode's "Blocked … ctrl+x o to allow once" was missed when the blocked command
+  was long (a script, a heredoc): the session read as idle and its card offered nothing. It is now
+  found up to 80 lines down, shown shortened, and its window in the Night Office turns amber.
+- The chief closes a waiting line in the same turn when the owner's CHAT settles it, and points
+  to the session's card when the owner must allow a blocked command.
+
 ## 0.1.7
 
 - **A character for every project.** 28 original 8-bit animations for the Night Office's

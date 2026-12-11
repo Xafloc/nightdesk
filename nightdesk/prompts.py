@@ -27,6 +27,8 @@ ALLOW_HINT = re.compile(r"ctrl\+x o to allow once", re.I)
 LATER_OUTPUT = re.compile(r"^\s*[●⏺✻✽✢✳✶]")
 NOTIFY_AFTER = 20          # seconds a question stays unanswered before the phone is told
 MAX_LINES = 40
+BLOCK_SPAN = 80            # a blocked command can be long (a script, a heredoc): look this far for its hint
+CAPTURE = 140              # lines of screen read for a question
 
 
 def extract(screen: str) -> dict | None:
@@ -58,15 +60,20 @@ def extract(screen: str) -> dict | None:
 
 
 def extract_blocked(screen: str) -> dict | None:
-    """Auto mode's "Blocked ... ctrl+x o to allow once and retry", if it is still current."""
+    """Auto mode's "Blocked ... ctrl+x o to allow once and retry", if it is still current.
+
+    The blocked command sits between the two lines and can be long, so the hint is looked for up
+    to BLOCK_SPAN lines below the "Blocked" line. A long body is shortened in the middle."""
     lines = [l.rstrip() for l in (screen or "").splitlines()]
     idx = max((i for i, l in enumerate(lines) if BLOCKED.search(l)), default=None)
     if idx is None:
         return None
-    hint = next((j for j in range(idx, min(idx + 8, len(lines))) if ALLOW_HINT.search(lines[j])), None)
+    hint = next((j for j in range(idx, min(idx + BLOCK_SPAN, len(lines))) if ALLOW_HINT.search(lines[j])), None)
     if hint is None or any(LATER_OUTPUT.match(l) for l in lines[hint + 1:]):
         return None                                   # answered, or the conversation moved on
-    body = [l.strip().lstrip("•●").strip() for l in lines[idx:hint + 1] if l.strip()]
+    body = [l.strip().lstrip("•●│|").strip() for l in lines[idx:hint + 1] if l.strip().lstrip("│|").strip()]
+    if len(body) > MAX_LINES:
+        body = body[:MAX_LINES - 6] + ["…"] + body[-5:]
     text = "\n".join(body)
     return {"text": text, "kind": "blocked", "options": [{"key": "allow", "label": "Allow once and retry"}],
             "hash": hashlib.sha1(text.encode()).hexdigest()[:16]}
@@ -95,7 +102,7 @@ def question_line(text: str) -> str:
 
 def _read(db: DB, tmux: tmuxctl.Tmux, adapter, sid: str) -> dict | None:
     _, pane = control.prove(db, tmux, adapter, sid)
-    return extract_any(tmux.capture(pane.pane_id, 60))
+    return extract_any(tmux.capture(pane.pane_id, CAPTURE))
 
 
 def refresh(db: DB, tmux: tmuxctl.Tmux, adapters: dict, now: float | None = None) -> list[str]:
@@ -163,7 +170,7 @@ def press(db: DB, tmux: tmuxctl.Tmux, adapter, sid: str, key: str, seen: str) ->
     if key not in KEYS:
         raise control.Refused("That key cannot be sent from the page.")
     _, pane = control.prove(db, tmux, adapter, sid)
-    p = extract_any(tmux.capture(pane.pane_id, 60))
+    p = extract_any(tmux.capture(pane.pane_id, CAPTURE))
     if p is None:
         raise control.Refused("There is no question on its screen now.")
     if p["hash"] != seen:
@@ -177,7 +184,7 @@ def press(db: DB, tmux: tmuxctl.Tmux, adapter, sid: str, key: str, seen: str) ->
     else:
         tmux.send_key(pane.pane_id, key)
     time.sleep(0.5)
-    after = extract_any(tmux.capture(pane.pane_id, 60))
+    after = extract_any(tmux.capture(pane.pane_id, CAPTURE))
     with db as conn:
         if after is None:
             conn.execute("DELETE FROM prompts WHERE session_id=?", (sid,))

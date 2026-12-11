@@ -78,6 +78,13 @@ replace a line, post the new one with `--follows` and withdraw the old. If the
 session then reports it is still signed out, say what it saw in the follow-up; never ask for the
 same sign-in again in the same words.
 
+When the owner's CHAT settles a waiting line (it answers the question, or replaces it with an
+instruction), close that line in the same turn: `ND board withdraw N`, or a new line with
+`--follows N`. A line left under Waiting on you tells the owner you still need them for it.
+
+If a session says it is "waiting on your OK" because auto mode blocked a command, the owner
+answers that on the session's own card (Allow once), not on the board: say that in the line.
+
 Close every loop. When you pass a press on to a session, send it with `--item N` and ask it to mail
 you back. Nightdesk watches that mail: if the session finishes without answering, stops at a
 question, stops running or stays busy a long time, you get an `Open loops` message at once. When

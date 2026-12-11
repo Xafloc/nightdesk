@@ -107,6 +107,23 @@ class ExtractTest(unittest.TestCase):
         moved_on = BLOCKED.replace("────", "● Pushed. main is now at 0dc205f.\n────", 1)
         self.assertIsNone(prompts.extract_any(moved_on))                # allowed, or the next turn began
 
+    def test_a_block_on_a_long_command_is_still_found(self):
+        # A blocked script (a heredoc and a database write) pushes the allow hint far below the
+        # "Blocked" line. Seen in a real session: the block went unnoticed and the card read idle.
+        script = ["  │ cat > ./tmp.mjs <<'EOF'"] + [f"  │ line {i} of the script" for i in range(50)] + \
+                 ["  │ EOF", "  │ node ./tmp.mjs && npx tsx scripts/apply-migration.ts fix.sql"]
+        screen = BLOCKED.replace("  cd ~/code/site && git push -q origin main && git log --oneline -1 origin/main", "\n".join(script))
+        p = prompts.extract_any(screen)
+        self.assertEqual(p["kind"], "blocked")
+        self.assertEqual(prompts.question_line(p["text"]), "Blocked by auto mode: cat > ./tmp.mjs <<'EOF'")
+        lines = p["text"].splitlines()
+        self.assertLessEqual(len(lines), prompts.MAX_LINES)                   # shortened in the middle
+        self.assertIn("…", lines)
+        self.assertTrue(lines[-1].startswith("ctrl+x o"))
+        self.assertIn("apply-migration.ts", p["text"])                       # the end of the command is kept
+        self.assertFalse(any(l.startswith("│") for l in lines))
+        self.assertEqual(p["hash"], prompts.extract_any(screen)["hash"])     # the same screen, the same question
+
     def test_no_question(self):
         self.assertIsNone(prompts.extract(IDLE))
         self.assertIsNone(prompts.extract("1. a numbered list in a reply\n2. is not a question"))
