@@ -4,8 +4,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import tempfile
 
+from .adapters.claude import mark_pasted
 from .db import DB
 
 # The one definition of "noise": sessions hidden unless asked for.
@@ -65,6 +67,8 @@ def _row(r) -> dict:
     d = dict(r)
     d["project"] = os.path.basename(d["cwd"].rstrip("/")) if d.get("cwd") else None
     d["standing"] = bool(d.get("standing"))
+    if d.get("first_message"):
+        d["first_message"] = mark_pasted(d["first_message"])
     return d
 
 
@@ -113,6 +117,17 @@ def session(db: DB, sid: str, turns: int = 12) -> dict | None:
     return d
 
 
+# A search snippet shows a paste as [pasted], and drops a piece of a tag the snippet cut in half.
+SNIPPET_OPEN = re.compile(r'<pasted_content(?:\s+id="[^"]*")?\s*>')
+SNIPPET_CLOSE = re.compile(r'</pasted_content(?:\s+id="[^"]*")?\s*>')
+SNIPPET_PIECE = re.compile(r'</?pasted_content[^>]*>?|^[^<>]*?id="[0-9a-f]*">')
+
+
+def _snippet(text: str) -> str:
+    text = SNIPPET_CLOSE.sub("[/pasted]", SNIPPET_OPEN.sub("[pasted]", text or ""))
+    return SNIPPET_PIECE.sub("[pasted]", text)
+
+
 def fts_query(q: str) -> str:
     """Treat everything the person typed as plain words, never as FTS syntax."""
     return " ".join('"' + t.replace('"', '""') + '"' for t in q.split())
@@ -129,7 +144,12 @@ def search(db: DB, q: str, limit: int = 50, ws=None) -> list[dict]:
         " JOIN sessions s ON s.session_id = t.session_id"
         f" WHERE turns_fts MATCH ? AND {c} ORDER BY t.ts DESC LIMIT ?",
         [match, *p, max(1, min(limit, 200))])
-    return [_row(r) for r in rows]
+    out = []
+    for r in rows:
+        d = _row(r)
+        d["snippet"] = _snippet(d["snippet"])
+        out.append(d)
+    return out
 
 
 def _prompt(q) -> dict:

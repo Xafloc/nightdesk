@@ -64,6 +64,20 @@ class Scan:
     last_msg: str | None = None        # the last reply counted, so one reply is never counted twice
 
 
+# Claude Code wraps pasted text (and Nightdesk mail, which arrives as a paste) in these tags when it
+# writes the transcript. They are the only record of what the owner typed versus what was pasted
+# (mail, logs, someone else's words), so the stored text keeps them. Readers show a marker instead.
+PASTE_OPEN = re.compile(r'<pasted_content(?:\s+id="[^"\n]*")?\s*>')
+PASTE_CLOSE = re.compile(r'</pasted_content(?:\s+id="[^"\n]*")?\s*>')
+
+
+def mark_pasted(text: str | None) -> str | None:
+    """For plain-text readers (nd read, titles): the tags become [pasted] ... [/pasted]."""
+    if not text or "pasted_content" not in text:
+        return text
+    return PASTE_CLOSE.sub("[/pasted]", PASTE_OPEN.sub("[pasted]", text))
+
+
 def _text_of(content) -> str:
     if isinstance(content, str):
         return content

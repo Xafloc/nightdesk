@@ -140,13 +140,16 @@ def answer(db: DB, repo: str, issue: int, item: str, text: str, kind: str) -> di
     reg = next((r for r in _cache["items"] if r["repo"] == repo and r["issue"] == issue), None)
     if reg is None:
         raise control.Refused("That register is not one Nightdesk knows. Refresh and try again.")
-    rows = reg["decisions"] if kind == "decision" else reg["actions"]
+    rows = (reg["decisions"] if kind == "decision" else reg["actions"] if kind == "action"
+            else reg["decisions"] + reg["actions"])          # a chat may be about either
     row = next((r for r in rows if (r.get("id") or r.get("num")) == item), None)
     if row is None:
         raise control.Refused("That item is no longer open in the register.")
     text = (text or "").strip()
     if kind == "decision" and not text:
         raise control.Refused("Write your decision.")
+    if kind == "chat" and not text:
+        raise control.Refused("Write your question or the change you want.")
     to = _desk_for(db, reg["root"]) or board.chief_session(db)
     if to is None:
         raise control.Refused("Neither a session in that project nor the chief is at a desk to record it.")
@@ -156,6 +159,14 @@ def answer(db: DB, repo: str, issue: int, item: str, text: str, kind: str) -> di
                f"Record it: in issue #{issue} of {repo}, move the {item} row from Open decisions to Decided with "
                f"today's date and this answer (gh issue edit {issue} --repo {repo} --body-file ...), remove the "
                f"needs-decision label from issues that waited on it, then act on it.")
+    elif kind == "chat":
+        from .agents import nd_command
+        what = row.get("question") or row.get("action") or ""
+        msg = (f"[Nightdesk: the owner asks about {item} in the decision register {repo}#{issue}]\n"
+               f"Item: {what}\nThe owner: {text}\n\n"
+               f"This is a question or a change, not a decision. Answer the owner on their whiteboard: "
+               f"{nd_command()} board note \"<your answer, starting with {item}>\" (or board ask if it needs "
+               f"their yes). If the item itself should change, edit its row in issue #{issue} of {repo} and say so.")
     else:
         msg = (f"[Nightdesk: the owner says item {item} in the decision register {repo}#{issue} is done]\n"
                f"Item: {row['action']}" + (f"\nThe owner adds: {text}" if text else "") + "\n\n"
@@ -163,4 +174,4 @@ def answer(db: DB, repo: str, issue: int, item: str, text: str, kind: str) -> di
                f"and carry on with anything it was blocking.")
     mid = mail.send(db, to, msg, sender="owner", kind="reply")
     _cache["at"] = 0.0                                   # read the register again soon
-    return {"to": mail.label(db, to), "message_id": mid}
+    return {"to": mail.label(db, to), "session_id": to, "message_id": mid}

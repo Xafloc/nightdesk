@@ -96,6 +96,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - Under systemd, restarting a service kills everything in its control group. The unit sets
   `KillMode=process` so the tmux server and the agent sessions survive a Nightdesk restart.
 - Transcript entries with model `<synthetic>` carry zero usage. They are not context readings.
+- Claude Code wraps pasted text (and mail typed as a paste) in `<pasted_content id="…">` tags in the
+  transcript. They are the only sign that words were pasted, not typed by the owner, so storage keeps
+  them. The page draws a PASTED block (`userText`), `nd read`, titles and search show `[pasted]`
+  (`adapters.claude.mark_pasted`). Never strip them: a pasted "the owner said yes" must not read as typed.
 - After a compact there is no context figure until the next turn. The value is unknown, not 0.
 - A process started from a transient systemd scope (a cron job, another agent's shell) is
   killed when that scope ends. The tmux server therefore runs as its own unit,
@@ -316,6 +320,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
   minutes and never edits it. An owner's answer is mailed to a live session in that repository
   (its desk first), else the chief, with the exact edit to make; the register stays the record.
 - The chief mentions how many register items are open; it does not copy them onto the board.
+- Every register row has CHAT beside Decide or Done (`registers.answer` kind `chat`): a question or a
+  change, mailed to the same session. It answers on the owner's whiteboard (`nd board note`) and edits
+  the register row itself only if the item changes; a chat never decides anything.
 
 ## Plugin rules
 

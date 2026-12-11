@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.17
+
+- Pasted text (and Nightdesk mail, which arrives as a paste) no longer shows Claude Code's raw
+  `<pasted_content id="…">` tags. Interact draws it as a block marked PASTED, set apart from what you
+  typed; `nd read`, session titles and search show `[pasted]`. The stored text is unchanged.
+- **CHAT on register rows.** Each row under "In your projects' registers" now has CHAT beside
+  Decide or Done: ask about it or ask for a change. It goes to the project's session, which answers
+  on your whiteboard and updates the register row if the item changes.
+
 ## 0.1.16
 
 - **Search on every tab**, scoped to it: Chief searches the whole whiteboard (every day and
