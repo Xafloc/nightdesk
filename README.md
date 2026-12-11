@@ -180,6 +180,7 @@ Nothing personal is stored in the repository.
 | `nd launch --name N --cwd DIR "prompt"` | start a session (from inside one: a worker) |
 | `nd agents list`, `nd agents install chief` | named agents from the templates |
 | `nd desk chief` | call a named agent to its desk |
+| `nd screen env` | the host screen's display, so a sign-in a session starts opens where you can watch it |
 | `nd board show`, `nd board ask "..." --recommend ... --why ... [--follows N] [--screen] [--yours]`, `nd board todo "..."` | read and write the whiteboard |
 | `nd press verify N` | the board's record of what the owner pressed on item N |
 | `nd night add --cwd DIR "task"`, `nd night report` | queue work for tonight; read what ran |

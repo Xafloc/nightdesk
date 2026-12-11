@@ -564,6 +564,17 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   for every such question; fixed before release. `scripts/shot.py --console` now reports
   console.error and exceptions in its own --eval script.
 
+## 2026-12-11 · Sign-ins in the right order · Claude Code
+
+- The owner tried MJWeb's Google Cloud sign-in (item 55): the host screen showed nothing before
+  YES; after YES MJWeb only found its old credentials expired and answered within seconds, so the
+  answered loop dropped the line, and its button, from In process; the replacement to-do had no
+  button. Nobody ever started the sign-in.
+- Now YES on a `--screen` question means start it: the line stays in process with its button
+  until a session closes it or a follow-up replaces it, and `nd screen env` gives sessions the
+  owner's display so `gcloud auth ... login` opens Chrome on the host screen. The chief template
+  spells out the four steps.
+
 ## 2026-12-11 · A long blocked command went unseen · Claude Code
 
 - The owner saw Optimize say it was waiting on them while the board showed nothing. Optimize was

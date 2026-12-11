@@ -432,6 +432,25 @@ def cmd_press(args):
     print(board.verify(_db(), args.item))
 
 
+def cmd_screen(args):
+    """The display the owner sees on the host screen, as shell exports, so a sign-in a session
+    starts (gcloud auth login, a CLI that opens a browser) opens there, in the agents' Chrome."""
+    import shlex
+    from . import screen
+    d = screen.find_display()
+    if d is None:
+        sys.exit("No desktop display was found: nothing of the owner's is running on a screen.")
+    out = f"export DISPLAY={shlex.quote(d['display'])}"
+    if d.get("xauthority"):
+        out += f" XAUTHORITY={shlex.quote(d['xauthority'])}"
+    # The agents' browser, so a sign-in opens as a tab there and not in another installed browser
+    # that https links may point at. BROWSER is honoured by xdg-open and Python's webbrowser.
+    browser = screen.browser()
+    if browser:
+        out += f" BROWSER={shlex.quote(browser)}"
+    print(out)
+
+
 @_refusal
 def cmd_rules(args):
     from . import board
@@ -641,6 +660,10 @@ def main(argv=None):
     s.add_argument("--screen", action="store_true",
                    help="the owner must do it in the agents' browser on this machine (a sign-in): adds an Open host screen button")
     s.set_defaults(fn=cmd_board)
+
+    s = sub.add_parser("screen", help="nd screen env: the host screen's display, to start a sign-in on it")
+    s.add_argument("verb", choices=["env"])
+    s.set_defaults(fn=cmd_screen)
 
     s = sub.add_parser("press", help="check the owner's press on a board item: nd press verify N")
     s.add_argument("verb", choices=["verify"])

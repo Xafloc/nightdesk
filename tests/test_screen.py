@@ -101,6 +101,29 @@ class ScreenTest(TempCase):
             with client.websocket_connect("/ws/screen", headers=me) as ws:
                 self.assertIn("No desktop display", json.loads(ws.receive_text())["error"])
 
+    def test_a_sign_in_stays_in_process_with_its_button_until_a_session_closes_it(self):
+        n = board.add(self.db, "decision", "MJWeb will open Google's sign-in on the host screen. Go ahead?", by="owner", screen=True)
+        self.assertEqual(board.view(self.db)["signing_in"], [])                # not before YES
+        board.press(self.db, n, "yes")
+        self.assertEqual(board.view(self.db)["signing_in"], [n])               # YES: under way, button kept
+        f = board.add(self.db, "decision", "It timed out. Try the sign-in again?", by="owner", screen=True, follows=n)
+        self.assertEqual(board.view(self.db)["signing_in"], [])                # a follow-up took over
+        board.withdraw(self.db, f, "owner")
+        self.assertEqual(board.view(self.db)["signing_in"], [n])
+        board.finish(self.db, n, "owner")                                      # the session reports it worked
+        self.assertEqual((board.view(self.db)["signing_in"], board.get(self.db, n)["state"]), ([], "done"))
+
+    def test_nd_screen_env_gives_the_display_for_a_sign_in(self):
+        import contextlib, io
+        from nightdesk import cli
+        out = io.StringIO()
+        with mock.patch.object(screen, "find_display", return_value={"display": ":1", "xauthority": "/h/.Xa b"}), \
+                mock.patch.object(screen, "browser", return_value="/usr/bin/google-chrome"), contextlib.redirect_stdout(out):
+            cli.cmd_screen(None)
+        self.assertEqual(out.getvalue().strip(), "export DISPLAY=:1 XAUTHORITY='/h/.Xa b' BROWSER=/usr/bin/google-chrome")
+        with mock.patch.object(screen, "find_display", return_value=None), self.assertRaises(SystemExit):
+            cli.cmd_screen(None)
+
     def test_a_board_line_can_ask_for_the_host_screen(self):
         n = board.add(self.db, "decision", "Sign in to the store on the host screen?", by="owner", screen=True)
         self.assertEqual(board.view(self.db)["waiting"][0]["screen"], 1)

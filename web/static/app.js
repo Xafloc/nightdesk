@@ -1152,7 +1152,9 @@ function screenBtn(it, cls) {
     hostScreen(); });
   b.title = "This needs you in the agents' browser on this machine. Do it there; press Yes before or after."; return b;
 }
-function screenOpen(it) { return !!it.screen && !(it.trail || []).some((t) => t.state === "answered"); }
+// A YES on a host-screen line stays in process, with its button, until a session closes it or a
+// follow-up replaces it (board.signing_in): the sign-in is under way and the owner can watch it.
+function screenOpen(it) { return (boardState.signing || []).includes(it.id); }
 function waitingLine(it) {
   const wrap = el("div"); const li = el("div", "cline2"); wrap.appendChild(li); wrap.dataset.item = it.id;
   if (it.kind === "rule") li.appendChild(el("span", "rulechip", "rule"));
@@ -1234,11 +1236,14 @@ function drawBoard(v) {
     li.appendChild(el("span", "cmeta", "back " + new Date(it.parked_until * 1000).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })));
     const bb = el("span", "cbtns"); bb.appendChild(btn("Bring back now", "", () => pressItem(it.id, "reopen"))); li.appendChild(bb); b.appendChild(li); })));
   // An answer stays in process until what it started has come back.
+  boardState.signing = v.signing_in || [];
   const following = v.answered.filter((it) => afterPending(it) || screenOpen(it));
   if (v.day === v.today) col.appendChild(chalkSection("In process", v.in_process.length + following.length, true, (b) => {
     following.forEach((it) => { const li = el("div", "cline2"); li.dataset.item = it.id; li.appendChild(el("span", "ans " + it.answer, it.answer));
       li.appendChild(lineText(it)); const aft = afterLine(it); if (aft) li.appendChild(aft);
-      const sb = screenBtn(it, "tiny"); if (sb && screenOpen(it)) li.appendChild(sb); b.appendChild(li); });
+      if (screenOpen(it)) { li.appendChild(el("span", "ctrail live", "signing in · watch on the host screen"));
+        const sb = screenBtn(it, "tiny primary"); if (sb) li.appendChild(sb); }
+      b.appendChild(li); });
     v.in_process.forEach((it) => { const li = el("div", "cline2"); li.dataset.item = it.id; li.appendChild(lineText(it)); const aft = afterLine(it); if (aft) li.appendChild(aft);
       const sb = screenBtn(it, "tiny"); if (sb) li.appendChild(sb); const c = sessionChip(it); if (c) li.appendChild(c); const m = lineMore(it, li); if (m) li.appendChild(m); b.appendChild(li); });
     if (!v.in_process.length && !following.length) b.appendChild(el("div", "cempty", "Nothing is in process."));

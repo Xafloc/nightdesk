@@ -91,11 +91,19 @@ def is_todo(it) -> bool:
         (it["kind"] in ("decision", "rule") and it["state"] == "answered" and it["answer"] == "yes")
 
 
+def screen_running(it) -> bool:
+    """A YES on a host-screen line: the session is doing the sign-in, the owner may watch or finish
+    it on the host screen. It stays under In process, with its button, until a session closes it
+    (nd board done N) or a follow-up line replaces it."""
+    return bool(it["screen"]) and it["kind"] == "decision" and it["state"] == "answered" and it["answer"] == "yes"
+
+
 def finish(db: DB, item_id: int, by: str) -> None:
-    """A session marks an In process line done, or one of the owner's to-dos the owner said is done."""
+    """A session marks an In process line done, one of the owner's to-dos the owner said is done,
+    or a host-screen sign-in that is over."""
     it = get(db, item_id)
-    if not ((it["kind"] == "task" and it["state"] == "open") or is_todo(it)):
-        raise Refused(f"Item {item_id} is not an open In process line or one of the owner's to-dos.")
+    if not ((it["kind"] == "task" and it["state"] == "open") or is_todo(it) or screen_running(it)):
+        raise Refused(f"Item {item_id} is not an open In process line, a sign-in under way, or one of the owner's to-dos.")
     with db as conn:
         conn.execute("UPDATE items SET state='done', done_at=?, updated_at=? WHERE id=?",
                      (ledger.now_iso(), ledger.now_iso(), item_id))
@@ -273,6 +281,8 @@ def view(db: DB, ws=None, day: str | None = None) -> dict:
         "waiting": [r for r in rows if r["kind"] in ("decision", "rule") and r["state"] == "open"],
         "parked": [r for r in rows if r["state"] == "parked"],
         "answered": [r for r in rows if r["state"] == "answered" and on_day(r["answered_at"]) and not is_todo(r)],
+        "signing_in": [r["id"] for r in rows if screen_running(r)
+                       and not any(f["state"] in ("open", "parked") for f in r.get("followed_by", []))],
         "yours": [r for r in rows if is_todo(r)],
         "in_process": [r for r in rows if r["kind"] == "task" and r["state"] == "open" and not r["yours"]],
         "done": [r for r in rows if r["state"] == "done" and on_day(r["done_at"])],
