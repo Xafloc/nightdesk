@@ -15,6 +15,7 @@ last checked 2026-12-11
   - Night shift and morning report against the real chief (tested with stand-ins only).
   - A history of the weekly usage reading, so past weeks show their allowance (SPEC section 16 lists what is out of scope).
 - **Tier 3 — later:**
+  - A separate live install (its own checkout pinned to a release tag) so unreleased `dev` code never reaches the running Nightdesk. The owner chose to keep running from the working copy until most features are done; whiteboard item 57.
   - Adapters for other agent CLIs (the registry and boundary exist; only Claude Code is implemented).
   - A reporter for sessions on other machines.
 
