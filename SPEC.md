@@ -270,7 +270,8 @@ in. The owner edits the installed file to make the role their own.
   handoff note in `<data>/handoffs/`, then `/compact` is typed; after the compact the hook
   points it at the note.
 - Timed launches are once-jobs, shown at the top of the sprint plan with a countdown.
-- Not yet: reading the health of routines Nightdesk does not run (system cron, Hermes jobs).
+- Routines Nightdesk does not run (system cron, other schedulers) are out of scope: their health
+  is not read.
 
 ## 11. The page
 
