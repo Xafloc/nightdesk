@@ -54,15 +54,20 @@ Nightdesk is down.
 |---|---|
 | ![Sprint](docs/screenshots/sprint.png) | ![Phone](docs/screenshots/phone.png) |
 
-- **Every session, past and live,** with search inside the conversations, context bars, and
-  usage limits as Claude Code reports them. Nothing is estimated; unknown is shown as unknown.
+- **Every session, past and live,** with context bars and usage limits as Claude Code reports
+  them. Nothing is estimated; unknown is shown as unknown.
+- **Search on every tab,** scoped to it: conversations on Sprint and Sessions, the whole
+  whiteboard history on Chief, the days you typed those words on Heatmap, settings on Admin.
 - **Sessions that survive.** They run in tmux; a boot service brings the standing ones back,
   each on its own conversation, after a reboot.
 - **A terminal in the page,** and on a phone a plain conversation view with a reply box.
-  Replies are typed only into an idle session, never into a permission prompt.
+  Replies are typed only into an idle session, never into a permission prompt. Anything pasted
+  (including mail between sessions) is marked as pasted, so it never reads as something you typed.
 - **Questions come to you.** When a session stops at a permission prompt or a multiple-choice
   question, the question appears on its card and in its conversation view with a button per
-  option, and your phone is told if it stays unanswered for 20 seconds.
+  option, and your phone is told if it stays unanswered for 20 seconds. Auto mode's "Blocked"
+  messages are answered from the card too. A question a session asks only in its own window, left
+  unanswered for three minutes, is passed to the chief for your whiteboard.
 - **The host screen.** When something only you can do happens in the browser the agents drive
   (a store sign-in, a two-factor code), open that desktop in the page and do it from your phone.
   Off until you turn it on; needs `x11vnc`; runs only while open, on no network port.
@@ -80,9 +85,15 @@ Nightdesk is down.
 
 - **An office.** Named agents with desks, grouped by workspace, and a message bus between
   sessions (`nd mail`).
-- **A chief of staff** that keeps the whiteboard: Waiting on you (YES, NO, LATER, CHAT), In
-  process, Done today, sticky notes. Presses are recorded by the page; the chief must verify
-  them, so a session cannot forge your answer.
+- **A chief of staff** that keeps the whiteboard: Waiting on you (YES, NO, LATER, CHAT), You said
+  you'd do (your own to-dos, with DONE), In process, Done today, sticky notes. Follow-ups name the
+  line they follow. Presses are recorded by the page; the chief must verify them, so a session
+  cannot forge your answer.
+- **Nothing gets lost.** Mail that expects an answer is an open loop until the session answers;
+  if it finishes, stops, or goes quiet instead, the chief is told.
+- **Decision registers.** For projects using govkit, the open decisions and owner actions in each
+  repository's register issue, with CHAT, Decide and Done. The project's own session records the
+  answer on GitHub; Nightdesk only reads it.
 - **A clock.** Routines with health, a night shift for queued work under a budget (no pushes,
   no deploys), a morning report, checkpoints that hand off and compact a full session, and an
   autopilot that wakes the chief only when something changed.
@@ -185,7 +196,7 @@ Nothing personal is stored in the repository.
 | `nd agents list`, `nd agents install chief` | named agents from the templates |
 | `nd desk chief` | call a named agent to its desk |
 | `nd screen env` | the host screen's display, so a sign-in a session starts opens where you can watch it |
-| `nd board show`, `nd board ask "..." --recommend ... --why ... [--follows N] [--screen] [--yours]`, `nd board todo "..."` | read and write the whiteboard (from a project session, `ask` names that session) |
+| `nd board show`, `nd board ask "..." --recommend ... --why ... [--follows N] [--screen] [--yours]`, `nd board todo|note|done "..."` | read and write the whiteboard (from a project session, `ask` names that session) |
 | `nd press verify N` | the board's record of what the owner pressed on item N |
 | `nd night add --cwd DIR "task"`, `nd night report` | queue work for tonight; read what ran |
 | `nd switch night auto\|on\|off`, `nd switch afk\|autopilot on\|off` | the NIGHT, AFK and autopilot switches |
