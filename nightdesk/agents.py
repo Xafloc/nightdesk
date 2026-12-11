@@ -60,6 +60,15 @@ def _ledger() -> Path:
     return data_dir() / "agents.json"
 
 
+def recorded() -> list[str]:
+    """Agents Nightdesk installed (and so may update)."""
+    import json
+    try:
+        return sorted(json.loads(_ledger().read_text()))
+    except (OSError, ValueError):
+        return []
+
+
 def _record(name: str, template: str, text: str):
     import hashlib
     import json

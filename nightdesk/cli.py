@@ -351,8 +351,12 @@ def cmd_agents(args):
         if others:
             print("also installed:", ", ".join(others))
     elif args.action == "update":
-        out = agents.update(adapter, args.template or "")
-        print(f"{out['name']}: {out['result']}.")
+        names = [args.template] if args.template else agents.recorded()   # no name: every agent Nightdesk installed
+        if not names:
+            print("Nightdesk has not installed any agents.")
+        for n in names:
+            out = agents.update(adapter, n)
+            print(f"{out['name']}: {out['result']}.")
     else:
         out = agents.install(adapter, args.template, args.name)
         print(f"Installed {out['name']} at {out['path']}. Edit that file to make the role your own.")
