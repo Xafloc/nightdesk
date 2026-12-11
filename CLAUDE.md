@@ -161,6 +161,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
   unknown, and the page shows a dash or the transcript's token count.
 - README screenshots (`docs/screenshots/`) are taken from `scripts/demo.py` only, never from a
   real install.
+- Nothing may widen the page: grid and flex children that hold text get `min-width: 0`, and
+  notes wrap long links (`overflow-wrap: anywhere`). Check `document.documentElement.scrollWidth`
+  equals `innerWidth` in `shot.py --eval` when a layout changes.
 - Check interface work with `scripts/shot.py` at 1600x1000 and at 390x844 `--mobile`, against a
   scratch server (`NIGHTDESK_DATA=... nd serve --port 4799`), never the real one. Reference
   screenshots of other people's boards stay outside the repository.

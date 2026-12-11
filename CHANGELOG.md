@@ -6,6 +6,8 @@
   section under Waiting on you, with a Done button that tells the chief. A YES on a line the chief
   marked `--yours` lands there; `nd board todo` puts one there directly. In process now means a
   session is working on it, never you.
+- **Fix:** a sticky note with a long link pushed the whiteboard wider than the window, so the
+  page scrolled sideways and cut off its left edge. Long words now wrap inside notes.
 
 ## 0.1.5
 

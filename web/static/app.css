@@ -415,7 +415,11 @@ main { --hcell: 15px; }
 .btn.tiny.link { background: transparent; border-style: dashed; }
 [data-item].flash, .cline2.flash { outline: 1px solid var(--accent); outline-offset: 2px; }
 .cempty { font: 22px/1.3 var(--hand); color: var(--faint); }
-.cside { display: grid; align-content: start; gap: 8px; }
+.cside { display: grid; align-content: start; gap: 8px; min-width: 0; }
+.ccol { min-width: 0; }
+.cline2 .ans + .ctext2 { flex: 1 1 14em; }   /* a YES badge stays on the same row as its words */
+/* A long link or path in a note wraps inside it; it never widens the page. */
+.sticky, .sticky .md, .cside .md { overflow-wrap: anywhere; min-width: 0; }
 .notes { display: grid; gap: 14px; }
 .sticky { --tilt: -1.5deg; background: linear-gradient(180deg, #f2ead2, var(--paper)); color: var(--paper-ink); transform: rotate(var(--tilt));
   padding: 14px 14px 10px; border-radius: 2px; box-shadow: 0 10px 22px rgba(0,0,0,.55), 0 1px 0 rgba(255,255,255,.4) inset;
