@@ -7,8 +7,10 @@ tmux, so it survives closed browser tabs, sleeping laptops and restarts. You ope
 from whatever you are holding (a desktop browser or your phone) to see every session, past and
 live, and to find the one where the work happened.
 
-**Status: early.** Phases 1 to 6 (Record, Control, Insight, Office, Chief, Clock) work. The phases that follow are listed below
-and specified in [SPEC.md](SPEC.md).
+![The chief's whiteboard](docs/screenshots/chief.png)
+
+**Status: 0.1, early.** All seven phases in [SPEC.md](SPEC.md) work and are used daily on one
+machine. Expect rough edges; read [SECURITY.md](SECURITY.md) before you install it.
 
 ## The idea
 
@@ -24,7 +26,8 @@ built in layers to cut that down:
 5. **Chief.** A chief-of-staff agent that keeps one list, "Waiting on you", where each line is
    a decision with YES, NO, LATER and CHAT.
 6. **Clock.** Routines, queued overnight work under a budget, and a morning report.
-7. **Delight.** Themes, celebrations and notifications. Fun is a requirement.
+7. **Delight.** Themes, celebrations, phone notifications, a morning news brief, and a quick
+   chat. Fun is a requirement.
 
 The rule every feature is judged by: *do not give the person a new place to look; take away
 something they have to type.*
@@ -45,12 +48,51 @@ The agents report to the board; the board does not scrape the agents. The hooks 
 Python standard library, never talk to the server, and cannot block a session even when
 Nightdesk is down.
 
+## What you get
+
+| | |
+|---|---|
+| ![Sprint](docs/screenshots/sprint.png) | ![Phone](docs/screenshots/phone.png) |
+
+- **Every session, past and live,** with search inside the conversations, context bars, and
+  usage limits as Claude Code reports them. Nothing is estimated; unknown is shown as unknown.
+- **Sessions that survive.** They run in tmux; a boot service brings the standing ones back,
+  each on its own conversation, after a reboot.
+- **A terminal in the page,** and on a phone a plain conversation view with a reply box.
+  Replies are typed only into an idle session, never into a permission prompt.
+- **An office.** Named agents with desks, grouped by workspace, and a message bus between
+  sessions (`nd mail`).
+- **A chief of staff** that keeps the whiteboard: Waiting on you (YES, NO, LATER, CHAT), In
+  process, Done today, sticky notes. Presses are recorded by the page; the chief must verify
+  them, so a session cannot forge your answer.
+- **A clock.** Routines with health, a night shift for queued work under a budget (no pushes,
+  no deploys), a morning report, checkpoints that hand off and compact a full session, and an
+  autopilot that wakes the chief only when something changed.
+- **Notifications** to your phone (web push, installable as a Home Screen app) or ntfy, with
+  quiet hours. Private workspaces show only their name.
+- **A morning brief:** a weekday TL;DR of news on topics you choose, as a sticky note.
+- **Quick chat** with a small model and no tools, for questions that should not cost the
+  chief's context. Themes, motion settings, and a celebration at inbox zero.
+
+![A year of prompts](docs/screenshots/heatmap.png)
+
+## Try it without installing anything
+
+```sh
+git clone https://github.com/Xafloc/nightdesk && cd nightdesk
+python3 -m venv .venv && .venv/bin/pip install -e .
+.venv/bin/python scripts/demo.py /tmp/nightdesk-demo     # http://127.0.0.1:4790, passphrase nightdesk-demo
+```
+
+The demo is filled with made-up sessions. It does not read your Claude Code data or touch your
+sessions.
+
 ## Install
 
 Requirements: Linux, Python 3.11+, tmux, and Claude Code.
 
 ```sh
-git clone <this repository> nightdesk && cd nightdesk
+git clone https://github.com/Xafloc/nightdesk && cd nightdesk
 ./install.sh
 ```
 
@@ -65,12 +107,13 @@ you:
 .venv/bin/nd doctor            # check everything
 ```
 
-Then open `http://127.0.0.1:4747` on the machine itself.
+Then open `http://127.0.0.1:4747` on the machine itself. Settings are optional; see
+[config.example.toml](config.example.toml).
 
 ### Reaching it from other devices
 
-Nightdesk refuses to listen on anything but this machine, because a later phase can type into
-your sessions. Put a private network in front of it. With Tailscale:
+Nightdesk refuses to listen on anything but this machine, because it can type into your
+sessions. Put a private network in front of it. With Tailscale:
 
 ```sh
 tailscale serve --bg --https=8443 http://127.0.0.1:4747
@@ -79,11 +122,18 @@ tailscale serve --bg --https=8443 http://127.0.0.1:4747
 It is then at `https://<machine>.<tailnet>.ts.net:8443` for devices on your tailnet only. Do not
 expose it to the public internet.
 
+### Notifications on an iPhone
+
+Web push needs the https address. In Safari, open the page, tap Share, then Add to Home
+Screen. Open Nightdesk from the Home Screen icon, then Admin, Notifications, "Turn on for this
+device", and "Send a test".
+
 ### Removing it
 
 ```sh
 .venv/bin/nd hooks uninstall
 systemctl --user disable --now nightdesk
+systemctl --user disable --now nightdesk-tmux    # this ends the sessions running in it
 ```
 
 Your data stays in `~/.local/share/nightdesk` and `~/.config/nightdesk` until you delete them.
@@ -116,7 +166,10 @@ Nothing personal is stored in the repository.
 | `nd board show`, `nd board ask "..." --recommend ... --why ...` | read and write the whiteboard |
 | `nd press verify N` | the board's record of what the owner pressed on item N |
 | `nd night add --cwd DIR "task"`, `nd night report` | queue work for tonight; read what ran |
-| `nd switch night auto\|on\|off`, `nd switch afk on\|off` | the NIGHT and AFK switches |
+| `nd switch night auto\|on\|off`, `nd switch afk\|autopilot on\|off` | the NIGHT, AFK and autopilot switches |
+| `nd rules` | the triage rules you have agreed |
+| `nd sessions --q WORDS` | find sessions |
+| `nd env capture` | save this shell's PATH for the services |
 | `nd routines` | routines and their health |
 | `nd status` | list live sessions in the terminal |
 | `nd import` | import transcripts now |
@@ -130,6 +183,12 @@ build guide he published for it. That guide records what works and what goes wro
 manage many agent sessions, and Nightdesk owes its core principle to it. The code, names and
 documentation here are written from scratch, for a different shape: a server you reach from a
 browser, with sessions in tmux.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). The design is in [SPEC.md](SPEC.md), the runbook for
+working on it (including with Claude Code) in [CLAUDE.md](CLAUDE.md), and what has been proven,
+and how, in [WORKLOG.md](WORKLOG.md).
 
 ## Licence
 

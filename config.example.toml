@@ -1,0 +1,24 @@
+# Nightdesk settings. Copy to ~/.config/nightdesk/config.toml. Every key is optional; the
+# values below are the defaults. Most other settings (night hours, autopilot, notifications,
+# the morning brief, themes) are changed in the page, under Admin.
+
+[server]
+# Only this machine. Any other address is refused: use a private network such as
+# `tailscale serve` to reach the page from other devices.
+host = "127.0.0.1"
+port = 4747
+
+[tmux]
+# The tmux socket Nightdesk's sessions live on. A scratch copy for testing must use its own
+# socket, or it could type into your real sessions.
+socket = "nightdesk"
+
+[standing]
+# Bring standing sessions back when Nightdesk starts (after a reboot, say).
+restore_at_start = true
+
+[launch]
+# Sessions may only be started in folders under these. Default: your home folder.
+# roots = ["~/code", "~/work"]
+# Start sessions with Claude Code's Remote Control on, so the Claude apps can reach them too.
+remote_control = true

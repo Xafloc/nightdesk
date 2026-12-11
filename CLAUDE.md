@@ -43,6 +43,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/news.py` | the morning brief: web-only `claude -p`, posted as a note. |
 | `nightdesk/quick.py` | quick chat: `claude -p`, small model, no tools, no settings, nothing saved. |
 | `web/sw.js`, `web/static/themes/` | the service worker (push only, caches nothing); one CSS file per theme. |
+| `scripts/demo.py` | a demo copy with made-up data and no background loops; README screenshots come from it. |
 | `scripts/shot.py` | read-only screenshots with headless Chrome (refuses every non-GET). |
 
 ## Contracts that must not drift
@@ -131,6 +132,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - Only `working` and `waiting` earn a tint or glow. Idle and ended stay dark.
 - Before a session's first reply the status line reports 0 tokens and 0%. That is stored as
   unknown, and the page shows a dash or the transcript's token count.
+- README screenshots (`docs/screenshots/`) are taken from `scripts/demo.py` only, never from a
+  real install.
 - Check interface work with `scripts/shot.py` at 1600x1000 and at 390x844 `--mobile`, against a
   scratch server (`NIGHTDESK_DATA=... nd serve --port 4799`), never the real one. Reference
   screenshots of other people's boards stay outside the repository.

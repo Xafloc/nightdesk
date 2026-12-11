@@ -1,0 +1,28 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install tmux
+        run: sudo apt-get update && sudo apt-get install -y tmux
+      - name: Install
+        run: python -m venv .venv && .venv/bin/pip install -q -e '.[dev]'
+      - name: Tests
+        run: .venv/bin/python -W ignore -m unittest discover -s tests -t . -v
+      - name: Privacy check
+        run: sh scripts/privacy-check.sh

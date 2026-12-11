@@ -1066,7 +1066,7 @@ const boardState = { day: null, open: new Set(), hide: false, answered: false, e
 async function refreshBoard() {
   if (boardState.editing || document.querySelector(".chalk .inline")) return;   // never redraw under the owner's typing
   try { const v = await api("/api/board?ws=" + wsVal() + (boardState.day ? "&day=" + boardState.day : ""));
-    const key = JSON.stringify(v); if (key !== boardState.key) { boardState.key = key; drawBoard(v); } } catch (_) {}
+    const sh = state.shell || {}; const key = JSON.stringify([v, sh.switches, sh.routines]); if (key !== boardState.key) { boardState.key = key; drawBoard(v); } } catch (_) {}
 }
 async function loadBoard() { boardState.key = ""; await refreshBoard(); }
 async function pressItem(id, action, extra) {
@@ -1464,7 +1464,7 @@ function notifyAdmin(body) {
 
 // ---- sign in -------------------------------------------------------------
 function showLogin(msg) { $("app").hidden = true; $("login").hidden = false; $("login-err").textContent = msg || ""; $("pass").focus(); }
-async function showApp() { $("login").hidden = true; $("app").hidden = false; drawFrame(); await load(); await poll(); }
+async function showApp() { $("login").hidden = true; $("app").hidden = false; drawFrame(); await poll(); await load(); }   // poll first: views need the workspaces and switches
 $("login-form").addEventListener("submit", async (e) => {
   e.preventDefault(); $("login-err").textContent = "";
   try {
