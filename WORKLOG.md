@@ -405,3 +405,36 @@ Each entry says what was done, what was **Verified** (run and seen) and what is 
 - The morning report and autopilot wakes against the real chief: tested with stand-ins only.
 - Checkpoints on a real session: the hook's handoff hint is tested; the full ask, note,
   /compact, carry-on cycle has not run on a real session yet.
+
+## 2026-12-10 · Phase 7 (Delight) · Claude Code
+
+### Done
+
+- Autopilot reworked. The owner asked whether the chief should watch the pulse all the time.
+  Nightdesk now does the watching for free (turns finished, stuck at a prompt, stopped
+  unexpectedly, failed routines) and wakes the chief on a change: at most every 20 minutes,
+  07:00 to 22:00, only while the chief is idle, resting at 90% of the weekly limit. All four
+  are settings.
+- Notifications: web push (own RFC 8291/VAPID code on `cryptography`, a new server
+  dependency; the hooks stay stdlib only), ntfy as a second channel, quiet hours with a held
+  digest, private workspaces, a test button, a list of devices and recent notices. PNG icons
+  for the iPhone Home Screen.
+- Themes (Noir, Amber, Ice, Violet), motion setting, seasonal touches, the inbox-zero
+  celebration, quick chat, Talk on the whiteboard.
+
+### Verified
+
+- Encryption equals the worked example in RFC 8291 byte for byte; the VAPID token verifies.
+- 123 tests pass (16 new): channels, quiet hours, private wording, dropped subscriptions,
+  quick chat argv and refusals, routes, theme files.
+- Quick chat on an isolated scratch server with the real `claude`: answered in about 2 s; no
+  session was recorded and no transcript saved.
+- The checkpoint cycle (ask, handoff note, /compact, carry on) ran on a real session: this
+  build session itself, at 75%.
+- Screenshots at desktop and phone width in Noir, Amber, Ice and Violet.
+
+### Assumed
+
+- Delivery to a real iPhone through Apple's push service. Not tried yet; needs the owner to
+  turn it on from the Home Screen app. If Apple refuses the VAPID subject, set kv `push_subject`.
+- The real chief's behaviour on autopilot wakes (stand-ins only so far).

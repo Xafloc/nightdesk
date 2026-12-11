@@ -9,6 +9,7 @@ dependencies = [
   "starlette>=0.37",
   "uvicorn>=0.30",
   "websockets>=12",
+  "cryptography>=42",   # web push: P-256 keys, signatures and AES-GCM
 ]
 
 [project.optional-dependencies]

@@ -1,0 +1,7 @@
+/* Ice: cold blue-black, cyan accent. */
+:root[data-theme="ice"] {
+  --bg: #03060a; --band: #0a0f15; --panel: #111820; --panel-2: #18212b; --line: #26313d; --line-strong: #dfeaf4;
+  --ink: #eef4f9; --dim: #94a3b1; --faint: #5f6d79;
+  --accent: #2fd5ff; --accent-soft: rgba(47, 213, 255, .13); --accent-glow: rgba(47, 213, 255, .45);
+  --ok: #6fe0a0; --wait: #ffd25e; --bad: #ff5a78; --board: #0f1519;
+}

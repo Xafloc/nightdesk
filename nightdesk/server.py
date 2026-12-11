@@ -19,7 +19,8 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from . import auth, control, importer, inbox, liveness, mail, queries, readings, registry, standing, term, tmuxctl, uploads
-from . import agents, board, clock, workspaces
+from . import agents, board, clock, notify, quick, workspaces
+from .channels import ntfy as ntfy_channel, webpush
 from .config import Settings
 from .ledger import now_iso as ledger_now
 from .db import DB
@@ -32,7 +33,7 @@ DRAIN_SECONDS = 2
 LIVENESS_SECONDS = 5
 LIVE_IMPORT_SECONDS = 20
 FULL_IMPORT_SECONDS = 900
-OPEN_PATHS = ("/", "/api/state", "/api/login", "/manifest.webmanifest")
+OPEN_PATHS = ("/", "/api/state", "/api/login", "/manifest.webmanifest", "/sw.js")
 
 
 def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Settings | None = None,
@@ -598,7 +599,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         if b.get("move"):
             return await act(workspaces.move, db, wid, int(b["move"]))
         return await act(workspaces.update, db, wid, name=b.get("name"), colour=b.get("colour"),
-                         archived=b.get("archived"), allow_push=b.get("allow_push"))
+                         archived=b.get("archived"), allow_push=b.get("allow_push"), private=b.get("private"))
 
     async def api_heatmap(request: Request):
         year = _int(request, "year", time.localtime().tm_year)
@@ -633,6 +634,64 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
 
     async def api_standing(request: Request):
         return JSONResponse({"standing": [dict(r) for r in standing.rows(db)]})
+
+    async def sw(request):
+        # The service worker must be served from the root to cover the whole page. It holds no data.
+        return FileResponse(WEB / "sw.js", media_type="text/javascript",
+                            headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
+
+    async def api_notify(request: Request):
+        def build():
+            return {"public_key": webpush.public_key(data), "devices": webpush.devices(db),
+                    "ntfy_url": ntfy_channel.topic_url(db), "recent": notify.recent(db, 10),
+                    "quiet_now": notify.quiet(db)}
+        return JSONResponse(await asyncio.to_thread(build))
+
+    async def api_notify_subscribe(request: Request):
+        b = await body_of(request)
+
+        def do():
+            try:
+                sid = webpush.subscribe(db, b.get("subscription") or {}, str(b.get("device") or "a browser"))
+            except ValueError as e:
+                raise control.Refused(str(e))
+            notify.remember_origin(db, request.headers.get("origin"))
+            control.log_action(data, f"push subscribe id={sid}")
+            return {"id": sid}
+        return await act(do)
+
+    async def api_notify_unsubscribe(request: Request):
+        b = await body_of(request)
+
+        def do():
+            webpush.unsubscribe(db, sid=int(b["id"]) if str(b.get("id") or "").isdigit() else None,
+                                endpoint=b.get("endpoint") or None)
+            control.log_action(data, "push unsubscribe")
+        return await act(do)
+
+    async def api_notify_test(request: Request):
+        def do():
+            notify.remember_origin(db, request.headers.get("origin"))
+            out = notify.send(db, "Nightdesk test", "Notifications reach this device.", "/#chief", tag="test")
+            if not out["channels"]:
+                raise control.Refused("No channel is set up yet. Turn on notifications on a device first.")
+            return out
+        return await act(do)
+
+    async def api_notify_ntfy(request: Request):
+        b = await body_of(request)
+
+        def do():
+            url = str(b.get("url") or "").strip()
+            if url and not ntfy_channel.valid_url(url):
+                raise control.Refused("Give the full https address of an ntfy topic, like https://ntfy.sh/a-long-random-name.")
+            clock.put(db, "ntfy_url", url)
+            control.log_action(data, "ntfy " + ("set" if url else "cleared"))
+        return await act(do)
+
+    async def api_quick(request: Request):
+        b = await body_of(request)
+        return await act(quick.ask, adapters["claude"], data, b.get("messages"))
 
     async def api_health(request: Request):
         now = time.time()
@@ -690,6 +749,13 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         WebSocketRoute("/ws/term/{sid}", ws_term),
         Route("/api/standing", api_standing),
         Route("/api/health", api_health),
+        Route("/sw.js", sw),
+        Route("/api/notify", api_notify),
+        Route("/api/notify/subscribe", api_notify_subscribe, methods=["POST"]),
+        Route("/api/notify/unsubscribe", api_notify_unsubscribe, methods=["POST"]),
+        Route("/api/notify/test", api_notify_test, methods=["POST"]),
+        Route("/api/notify/ntfy", api_notify_ntfy, methods=["POST"]),
+        Route("/api/quick", api_quick, methods=["POST"]),
         Mount("/static", StaticFiles(directory=WEB / "static"), name="static"),
     ]
     return Starlette(routes=routes, lifespan=lifespan,

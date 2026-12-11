@@ -1,0 +1,7 @@
+/* Amber: an old phosphor terminal. Warm black, amber accent. */
+:root[data-theme="amber"] {
+  --bg: #070502; --band: #100c06; --panel: #17120a; --panel-2: #201910; --line: #33291a; --line-strong: #f1dfb8;
+  --ink: #f6e7c6; --dim: #b29f7c; --faint: #776a52;
+  --accent: #ffb000; --accent-soft: rgba(255, 176, 0, .14); --accent-glow: rgba(255, 176, 0, .45);
+  --ok: #9ad36a; --wait: #ffd75e; --bad: #ff5f4a; --board: #14110a;
+}

@@ -255,8 +255,14 @@ in. The owner edits the installed file to make the role their own.
   started at night (nobody could answer the trust question); the task stays queued with a note.
 - **The morning report**: when the night ends the chief is called with a fixed first line
   asking for `nd night report`, Waiting on you, Done, and the draft of the day.
-- **Autopilot** (off by default): within set hours, Nightdesk wakes the chief when sessions
-  finished a turn or are stuck at a prompt, at most once an hour.
+- **Autopilot** (off by default). Nightdesk itself watches every session all the time, at no
+  cost: turns that finished, sessions stuck at a prompt, sessions that stopped unexpectedly,
+  routines that failed (`clock.pulse`). The chief is a model session and never polls; it is
+  woken only when the pulse shows a change, no more often than the set gap (20 minutes by
+  default), within the autopilot hours (07:00 to 22:00), only while the chief is idle, and
+  not while the weekly limit is at or above the ceiling (90%). A turn that ended under a
+  minute ago waits one tick, so a flurry becomes one wake. Night work is left to the morning
+  report.
 - **AFK** and **NIGHT** reach sessions through the hook, once per change, as context at their
   next prompt. While either is on, a session stuck at a permission prompt for three minutes
   gets a sticky note on the whiteboard.
@@ -272,6 +278,15 @@ in. The owner edits the installed file to make the role their own.
   (heat map), **Settings**. A usage band and the office sit above every view.
 - Phone first for the whiteboard, notes and conversation view; desktop first for the terminal.
 - Installable web app with push notifications for new waiting items, and quiet hours.
+- **What is built (phase 7).** Web push (RFC 8291 encryption, VAPID; the key in
+  `<data>/push/`, owner-only) to browsers that turn it on in Admin, Notifications; on an
+  iPhone, from the Home Screen app. ntfy as a second channel. A notification is sent for each
+  new decision, rule proposal or sticky note, batched per clock tick; a workspace marked
+  private shows only its name. Quiet hours (22:00 to 07:00) hold every channel and send one
+  notice when they end, leaving out lines answered meanwhile. Themes Noir, Amber, Ice and
+  Violet; motion off, subtle or lively; seasonal touches in the masthead; a celebration when
+  the waiting count is seen to reach zero. Quick chat (the round chat button, and Talk on the
+  whiteboard, which can also send the draft to the chief).
 - **Notification channels** sit behind one small interface (`send(title, body, link)`), so a
   channel is one file and one row. Web push ships first. Others, such as WhatsApp, Telegram or
   ntfy, can be added without touching the rest. A notification carries a summary and a link,

@@ -214,22 +214,44 @@ class ClockTest(TempCase):
         m = self.db.query("SELECT * FROM messages ORDER BY id DESC LIMIT 1")[0]
         self.assertTrue(mail.framed(self.db, m).startswith("[Nightdesk clock]\nGood morning."))
 
-    def test_autopilot_wakes_the_chief_at_most_hourly_and_only_for_changes(self):
+    def test_autopilot_wakes_the_chief_for_changes_with_a_gap(self):
         with self.db as conn:
             chief, _ = ledger.ensure_session(conn, "claude", "chief-1", turns=1)
             other, _ = ledger.ensure_session(conn, "claude", "site", name="Website", name_source="user", turns=1)
+            conn.execute("UPDATE sessions SET activity='idle' WHERE session_id=?", (chief,))
         standing.add(self.db, "claude", "chief-1", "Chief", str(self.tmp), role="chief")
         noon = at(12)
+        stop = lambda t, eid: self.db.conn.execute(
+            "INSERT INTO events(event_id, session_id, agent, event, ts, ingested_at) VALUES (?, ?, 'claude', 'Stop', ?, 't')",
+            (eid, other, datetime.fromtimestamp(t).astimezone().isoformat()))
         self.assertIsNone(clock.autopilot(self.db, self.tmux, {}, noon))            # off
         clock.update_settings(self.db, {"autopilot": "1"})
         self.assertIsNone(clock.autopilot(self.db, self.tmux, {}, noon))            # nothing changed
-        with self.db as conn:
-            conn.execute("INSERT INTO events(event_id, session_id, agent, event, ts, ingested_at) VALUES"
-                         " ('e1', ?, 'claude', 'Stop', ?, 't')", (other, datetime.fromtimestamp(noon - 600).astimezone().isoformat()))
-        text = clock.autopilot(self.db, self.tmux, {}, noon)
+        with self.db:
+            stop(noon - 20, "e0")
+        self.assertIsNone(clock.autopilot(self.db, self.tmux, {}, noon))            # settling: may be a flurry
+        text = clock.autopilot(self.db, self.tmux, {}, noon + 60)
         self.assertIn("Website", text)
-        self.assertIsNone(clock.autopilot(self.db, self.tmux, {}, noon + 1800))     # within the hour
+        with self.db:
+            stop(noon + 300, "e1")
+        self.assertIsNone(clock.autopilot(self.db, self.tmux, {}, noon + 600))      # within the gap
+        self.assertIn("Website", clock.autopilot(self.db, self.tmux, {}, noon + 60 + 20 * 60))
+        with self.db as conn:
+            stop(at(14) - 300, "e3")
+            conn.execute("UPDATE sessions SET activity='working' WHERE session_id=?", (chief,))
+        self.assertIsNone(clock.autopilot(self.db, self.tmux, {}, at(14)))          # chief busy: next tick
+        with self.db as conn:
+            conn.execute("UPDATE sessions SET activity='idle' WHERE session_id=?", (chief,))
+        self.assertIsNotNone(clock.autopilot(self.db, self.tmux, {}, at(14)))
+        with self.db:
+            stop(at(23) - 300, "e2")
         self.assertIsNone(clock.autopilot(self.db, self.tmux, {}, at(23)))          # outside the hours
+
+    def test_autopilot_settings_are_checked(self):
+        for bad in ({"autopilot_gap": "2"}, {"autopilot_gap": "x"}, {"autopilot_ceiling": "101"}):
+            with self.assertRaises(clock.Refused):
+                clock.update_settings(self.db, bad)
+        self.assertEqual(clock.update_settings(self.db, {"autopilot_gap": "15"})["autopilot_gap"], "15")
 
     def test_waiting_sessions_get_a_note_once_when_away(self):
         with self.db as conn:

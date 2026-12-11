@@ -56,7 +56,7 @@ def overview(db: DB, include_archived: bool = False) -> dict:
         f"SELECT COUNT(DISTINCT s.cwd) FROM sessions s WHERE s.cwd IS NOT NULL AND NOT {NOISE_SQL}"
         " AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.cwd = s.cwd AND p.workspace_id IS NOT NULL)")[0][0]
     return {"workspaces": [{"id": r["id"], "name": r["name"], "colour": r["colour"], "archived": bool(r["archived"]),
-                            "allow_push": bool(r["allow_push"]),
+                            "allow_push": bool(r["allow_push"]), "private": bool(r["private"]),
                             "live": live.get(r["id"], 0), "projects": projects.get(r["id"], 0)} for r in rows],
             "unassigned": {"live": live.get(None, 0), "projects": unfiled}}
 
@@ -75,7 +75,7 @@ def create(db: DB, name, colour=None) -> dict:
     return {"id": cur.lastrowid}
 
 
-def update(db: DB, wid, *, name=None, colour=None, archived=None, allow_push=None) -> dict:
+def update(db: DB, wid, *, name=None, colour=None, archived=None, allow_push=None, private=None) -> dict:
     wid = _wid(wid)
     _check(db, wid)
     with db as conn:
@@ -90,6 +90,8 @@ def update(db: DB, wid, *, name=None, colour=None, archived=None, allow_push=Non
             conn.execute("UPDATE workspaces SET colour=? WHERE id=?", (colour, wid))
         if archived is not None:
             conn.execute("UPDATE workspaces SET archived=? WHERE id=?", (int(bool(archived)), wid))
+        if private is not None:      # notifications say only that something waits in this workspace
+            conn.execute("UPDATE workspaces SET private=? WHERE id=?", (int(bool(private)), wid))
         if allow_push is not None:   # night work in this workspace may push its own branch
             conn.execute("UPDATE workspaces SET allow_push=? WHERE id=?", (int(bool(allow_push)), wid))
     return {"id": wid}

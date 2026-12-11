@@ -370,5 +370,22 @@ class Adapter:
                 argv.append(name)
         return argv
 
+    def quick_argv(self, system: str, model: str = "haiku") -> list[str]:
+        """One answer, no tools, no settings files (so no hooks: it is not a session), nothing
+        saved. The question goes on stdin; the answer comes back as JSON."""
+        return [self.executable() or "claude", "-p", "--model", model, "--tools", "", "--setting-sources", "",
+                "--strict-mcp-config", "--no-session-persistence", "--output-format", "json",
+                "--append-system-prompt", system]
+
+    def quick_answer(self, out: str) -> tuple[str | None, str | None]:
+        """(answer, problem) from quick_argv's JSON."""
+        try:
+            d = json.loads(out)
+        except ValueError:
+            return None, "The answer could not be read."
+        if d.get("is_error") or d.get("subtype", "success") != "success":
+            return None, str(d.get("result") or d.get("subtype") or "It failed.")[:400]
+        return str(d.get("result") or ""), None
+
     def resume_hint(self, agent_session_id: str) -> str:
         return f"claude --resume {agent_session_id}"

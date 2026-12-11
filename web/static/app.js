@@ -29,7 +29,7 @@ const ROUNDS = [
   { id: "folder", label: "Projects" },
   { id: "broadcast", label: "Broadcast to live sessions" },
   { id: "mail", label: "Agent mail" },
-  { id: "chat", label: "Quick chat", phase: 7 },
+  { id: "chat", label: "Quick chat" },
 ];
 
 const COLUMNS = [   // the Sessions table; `sort` is the key the server accepts
@@ -159,6 +159,7 @@ function drawFrame() {
     else if (r.id === "folder") b.addEventListener("click", () => goTab("projects"));
     else if (r.id === "broadcast") b.addEventListener("click", () => broadcast());
     else if (r.id === "mail") b.addEventListener("click", () => mailLog());
+    else if (r.id === "chat") b.addEventListener("click", () => quickChat());
     rounds.appendChild(b);
   });
   drawSwitches();
@@ -220,6 +221,8 @@ function workspaceAdmin(body) {
       const dn = btn("↓", "tiny", () => call(w.id, { move: 1 })); dn.disabled = i === r.workspaces.length - 1; dn.title = "Move down"; row.appendChild(dn);
       const push = btn(w.allow_push ? "night may push" : "night never pushes", "tiny" + (w.allow_push ? " primary" : ""), () => call(w.id, { allow_push: !w.allow_push }));
       push.title = "Whether night work in this workspace may push its own night branch. It never pushes the default branch, and never deploys."; row.appendChild(push);
+      const priv = btn(w.private ? "private on phone" : "shown on phone", "tiny" + (w.private ? " primary" : ""), () => call(w.id, { private: !w.private }));
+      priv.title = "Private: a notification about this workspace says only that something waits in it, never what. Use it for client or personal work."; row.appendChild(priv);
       row.appendChild(btn(w.archived ? "Unarchive" : "Archive", "tiny", () => call(w.id, { archived: !w.archived })));
       row.appendChild(btn("Delete", "tiny danger", async () => { if (await confirmBox("Delete the workspace " + w.name + "? Only an empty workspace can be deleted.", "Delete", true)) call(w.id, { delete: true }); }));
       body.appendChild(row);
@@ -255,7 +258,7 @@ function dropTarget(node, wsid, kinds) {
     } catch (err) { if (err.message !== "signed out") toast(err.message, true); }
   });
 }
-function goTab(id, q) { state.tab = id; state.q = q || ""; $("q").value = state.q; state.deep = false; drawFrame(); load(); }
+function goTab(id, q) { if (location.hash !== "#" + id) history.replaceState(null, "", "#" + id); state.tab = id; state.q = q || ""; $("q").value = state.q; state.deep = false; drawFrame(); load(); }
 function drawUsage(agents) {
   const u = $("usage"); u.textContent = "";
   const lg = el("div", "legend"); const a = el("div", "u"); a.appendChild(el("i")); a.appendChild(document.createTextNode("Used"));
@@ -896,6 +899,8 @@ function fold(title, right, open, build) {
 }
 async function loadAdmin() {
   const r = await api("/api/tokens?weeks=12" + wsAmp()); const main = $("content"); main.textContent = "";
+  main.appendChild(fold("Look", "theme · motion · seasonal touches", false, (b) => lookAdmin(b)));
+  main.appendChild(fold("Notifications", "phone and browser · quiet hours · other channels", false, (b) => notifyAdmin(b)));
   main.appendChild(fold("Clock", "night hours · budget · autopilot · checkpoints", false, (b) => clockAdmin(b)));
   main.appendChild(fold("Named agents", "roles with their own desks", false, (b) => agentAdmin(b)));
   main.appendChild(fold("Workspaces", "group projects · set their order and colour", false, (b) => workspaceAdmin(b)));
@@ -1050,7 +1055,9 @@ function agentAdmin(body) {
 // After a window closes, show what changed while it was open.
 function refreshView() { if (modalOpen()) return; if (state.tab === "chief") { boardState.key = ""; refreshBoard(); } else if (state.tab === "sprint" || state.tab === "sessions") load(); }
 function markChiefTab(n) {   // the tab glows while anything waits on the owner
-  if (n === undefined) n = state.waiting || 0; state.waiting = n;
+  if (n === undefined) n = state.waiting || 0;
+  if (typeof state.waiting === "number" && state.waiting > 0 && n === 0) celebrate();   // seen to reach zero, not loaded at zero
+  state.waiting = n;
   const t = document.querySelector('.tab[data-tab="chief"]'); if (!t) return;
   t.classList.toggle("glow", n > 0); t.textContent = n > 0 ? "Chief · " + n : "Chief";
 }
@@ -1129,9 +1136,9 @@ function drawBoard(v) {
   const ap = (state.shell && state.shell.switches) || {};
   const auto = btn("autopilot " + (ap.autopilot ? "on" : "off"), "pill" + (ap.autopilot ? " live" : ""), async () => {
     try { await post("/api/clock", { autopilot: ap.autopilot ? "0" : "1" }); await poll(); boardState.key = ""; refreshBoard();
-      toast(ap.autopilot ? "Autopilot off." : "Autopilot on: Nightdesk wakes the chief when sessions change, at most once an hour, in the autopilot hours."); }
+      toast(ap.autopilot ? "Autopilot off." : "Autopilot on: Nightdesk watches every session and wakes the chief when something changes, at most every " + (ap.autopilot_gap || 20) + " minutes, in the autopilot hours."); }
     catch (e) { toast(e.message, true); } });
-  auto.title = "When on, Nightdesk wakes the chief when sessions change, at most once an hour, within the autopilot hours (Admin, Clock)."; right.appendChild(auto);
+  auto.title = "When on, Nightdesk watches every session (that costs nothing) and wakes the chief when a turn finishes, a session is stuck at a prompt, one stops unexpectedly or a routine fails: at most every " + (ap.autopilot_gap || 20) + " minutes, within the autopilot hours, while the chief is idle (Admin, Clock)." + (ap.autopilot_note ? " " + ap.autopilot_note : ""); right.appendChild(auto);
   const chief = v.chief;
   right.appendChild(btn("Open", chief && chief.lit ? "primary" : "", () => {
     if (chief && chief.lit) return interact(chief.session_id);
@@ -1139,7 +1146,7 @@ function drawBoard(v) {
     if (!desk) return goTab("admin");
     act(() => post("/api/desks/chief/call"), "Calling the chief to its desk.");
   }));
-  const talk = btn("Talk", "off"); talk.title = "Speaking to the chief. " + notYet(7); right.appendChild(talk);
+  const talk = btn("Talk", "", () => quickChat(chief)); talk.title = "A quick question to the small model, or a message to the chief."; right.appendChild(talk);
   right.appendChild(btn("Poke", "", () => act(() => post("/api/board/poke"), "Poked. The chief will bring the board up to date.")));
   head.appendChild(right); main.appendChild(head);
   if (boardState.routines) { const holder = el("div"); main.appendChild(holder); drawRoutines(holder); }
@@ -1150,7 +1157,7 @@ function drawBoard(v) {
   const chalk = el("div", "chalk"); const col = el("div", "ccol"); const side = el("div", "cside"); chalk.appendChild(col); chalk.appendChild(side);
   if (v.day === v.today) col.appendChild(chalkSection("Waiting on you", v.waiting.length, true, (b) => {
     v.waiting.forEach((it) => b.appendChild(waitingLine(it)));
-    if (!v.waiting.length) b.appendChild(el("div", "cempty", "Nothing is waiting on you."));
+    if (!v.waiting.length) { b.appendChild(el("div", "inboxzero", "Inbox zero.")); b.appendChild(el("div", "cempty", "Nothing is waiting on you.")); }
   }));
   if (v.parked.length && v.day === v.today) col.appendChild(chalkSection("Parked", v.parked.length, false, (b) => v.parked.forEach((it) => {
     const li = el("div", "cline2"); li.appendChild(el("span", "ctext2", it.summary));
@@ -1303,14 +1310,135 @@ async function newRoutine(kind) {
   name.focus();
 }
 function clockAdmin(body) {
-  body.textContent = ""; body.appendChild(el("p", "ftext", "When NIGHT is on, queued night work runs and routines that are not allowed at night wait. The morning report is asked for when the night ends. Autopilot wakes the chief when sessions change, at most once an hour, within its hours. A checkpoint asks a session for a handoff note and compacts it when its context reaches the level below (0 turns this off)."));
+  body.textContent = ""; body.appendChild(el("p", "ftext", "When NIGHT is on, queued night work runs and routines that are not allowed at night wait. The morning report is asked for when the night ends. Autopilot: Nightdesk watches every session all the time, at no cost, and wakes the chief only when something changed, no more often than the gap below, within its hours, while the chief is idle and the weekly limit is under the ceiling. A checkpoint asks a session for a handoff note and compacts it when its context reaches the level below (0 turns this off)."));
   api("/api/clock").then((o) => {
     const fields = [["night_start", "Night starts", "time"], ["night_end", "Night ends (and the morning report)", "time"], ["night_budget", "Night budget, % of the weekly limit", "number"],
-      ["autopilot_start", "Autopilot from", "time"], ["autopilot_end", "Autopilot until", "time"], ["checkpoint_pct", "Checkpoint at context %", "number"]];
+      ["autopilot_start", "Autopilot from", "time"], ["autopilot_end", "Autopilot until", "time"], ["autopilot_gap", "Autopilot: minutes between wakes", "number"],
+      ["autopilot_ceiling", "Autopilot rests at weekly limit %", "number"], ["checkpoint_pct", "Checkpoint at context %", "number"]];
     fields.forEach(([k, t, type]) => { const row = el("div", "wsrow"); row.appendChild(el("span", "ftitle cl", t)); const i = el("input", "finput short"); i.type = type; i.value = o.settings[k];
-      if (type === "number") { i.min = 0; i.max = 100; }
+      if (type === "number") { i.min = k === "autopilot_gap" ? 5 : 0; i.max = k === "autopilot_gap" ? 240 : 100; }
       i.addEventListener("change", async () => { try { await post("/api/clock", { [k]: i.value }); toast("Saved."); poll(); } catch (e) { toast(e.message, true); i.value = o.settings[k]; } });
       row.appendChild(i); body.appendChild(row); });
+  }).catch((e) => body.appendChild(el("div", "empty", e.message)));
+}
+
+// ---- phase 7: look, celebration, quick chat, notifications ------------------
+const T = window.NIGHTDESK_THEME;
+function drawSeason() {
+  const host = document.querySelector(".masthead"); const old = host.querySelector(".season"); if (old) old.remove();
+  const season = document.documentElement.dataset.season; if (!season) return;
+  const lively = document.documentElement.dataset.motion === "lively"; const box = el("div", "season " + season); box.setAttribute("aria-hidden", "true");
+  const colours = ["var(--accent)", "var(--ink)", "var(--wait)", "var(--ok)"];
+  for (let i = 0; i < (lively ? 34 : 14); i++) { const f = el("i"); const r = Math.random;
+    f.style.cssText = "--x:" + (r() * 100).toFixed(1) + "%;--s:" + (season === "winter" ? 1.5 + r() * 2.5 : 3 + r() * 3).toFixed(1) + "px;--d:" + (7 + r() * 9).toFixed(1)
+      + "s;--delay:-" + (r() * 14).toFixed(1) + "s;--drift:" + ((r() - .5) * 40).toFixed(0) + "px;--o:" + (.25 + r() * .45).toFixed(2) + ";--c:" + colours[i % colours.length];
+    box.appendChild(f); }
+  host.prepend(box);
+}
+const ZERO_LINES = ["Nothing waits on you.", "The desk is clear.", "Every decision made.", "Clean board. Go outside.", "All answered."];
+function celebrate() {
+  const line = ZERO_LINES[Math.floor(Math.random() * ZERO_LINES.length)];
+  if (document.documentElement.dataset.motion === "off") return toast("Inbox zero. " + line);
+  const c = el("div", "celebrate"); c.setAttribute("role", "status");
+  const stamp = el("div", "stamp"); const big = el("div", "big"); big.appendChild(document.createTextNode("Inbox ")); big.appendChild(el("b", "", "zero"));
+  stamp.appendChild(big); stamp.appendChild(el("div", "small", line)); c.appendChild(stamp);
+  const n = document.documentElement.dataset.motion === "lively" ? 90 : 46, colours = ["var(--accent)", "var(--ink)", "var(--wait)", "var(--ok)"];
+  for (let i = 0; i < n; i++) { const sp = el("i", "spark"); const a = Math.random() * Math.PI * 2, d = 140 + Math.random() * Math.min(innerWidth, 900) * .45;
+    sp.style.cssText = "--dx:" + (Math.cos(a) * d).toFixed(0) + "px;--dy:" + (Math.sin(a) * d * .7).toFixed(0) + "px;--r:" + ((Math.random() - .5) * 720).toFixed(0)
+      + "deg;--t:" + (1.1 + Math.random() * 1.3).toFixed(2) + "s;--c:" + colours[i % colours.length]; c.appendChild(sp); }
+  document.body.appendChild(c); setTimeout(() => c.remove(), 3600);
+}
+function lookAdmin(body) {
+  body.textContent = ""; const get = (k, d) => localStorage.getItem("nightdesk." + k) || d;
+  const set = (k, v) => { localStorage.setItem("nightdesk." + k, v); T.apply(); drawSeason(); lookAdmin(body); };
+  body.appendChild(el("p", "ftext", "Kept in this browser only, so a phone and a desktop can differ. A theme is one CSS file in web/static/themes/."));
+  const row = (title, node) => { const r = el("div", "wsrow"); r.appendChild(el("span", "ftitle cl", title)); r.appendChild(node); body.appendChild(r); };
+  const themes = el("div", "swatches"); T.themes.forEach((t) => { const b = el("button", "btn tiny swatch" + (document.documentElement.dataset.theme === t.id ? " primary" : ""));
+    const i = el("i"); i.style.setProperty("--sw", t.swatch); b.appendChild(i); b.appendChild(document.createTextNode(t.label)); b.addEventListener("click", () => set("theme", t.id)); themes.appendChild(b); });
+  row("Theme", themes);
+  const motion = el("div", "swatches"); [["off", "Off"], ["subtle", "Subtle"], ["lively", "Lively"]].forEach(([k, t]) =>
+    motion.appendChild(btn(t, "tiny" + (document.documentElement.dataset.motion === k ? " primary" : ""), () => set("motion", k))));
+  row("Motion", motion);
+  const seas = el("div", "swatches"); [["on", "On"], ["off", "Off"]].forEach(([k, t]) => seas.appendChild(btn(t, "tiny" + (get("seasonal", "on") === k ? " primary" : ""), () => set("seasonal", k))));
+  row("Seasonal touches", seas);
+  body.appendChild(el("p", "ftext", "Clearing the whiteboard's Waiting on you is celebrated, more with Lively motion and not at all with Off."));
+  body.appendChild(btn("Preview the celebration", "tiny", () => celebrate()));
+}
+// Quick chat: the small model with no tools. The conversation lives in this page only.
+const quickState = { msgs: [] };
+function quickChat(chief) {
+  const m = modal("Quick chat", "narrow quick");
+  m.body.appendChild(el("div", "qnote", "Small model, no tools: it cannot see your sessions or files, and nothing is saved. For anything about your work, send it to the chief instead."));
+  const log = el("div", "qlog"); m.body.appendChild(log);
+  const draw = () => { log.textContent = ""; quickState.msgs.forEach((q) => log.appendChild(q.role === "user" ? el("div", "qmsg user", q.text)
+    : (() => { const d = el("div", "qmsg assistant"); d.appendChild(md(q.text)); return d; })()));
+    if (!quickState.msgs.length) log.appendChild(el("div", "cempty", "Ask anything quick: a word, a command, a fact.")); log.scrollTop = log.scrollHeight; };
+  const inp = el("div", "qin"); const t = el("textarea", "msg"); t.placeholder = "a quick question"; t.maxLength = 8000; inp.appendChild(t); m.body.appendChild(inp);
+  let busy = false;
+  const ask = async () => { const text = t.value.trim(); if (!text || busy) return; busy = true; quickState.msgs.push({ role: "user", text }); t.value = ""; draw();
+    const wait = el("div", "qmsg pending", "thinking"); log.appendChild(wait); log.scrollTop = log.scrollHeight;
+    try { const r = await post("/api/quick", { messages: quickState.msgs }); quickState.msgs.push({ role: "assistant", text: r.text }); }
+    catch (e) { quickState.msgs.pop(); t.value = text; if (e.message !== "signed out") toast(e.message, true); }
+    busy = false; draw(); t.focus(); };
+  t.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(); } });
+  m.foot.appendChild(btn("New chat", "", () => { quickState.msgs = []; draw(); t.focus(); }));
+  const toChief = btn("Send to the chief", "", async () => {
+    const text = t.value.trim(); if (!text) return toast("Write the message first.", true);
+    if (!chief || !chief.session_id) return toast("The chief is not at its desk. Call it in from the office first.", true);
+    try { const r = await post("/api/sessions/" + chief.session_id + "/reply", { text }); t.value = ""; toast(r.state === "delivered" ? "Sent to the chief." : "Queued for the chief: " + (r.note || "it is busy") + "."); }
+    catch (e) { if (e.message !== "signed out") toast(e.message, true); } });
+  toChief.title = "Types this into the chief's session instead (uses the chief's context)."; if (chief !== undefined) m.foot.appendChild(toChief);
+  m.foot.appendChild(btn("Ask", "primary", ask)); draw(); t.focus();
+}
+// Notifications. Web push needs a service worker; on an iPhone it also needs the page added to the Home Screen.
+const b64ToBytes = (s) => { const b = atob((s + "===".slice((s.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
+function deviceName() {
+  const u = navigator.userAgent; const os = /iPhone/.test(u) ? "iPhone" : /iPad/.test(u) ? "iPad" : /Android/.test(u) ? "Android" : /Mac OS X/.test(u) ? "Mac" : /Windows/.test(u) ? "Windows" : /Linux/.test(u) ? "Linux" : "a device";
+  const br = /Edg\//.test(u) ? "Edge" : /Firefox\//.test(u) ? "Firefox" : /Chrome\//.test(u) ? "Chrome" : /Safari\//.test(u) ? "Safari" : "browser";
+  return os + (matchMedia("(display-mode: standalone)").matches || navigator.standalone ? " (Home Screen app)" : " · " + br);
+}
+async function pushStatus(server) {
+  const ios = /iPhone|iPad/.test(navigator.userAgent), standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window))
+    return { can: false, why: ios && !standalone ? "On an iPhone, open this page in Safari, tap Share, then Add to Home Screen. Open Nightdesk from the Home Screen and come back here." : "This browser cannot receive push notifications." };
+  if (!isSecureContext) return { can: false, why: "Push needs the https address (the tailnet one), not plain http." };
+  if (Notification.permission === "denied") return { can: false, why: "Notifications are blocked for this site in the browser's settings. Allow them there, then reload." };
+  const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription();
+  const known = sub && server.devices.some((d) => d.service === new URL(sub.endpoint).hostname);
+  return { can: true, reg, sub: known ? sub : null };
+}
+function notifyAdmin(body) {
+  body.textContent = "";
+  body.appendChild(el("p", "ftext", "Nightdesk sends a notification when a line is added to Waiting on you, or a sticky note appears. It carries a one-line summary and a link to the board, never a session's content. A private workspace (set in Workspaces) shows only its name. Quiet hours hold every channel; what arrived meanwhile comes as one notification when they end."));
+  Promise.all([api("/api/notify"), api("/api/clock")]).then(async ([n, c]) => {
+    const here = el("div", "wsrow"); here.appendChild(el("span", "ftitle cl", "This device")); body.appendChild(here);
+    let st; try { st = await pushStatus(n); } catch (e) { st = { can: false, why: e.message }; }
+    if (!st.can) here.appendChild(el("span", "cmeta", st.why));
+    else if (st.sub) { here.appendChild(el("span", "pill live", "on"));
+      here.appendChild(btn("Turn off here", "tiny", async () => { try { await post("/api/notify/unsubscribe", { endpoint: st.sub.endpoint }); await st.sub.unsubscribe(); toast("Off for this device."); } catch (e) { toast(e.message, true); } notifyAdmin(body); })); }
+    else here.appendChild(btn("Turn on for this device", "primary", async () => {
+      try { if (await Notification.requestPermission() !== "granted") throw new Error("Notifications were not allowed.");
+        const sub = await st.reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(n.public_key) });
+        await post("/api/notify/subscribe", { subscription: sub.toJSON(), device: deviceName() }); toast("On for this device. Send a test to check.");
+      } catch (e) { if (e.message !== "signed out") toast(e.message, true); } notifyAdmin(body); }));
+    body.appendChild(el("div", "label", "Devices"));
+    if (!n.devices.length) body.appendChild(el("div", "cempty", "No device has turned notifications on yet."));
+    n.devices.forEach((d) => { const r = el("div", "devrow"); r.appendChild(el("span", "", d.device)); r.appendChild(el("span", "cmeta", d.service));
+      r.appendChild(el("span", "cmeta", d.last_ok ? "last delivered " + ago(new Date(d.last_ok * 1000).toISOString()) : "nothing delivered yet"));
+      if (d.last_error) r.appendChild(el("span", "err", d.last_error));
+      r.appendChild(btn("Remove", "tiny", async () => { try { await post("/api/notify/unsubscribe", { id: d.id }); } catch (e) { toast(e.message, true); } notifyAdmin(body); })); body.appendChild(r); });
+    const setting = async (k, v) => { try { await post("/api/clock", { [k]: v }); toast("Saved."); } catch (e) { toast(e.message, true); } notifyAdmin(body); };
+    const sw = (k, on, offText, onText) => { const r = el("div", "wsrow"); r.appendChild(el("span", "ftitle cl", onText)); r.appendChild(btn(c.settings[k] === "1" ? "on" : "off", "tiny" + (c.settings[k] === "1" ? " primary" : ""), () => setting(k, c.settings[k] === "1" ? "0" : "1"))); body.appendChild(r); };
+    sw("notify", true, "", "Notify about new waiting lines"); sw("quiet", true, "", "Quiet hours" + (n.quiet_now ? " (quiet now)" : ""));
+    [["quiet_start", "Quiet from"], ["quiet_end", "Quiet until"]].forEach(([k, t]) => { const r = el("div", "wsrow"); r.appendChild(el("span", "ftitle cl", t));
+      const i = el("input", "finput short"); i.type = "time"; i.value = c.settings[k]; i.addEventListener("change", () => setting(k, i.value)); r.appendChild(i); body.appendChild(r); });
+    const nr = el("div", "wsrow"); nr.appendChild(el("span", "ftitle cl", "ntfy topic (optional)")); const ni = el("input", "finput"); ni.placeholder = "https://ntfy.sh/a-long-random-name"; ni.value = n.ntfy_url;
+    ni.addEventListener("change", async () => { try { await post("/api/notify/ntfy", { url: ni.value }); toast(ni.value ? "ntfy set." : "ntfy off."); } catch (e) { toast(e.message, true); ni.value = n.ntfy_url; } }); nr.appendChild(ni); body.appendChild(nr);
+    body.appendChild(el("p", "ftext", "ntfy is a second channel for any phone with the ntfy app. Anyone who knows the topic name can read it on the public server, so use a long random name, or your own ntfy server."));
+    body.appendChild(btn("Send a test", "tiny", async () => { try { const r = await post("/api/notify/test"); toast(r.sent ? "Sent to " + r.sent + "." : "Nothing was delivered: " + r.channels.map((x) => x.channel + " " + (x.detail || "")).join("; "), !r.sent); } catch (e) { toast(e.message, true); } notifyAdmin(body); }));
+    if (n.recent.length) { body.appendChild(el("div", "label", "Recent"));
+      n.recent.forEach((x) => { const r = el("div", "devrow"); r.appendChild(el("span", "cmeta", new Date(x.at * 1000).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })));
+        r.appendChild(el("span", "", x.title)); r.appendChild(el("span", "cmeta", x.detail || "")); body.appendChild(r); }); }
   }).catch((e) => body.appendChild(el("div", "empty", e.message)));
 }
 
@@ -1333,8 +1461,14 @@ $("q").addEventListener("input", () => { clearTimeout(typing); typing = setTimeo
 $("deep").addEventListener("click", () => { state.deep = !state.deep; load(); });
 hoverCard($("usage"), usageText);
 
-drawBrand();
+drawBrand(); drawSeason();
 (async function start() {
+  const fromHash = location.hash.slice(1); if (TABS.some((t) => t.id === fromHash)) state.tab = fromHash;
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+    navigator.serviceWorker.addEventListener("message", (e) => { const h = e.data && e.data.nightdesk === "open" && (e.data.hash || "").slice(1);
+      if (h && TABS.some((t) => t.id === h)) goTab(h); });
+  }
   try {
     const s = await api("/api/state");
     if (!s.configured) return showLogin("No passphrase is set yet. Run `nd passwd` on the host, then reload.");

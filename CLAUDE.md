@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-10 by Claude Code (phase 6, Clock).
+Last worked on: 2026-12-10 by Claude Code (phase 7, Delight).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -38,6 +38,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `web/index.html` | the page skeleton: masthead, tab row, action row, office strip, content. |
 | `web/static/theme.css`, `theme.js` | the theme: colours, fonts, wordmark, tagline. Nothing else holds them. |
 | `web/static/app.css`, `app.js` | components and behaviour. No build step. |
+| `nightdesk/notify.py` | what deserves a notification, what it may say, quiet hours. |
+| `nightdesk/channels/` | one module per channel (`webpush.py`, `ntfy.py`) and the `CHANNELS` list. |
+| `nightdesk/quick.py` | quick chat: `claude -p`, small model, no tools, no settings, nothing saved. |
+| `web/sw.js`, `web/static/themes/` | the service worker (push only, caches nothing); one CSS file per theme. |
 | `scripts/shot.py` | read-only screenshots with headless Chrome (refuses every non-GET). |
 
 ## Contracts that must not drift
@@ -153,6 +157,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
 ## Clock rules
 
 - `clock.tick()` runs every 30 s; each part is separate so one failing never stops the rest.
+- Autopilot is the free pulse plus a gated wake. Never make the chief poll: a model on a loop
+  spends the owner's limit and fills its own context.
 - Claim before fire: `fire_due` writes the next time with a compare-and-set before firing.
 - Night workers get `--disallowedTools` early in their argv: it takes a list, and anything after
   it that is not an option (the prompt) would be swallowed.
@@ -162,6 +168,20 @@ Restart the real server only through systemd. Never kill by matching a name or c
   by the test's own session names.
 - Installed agent files are the owner's. `nd agents update` replaces one only if it is unchanged
   since install (hash in `<data>/agents.json`); otherwise it writes `<name>.md.new` beside it.
+
+## Delight rules
+
+- A notification is a title, a short summary and a link. Never a session's content. A line in a
+  private workspace becomes "Something in <workspace> needs you." `notify.compose` is the only
+  place that decides the wording.
+- Web push goes only to the browsers' push services (`webpush.PUSH_HOSTS`). The VAPID subject
+  names the software, never the owner.
+- Quiet hours hold; they never drop. Lines answered meanwhile are not sent.
+- Quick chat runs with `--tools ""` and `--setting-sources ""`, so no hooks fire and it is not
+  a session. Claude Code still creates an empty project folder for `<data>/quick`.
+- Theme colours live in `theme.css` and `themes/*.css` only. Components use `var(--accent)` and
+  `color-mix()`, never a literal accent colour (a test checks).
+- The celebration fires on a seen transition to zero, never on a page that loads at zero.
 
 ## Short read forms for agents
 

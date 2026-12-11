@@ -1,0 +1,7 @@
+/* Violet: ink black, ultraviolet accent. */
+:root[data-theme="violet"] {
+  --bg: #060409; --band: #0e0a13; --panel: #16111c; --panel-2: #1f1826; --line: #2f2638; --line-strong: #ece4f4;
+  --ink: #f5f0fa; --dim: #a69bb1; --faint: #6c6275;
+  --accent: #b46bff; --accent-soft: rgba(180, 107, 255, .15); --accent-glow: rgba(180, 107, 255, .5);
+  --ok: #7fd8a0; --wait: #ffcf5c; --bad: #ff5a7e; --board: #141118;
+}

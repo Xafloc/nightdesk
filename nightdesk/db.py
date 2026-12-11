@@ -287,6 +287,28 @@ CREATE TABLE IF NOT EXISTS checkpoints(
   pct        REAL
 );
 
+-- Browsers that asked for push notifications (web push). One row per browser.
+CREATE TABLE IF NOT EXISTS push_subs(
+  id         INTEGER PRIMARY KEY,
+  endpoint   TEXT NOT NULL UNIQUE,
+  p256dh     TEXT NOT NULL,
+  auth       TEXT NOT NULL,
+  device     TEXT NOT NULL,
+  created_at REAL NOT NULL,
+  last_ok    REAL,
+  last_error TEXT
+);
+
+-- Every notification Nightdesk sent or held, newest last.
+CREATE TABLE IF NOT EXISTS notices(
+  id      INTEGER PRIMARY KEY,
+  at      REAL NOT NULL,
+  title   TEXT NOT NULL,
+  body    TEXT NOT NULL,
+  sent    INTEGER NOT NULL,
+  detail  TEXT
+);
+
 CREATE TABLE IF NOT EXISTS web_sessions(
   token_hash TEXT PRIMARY KEY,
   created_at TEXT NOT NULL,
@@ -327,6 +349,8 @@ class DB:
         wcols = {r[1] for r in self.conn.execute("PRAGMA table_info(workspaces)")}
         if "allow_push" not in wcols:          # night work may push its own branch
             self.conn.execute("ALTER TABLE workspaces ADD COLUMN allow_push INTEGER NOT NULL DEFAULT 0")
+        if "private" not in wcols:             # notifications name the workspace, never the content
+            self.conn.execute("ALTER TABLE workspaces ADD COLUMN private INTEGER NOT NULL DEFAULT 0")
         stcols = {r[1] for r in self.conn.execute("PRAGMA table_info(standing)")}
         if "role" not in stcols:               # a named agent's desk: the agent file it was created as
             self.conn.execute("ALTER TABLE standing ADD COLUMN role TEXT")

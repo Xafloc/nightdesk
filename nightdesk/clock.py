@@ -30,9 +30,15 @@ DEFAULTS = {
     "night_budget": "30",        # percent of the weekly limit night work may use in one night
     "afk": "0",
     "autopilot": "0",
-    "autopilot_start": "08:00",
-    "autopilot_end": "20:00",
+    "autopilot_start": "07:00",
+    "autopilot_end": "22:00",
+    "autopilot_gap": "20",       # minutes between wakes of the chief
+    "autopilot_ceiling": "90",   # autopilot rests while the weekly limit is at least this % used
     "checkpoint_pct": "75",      # 0 turns checkpoints off
+    "notify": "1",               # notifications for new whiteboard lines
+    "quiet": "1",
+    "quiet_start": "22:00",      # quiet hours hold every notification channel
+    "quiet_end": "07:00",
 }
 COMMAND_TIMEOUT = 30 * 60
 LATE_GRACE = 15 * 60
@@ -75,9 +81,11 @@ def update_settings(db: DB, changes: dict) -> dict:
             raise Refused("Write times as HH:MM, like 22:00.")
         if k == "night_mode" and v not in ("auto", "on", "off"):
             raise Refused("NIGHT is auto, on or off.")
-        if k in ("afk", "autopilot") and v not in ("0", "1"):
+        if k in ("afk", "autopilot", "notify", "quiet") and v not in ("0", "1"):
             raise Refused("A switch is on or off.")
-        if k in ("night_budget", "checkpoint_pct") and not (v.isdigit() and 0 <= int(v) <= 100):
+        if k == "autopilot_gap" and not (v.isdigit() and 5 <= int(v) <= 240):
+            raise Refused("The gap between wakes is 5 to 240 minutes.")
+        if k in ("night_budget", "checkpoint_pct", "autopilot_ceiling") and not (v.isdigit() and 0 <= int(v) <= 100):
             raise Refused("A percentage is a whole number from 0 to 100.")
         put(db, k, v)
     return settings(db)
@@ -104,7 +112,8 @@ def night_on(db: DB, now: float | None = None) -> bool:
 def switches(db: DB, now: float | None = None) -> dict:
     return {"night": night_on(db, now), "night_mode": get(db, "night_mode"), "afk": get(db, "afk") == "1",
             "autopilot": get(db, "autopilot") == "1", "night_start": get(db, "night_start"),
-            "night_end": get(db, "night_end")}
+            "night_end": get(db, "night_end"), "autopilot_gap": int(get(db, "autopilot_gap")),
+            "autopilot_note": get(db, "autopilot_note") or None}
 
 
 def write_switch_file(db: DB, data: Path) -> None:
@@ -544,30 +553,78 @@ def night_report(db: DB, since_hours: float = 16, now=None) -> dict:
 
 # ---- autopilot, AFK and checkpoints --------------------------------------------
 
+AUTOPILOT_SETTLE = 60             # a turn that ended this recently may be one of a flurry; wait a tick
+AUTOPILOT_LOOKBACK = 3 * 3600
+
+
+def pulse(db: DB, chief: str | None, since: float, now: float) -> dict:
+    """What changed among the sessions since a moment: free to compute, no model involved.
+    This is what the chief is woken about; the chief itself never polls."""
+    def recent(iso):
+        a = _age(iso, now)
+        return a is not None and a <= now - since
+    finished, newest = [], None
+    for e in db.query("SELECT session_id, ts FROM events WHERE event='Stop' ORDER BY rowid DESC LIMIT 400"):
+        if e["session_id"] == chief or not recent(e["ts"]):
+            continue
+        if e["session_id"] not in finished:
+            finished.append(e["session_id"])
+        a = _age(e["ts"], now)
+        newest = a if newest is None else min(newest, a)
+    night = {r[0] for r in db.query("SELECT r.session_id FROM job_runs r JOIN jobs j ON j.id=r.job_id"
+                                    " WHERE j.kind='night' AND r.session_id IS NOT NULL")}
+    finished = [s for s in finished if s not in night]      # night work is the morning report's
+    waiting = [r[0] for r in db.query("SELECT session_id FROM sessions WHERE status='live' AND activity='waiting'"
+                                      " AND session_id IS NOT ?", (chief,))]
+    lost = [r["session_id"] for r in db.query("SELECT session_id, ended_at FROM sessions WHERE status='lost'"
+                                              " AND ended_at IS NOT NULL") if recent(r["ended_at"])]
+    failed = [r["name"] for r in db.query("SELECT j.name FROM job_runs r JOIN jobs j ON j.id=r.job_id"
+                                          " WHERE r.status='failed' AND r.ended_at >= ?", (since,))]
+    return {"finished": finished, "waiting": waiting, "lost": lost, "failed": failed, "newest_stop_age": newest}
+
+
 def autopilot(db: DB, tmux, adapters, now=None) -> str | None:
-    """Wake the chief when something changed, at most once an hour, inside the autopilot hours."""
+    """Nightdesk watches the sessions all the time (free); it wakes the chief only when
+    something changed, no more often than the set gap, within the autopilot hours, while the
+    chief is idle and the weekly limit is below the ceiling."""
     now = time.time() if now is None else now
     if get(db, "autopilot") != "1" or not in_window(get(db, "autopilot_start"), get(db, "autopilot_end"), now):
         return None
     chief = board.chief_session(db)
     last = float(get(db, "autopilot_last") or 0)
-    if chief is None or now - last < 3600:
+    if chief is None or now - last < int(get(db, "autopilot_gap")) * 60:
         return None
-    since = datetime.fromtimestamp(max(last, now - 3600 * 3)).astimezone().isoformat()
-    finished = db.query("SELECT DISTINCT e.session_id FROM events e WHERE e.event='Stop' AND e.ts > ? AND e.session_id <> ?",
-                        (since.replace("+00:00", "Z"), chief))
-    waiting = db.query("SELECT session_id FROM sessions WHERE status='live' AND activity='waiting' AND session_id <> ?", (chief,))
-    if not finished and not waiting:
+    c = db.query("SELECT status, activity FROM sessions WHERE session_id=?", (chief,))
+    if not c or c[0]["status"] != "live" or c[0]["activity"] != "idle":
+        return None                         # busy, at a question, or not at its desk: try again next tick
+    u = readings.usage(db, "claude", now)
+    week = next((w for w in u["windows"] if w["key"] == "seven_day"), None)
+    if week and week["used_pct"] is not None and week["used_pct"] >= float(get(db, "autopilot_ceiling")):
+        put(db, "autopilot_note", f"Resting: the weekly limit is at {week['used_pct']:.0f}%.")
         return None
+    since = max(last, now - AUTOPILOT_LOOKBACK)
+    p = pulse(db, chief, since, now)
+    if not (p["finished"] or p["waiting"] or p["lost"] or p["failed"]):
+        return None
+    if not (p["waiting"] or p["lost"] or p["failed"]) and p["newest_stop_age"] is not None \
+            and p["newest_stop_age"] < AUTOPILOT_SETTLE:
+        return None
+    names = lambda ids: ", ".join(mail.label(db, s) for s in ids[:12]) + (f" and {len(ids) - 12} more" if len(ids) > 12 else "")
     parts = []
-    if finished:
-        parts.append("finished a turn: " + ", ".join(mail.label(db, r[0]) for r in finished[:12]))
-    if waiting:
-        parts.append("waiting on a permission prompt: " + ", ".join(mail.label(db, r[0]) for r in waiting[:12]))
-    text = (f"Autopilot. Since {datetime.fromtimestamp(max(last, now - 3600 * 3)).strftime('%H:%M')}, sessions "
-            + "; ".join(parts) + ". Look at what changed (nd live, nd read NAME), keep the whiteboard current, and add to "
-            "Waiting on you only what really needs the owner. If nothing does, say so in one line.")
+    if p["finished"]:
+        parts.append("finished a turn: " + names(p["finished"]))
+    if p["waiting"]:
+        parts.append("waiting on a permission prompt: " + names(p["waiting"]))
+    if p["lost"]:
+        parts.append("stopped unexpectedly: " + names(p["lost"]))
+    if p["failed"]:
+        parts.append("routines that failed: " + ", ".join(dict.fromkeys(p["failed"])))
+    text = (f"Autopilot. Since {datetime.fromtimestamp(since).strftime('%H:%M')}: " + "; ".join(parts) + ". "
+            "Look only at what changed (nd read NAME --turns 2), keep the whiteboard current, and add to Waiting on "
+            "you only what really needs the owner. Do not start new work unasked. If nothing needs anything, reply "
+            "with one line.")
     put(db, "autopilot_last", now)
+    put(db, "autopilot_note", "Last woke the chief at " + datetime.fromtimestamp(now).strftime("%H:%M") + ".")
     mail.send(db, chief, text, sender="board", kind="clock")
     mail.deliver(db, tmux, adapters)
     return text
@@ -651,6 +708,11 @@ def checkpoints(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, now=None
     return acted
 
 
+def _notify():
+    from . import notify          # notify reads the clock's settings; import late to avoid a cycle
+    return notify
+
+
 def tick(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Settings, now=None) -> dict:
     """One pass of the clock. Each part is separate, so one failing never stops the others."""
     now = time.time() if now is None else now
@@ -662,7 +724,8 @@ def tick(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
                      ("night", lambda: night_shift(db, data, tmux, adapters, settings_, now)),
                      ("autopilot", lambda: autopilot(db, tmux, adapters, now)),
                      ("waiting", lambda: watch_waiting(db, now)),
-                     ("checkpoints", lambda: checkpoints(db, data, tmux, adapters, now))):
+                     ("checkpoints", lambda: checkpoints(db, data, tmux, adapters, now)),
+                     ("notify", lambda: _notify().scan(db, now))):
         try:
             out[name] = fn()
         except Exception as e:
