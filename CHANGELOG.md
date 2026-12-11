@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.2
+
+- **Nothing you start is lost in a session.** Mail from the chief to a session, and anything you
+  write to a session from the page, is watched until it comes back. If the session finishes
+  without answering, stops at a question, stops running or stays busy for 90 minutes, the chief
+  is told at once. An answered YES stays under In process, showing who has it and whether they
+  answered, until it comes back; a follow-up line is linked to the line it follows.
+  `nd mail send --item N` / `--fyi`, `nd board ask --follows N`.
+- `nightdesk.__version__` now matches the release.
+
 ## 0.1.1
 
 - **Fix:** `nd night add --cwd DIR "task"` (and other commands with free text after an option)

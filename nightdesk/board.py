@@ -58,18 +58,21 @@ def _workspace_of(db: DB, sid: str | None) -> int | None:
 
 
 def add(db: DB, kind: str, summary, *, by: str, detail=None, recommendation=None, reasoning=None,
-        session_id: str | None = None, workspace_id: int | None = None, done: bool = False) -> int:
+        session_id: str | None = None, workspace_id: int | None = None, done: bool = False,
+        follows: int | None = None) -> int:
     if kind not in ("decision", "task", "note", "rule"):
         raise Refused("Unknown kind of board line.")
     summary = _clean(summary, MAX_SUMMARY, "one-line summary")
+    if follows is not None:
+        follows = get(db, follows)["id"]   # refuses an item that does not exist
     now = ledger.now_iso()
     ws = workspace_id if workspace_id is not None else _workspace_of(db, session_id)
     with db as conn:
         cur = conn.execute(
             "INSERT INTO items(kind, state, summary, detail, recommendation, reasoning, session_id, workspace_id,"
-            " created_by, created_at, updated_at, done_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            " created_by, created_at, updated_at, done_at, follows) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (kind, "done" if done else "open", summary, _opt(detail), _opt(recommendation), _opt(reasoning),
-             session_id, ws, by, now, now, now if done else None))
+             session_id, ws, by, now, now, now if done else None, follows))
         return cur.lastrowid
 
 
@@ -247,6 +250,7 @@ def view(db: DB, ws=None, day: str | None = None) -> dict:
     else:   # a line not tied to any workspace shows in every workspace
         clause, params = "(workspace_id = ? OR workspace_id IS NULL)", [int(ws)]
     rows = [_row(db, r) for r in db.query(f"SELECT * FROM items WHERE {clause} ORDER BY id", params)]
+    _link(db, rows)
     on_day = lambda iso: _local_day(iso) == day   # noqa: E731
     out = {
         "day": day, "today": today(),
@@ -270,6 +274,20 @@ def view(db: DB, ws=None, day: str | None = None) -> dict:
     else:
         out["chief"] = None
     return out
+
+
+def _link(db: DB, rows: list[dict]) -> None:
+    """What happened after each line: the loops opened about it (mail waiting for an answer)
+    and the lines that follow it up."""
+    from . import loops
+    trails = loops.for_items(db, [r["id"] for r in rows])
+    after: dict[int, list[dict]] = {}
+    for r in db.query("SELECT id, follows, kind, state, summary FROM items WHERE follows IS NOT NULL ORDER BY id"):
+        after.setdefault(r["follows"], []).append({"id": r["id"], "kind": r["kind"], "state": r["state"],
+                                                    "summary": r["summary"]})
+    for r in rows:
+        r["trail"] = trails.get(r["id"], [])
+        r["followed_by"] = after.get(r["id"], [])
 
 
 def waiting_count(db: DB) -> int:

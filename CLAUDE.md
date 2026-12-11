@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-10 by Claude Code (phase 7, Delight).
+Last worked on: 2026-12-11 by Claude Code (open loops).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -48,6 +48,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/notify.py` | what deserves a notification, what it may say, quiet hours. |
 | `nightdesk/channels/` | one module per channel (`webpush.py`, `ntfy.py`) and the `CHANNELS` list. |
 | `nightdesk/plugins.py`, `templates/plugins.json` | plugins from a session's window; the suggestions list. |
+| `nightdesk/loops.py` | open loops: mail that expects an answer, watched until it comes back. |
 | `nightdesk/registers.py` | govkit decision registers on GitHub, read only, shown on the Chief page. |
 | `nightdesk/prompts.py` | the question a waiting session has on screen; one notification; answering by key. |
 | `nightdesk/news.py` | the morning brief: web-only `claude -p`, posted as a note. |
@@ -214,6 +215,19 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - Theme colours live in `theme.css` and `themes/*.css` only. Components use `var(--accent)` and
   `color-mix()`, never a literal accent colour (a test checks).
 - The celebration fires on a seen transition to zero, never on a page that loads at zero.
+
+## Loop rules
+
+- Mail from the chief (`kind='mail'`) or the owner's own reply from the page (`kind='reply'`) to
+  any session but the chief opens a loop once delivered, unless sent `--fyi`. Broadcasts never do.
+  The first pass on a database only sets the starting message id, so old mail is never reported.
+- A loop closes as answered when the recipient mails the chief. Otherwise the clock closes it as
+  finished (a Stop after delivery, then idle for 45 s), waiting (at a question 2 minutes),
+  stopped (ended or lost) or quiet (90 minutes), and the chief gets one `Open loops` message
+  listing them. Each loop is told once. Detection is free; only the chief's reply costs.
+- A loop's board item is `messages.item_id` (`nd mail send --item N`), else the first "item N"
+  in the chief's own words. An answered item with an open loop, or with an open follow-up
+  (`items.follows`), is drawn under In process until it settles.
 
 ## Register rules
 

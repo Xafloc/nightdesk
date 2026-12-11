@@ -724,6 +724,11 @@ def _news():
     return news
 
 
+def _loops():
+    from . import loops
+    return loops
+
+
 def _notify():
     from . import notify          # notify reads the clock's settings; import late to avoid a cycle
     return notify
@@ -739,6 +744,7 @@ def tick(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
                      ("due", lambda: fire_due(db, data, tmux, adapters, settings_, now)),
                      ("commands", lambda: reap_commands(db, now)),
                      ("night", lambda: night_shift(db, data, tmux, adapters, settings_, now)),
+                     ("loops", lambda: _loops().run(db, now)),
                      ("autopilot", lambda: autopilot(db, tmux, adapters, now)),
                      ("waiting", lambda: watch_waiting(db, now)),
                      ("checkpoints", lambda: checkpoints(db, data, tmux, adapters, now)),
