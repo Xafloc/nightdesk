@@ -60,6 +60,9 @@ Nightdesk is down.
   each on its own conversation, after a reboot.
 - **A terminal in the page,** and on a phone a plain conversation view with a reply box.
   Replies are typed only into an idle session, never into a permission prompt.
+- **Questions come to you.** When a session stops at a permission prompt or a multiple-choice
+  question, the question appears on its card and in its conversation view with a button per
+  option, and your phone is told if it stays unanswered for 20 seconds.
 - **An office.** Named agents with desks, grouped by workspace, and a message bus between
   sessions (`nd mail`).
 - **A chief of staff** that keeps the whiteboard: Waiting on you (YES, NO, LATER, CHAT), In

@@ -119,6 +119,12 @@ class Tmux:
         time.sleep(0.25)   # let the agent's input box take the paste before Enter arrives
         self._run("send-keys", "-t", pane_id, "Enter")
 
+    def send_key(self, pane_id: str, key: str):
+        """One named key (Enter, Up, Escape, ...) or one digit. Never text: tmux reads a key name."""
+        if not (key.isdigit() and len(key) == 1) and key not in ("Up", "Down", "Left", "Right", "Enter", "Escape", "Tab"):
+            raise ValueError("not an allowed key")
+        self._run("send-keys", "-t", pane_id, key)
+
     def type_command(self, pane_id: str, command: str):
         """Type a slash command as keystrokes, then Enter. For slash commands only: anything the
         person says goes through mail, which pastes."""

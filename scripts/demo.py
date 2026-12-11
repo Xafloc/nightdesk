@@ -125,6 +125,13 @@ def seed(data: Path, config: Path) -> None:
     news.post(db, "TLDR: A new open-source coding agent framework shipped with first-class tmux support.\n\n"
                   "## AI coding agents\n- **Example release**: a fictional item for this demo. [Source](https://example.com)\n")
     board.add(db, "note", "Billing Portal is waiting on a permission prompt.", by="board", session_id=sids["billing-portal"])
+    from nightdesk import prompts
+    ask = prompts.extract("─" * 60 + "\n Bash command\n\n   npm run migrate -- --env staging\n   Run the tax-table migration on staging\n\n"
+                          " Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don't ask again for npm run in this project\n   3. No\n"
+                          "\n esc to cancel\n")
+    with db as conn:
+        conn.execute("INSERT INTO prompts(session_id, text, options, hash, first_seen, notified) VALUES (?,?,?,?,?,1)",
+                     (sids["billing-portal"], ask["text"], json.dumps(ask["options"]), ask["hash"], now - 90))
     clock.ensure_morning_report(db)
     clock.add_job(db, name="Dependency check", kind="desk", by="owner", target="Chief", text="Check for dependency updates.",
                   sched="daily", at_time="09:00", days="mon,thu")

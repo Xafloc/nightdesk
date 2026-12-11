@@ -37,6 +37,7 @@ DEFAULTS = {
     "autopilot_ceiling": "90",   # autopilot rests while the weekly limit is at least this % used
     "checkpoint_pct": "75",      # 0 turns checkpoints off
     "notify": "1",               # notifications for new whiteboard lines
+    "notify_questions": "1",     # and for a session left waiting on a question
     "quiet": "1",
     "quiet_start": "22:00",      # quiet hours hold every notification channel
     "quiet_end": "07:00",
@@ -82,7 +83,7 @@ def update_settings(db: DB, changes: dict) -> dict:
             raise Refused("Write times as HH:MM, like 22:00.")
         if k == "night_mode" and v not in ("auto", "on", "off"):
             raise Refused("NIGHT is auto, on or off.")
-        if k in ("afk", "autopilot", "notify", "quiet") and v not in ("0", "1"):
+        if k in ("afk", "autopilot", "notify", "notify_questions", "quiet") and v not in ("0", "1"):
             raise Refused("A switch is on or off.")
         if k == "autopilot_gap" and not (v.isdigit() and 5 <= int(v) <= 240):
             raise Refused("The gap between wakes is 5 to 240 minutes.")

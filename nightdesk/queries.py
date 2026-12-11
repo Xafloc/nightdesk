@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import tempfile
 
@@ -102,6 +103,8 @@ def session(db: DB, sid: str, turns: int = 12) -> dict | None:
     if not rows:
         return None
     d = _row(rows[0])
+    q = db.query("SELECT text, options, hash FROM prompts WHERE session_id=?", (sid,))
+    d["prompt"] = {"text": q[0]["text"], "options": json.loads(q[0]["options"]), "hash": q[0]["hash"]} if q else None
     last = db.query("SELECT role, ts, text FROM turns WHERE session_id=? ORDER BY id DESC LIMIT ?",
                     (sid, max(0, min(turns, 200))))
     d["recent_turns"] = [dict(r) for r in reversed(last)]
@@ -139,8 +142,13 @@ def live_summary(db: DB, ws=None) -> dict:
         f" {SESSION_WS} AS workspace_id FROM sessions s WHERE s.status IN ('live','starting')"
         f" AND NOT {NOISE_SQL} AND {c} ORDER BY s.last_seen DESC", p)
     live = [_row(r) for r in rows]
+    asks = {r["session_id"]: r for r in db.query("SELECT session_id, text, options, hash FROM prompts")}
+    for r in live:
+        q = asks.get(r["session_id"])
+        r["prompt"] = {"text": q["text"], "options": json.loads(q["options"]), "hash": q["hash"]} if q else None
     total = db.query("SELECT COUNT(*), MAX(last_seen) FROM sessions")[0]
-    digest = hashlib.sha1(repr((total[0], total[1], [(r["session_id"], r["status"]) for r in live]))
+    digest = hashlib.sha1(repr((total[0], total[1], [(r["session_id"], r["status"], (r["prompt"] or {}).get("hash"))
+                                                     for r in live]))
                           .encode()).hexdigest()[:12]
     return {"digest": digest, "live": live}
 

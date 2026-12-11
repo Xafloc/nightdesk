@@ -43,6 +43,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `web/static/app.css`, `app.js` | components and behaviour. No build step. |
 | `nightdesk/notify.py` | what deserves a notification, what it may say, quiet hours. |
 | `nightdesk/channels/` | one module per channel (`webpush.py`, `ntfy.py`) and the `CHANNELS` list. |
+| `nightdesk/prompts.py` | the question a waiting session has on screen; one notification; answering by key. |
 | `nightdesk/news.py` | the morning brief: web-only `claude -p`, posted as a note. |
 | `nightdesk/quick.py` | quick chat: `claude -p`, small model, no tools, no settings, nothing saved. |
 | `web/sw.js`, `web/static/themes/` | the service worker (push only, caches nothing); one CSS file per theme. |
@@ -120,6 +121,11 @@ Restart the real server only through systemd. Never kill by matching a name or c
   all go through it.
 - A reply is typed only when the session is `idle` and no numbered dialog is on screen. Typing
   into a permission prompt could answer it. Anything else stays queued with its reason.
+- The one way to answer a dialog from the page is `prompts.press`: one key from a fixed list,
+  only if the screen still shows the exact question the owner saw (its hash). Option numbers
+  differ between prompts (No may be 3 or 4), so the page shows each option's own label.
+- `prompts.extract` counts a dialog only when it is the last thing on screen; an answered one
+  stays in the scrollback above the new output.
 - The HTTP gate does not cover WebSockets. `ws_term` checks the cookie and the Origin itself.
 - Options offered in New session come from Claude Code: models from its catalogue cache,
   effort levels from `claude --help`. "Default" adds no flag.

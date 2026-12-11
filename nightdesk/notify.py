@@ -110,3 +110,25 @@ def scan(db: DB, now: float | None = None) -> dict | None:
 
 def recent(db: DB, limit: int = 20) -> list[dict]:
     return [dict(r) for r in db.query("SELECT * FROM notices ORDER BY id DESC LIMIT ?", (limit,))]
+
+
+def questions(db: DB, now: float | None = None) -> int:
+    """One notification for each question a session has left on screen for a little while.
+    Quiet hours hold it; if it is still there when they end, it is sent then."""
+    from . import mail, prompts, queries
+    now = time.time() if now is None else now
+    if clock.get(db, "notify") != "1" or clock.get(db, "notify_questions") != "1" or quiet(db, now):
+        return 0
+    n = 0
+    for r in prompts.due(db, now):
+        sid = r["session_id"]
+        w = db.query(f"SELECT w.name, w.private FROM sessions s JOIN workspaces w ON w.id = {queries.SESSION_WS}"
+                     " WHERE s.session_id=?", (sid,))
+        if w and w[0]["private"]:
+            title, body = "A question is waiting", f"A session in {w[0]['name']} needs you."
+        else:
+            title, body = f"{mail.label(db, sid)} needs you", prompts.question_line(r["text"])
+        send(db, title, body, f"/#q={sid}", tag="q-" + sid, now=now)
+        prompts.mark_notified(db, sid)
+        n += 1
+    return n

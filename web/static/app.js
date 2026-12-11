@@ -566,6 +566,8 @@ function sessionCard(s) {
   const cx = el("div", "cctx"); cx.appendChild(ctx(s)); c.appendChild(cx);
   c.appendChild(el("div", "cline", [s.project, shortModel(s.model), live ? (s.activity || "activity unknown") : "ended", ago(s.last_seen)].filter((x) => x && x !== DASH).join(" · ")));
   if (s.starting_note) c.appendChild(el("div", "cnote", s.starting_note));
+  const now = state.shell && state.shell.live.find((x) => x.session_id === s.session_id);
+  if (now && now.prompt) c.appendChild(promptBlock(s.session_id, now.prompt));
   const open = btn("Open", live ? "primary" : "", () => interact(s.session_id));
   if (live && s.managed === false) c.appendChild(chipRow([open, btn("Move into Nightdesk", "", () => adoptSession(s))]));
   else if (live) c.appendChild(chipRow([open, btn("Terminal", "", () => terminal(s)), btn(s.standing ? "Break time" : "End", "danger", () => endSession(s))]));
@@ -625,7 +627,7 @@ async function interact(sid) {
   async function refresh(force) {
     let d; try { d = await api("/api/sessions/" + sid + "/turns?limit=" + limit); } catch (e) { convo.textContent = e.message; return; }
     sess = d.session; const live = sess.status === "live" || sess.status === "starting";
-    const key = JSON.stringify([d.turns.length && d.turns[d.turns.length - 1].id, d.turns.length, sess.status, sess.activity, sess.context_pct, d.pending.map((p) => [p.id, p.note])]);
+    const key = JSON.stringify([d.turns.length && d.turns[d.turns.length - 1].id, d.turns.length, sess.status, sess.activity, sess.context_pct, d.pending.map((p) => [p.id, p.note]), sess.prompt && sess.prompt.hash]);
     if (key === lastKey && !force) return; lastKey = key;
     sub.textContent = ""; sub.appendChild(el("span", "tag", "#" + sess.agent)); sub.appendChild(el("span", "ititle", titleOf(sess)));
     const wb = el("button", "wsbtn"); wb.appendChild(wsTag(sess.workspace_id)); if (sess.workspace_override !== null) wb.appendChild(el("span", "cmeta", " moved on its own"));
@@ -647,6 +649,7 @@ async function interact(sid) {
     if (atBottom || force) convo.scrollTop = convo.scrollHeight;
     activity.textContent = sess.status === "starting" ? "◆ " + (sess.starting_note || "Starting.") : live ? "◆ " + (sess.activity === "working" ? "Working" : sess.activity === "waiting" ? "Waiting on a permission prompt: open the terminal to answer it"
       : sess.activity === "idle" ? "Idle, waiting for you" : "Activity unknown") + " · last seen " + ago(sess.last_seen) : "◇ " + (endedWhy(sess) || "Not running");
+    if (live && sess.prompt) { activity.textContent = ""; activity.appendChild(promptBlock(sid, sess.prompt, () => refresh(true), sess)); }
     pend.textContent = "";
     d.pending.forEach((p) => { const row = el("div", "prow"); row.appendChild(el("span", "", "Queued: “" + (p.text.length > 80 ? p.text.slice(0, 80) + "…" : p.text) + "”. " + (p.note || "")));
       row.appendChild(btn("Cancel", "tiny", async () => { await post("/api/messages/" + p.id + "/cancel"); refresh(true); })); pend.appendChild(row); });
@@ -1323,6 +1326,30 @@ function clockAdmin(body) {
   }).catch((e) => body.appendChild(el("div", "empty", e.message)));
 }
 
+// ---- questions a session is waiting on ------------------------------------
+// The dialog is read from the session's own screen. Each press sends one key, and the server
+// refuses it if the screen no longer shows the question shown here.
+const PROMPT_KEYS = [["↑", "Up"], ["↓", "Down"], ["←", "Left"], ["→", "Right"], ["Enter", "Enter"], ["Esc", "Escape"]];
+function promptBlock(sid, p, after, sess) {
+  const box = el("div", "qprompt");
+  const draw = () => {
+    box.textContent = ""; box.appendChild(el("div", "qhead", "Waiting on you"));
+    box.appendChild(el("pre", "qscreen", p.text));
+    if (p.options.length) { const opts = el("div", "qopts"); p.options.forEach((o) => opts.appendChild(btn(o.key + ". " + o.label, "qopt", () => press(o.key)))); box.appendChild(opts); }
+    const keys = el("div", "qkeys"); PROMPT_KEYS.forEach(([t, k]) => keys.appendChild(btn(t, "tiny", () => press(k))));
+    keys.appendChild(btn("Terminal", "tiny", () => terminal(sess || { session_id: sid }))); box.appendChild(keys);
+  };
+  let busy = false;
+  const press = async (key) => {
+    if (busy) return; busy = true;
+    try { const r = await post("/api/sessions/" + sid + "/keys", { key, seen: p.hash });
+      if (r.prompt) { p = r.prompt; draw(); } else { box.textContent = ""; box.appendChild(el("div", "cmeta", "Answered. It carries on.")); } }
+    catch (e) { if (e.message !== "signed out") toast(e.message, true); }
+    busy = false; if (after) after(); poll();
+  };
+  draw(); return box;
+}
+
 // ---- phase 7: look, celebration, quick chat, notifications ------------------
 const T = window.NIGHTDESK_THEME;
 function drawSeason() {
@@ -1484,15 +1511,17 @@ hoverCard($("usage"), usageText);
 drawBrand(); drawSeason();
 (async function start() {
   const fromHash = location.hash.slice(1); if (TABS.some((t) => t.id === fromHash)) state.tab = fromHash;
+  const askSid = /^q=([0-9a-f-]{36})$/.exec(fromHash);   // a notification about a question opens that session
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
     navigator.serviceWorker.addEventListener("message", (e) => { const h = e.data && e.data.nightdesk === "open" && (e.data.hash || "").slice(1);
-      if (h && TABS.some((t) => t.id === h)) goTab(h); });
+      const q = h && /^q=([0-9a-f-]{36})$/.exec(h);
+      if (q) interact(q[1]); else if (h && TABS.some((t) => t.id === h)) goTab(h); });
   }
   try {
     const s = await api("/api/state");
     if (!s.configured) return showLogin("No passphrase is set yet. Run `nd passwd` on the host, then reload.");
-    if (s.authed) await showApp(); else showLogin();
+    if (s.authed) { await showApp(); if (askSid) { history.replaceState(null, "", "#sprint"); interact(askSid[1]); } } else showLogin();
   } catch (e) { showLogin(e.message); }
   setInterval(poll, 5000);
 })();

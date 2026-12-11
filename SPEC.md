@@ -189,6 +189,15 @@ conversation comes back.
 - A session may send at most 30 messages an hour, and never to itself.
 - Keystrokes typed directly (`tmux send-keys`) remain for slash commands only.
 
+### Questions a session is waiting on
+
+Claude Code's Notification hook says *that* a session is waiting (`permission_prompt`); the
+dialog itself is read from the session's screen every 3 seconds (`nightdesk/prompts.py`) and
+shown on its card and in its conversation view, with one button per option and the arrow,
+Enter and Esc keys. A key is sent only if the screen still shows the question the owner saw.
+If it stays unanswered for 20 seconds, one notification is sent (quiet hours hold it; a
+private workspace shows only its name). The link opens that session.
+
 ## 8. Workspaces, agents and the office
 
 - A **workspace** groups projects that share rules (for example personal, a client, an

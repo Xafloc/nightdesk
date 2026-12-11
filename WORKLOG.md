@@ -489,3 +489,19 @@ A separate read-only review of the whole codebase. Fixed, each with a test in
 
 Verified: 141 tests; the page, quick chat, the admin panels, the celebration and xterm under the
 new CSP with no console errors (`scripts/shot.py --console`, on the demo).
+
+## 2026-12-10 · Questions surface where the owner looks · Claude Code
+
+- The owner found this session waiting on a two-part question (publish, session links) only
+  by chance, in the terminal. Nightdesk had the signal (a `permission_prompt` Notification at
+  02:00:33, status waiting) but showed only an amber pill.
+- Now: the dialog is read from the screen and shown on the card and in the conversation view,
+  with a button per option and keys; a notification goes out if it is unanswered for 20 s; the
+  notification opens that session.
+- Verified: 148 tests, including a real tmux pane that shows a dialog and records the key it
+  gets, a refusal when the screen changed, and a screen captured from Claude Code 2.1. Live on a
+  throwaway socket with the small model in default permission mode: the real permission prompt
+  was read with its four options. That probe also showed option numbers vary (3 was "switch to
+  auto mode", No was 4): the probe's blind "3" ran `touch` in a scratch folder. The page shows
+  labels and refuses stale screens for that reason. The owner's settings were not touched.
+- Screenshots on the demo: the card and the phone view opened from a notification link.
