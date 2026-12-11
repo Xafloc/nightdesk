@@ -43,6 +43,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `web/static/app.css`, `app.js` | components and behaviour. No build step. |
 | `nightdesk/notify.py` | what deserves a notification, what it may say, quiet hours. |
 | `nightdesk/channels/` | one module per channel (`webpush.py`, `ntfy.py`) and the `CHANNELS` list. |
+| `nightdesk/plugins.py`, `templates/plugins.json` | plugins from a session's window; the suggestions list. |
 | `nightdesk/prompts.py` | the question a waiting session has on screen; one notification; answering by key. |
 | `nightdesk/news.py` | the morning brief: web-only `claude -p`, posted as a note. |
 | `nightdesk/quick.py` | quick chat: `claude -p`, small model, no tools, no settings, nothing saved. |
@@ -201,6 +202,20 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - Theme colours live in `theme.css` and `themes/*.css` only. Components use `var(--accent)` and
   `color-mix()`, never a literal accent colour (a test checks).
 - The celebration fires on a seen transition to zero, never on a page that loads at zero.
+
+## Plugin rules
+
+- Claude Code installs, enables and removes plugins (`claude plugin ... --json`); Nightdesk never
+  edits plugin files or `enabledPlugins` itself. Only plugins in a catalog Claude Code knows, or
+  in `templates/plugins.json`, can be installed from the page; a marketplace is added only from
+  that file. A marketplace-declared install command is never accepted for the owner (no `-y`).
+- Project and local scopes run in the session's own folder.
+- `/reload-plugins` is typed only into an idle session whose input line is empty.
+  `tmuxctl.input_is_empty` reads the styled screen: Claude Code's grey suggested prompt (SGR 2)
+  does not count as a draft; normal-weight text does.
+- govkit (a suggested plugin) adds SessionStart and Stop hooks that run `node`; `node` must be on
+  the saved service PATH (`nd env capture`). Its Stop hook can hold a turn open once to remind
+  about trackers; Nightdesk reads that from Claude Code's own status, so nothing breaks.
 
 ## Short read forms for agents
 

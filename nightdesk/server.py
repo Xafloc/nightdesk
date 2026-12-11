@@ -20,7 +20,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from . import auth, control, importer, inbox, liveness, mail, queries, readings, registry, standing, term, tmuxctl, uploads
-from . import agents, board, clock, news, notify, prompts, quick, workspaces
+from . import agents, board, clock, news, notify, plugins, prompts, quick, workspaces
 from .channels import ntfy as ntfy_channel, webpush
 from .config import Settings
 from .ledger import now_iso as ledger_now
@@ -759,6 +759,26 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             return out
         return await act(do)
 
+    async def api_plugins(request: Request):
+        claude = adapters.get("claude")
+        if claude is None:
+            return JSONResponse({"error": "Claude Code is not set up on this machine."}, 409)
+        sid = request.query_params.get("sid") or None
+        if request.method == "GET":
+            return JSONResponse(await asyncio.to_thread(plugins.view, db, claude, sid, request.query_params.get("q", ""),
+                                                        request.query_params.get("fresh") == "1"))
+        b = await body_of(request)
+
+        def do():
+            if b.get("action") == "reload":
+                out = plugins.reload(db, tmux, claude, str(b.get("sid") or ""))
+            else:
+                out = plugins.act(db, claude, b.get("sid") or None, str(b.get("action") or ""),
+                                  str(b.get("plugin") or ""), str(b.get("scope") or ""))
+            control.log_action(data, f"plugin {b.get('action')} {b.get('plugin', '')} scope={b.get('scope', '')} sid={b.get('sid', '')}")
+            return out
+        return await act(do)
+
     async def api_quick(request: Request):
         b = await body_of(request)
         return await act(quick.ask, adapters["claude"], data, b.get("messages"))
@@ -826,6 +846,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/notify/test", api_notify_test, methods=["POST"]),
         Route("/api/notify/ntfy", api_notify_ntfy, methods=["POST"]),
         Route("/api/quick", api_quick, methods=["POST"]),
+        Route("/api/plugins", api_plugins, methods=["GET", "POST"]),
         Route("/api/sessions/{sid}/keys", api_keys, methods=["POST"]),
         Route("/api/news", api_news, methods=["GET", "POST"]),
         Mount("/static", StaticFiles(directory=WEB / "static"), name="static"),

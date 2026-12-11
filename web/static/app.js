@@ -663,6 +663,7 @@ async function interact(sid) {
         toast(sess.standing ? "No longer a desk. It will not be brought back after a reboot." : "Now a desk: it sits in the office and comes back after a reboot."); await poll(); refresh(true); }
       catch (e) { toast(e.message, true); } });
     desk.title = "A desk sits in the office and is brought back, on the same conversation, when the machine restarts."; left.appendChild(desk);
+    const pl = btn("Plugins", "", () => pluginsWindow(sess)); pl.title = "Claude Code plugins for this session: suggested, installed, and the marketplaces' catalogs"; left.appendChild(pl);
     box.disabled = send.disabled = false;
     send.textContent = live ? "Send" : "Queue";
     send.title = live ? "" : "The session is not running. The message is delivered when it is resumed.";
@@ -1326,6 +1327,59 @@ function clockAdmin(body) {
   }).catch((e) => body.appendChild(el("div", "empty", e.message)));
 }
 
+// ---- plugins -----------------------------------------------------------------
+// Claude Code installs them (`claude plugin ...`); this window only asks it to.
+const SCOPE_TEXT = { local: "this project, this machine", project: "this project, saved in its repo", user: "every session" };
+function pluginsWindow(sess) {
+  const m = modal("Plugins · " + titleOf(sess), "narrow");
+  let scope = "local", q = "", data = null;
+  const body = el("div"); m.body.appendChild(body);
+  const reloadBtn = btn("Load into this session", "", async () => {
+    try { const r = await post("/api/plugins", { action: "reload", sid: sess.session_id }); toast(r.message + " New plugins are loaded."); }
+    catch (e) { if (e.message !== "signed out") toast(e.message, true); } });
+  reloadBtn.title = "Types /reload-plugins into this session, only if it is idle with nothing typed. Otherwise restart it.";
+  m.foot.appendChild(btn("Close", "", () => m.close())); m.foot.appendChild(reloadBtn);
+  const doIt = async (action, plugin, sc, b) => {
+    if (action === "uninstall" && !(await confirmBox("Uninstall " + plugin + " (" + SCOPE_TEXT[sc] + ")?", "Uninstall", true))) return;
+    if (b) { b.disabled = true; b.textContent = action === "install" ? "installing…" : "working…"; }
+    try { const r = await post("/api/plugins", { action, plugin, scope: sc, sid: sess.session_id }); toast(r.message + (action === "install" ? " Load it into the session to use it." : "")); }
+    catch (e) { if (e.message !== "signed out") toast(e.message, true); }
+    load(true);
+  };
+  const state_ = (p) => p.installed ? el("span", "pill " + (p.installed.enabled ? "live" : "ended"), (p.installed.enabled ? "on · " : "off · ") + SCOPE_TEXT[p.installed.scope]) : null;
+  async function load(fresh) {
+    try { data = await api("/api/plugins?sid=" + sess.session_id + "&q=" + encodeURIComponent(q) + (fresh ? "&fresh=1" : "")); } catch (e) { body.textContent = e.message; return; }
+    draw();
+  }
+  function draw() {
+    body.textContent = "";
+    const sc = el("div", "wsrow"); sc.appendChild(el("span", "ftitle cl", "Install for"));
+    const chips = el("div", "swatches"); data.scopes.forEach((k) => chips.appendChild(btn(SCOPE_TEXT[k], "tiny" + (scope === k ? " primary" : ""), () => { scope = k; draw(); })));
+    sc.appendChild(chips); body.appendChild(sc);
+    if (!data.cwd) body.appendChild(el("p", "ftext", "This session has no project folder, so only “every session” applies."));
+    if (data.suggested.length) { body.appendChild(el("div", "label", "Suggested"));
+      data.suggested.forEach((p) => { const r = el("div", "plrow sugg"); const t = el("div", "pltext"); t.appendChild(el("div", "plname", p.title || p.id)); t.appendChild(el("div", "cmeta", p.why)); r.appendChild(t);
+        const st = state_(p); if (st) r.appendChild(st);
+        else { const want = data.cwd ? scope : "user"; const b = btn("Install · " + SCOPE_TEXT[want], "tiny primary"); b.addEventListener("click", () => doIt("install", p.id, want, b)); r.appendChild(b); }
+        body.appendChild(r); }); }
+    body.appendChild(el("div", "label", "Installed"));
+    const mine = data.installed.filter((p) => p.applies && !p.id.endsWith("@builtin"));
+    if (!mine.length) body.appendChild(el("div", "cempty", "No plugins apply to this session yet."));
+    mine.forEach((p) => { const r = el("div", "plrow"); const t = el("div", "pltext"); t.appendChild(el("div", "plname", p.id)); t.appendChild(el("div", "cmeta", (p.version || "") + " · " + SCOPE_TEXT[p.scope])); r.appendChild(t);
+      r.appendChild(btn(p.enabled ? "on" : "off", "tiny" + (p.enabled ? " primary" : ""), (e) => doIt(p.enabled ? "disable" : "enable", p.id, p.scope, e.target)));
+      r.appendChild(btn("Uninstall", "tiny danger", () => doIt("uninstall", p.id, p.scope))); body.appendChild(r); });
+    body.appendChild(el("div", "label", "Find in the marketplaces (" + data.catalog_size.toLocaleString() + " plugins)"));
+    const f = el("input", "finput"); f.placeholder = "search by name or what it does"; f.value = q; body.appendChild(f);
+    let t; f.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => { q = f.value; load(); }, 300); });
+    if (q) { if (!data.results.length) body.appendChild(el("div", "cempty", "Nothing matches."));
+      data.results.forEach((p) => { const r = el("div", "plrow"); const tx = el("div", "pltext"); tx.appendChild(el("div", "plname", p.id)); tx.appendChild(el("div", "cmeta", p.description + (p.installs ? " · " + p.installs.toLocaleString() + " installs" : ""))); r.appendChild(tx);
+        const st = state_(p); if (st) r.appendChild(st); else { const want = data.cwd ? scope : "user"; const b = btn("Install", "tiny"); b.title = "Install for " + SCOPE_TEXT[want]; b.addEventListener("click", () => doIt("install", p.id, want, b)); r.appendChild(b); }
+        body.appendChild(r); }); }
+    body.appendChild(el("p", "ftext", "Plugins run code inside your sessions (skills, hooks, servers). Install only ones you trust. A new plugin loads after “Load into this session” or a restart."));
+    if (document.activeElement !== f && q) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
+  }
+  load();
+}
 // ---- questions a session is waiting on ------------------------------------
 // The dialog is read from the session's own screen. Each press sends one key, and the server
 // refuses it if the screen no longer shows the question shown here.

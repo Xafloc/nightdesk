@@ -107,6 +107,10 @@ class Tmux:
     def capture(self, pane_id: str, lines: int = 40) -> str:
         return self._run("capture-pane", "-p", "-t", pane_id, "-S", f"-{lines}", check=False).stdout
 
+    def capture_styled(self, pane_id: str, lines: int = 20) -> str:
+        """Like capture, with the colour and style escape sequences kept."""
+        return self._run("capture-pane", "-e", "-p", "-t", pane_id, "-S", f"-{lines}", check=False).stdout
+
     def paste_and_enter(self, pane_id: str, text: str):
         """Put text into the pane as one bracketed paste, then press Enter.
         The text travels on stdin and is never parsed by a shell or by tmux."""
@@ -136,3 +140,29 @@ class Tmux:
 
     def attach_argv(self, session: str, read_only: bool = False) -> list[str]:
         return ["tmux", "-L", self.socket, "attach-session", "-t", f"={session}"] + (["-r"] if read_only else [])
+
+
+_SGR = re.compile(r"\x1b\[([0-9;]*)m")
+
+
+def input_is_empty(styled: str) -> bool:
+    """True when Claude Code's input line holds nothing the person typed. Its suggested prompt is
+    drawn dim (SGR 2) and does not count; any text in normal weight does."""
+    line = next((l for l in reversed(styled.splitlines()) if "\u276f" in _SGR.sub("", l)), None)
+    if line is None:
+        return False
+    after = line.split("\u276f", 1)[1]
+    dim, typed = False, ""
+    pos = 0
+    for m in _SGR.finditer(after):
+        if not dim:
+            typed += after[pos:m.start()]
+        codes = (m.group(1) or "0").split(";")
+        if "2" in codes:
+            dim = True
+        if "0" in codes or "22" in codes:
+            dim = False if "2" not in codes else dim
+        pos = m.end()
+    if not dim:
+        typed += after[pos:]
+    return not typed.replace("\xa0", " ").strip()

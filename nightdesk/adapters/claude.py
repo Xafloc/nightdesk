@@ -394,5 +394,60 @@ class Adapter:
             return None, str(d.get("result") or d.get("subtype") or "It failed.")[:400]
         return str(d.get("result") or ""), None
 
+    # ---- plugins -----------------------------------------------------------
+    # Claude Code installs and records plugins itself; Nightdesk only runs its commands.
+
+    def _plugin_cmd(self, args: list[str], cwd: str | None = None, timeout: int = 180) -> tuple[dict | None, str]:
+        try:
+            p = subprocess.run([self.executable() or "claude", "plugin", *args], capture_output=True, text=True,
+                               cwd=cwd or os.path.expanduser("~"), timeout=timeout,
+                               env={k: v for k, v in os.environ.items() if not k.startswith(("NIGHTDESK_", "TMUX"))})
+        except FileNotFoundError:
+            return None, "Claude Code was not found."
+        except subprocess.TimeoutExpired:
+            return None, "Claude Code did not finish in time."
+        lines = [l for l in p.stdout.splitlines() if l.strip()]
+        try:
+            out = json.loads(lines[-1]) if lines else None
+        except ValueError:
+            out = None
+        problem = (p.stderr.strip().splitlines() or [""])[-1].lstrip("✘ ").strip()
+        return out, problem or ("" if out else f"It failed (exit {p.returncode}).")
+
+    def plugin_catalog(self) -> dict:
+        """{"installed": [...], "available": [...]} as Claude Code lists them."""
+        try:
+            p = subprocess.run([self.executable() or "claude", "plugin", "list", "--json", "--available"],
+                               capture_output=True, text=True, timeout=60, cwd=os.path.expanduser("~"))
+            d = json.loads(p.stdout)
+            return {"installed": d.get("installed") or [], "available": d.get("available") or []}
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            return {"installed": [], "available": []}
+
+    def marketplaces(self) -> list[dict]:
+        try:
+            p = subprocess.run([self.executable() or "claude", "plugin", "marketplace", "list", "--json"],
+                               capture_output=True, text=True, timeout=60)
+            return json.loads(p.stdout)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            return []
+
+    def plugin_action(self, action: str, plugin: str, scope: str, cwd: str | None) -> tuple[bool, str]:
+        """install | uninstall | enable | disable. Never accepts a marketplace-declared command
+        on the owner's behalf: if Claude Code asks for that, the owner does it in a terminal."""
+        out, problem = self._plugin_cmd([action, plugin, "--scope", scope, "--json"], cwd)
+        if out and out.get("outcome") == "ok":
+            return True, out.get("message") or "Done."
+        if out and out.get("shownCommand"):
+            return False, (f"This plugin runs a command from its marketplace when installed. Review it and install it "
+                           f"in a terminal: claude plugin install {plugin} --scope {scope}")
+        return False, (out or {}).get("message") or problem
+
+    def marketplace_add(self, source: str) -> tuple[bool, str]:
+        out, problem = self._plugin_cmd(["marketplace", "add", source, "--json"])
+        if out and out.get("outcome") in ("ok", None) and not problem:
+            return True, out.get("message") or "Added."
+        return False, (out or {}).get("message") or problem
+
     def resume_hint(self, agent_session_id: str) -> str:
         return f"claude --resume {agent_session_id}"

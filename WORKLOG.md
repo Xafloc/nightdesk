@@ -510,3 +510,18 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   and the session goes idle, so the new panel missed it. Now found on idle sessions too and
   offered as "Allow once and retry" (Ctrl+X, o), only while it is the latest thing on screen.
   Verified with the screen from the owner's screenshot and a real pane that records the keys.
+
+## 2026-12-10 · Plugins, and working with govkit · Claude Code
+
+- The owner uses the govkit plugin in other sessions. Checked: it is installed at user scope
+  (0.24.0), so Nightdesk sessions load it; its SessionStart and Stop hooks run `node`, which is
+  on the saved service PATH; its Stop hook may hold one turn open as a reminder, which Nightdesk
+  handles. Nightdesk's own quick chat and morning brief run with no settings, so no plugins.
+- Built a Plugins window in each session's window: suggestions (govkit, from
+  `templates/plugins.json`), installed plugins with on/off and uninstall, catalog search, install
+  by scope, and "Load into this session" (`/reload-plugins`, idle and empty input only).
+- Found on the way: the Remote Control reconnect treated Claude Code's grey suggested prompt as
+  a typed draft and skipped such sessions. Both it and the reload use a style-aware check now.
+- Verified: tests with a fake Claude; a real install, re-install, failure and uninstall at
+  local scope in a throwaway folder (JSON shapes taken from that); the real catalog (4,578)
+  and this session's view read live; a screenshot on an isolated scratch server.

@@ -74,6 +74,9 @@ Nightdesk is down.
 - **Notifications** to your phone (web push, installable as a Home Screen app) or ntfy, with
   quiet hours. Private workspaces show only their name.
 - **A morning brief:** a weekday TL;DR of news on topics you choose, as a sticky note.
+- **Plugins** from a session's window: suggested ones (govkit, for repo governance), what is
+  installed with on/off, and a search of the marketplaces' catalogs. Claude Code does the
+  installing; a new plugin loads into an idle session with one click.
 - **Quick chat** with a small model and no tools, for questions that should not cost the
   chief's context. Themes, motion settings, and a celebration at inbox zero.
 

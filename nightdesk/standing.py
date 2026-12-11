@@ -87,7 +87,6 @@ def restore(db: DB, tmux: tmuxctl.Tmux, adapters: dict, log=print) -> list[dict]
 
 
 DISCONNECTED = "Remote Control disconnected"
-EMPTY_INPUT = re.compile(r"^\s*❯\s*$", re.M)
 RECONNECT_EVERY = 600
 _last_reconnect: dict[str, float] = {}
 
@@ -115,7 +114,8 @@ def reconnect_remote(db: DB, tmux: tmuxctl.Tmux, adapters: dict, now: float | No
         if pane is None:
             continue
         screen = tmux.capture(pane.pane_id, 60)
-        if DISCONNECTED not in screen or not EMPTY_INPUT.search(screen) or control.DIALOG.search(screen):
+        if DISCONNECTED not in screen or control.DIALOG.search(screen) \
+                or not tmuxctl.input_is_empty(tmux.capture_styled(pane.pane_id)):   # a grey suggestion is not a draft
             continue
         _last_reconnect[row["agent_session_id"]] = now
         tmux.type_command(pane.pane_id, "/remote-control")
