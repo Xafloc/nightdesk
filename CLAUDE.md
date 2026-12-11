@@ -62,6 +62,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/floor.py`, `web/static/floor.js` | the Night Office: each live session's heartbeat and last action; the lit building. |
 | `nightdesk/looks.py`, `web/static/looks.js` | each project's 8-bit window animation: assigned at random, changed with the pencil. |
 | `web/static/season.js` | seasons: a pixel renderer, every sprite as rows of letters, one scene per season. |
+| `nightdesk/releases.py` | Not released yet: each project's working branch ahead of its release branch, from local git. |
 | `nightdesk/asks.py` | a question a session asked only in its own window, unanswered 3 min: the chief is told, once. |
 | `nightdesk/loops.py` | open loops: mail that expects an answer, watched until it comes back. |
 | `nightdesk/registers.py` | govkit decision registers on GitHub, read only, shown on the Chief page. |

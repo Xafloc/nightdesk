@@ -564,6 +564,16 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   for every such question; fixed before release. `scripts/shot.py --console` now reports
   console.error and exceptions in its own --eval script.
 
+## 2026-12-11 · Not released yet · Claude Code
+
+- The owner asked where the UI shows a pending release ("it will go out with the next release").
+  It did not: unreleased commits were visible only in git or GitHub. Found four projects waiting,
+  two of them since Dec 6 and 7.
+- `releases.py` reads each project's govkit branches and counts working-branch commits the release
+  branch lacks (locally, or as last fetched; merges excluded), cached two minutes, about 80 ms for
+  all projects; the Chief page shows them with age and a link to the session. The chief mentions
+  anything older than a day in the morning report.
+
 ## 2026-12-11 · Questions don't hide in a session's window · Claude Code
 
 - The owner noticed that "merge and deploy?" waited only in the nightdesk window: nothing on the

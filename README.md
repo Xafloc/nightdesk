@@ -70,6 +70,8 @@ Nightdesk is down.
   glowing while it works with what it is doing right now, amber when it needs you, dark when
   idle. Starting a session switches a light on; the browser tab counts them too. Each project
   has its own 8-bit character (28 to choose from, picked at random; the pencil changes it).
+- **Not released yet.** The Chief page lists every project with finished work its release branch
+  doesn't have yet, and how long it has waited.
 - **Seasons.** 8-bit scenes for the time of year, from Santa's sleigh to Halloween bats.
 
   ![Christmas in the Night Office](docs/screenshots/seasons.png)
