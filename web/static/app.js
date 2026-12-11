@@ -1216,6 +1216,16 @@ function drawBoard(v) {
     v.waiting.forEach((it) => b.appendChild(waitingLine(it)));
     if (!v.waiting.length) { b.appendChild(el("div", "inboxzero", "Inbox zero.")); b.appendChild(el("div", "cempty", "Nothing is waiting on you.")); }
   }));
+  // Work a YES handed to the owner, or a to-do the chief gave them: theirs until they press Done.
+  if (v.day === v.today && (v.yours || []).length) col.appendChild(chalkSection("You said you'd do", v.yours.length, true, (b) => {
+    v.yours.forEach((it) => { const wrap = el("div"); wrap.dataset.item = it.id; const li = el("div", "cline2"); wrap.appendChild(li);
+      if (it.kind !== "task") li.appendChild(el("span", "ans yes", "yes")); li.appendChild(lineText(it));
+      const aft = afterLine(it); if (aft) li.appendChild(aft); const c = sessionChip(it); if (c) li.appendChild(c);
+      const m = lineMore(it, li); if (m) li.appendChild(m);
+      const bb = el("span", "cbtns"); const sb = screenBtn(it, ""); if (sb) bb.appendChild(sb);
+      const d = btn("Done", "yes", () => pressItem(it.id, "done")); d.title = "Tell the chief you have done it"; bb.appendChild(d);
+      bb.appendChild(btn("Chat", "", () => chatBox(it, wrap, "chat"))); li.appendChild(bb); b.appendChild(wrap); });
+  }));
   const rg = boardState.regs;
   if (rg && v.day === v.today && rg.registers.length) col.appendChild(registerSection(rg));
   if (v.parked.length && v.day === v.today) col.appendChild(chalkSection("Parked", v.parked.length, false, (b) => v.parked.forEach((it) => {

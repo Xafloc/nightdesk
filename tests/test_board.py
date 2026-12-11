@@ -55,6 +55,54 @@ class BoardTest(TempCase):
         with self.assertRaises(control.Refused):
             board.add(self.db, "decision", "   ", by=self.chief)
 
+    def test_the_owners_own_work_is_a_to_do_until_they_press_done(self):
+        a = board.add(self.db, "decision", "Submit 2.4.4 yourself from your own Mac?", by=self.chief, yours=True)
+        t = board.add(self.db, "task", "Promote Android 2.4.4 in Play Console", by=self.chief, yours=True)
+        w = board.add(self.db, "task", "Website: dark mode", by=self.chief)
+        v = board.view(self.db)
+        self.assertEqual([i["id"] for i in v["yours"]], [t])                 # a question is not a to-do until YES
+        self.assertEqual([i["id"] for i in v["in_process"]], [w])            # the owner's work is never In process
+        with self.assertRaises(control.Refused):
+            board.press(self.db, a, "done")
+        board.press(self.db, a, "yes")
+        self.assertIn("now on their to-do list", self.mails()[-1])
+        v = board.view(self.db)
+        self.assertEqual([i["id"] for i in v["yours"]], [a, t])
+        self.assertNotIn(a, [i["id"] for i in v["answered"]])
+        out = board.press(self.db, a, "done")
+        self.assertEqual(out["chief"], "Recorded and sent to the chief.")
+        self.assertIn(f"marked as done, themselves, item {a}", self.mails()[-1])
+        self.assertIn("the owner marked it done", board.verify(self.db, a))
+        board.finish(self.db, t, self.chief)                                 # the chief closes one done another way
+        v = board.view(self.db)
+        self.assertEqual((v["yours"], sorted(i["id"] for i in v["done"])), ([], [a, t]))
+        with self.assertRaises(control.Refused):
+            board.press(self.db, w, "done")                                  # not the owner's: no Done button
+
+    def test_an_older_database_keeps_its_presses_when_done_is_added(self):
+        import sqlite3
+        path = self.data / "old.sqlite"
+        c = sqlite3.connect(path)
+        c.executescript("""CREATE TABLE items(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, state TEXT NOT NULL,
+            summary TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+            CREATE TABLE presses(id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL REFERENCES items(id),
+              action TEXT NOT NULL CHECK(action IN ('yes','no','later','chat','reopen','dismiss','reply')),
+              text TEXT, until REAL, ts TEXT NOT NULL);
+            CREATE INDEX presses_item ON presses(item_id);
+            INSERT INTO items(id, kind, state, summary, created_by, created_at, updated_at)
+              VALUES (7, 'decision', 'answered', 'Old line', 'x', 't', 't');
+            INSERT INTO presses(id, item_id, action, text, until, ts) VALUES (41, 7, 'yes', NULL, NULL, 't');""")
+        c.commit()
+        c.close()
+        db = DB(path)
+        self.assertEqual([tuple(r) for r in db.query("SELECT id, item_id, action FROM presses")], [(41, 7, "yes")])
+        with db as conn:
+            conn.execute("INSERT INTO presses(item_id, action, ts) VALUES (7, 'done', 't')")
+        self.assertTrue(db.query("SELECT 1 FROM sqlite_master WHERE name='presses_item'"))
+        self.assertFalse(db.query("SELECT 1 FROM sqlite_master WHERE name='presses_old'"))
+        db.close()
+        DB(path).close()                                                    # a second open changes nothing
+
     def test_press_record_mail_and_verify(self):
         n = board.add(self.db, "decision", "Restart the backup job?", by=self.chief)
         self.assertIn("has not answered", board.verify(self.db, n))
@@ -137,7 +185,10 @@ class BoardTest(TempCase):
             src = f.read_text()
             if f.name != "board.py" and re.search(r"board\.press\(", src):
                 callers.append(f.name)
-            if f.name != "board.py" and re.search(r"INSERT INTO presses", src):
+            # The one exception: db.py's migration copies existing presses, row for row, into the
+            # rebuilt table (INSERT ... SELECT FROM presses_old). It can add none of its own.
+            copies = src.count("FROM presses_old\")") if f.name == "db.py" else 0
+            if f.name != "board.py" and len(re.findall(r"INSERT INTO presses", src)) > copies:
                 callers.append(f.name + " (direct insert)")
         self.assertEqual(callers, ["server.py"])
         env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}

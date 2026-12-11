@@ -237,6 +237,13 @@ Restart the real server only through systemd. Never kill by matching a name or c
   never on the owner's real desktop. Screenshots of the real one are blurred and deleted.
 - Starlette's test client sends `Host: testserver` on WebSockets; tests pass `host: localhost`.
 
+## To-do rules
+
+- `items.yours`: the work is the owner's. A `todo` line (task) or a YES on an `ask --yours` line
+  shows under **You said you'd do** until the owner presses Done (`press` action `done`, mailed to
+  the chief and verifiable) or the chief closes it with `nd board done N`. `board.is_todo` is the
+  one definition. In process never shows the owner's own work.
+
 ## Loop rules
 
 - Mail from the chief (`kind='mail'`) or the owner's own reply from the page (`kind='reply'`) to

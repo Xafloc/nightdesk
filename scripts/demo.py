@@ -140,6 +140,10 @@ def seed(data: Path, config: Path) -> None:
     board.press(db, signin, "yes")
     board.add(db, "task", "Storefront: renewal waits on the registrar sign-in", by=chief, session_id=sids["storefront"],
               screen=True)
+    mac = board.add(db, "decision", "Submit Storefront 3.1 to the app store yourself, from your own Mac?", by=chief,
+                    session_id=sids["storefront"], yours=True)
+    board.press(db, mac, "yes")
+    board.add(db, "task", "Call the registrar about the second admin approval", by=chief, yours=True)
     board.add(db, "task", "Homelab: rotating the backup keys", by=chief, session_id=sids["homelab"])
     board.add(db, "task", "Claims ETL: tracing the dropped rows", by=chief, session_id=sids["claims-etl"])
     board.add(db, "task", "Recipe API: parser tests written", by=chief, done=True)

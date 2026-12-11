@@ -228,7 +228,8 @@ CREATE TABLE IF NOT EXISTS items(
   done_at       TEXT,
   read          INTEGER NOT NULL DEFAULT 0,  -- the owner ticked a Done line as read
   follows       INTEGER,             -- the item this one follows up
-  screen        INTEGER NOT NULL DEFAULT 0   -- the owner must act on the host screen (a sign-in)
+  screen        INTEGER NOT NULL DEFAULT 0,  -- the owner must act on the host screen (a sign-in)
+  yours         INTEGER NOT NULL DEFAULT 0   -- the work is the owner's: a to-do, or a YES that hands it to them
 );
 CREATE INDEX IF NOT EXISTS items_state ON items(kind, state);
 
@@ -237,7 +238,7 @@ CREATE INDEX IF NOT EXISTS items_state ON items(kind, state);
 CREATE TABLE IF NOT EXISTS presses(
   id      INTEGER PRIMARY KEY,
   item_id INTEGER NOT NULL REFERENCES items(id),
-  action  TEXT NOT NULL CHECK(action IN ('yes','no','later','chat','reopen','dismiss','reply')),
+  action  TEXT NOT NULL CHECK(action IN ('yes','no','later','chat','reopen','dismiss','reply','done')),
   text    TEXT,
   until   REAL,
   ts      TEXT NOT NULL
@@ -396,6 +397,28 @@ class DB:
             self.conn.execute("ALTER TABLE items ADD COLUMN follows INTEGER")
         if "screen" not in icols:              # the owner must act on the host screen
             self.conn.execute("ALTER TABLE items ADD COLUMN screen INTEGER NOT NULL DEFAULT 0")
+        if "yours" not in icols:               # the owner's own to-do
+            self.conn.execute("ALTER TABLE items ADD COLUMN yours INTEGER NOT NULL DEFAULT 0")
+        # Presses gained 'done' (the owner's to-do). SQLite cannot change a CHECK, so the table is
+        # copied into a new one, every row and id kept, in one transaction.
+        psql = self.conn.execute("SELECT sql FROM sqlite_master WHERE name='presses'").fetchone()
+        if psql and "'done'" not in psql[0]:
+            if self.conn.in_transaction:
+                self.conn.commit()
+            self.conn.execute("BEGIN")
+            try:
+                self.conn.execute("ALTER TABLE presses RENAME TO presses_old")
+                self.conn.execute("DROP INDEX IF EXISTS presses_item")
+                start = SCHEMA.index("CREATE TABLE IF NOT EXISTS presses(")
+                self.conn.execute(SCHEMA[start:SCHEMA.index(");", start) + 2])
+                self.conn.execute("INSERT INTO presses(id, item_id, action, text, until, ts)"
+                                  " SELECT id, item_id, action, text, until, ts FROM presses_old")
+                self.conn.execute("DROP TABLE presses_old")
+                self.conn.execute("CREATE INDEX IF NOT EXISTS presses_item ON presses(item_id)")
+                self.conn.execute("COMMIT")
+            except Exception:
+                self.conn.execute("ROLLBACK")
+                raise
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(import_state)")}
         if "last_msg" not in cols:
             self.conn.execute("ALTER TABLE import_state ADD COLUMN last_msg TEXT")

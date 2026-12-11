@@ -564,6 +564,16 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   for every such question; fixed before release. `scripts/shot.py --console` now reports
   console.error and exceptions in its own --eval script.
 
+## 2026-12-11 · You said you'd do · Claude Code
+
+- The owner saw "MJMobile is standing by" under In process and could not tell what it waited
+  on: it waited on them (items 42 and 45, both YES to doing it themselves). The board had no
+  place for the owner's own work, so the chief put it under In process.
+- Now `items.yours`: `nd board todo`, or `ask --yours` then YES, shows under You said you'd do
+  with Done (a press, mailed to the chief, verifiable) and Chat. The `presses` CHECK gained
+  'done'; SQLite cannot alter a CHECK, so the table is rebuilt in one transaction, ids kept.
+  Tried on a copy of the real database first: 20 presses before and after, integrity ok.
+
 ## 2026-12-11 · Line numbers on the board · Claude Code
 
 - The owner saw "follows 41" with no numbers anywhere, and a line saying a sign-in was needed

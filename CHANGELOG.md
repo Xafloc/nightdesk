@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.6
+
+- **You said you'd do.** Work that is yours (submit from your own Mac, make a call) has its own
+  section under Waiting on you, with a Done button that tells the chief. A YES on a line the chief
+  marked `--yours` lands there; `nd board todo` puts one there directly. In process now means a
+  session is working on it, never you.
+
 ## 0.1.5
 
 - **Every board line shows its number**, so "follows 41" and the chief's "item 41" can be found.
