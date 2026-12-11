@@ -639,7 +639,14 @@ def main(argv=None):
 
     sub.add_parser("doctor", help="check the installation").set_defaults(fn=cmd_doctor)
 
-    args = p.parse_args(argv)
+    # Older argparse (before Python 3.13.x/3.14) leaves free text that follows an option, as in
+    # `nd night add --cwd DIR "task"`, unparsed. Fold such words back into the command's text.
+    args, extra = p.parse_known_args(argv)
+    if extra:
+        field = next((f for f in ("text", "prompt", "names") if isinstance(getattr(args, f, None), list)), None)
+        if field is None or any(x.startswith("-") for x in extra):
+            p.error("unrecognized arguments: " + " ".join(extra))
+        setattr(args, field, getattr(args, field) + extra)
     if getattr(args, "prompt_opt", None):
         args.prompt = [args.prompt_opt]
     args.fn(args)
