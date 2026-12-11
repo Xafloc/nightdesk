@@ -41,7 +41,8 @@
     if (!iso) return ""; const s = (Date.now() - Date.parse(iso)) / 1000;
     return s < 90 ? "just now" : s < 3600 ? Math.round(s / 60) + "m" : s < 86400 ? Math.round(s / 3600) + "h" : Math.round(s / 86400) + "d";
   }
-  function kind(s) { return s.status === "starting" ? "starting" : s.activity === "waiting" ? "waiting" : s.activity === "working" ? "working" : "idle"; }
+  // A question on screen (a dialog, or auto mode's block on an idle session) is waiting on you.
+  function kind(s) { return s.status === "starting" ? "starting" : s.activity === "waiting" || s.prompt ? "waiting" : s.activity === "working" ? "working" : "idle"; }
   function unread(s) { return kind(s) === "idle" && s.activity_at && (localStorage.getItem(seenKey(s.session_id)) || "") < s.activity_at; }
   function caption(s) {
     const k = kind(s);

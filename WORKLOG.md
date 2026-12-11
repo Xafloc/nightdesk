@@ -564,6 +564,18 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   for every such question; fixed before release. `scripts/shot.py --console` now reports
   console.error and exceptions in its own --eval script.
 
+## 2026-12-11 · A long blocked command went unseen · Claude Code
+
+- The owner saw Optimize say it was waiting on them while the board showed nothing. Optimize was
+  stopped at auto mode's block on a production write; the command (a heredoc script plus the
+  write) was about 17 lines, and `extract_blocked` only looked 8 lines below "Blocked" for the
+  allow hint, so no prompt was recorded: the card offered no Allow, the window read idle. Also,
+  the chief left item 66 waiting after the owner's CHAT had settled it.
+- Fixed: look up to 80 lines, read 140, the same depth when answering; shorten long bodies;
+  any prompt turns the window amber. The chief template now closes a line a CHAT settles and
+  points blocked commands to the session's card. Checked read-only on the real Optimize screen:
+  found as blocked. Nothing was pressed.
+
 ## 2026-12-11 · A character for every project · Claude Code
 
 - The owner liked the typing figure in the windows and asked for 20 to 30 different ones, picked

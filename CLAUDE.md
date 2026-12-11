@@ -145,6 +145,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - Auto mode's "Blocked ... ctrl+x o to allow once and retry" is not a numbered dialog and leaves
   the session idle. `prompts.extract_blocked` finds it (idle sessions are read too); its one
   answer, "allow", sends Ctrl+X then o, and only to a screen that shows that block.
+- A blocked command can be long (a heredoc, a script): `extract_blocked` looks up to `BLOCK_SPAN`
+  lines below "Blocked by auto mode" for the allow hint, screens are read `CAPTURE` lines deep,
+  and `press` re-reads the same depth so the hash matches. A long body is shortened in the middle.
+  A session with any prompt shows as waiting in the Night Office, even when Claude Code says idle.
 - `prompts.extract` counts a dialog only when it is the last thing on screen; an answered one
   stays in the scrollback above the new output.
 - The HTTP gate does not cover WebSockets. `ws_term` checks the cookie and the Origin itself.
