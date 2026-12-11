@@ -1071,8 +1071,10 @@ function markChiefTab(n) {   // the tab glows while anything waits on the owner
 const boardState = { day: null, open: new Set(), hide: false, answered: false, earlier: false, key: "", editing: false };
 async function refreshBoard() {
   if (boardState.editing || document.querySelector(".chalk .inline")) return;   // never redraw under the owner's typing
-  try { const v = await api("/api/board?ws=" + wsVal() + (boardState.day ? "&day=" + boardState.day : ""));
-    const sh = state.shell || {}; const key = JSON.stringify([v, sh.switches, sh.routines]); if (key !== boardState.key) { boardState.key = key; drawBoard(v); } } catch (_) {}
+  try { const [v, rg] = await Promise.all([api("/api/board?ws=" + wsVal() + (boardState.day ? "&day=" + boardState.day : "")),
+      api("/api/registers?ws=" + wsVal()).catch(() => null)]);
+    boardState.regs = rg;
+    const sh = state.shell || {}; const key = JSON.stringify([v, sh.switches, sh.routines, rg]); if (key !== boardState.key) { boardState.key = key; drawBoard(v); } } catch (_) {}
 }
 async function loadBoard() { boardState.key = ""; await refreshBoard(); }
 async function pressItem(id, action, extra) {
@@ -1166,6 +1168,8 @@ function drawBoard(v) {
     v.waiting.forEach((it) => b.appendChild(waitingLine(it)));
     if (!v.waiting.length) { b.appendChild(el("div", "inboxzero", "Inbox zero.")); b.appendChild(el("div", "cempty", "Nothing is waiting on you.")); }
   }));
+  const rg = boardState.regs;
+  if (rg && v.day === v.today && rg.registers.length) col.appendChild(registerSection(rg));
   if (v.parked.length && v.day === v.today) col.appendChild(chalkSection("Parked", v.parked.length, false, (b) => v.parked.forEach((it) => {
     const li = el("div", "cline2"); li.appendChild(el("span", "ctext2", it.summary));
     li.appendChild(el("span", "cmeta", "back " + new Date(it.parked_until * 1000).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })));
@@ -1199,6 +1203,44 @@ function drawBoard(v) {
   if (v.notes.length) side.appendChild(stack);
   side.appendChild(el("div", "ncount", v.notes.length + (v.notes.length === 1 ? " note" : " notes")));
   main.appendChild(chalk);
+}
+
+// ---- govkit decision registers (one GitHub issue per project) -----------------
+// Read only here: an answer goes to the project's own session (or the chief), which records it in
+// the register, so the register stays the record.
+function registerSection(rg) {
+  const n = rg.open + rg.actions;
+  const refresh = btn("refresh", "more", async (e) => { e.preventDefault(); try { boardState.regs = await api("/api/registers?fresh=1&ws=" + wsVal()); boardState.key = ""; refreshBoard(); } catch (x) { toast(x.message, true); } });
+  refresh.title = "Read the registers from GitHub again (they are read every ten minutes)";
+  return chalkSection("In your projects' registers", n, n > 0, (b) => {
+    rg.registers.forEach((r) => {
+      const head = el("div", "rghead"); head.appendChild(el("span", "rgname", r.project));
+      const a = el("a", "rglink", r.repo + " #" + r.issue); if (r.url) { a.href = r.url; a.target = "_blank"; a.rel = "noopener noreferrer"; } head.appendChild(a);
+      if (r.workspace_id) head.appendChild(wsTag(r.workspace_id)); b.appendChild(head);
+      if (r.error) b.appendChild(el("div", "cmeta", r.error));
+      r.decisions.forEach((d) => { const wrap = el("div"); const li = el("div", "cline2"); li.appendChild(el("span", "rgid", d.id));
+        const qt = el("span", "ctext2"); mdInline(d.question, qt); li.appendChild(qt); if (d.decide_by) li.appendChild(el("span", "cmeta", "by " + d.decide_by));
+        const bb = el("span", "cbtns"); bb.appendChild(btn("Decide", "", () => registerBox(r, d.id, "decision", wrap, d.recommendation))); li.appendChild(bb);
+        wrap.appendChild(li); if (d.recommendation) { const rc = el("div", "rgrec"); mdInline("Recommended: " + d.recommendation, rc); wrap.appendChild(rc); } b.appendChild(wrap); });
+      r.actions.forEach((x) => { const wrap = el("div"); const li = el("div", "cline2"); li.appendChild(el("span", "rgid", "you · " + x.num));
+        const at = el("span", "ctext2"); mdInline(x.action, at); li.appendChild(at); if (x.blocks) li.appendChild(el("span", "cmeta", "blocks: " + x.blocks));
+        const bb = el("span", "cbtns"); bb.appendChild(btn("Done", "", () => registerBox(r, x.num, "action", wrap))); li.appendChild(bb); wrap.appendChild(li); b.appendChild(wrap); });
+      if (!r.decisions.length && !r.actions.length && !r.error) b.appendChild(el("div", "cempty", "Nothing open."));
+    });
+    b.appendChild(el("div", "cmeta", "Read from GitHub " + (rg.read_at ? ago(new Date(rg.read_at * 1000).toISOString()) : "not yet") + ". Your answer goes to the project's session, which records it in the register."));
+  }, refresh);
+}
+function registerBox(r, item, kind, wrap, rec) {
+  if (wrap.querySelector(".inline")) return wrap.querySelector(".inline").remove();
+  const box = el("div", "inline col"); const t = el("textarea", "msg"); t.maxLength = 4000;
+  t.placeholder = kind === "decision" ? "your decision" : "anything to add (optional)"; box.appendChild(t);
+  const row = el("div", "crow");
+  const send = async (text) => { try { const x = await post("/api/registers", { repo: r.repo, issue: r.issue, item, kind, text });
+      toast("Sent to " + x.to + ", which records it in the register."); box.remove(); } catch (e) { if (e.message !== "signed out") toast(e.message, true); } };
+  row.appendChild(btn("Cancel", "", () => box.remove()));
+  if (kind === "decision" && rec) row.appendChild(btn("Take the recommendation", "", () => send("Take the recommendation: " + rec)));
+  row.appendChild(btn(kind === "decision" ? "Send decision" : "Mark done", "primary", () => { if (kind === "decision" && !t.value.trim()) return toast("Write your decision.", true); send(t.value); }));
+  box.appendChild(row); wrap.appendChild(box); t.focus();
 }
 
 // ---- the clock: switches, routines, night shift ----------------------------

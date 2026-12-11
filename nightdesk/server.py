@@ -20,7 +20,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from . import auth, control, importer, inbox, liveness, mail, queries, readings, registry, standing, term, tmuxctl, uploads
-from . import agents, board, clock, news, notify, plugins, prompts, quick, workspaces
+from . import agents, board, clock, news, notify, plugins, prompts, quick, registers, workspaces
 from .channels import ntfy as ntfy_channel, webpush
 from .config import Settings
 from .ledger import now_iso as ledger_now
@@ -117,6 +117,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                 asyncio.create_task(loop("import_live", LIVE_IMPORT_SECONDS, import_live)),
                 asyncio.create_task(loop("readings", LIVENESS_SECONDS, lambda: readings.ingest(db, data))),
                 asyncio.create_task(loop("mail", DRAIN_SECONDS, lambda: mail.deliver(db, tmux, adapters))),
+                asyncio.create_task(loop("registers", 60, lambda: (registers.refresh(db), notify.registers(db)))),
                 asyncio.create_task(loop("prompts", 3, lambda: (prompts.refresh(db, tmux, adapters), notify.questions(db)))),
                 asyncio.create_task(loop("unpark", 60, lambda: board.unpark(db))),
                 asyncio.create_task(loop("clock", 30, lambda: clock.tick(db, data, tmux, adapters, settings))),
@@ -807,6 +808,24 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             return out
         return await act(do)
 
+    async def api_registers(request: Request):
+        if request.method == "GET":
+            def build():
+                if request.query_params.get("fresh") == "1":
+                    registers.refresh(db, force=True)
+                return registers.view(db, ws_param(request))
+            return JSONResponse(await asyncio.to_thread(build))
+        b = await body_of(request)
+
+        def do():
+            kind = "decision" if b.get("kind") == "decision" else "action"
+            out = registers.answer(db, str(b.get("repo") or ""), int(b.get("issue") or 0), str(b.get("item") or ""),
+                                   str(b.get("text") or ""), kind)
+            control.log_action(data, f"register {kind} {b.get('repo')}#{b.get('issue')} {b.get('item')} -> {out['to']}")
+            mail.deliver(db, tmux, adapters)
+            return out
+        return await act(do)
+
     async def api_quick(request: Request):
         b = await body_of(request)
         return await act(quick.ask, adapters["claude"], data, b.get("messages"))
@@ -875,6 +894,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/notify/ntfy", api_notify_ntfy, methods=["POST"]),
         Route("/api/quick", api_quick, methods=["POST"]),
         Route("/api/plugins", api_plugins, methods=["GET", "POST"]),
+        Route("/api/registers", api_registers, methods=["GET", "POST"]),
         Route("/api/sessions/{sid}/keys", api_keys, methods=["POST"]),
         Route("/api/sessions/{sid}/answer", api_answer, methods=["POST"]),
         Route("/api/sessions/{sid}/question", api_question, methods=["POST"]),

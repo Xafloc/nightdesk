@@ -563,3 +563,8 @@ main { --hcell: 15px; }
 .qfo .finput { flex: 1; }
 .qfl { display: block; font: 14px/1.35 var(--body); color: var(--ink); }
 .qfd { display: block; font: 12px/1.4 var(--body); color: var(--dim); }
+.rghead { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 10px 0 2px; }
+.rgname { font: 600 22px/1.1 var(--hand); color: var(--ink); }
+.rglink { font: 11px/1 var(--mono); color: var(--dim); }
+.rgid { font: 700 10.5px/1 var(--mono); letter-spacing: .06em; color: var(--wait); border: 1px solid color-mix(in srgb, var(--wait) 50%, transparent); border-radius: 3px; padding: 3px 5px; white-space: nowrap; }
+.rgrec { font: 12px/1.45 var(--body); color: var(--dim); margin: -2px 0 6px 28px; }
