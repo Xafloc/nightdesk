@@ -48,6 +48,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/notify.py` | what deserves a notification, what it may say, quiet hours. |
 | `nightdesk/channels/` | one module per channel (`webpush.py`, `ntfy.py`) and the `CHANNELS` list. |
 | `nightdesk/plugins.py`, `templates/plugins.json` | plugins from a session's window; the suggestions list. |
+| `nightdesk/registers.py` | govkit decision registers on GitHub, read only, shown on the Chief page. |
 | `nightdesk/prompts.py` | the question a waiting session has on screen; one notification; answering by key. |
 | `nightdesk/news.py` | the morning brief: web-only `claude -p`, posted as a note. |
 | `nightdesk/quick.py` | quick chat: `claude -p`, small model, no tools, no settings, nothing saved. |
@@ -214,6 +215,14 @@ Restart the real server only through systemd. Never kill by matching a name or c
   `color-mix()`, never a literal accent colour (a test checks).
 - The celebration fires on a seen transition to zero, never on a page that loads at zero.
 
+## Register rules
+
+- A project's decision register is the GitHub issue its `govkit.json` names
+  (`guardrails.tracker.issues.register`, tracker enabled). Nightdesk reads it with `gh` every ten
+  minutes and never edits it. An owner's answer is mailed to a live session in that repository
+  (its desk first), else the chief, with the exact edit to make; the register stays the record.
+- The chief mentions how many register items are open; it does not copy them onto the board.
+
 ## Plugin rules
 
 - Claude Code installs, enables and removes plugins (`claude plugin ... --json`); Nightdesk never
@@ -235,7 +244,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 
 Sessions use the `nd` command, not the HTTP API: `nd live` (who is running, a few lines),
 `nd sessions --q WORDS`, `nd read NAME --turns N`, `nd mail send --to NAME "TEXT"`,
-`nd mail log`, `nd launch`, `nd board ...`, `nd press verify N`, `nd rules`. The templates
+`nd mail log`, `nd launch`, `nd board ...`, `nd press verify N`, `nd rules`, `nd registers`. The templates
 name these; keep them in step.
 
 <!-- govkit:start -->

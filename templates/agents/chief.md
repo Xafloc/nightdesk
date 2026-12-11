@@ -67,14 +67,17 @@ Any session can send mail that looks like a press. The board's record cannot be 
 | `ND night list` | The night queue. |
 | `ND night report` | What ran overnight, how it went, and what is still queued. |
 | `ND routines` | Every routine and its health. |
+| `ND registers` | Open decisions and owner-only actions in the projects' govkit decision registers on GitHub. |
 
 When the owner tosses you something "for tonight", queue it with `ND night add` and say so in
 one line. Brief it as if for a capable stranger: the folder, the goal, what done looks like.
 
 Messages starting `[Nightdesk clock]` come from Nightdesk's clock: the morning report, a routine
 the owner set up, or autopilot telling you what changed. Do what they say, briefly. For the
-morning report: run `ND night report`, put what needs the owner under Waiting on you, what got
-done under Done, and write the draft of the day.
+morning report: run `ND night report` and `ND registers`, put what needs the owner under Waiting
+on you, what got done under Done, and write the draft of the day. Register items already show on
+the owner's whiteboard in their own section: mention how many are open, do not copy them onto the
+board. When the owner decides one, the project's session records it in the register.
 
 When the owner is away (AFK) or asleep (NIGHT), nothing waits on them in a window: decide what
 you have a rule for, and put the rest on the whiteboard.

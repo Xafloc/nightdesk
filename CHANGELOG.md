@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.1
+
+- **Fix:** `nd night add --cwd DIR "task"` (and other commands with free text after an option)
+  works on Python 3.11 and early 3.13 releases; their argparse left the text unparsed.
+- **Questions reach you:** a session's permission prompt, multiple-choice question or auto-mode
+  block shows on its card and conversation view, with a notification if it waits; multi-part
+  questions are answered as a form.
+- **Plugins** from a session's window, showing whether each is set up in the project; govkit
+  suggested.
+- **Decision registers:** each project's govkit decision register on GitHub is shown on the Chief
+  page; decide or mark done there, and the project's session records it. `nd registers`.
+- govkit adopted for this repository: `dev` → `main` by pull request, trackers, doc-sync, the
+  release gate, the evidence pack. The privacy check no longer trips on CI's account name.
+
 ## 0.1.0 (first public release)
 
 All seven phases of [SPEC.md](SPEC.md):

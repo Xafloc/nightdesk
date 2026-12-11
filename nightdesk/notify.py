@@ -132,3 +132,22 @@ def questions(db: DB, now: float | None = None) -> int:
         prompts.mark_notified(db, sid)
         n += 1
     return n
+
+
+def registers(db: DB, now: float | None = None) -> int:
+    """One notification for each decision that appears in a project's decision register.
+    Quiet hours hold them: they are not marked seen until they can be sent."""
+    from . import registers as regs
+    now = time.time() if now is None else now
+    if clock.get(db, "notify") != "1" or quiet(db, now):
+        return 0
+    n = 0
+    for reg, d in regs.new_decisions(db):
+        w = db.query("SELECT name, private FROM workspaces WHERE id=?", (reg.get("workspace_id"),)) if reg.get("workspace_id") else []
+        if w and w[0]["private"]:
+            title, body = "A decision is waiting", f"A decision waits in {w[0]['name']}."
+        else:
+            title, body = f"{reg['project']}: a decision for you", f"{d['id']} {d['question']}"[:180]
+        send(db, title, body, "/#chief", tag="reg-" + reg["repo"], now=now)
+        n += 1
+    return n

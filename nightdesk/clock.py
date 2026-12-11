@@ -206,14 +206,14 @@ def add_job(db: DB, *, name: str, kind: str, by: str, target: str | None = None,
 def ensure_morning_report(db: DB) -> None:
     """The chief is asked for the morning report when the night ends. Kept in step with the hours."""
     at = get(db, "night_end")
-    text = ("Good morning. Write the morning report: run `{nd} night report`, add what needs the owner to "
-            "the whiteboard as Waiting on you, put what got done under Done, and write the draft of the day. "
-            "Keep it short.").format(nd=agents.nd_command())
+    text = ("Good morning. Write the morning report: run `{nd} night report` and `{nd} registers`, add what "
+            "needs the owner to the whiteboard as Waiting on you, put what got done under Done, say how many "
+            "decision-register items are open, and write the draft of the day. Keep it short.").format(nd=agents.nd_command())
     rows = db.query("SELECT * FROM jobs WHERE system='morning'")
     if not rows:
         add_job(db, name="Morning report", kind="desk", by="owner", target="Chief", text=text, sched="daily",
                 at_time=at, night_ok=True, system="morning")
-    elif rows[0]["at_time"] != at:
+    elif rows[0]["at_time"] != at or rows[0]["text"] != text:
         r = dict(rows[0], at_time=at)
         with db as conn:
             conn.execute("UPDATE jobs SET at_time=?, text=?, next_due=? WHERE id=?",

@@ -563,3 +563,18 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   from the captured screens. A phone screenshot found a variable clash that blanked the panel
   for every such question; fixed before release. `scripts/shot.py --console` now reports
   console.error and exceptions in its own --eval script.
+
+## 2026-12-10 · Decision registers on the Chief page · Claude Code
+
+- The owner asked whether govkit's decision registers should be on the Chief page. Found five
+  projects with a register on GitHub, holding open decisions and owner-only actions nobody saw
+  in Nightdesk. Now: a section under Waiting on you lists them per project, read with `gh`
+  every ten minutes (never edited by Nightdesk); Decide and Done mail the answer to a live
+  session in that repository (its desk first), else the chief, with the exact edit to make, so
+  the register stays the record. A new decision sends a notification. `nd registers`; the
+  chief's morning report counts open items.
+- Verified: tests (parsing, discovery from a subfolder, routing to the project's session or the
+  chief, refusals, one notification per new decision); the real registers read on an isolated
+  scratch copy and shown on the page.
+- D-001 decided by the owner: tag v0.1.1. Version bumped to 0.1.1 with a changelog entry, to be
+  tagged on main after the merge.

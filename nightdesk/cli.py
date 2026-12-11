@@ -351,8 +351,12 @@ def cmd_agents(args):
         if others:
             print("also installed:", ", ".join(others))
     elif args.action == "update":
-        out = agents.update(adapter, args.template or "")
-        print(f"{out['name']}: {out['result']}.")
+        names = [args.template] if args.template else agents.recorded()   # no name: every agent Nightdesk installed
+        if not names:
+            print("Nightdesk has not installed any agents.")
+        for n in names:
+            out = agents.update(adapter, n)
+            print(f"{out['name']}: {out['result']}.")
     else:
         out = agents.install(adapter, args.template, args.name)
         print(f"Installed {out['name']} at {out['path']}. Edit that file to make the role your own.")
@@ -466,6 +470,23 @@ def cmd_night(args):
             print("Still queued: " + ", ".join(rep["still_queued"]))
         if rep["note"]:
             print("Note: " + rep["note"])
+
+
+def cmd_registers(args):
+    """Open decisions and owner-only actions in the projects' govkit decision registers."""
+    from . import registers
+    db = _db()
+    items = registers.refresh(db, force=True)
+    if not items:
+        print("No project keeps a govkit decision register.")
+    for r in items:
+        print(f"{r['project']}  ({r['repo']}#{r['issue']})" + (f"  {r['error']}" if r.get("error") else ""))
+        for d in r["decisions"]:
+            print(f"  {d['id']}  {d['question']}" + (f"  [by: {d['decide_by']}]" if d["decide_by"] else ""))
+        for a in r["actions"]:
+            print(f"  owner action {a['num']}: {a['action']}")
+        if not (r["decisions"] or r["actions"]):
+            print("  nothing open")
 
 
 @_refusal
@@ -637,6 +658,7 @@ def main(argv=None):
     s.add_argument("action", choices=["capture", "show"])
     s.set_defaults(fn=cmd_env)
 
+    sub.add_parser("registers", help="open decisions in the projects' govkit decision registers").set_defaults(fn=cmd_registers)
     sub.add_parser("doctor", help="check the installation").set_defaults(fn=cmd_doctor)
 
     # Older argparse (before Python 3.13.x/3.14) leaves free text that follows an option, as in
