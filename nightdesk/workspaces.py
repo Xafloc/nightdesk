@@ -13,7 +13,7 @@ from pathlib import Path
 from . import control, ledger
 from .config import Settings
 from .db import DB
-from .queries import NOISE_SQL, SESSION_WS
+from .queries import NOISE_SQL, OFFICE_SQL, SESSION_WS
 
 Refused = control.Refused
 NAME_MAX = 40
@@ -47,13 +47,13 @@ def _check(db: DB, wid: int | None):
 def overview(db: DB, include_archived: bool = False) -> dict:
     live = {r[0]: r[1] for r in db.query(
         f"SELECT {SESSION_WS} AS w, COUNT(*) FROM sessions s WHERE s.status IN ('live','starting')"
-        f" AND NOT {NOISE_SQL} GROUP BY w")}
+        f" AND NOT {NOISE_SQL} AND NOT {OFFICE_SQL} GROUP BY w")}
     projects = {r[0]: r[1] for r in db.query(
         "SELECT workspace_id, COUNT(*) FROM projects WHERE workspace_id IS NOT NULL GROUP BY workspace_id")}
     rows = db.query("SELECT * FROM workspaces" + ("" if include_archived else " WHERE archived=0")
                     + " ORDER BY position, id")
     unfiled = db.query(
-        f"SELECT COUNT(DISTINCT s.cwd) FROM sessions s WHERE s.cwd IS NOT NULL AND NOT {NOISE_SQL}"
+        f"SELECT COUNT(DISTINCT s.cwd) FROM sessions s WHERE s.cwd IS NOT NULL AND NOT {NOISE_SQL} AND NOT {OFFICE_SQL}"
         " AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.cwd = s.cwd AND p.workspace_id IS NOT NULL)")[0][0]
     return {"workspaces": [{"id": r["id"], "name": r["name"], "colour": r["colour"], "archived": bool(r["archived"]),
                             "allow_push": bool(r["allow_push"]), "private": bool(r["private"]),
