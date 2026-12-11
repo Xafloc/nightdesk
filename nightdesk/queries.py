@@ -29,13 +29,19 @@ SESSION_WS = "COALESCE(s.workspace_id, (SELECT pw.workspace_id FROM projects pw 
 FOLDER_WS = "(SELECT pw.workspace_id FROM projects pw WHERE pw.cwd = {col})"
 
 
-def ws_clause(ws, expr: str = SESSION_WS) -> tuple[str, list]:
-    """ws is None (every workspace), "none" (Unassigned) or a workspace id."""
+# A role desk (the chief) works for the whole office, not one workspace: it shows under every
+# workspace and is never counted as Unassigned.
+OFFICE_SQL = ("EXISTS(SELECT 1 FROM standing so WHERE so.agent = s.agent"
+              " AND so.agent_session_id = s.agent_session_id AND so.role IS NOT NULL)")
+
+
+def ws_clause(ws, expr: str = SESSION_WS, office: str | None = None) -> tuple[str, list]:
+    """ws is None (every workspace), "none" (Unassigned) or a workspace id. `office`, when given, is
+    a condition for rows that belong to the whole office and match every workspace."""
     if ws is None:
         return "1=1", []
-    if ws == "none":
-        return f"{expr} IS NULL", []
-    return f"{expr} = ?", [int(ws)]
+    c, p = (f"{expr} IS NULL", []) if ws == "none" else (f"{expr} = ?", [int(ws)])
+    return (f"(({c}) OR {office})", p) if office else (c, p)
 
 
 def ws_match(ws, wsid) -> bool:
@@ -77,7 +83,7 @@ def sessions(db: DB, *, q: str = "", scope: str = "all", noise: bool = False,
     where, params = ["1=1"], []
     if not noise:
         where.append(f"NOT {NOISE_SQL}")
-    c, p = ws_clause(ws)
+    c, p = ws_clause(ws, office=OFFICE_SQL)
     where.append(c)
     params += p
     if scope == "live":
@@ -161,7 +167,7 @@ def _prompt(q) -> dict:
 
 def live_summary(db: DB, ws=None) -> dict:
     """A small payload for the page's poll and for agents: who is live and what each is doing."""
-    c, p = ws_clause(ws)
+    c, p = ws_clause(ws, office=OFFICE_SQL)
     rows = db.query(
         "SELECT s.session_id, s.agent_session_id, s.name, s.summary, s.cwd, s.status, s.activity,"
         " s.context_tokens, s.last_seen, (SELECT r.ctx_pct FROM readings r WHERE r.agent = s.agent"
@@ -182,7 +188,7 @@ def live_summary(db: DB, ws=None) -> dict:
 
 def office(db: DB, ws=None) -> list[dict]:
     """One desk per standing session, in the owner's order. Lit when its session is live."""
-    c, p = ws_clause(ws)
+    c, p = ws_clause(ws, office="st.role IS NOT NULL")
     rows = db.query(
         "SELECT st.name, st.agent, st.role, s.session_id, s.status, s.activity, st.last_error,"
         f" {SESSION_WS} AS workspace_id FROM standing st"

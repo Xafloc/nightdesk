@@ -129,6 +129,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - A session's workspace is `queries.SESSION_WS`: its own override, else its project's. Every
   query that lists sessions takes `ws` and applies `queries.ws_clause()`. A new view must too.
 - `ws` is None (every workspace), "none" (Unassigned) or an id; `?ws=` carries it in the API.
+- A role desk (the chief: `standing.role` set) works for the whole office. It matches every workspace
+  filter (`ws_clause(..., office=OFFICE_SQL)` in the session list, live list and desks) and is left out
+  of the workspace and Unassigned counts. Search and the heat map still file it by its folder.
 - A project folder is only ever created inside a launch root, one level deep, with a plain
   name. Nothing is ever filed into a workspace by guessing.
 

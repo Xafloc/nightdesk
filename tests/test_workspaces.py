@@ -97,3 +97,28 @@ class WorkspaceTest(TempCase):
         self.assertEqual(queries.plans(self.db, home), [])
         ov = ws.overview(self.db)
         self.assertEqual((ov["workspaces"][0]["projects"], ov["unassigned"]["projects"]), (1, 1))
+
+
+class OfficeDeskTest(WorkspaceTest):
+    """The chief works for the whole office: it shows under every workspace, never as Unassigned."""
+
+    def test_a_role_desk_shows_in_every_workspace_and_is_not_counted(self):
+        from nightdesk import standing
+        office = str(self.tmp / "office"); os.mkdir(office)
+        with self.db as conn:
+            chief, _ = ledger.ensure_session(conn, "claude", "c1", cwd=office, name="Chief", name_source="user", turns=2)
+            conn.execute("UPDATE sessions SET status='live' WHERE session_id IN (?, ?)", (chief, self.s3))
+        standing.add(self.db, "claude", "c1", "Chief", office, role="chief")
+        home = ws.create(self.db, "Home")["id"]
+        ws.assign_project(self.db, self.data, self.b, home)
+        for w in (home, "none"):
+            self.assertIn(chief, self.ids(w))
+            self.assertIn(chief, [r["session_id"] for r in queries.live_summary(self.db, ws=w)["live"]])
+            self.assertEqual([d["name"] for d in queries.office(self.db, ws=w)], ["Chief"])
+        self.assertNotIn(self.s1, self.ids(home))                       # ordinary sessions still filter
+        o = ws.overview(self.db)
+        alpha_live = self.db.query("SELECT COUNT(*) FROM sessions WHERE cwd=? AND status IN ('live','starting')", (self.a,))[0][0]
+        self.assertEqual((o["unassigned"]["live"], [w["live"] for w in o["workspaces"]]), (alpha_live, [1]))
+        self.assertEqual(o["unassigned"]["projects"], 1)                 # alpha; the chief's folder is not counted
+        standing.add(self.db, "claude", "two", "Builder", self.a)       # a plain desk (no role) still filters
+        self.assertEqual([d["name"] for d in queries.office(self.db, ws=home)], ["Chief"])

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.18
+
+- **The chief belongs to the whole office.** It shows under every workspace (sessions, the Night
+  Office, desks) and no longer counts as Unassigned, so it never needs filing.
+
 ## 0.1.17
 
 - Pasted text (and Nightdesk mail, which arrives as a paste) no longer shows Claude Code's raw
