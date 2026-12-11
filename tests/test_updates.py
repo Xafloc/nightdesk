@@ -115,6 +115,26 @@ class MoveTest(TempCase):
             conn.execute("UPDATE sessions SET activity_at=? WHERE session_id=?", (iso(now - 60), sid))
         self.assertEqual(updates.why_not(self.db, self.tmux, self.adapter, sid, now), "in use recently")
 
+    def test_the_nights_moves_are_one_done_line(self):
+        from nightdesk import board
+        clock.update_settings(self.db, {"updates": "1", "updates_at": "04:30"})
+        from datetime import datetime
+        night = datetime.now().replace(hour=5, minute=0).timestamp()
+        with self.db as conn:                                                    # idle since well before that night
+            conn.execute("UPDATE sessions SET activity_at=?", (iso(night - 7200),))
+        with mock.patch.object(control, "end"), mock.patch.object(control, "resume"):
+            out = updates.tick(self.db, self.data, self.tmux, {"claude": self.adapter}, None, night)
+        self.assertEqual(out["moved"], ["Ready"])
+        self.assertEqual(board.view(self.db)["done"], [])                       # others still waiting: not yet
+        day = datetime.now().replace(hour=14, minute=0).timestamp()
+        updates.tick(self.db, self.data, self.tmux, {"claude": self.adapter}, None, day)   # the window closed
+        done = [i["summary"] for i in board.view(self.db)["done"]]
+        self.assertEqual(len(done), 1)
+        self.assertIn("moved Ready to 2.1.345, conversations kept", done[0])
+        self.assertIn("still on the old one: Busy (busy)", done[0])
+        updates.tick(self.db, self.data, self.tmux, {"claude": self.adapter}, None, day + 60)
+        self.assertEqual(len(board.view(self.db)["done"]), 1)                   # once
+
     def test_moves_only_in_the_night_window(self):
         clock.update_settings(self.db, {"updates": "1", "updates_at": "04:30"})
         from datetime import datetime
