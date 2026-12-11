@@ -18,4 +18,5 @@ All seven phases of [SPEC.md](SPEC.md):
 7. **Delight.** Web push and ntfy with quiet hours and private workspaces, the morning news
    brief, quick chat, themes, motion and seasonal touches, a celebration at inbox zero.
 
-Plus `scripts/demo.py`, a demo copy with made-up data.
+Plus `scripts/demo.py`, a demo copy with made-up data, and the fixes from a security review
+before release (see [SECURITY.md](SECURITY.md) and WORKLOG).

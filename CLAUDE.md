@@ -14,6 +14,9 @@ systemctl --user restart nightdesk        # the real one; agent sessions keep ru
 journalctl --user -u nightdesk -n 50
 ```
 
+Commit messages end with the `Co-Authored-By` line only. The owner decided session links
+(`Claude-Session: ...`) stay out of this public history.
+
 Restart the real server only through systemd. Never kill by matching a name or command line.
 
 ## Layout
