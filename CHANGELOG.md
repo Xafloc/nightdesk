@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.9
+
+- **Sign-ins in the right order.** A host-screen question's YES now means "start it": the line
+  stays under In process with its Open host screen button while the session opens the sign-in
+  on the host's display (`nd screen env`), so you watch it appear and finish it there. It leaves
+  only when the session reports back and closes it, not at the first reply.
+
 ## 0.1.8
 
 - **Fix:** auto mode's "Blocked … ctrl+x o to allow once" was missed when the blocked command

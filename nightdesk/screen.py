@@ -99,6 +99,15 @@ def find_display(proc: Path = Path("/proc"), uid: int | None = None) -> dict | N
     return best
 
 
+def browser() -> str | None:
+    """The agents' browser (Chrome, where the Claude extension runs), by its command."""
+    for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser"):
+        path = shutil.which(name)
+        if path:
+            return path
+    return None
+
+
 def argv(display: dict, sock: Path) -> list[str]:
     a = [x11vnc() or "x11vnc", "-display", display["display"]]
     if display.get("xauthority"):
