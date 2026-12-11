@@ -548,3 +548,18 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   true of everything before today.
 - Not done (govkit leaves these to the owner): `npm i -D tsx` so the release gate runs; GitHub
   protection for `main` and `v*` tags; merge settings for the `dev` → `main` pair.
+
+## 2026-12-10 · Multiple-choice questions as a form · Claude Code
+
+- The owner could not answer a multi-select question from the page: the panel had one button
+  per option but no way to tick several and move on. Now such a question is a form.
+- Learned on a throwaway session (Claude Code 2.1, small model): a digit toggles a multi-select
+  box and stays; → moves tabs; a single-select digit picks and moves on; the digit after the
+  last option opens a text field; the Submit tab lists every answer; Esc cancels everything.
+  A pending question is not in the transcript until answered, so the form is read from the
+  screen.
+- Verified live: the two-question probe was read as a form and answered through the code
+  (Apple and Cherry ticked, "Green, darker" typed); the session received exactly that. Tests
+  from the captured screens. A phone screenshot found a variable clash that blanked the panel
+  for every such question; fixed before release. `scripts/shot.py --console` now reports
+  console.error and exceptions in its own --eval script.

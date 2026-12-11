@@ -553,3 +553,13 @@ main { --hcell: 15px; }
 .plrow.needs, .plrow.sugg.needs { border-color: var(--wait); box-shadow: inset 3px 0 0 var(--wait); padding-left: 10px; }
 .plsetup.todo { padding-left: 10px; }
 .btn.needs { border-color: var(--wait); color: var(--wait); box-shadow: 0 0 12px -3px color-mix(in srgb, var(--wait) 70%, transparent); }
+.qform { display: flex; flex-direction: column; gap: 14px; }
+.qfq { border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.qfh { font: 700 10.5px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+.qft { font: 600 14px/1.4 var(--body); color: var(--ink); }
+.qfo { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-small); cursor: pointer; }
+.qfo:hover { border-color: var(--line-strong); }
+.qfo input[type=checkbox], .qfo input[type=radio] { margin-top: 3px; accent-color: var(--accent); width: 16px; height: 16px; flex: none; }
+.qfo .finput { flex: 1; }
+.qfl { display: block; font: 14px/1.35 var(--body); color: var(--ink); }
+.qfd { display: block; font: 12px/1.4 var(--body); color: var(--dim); }

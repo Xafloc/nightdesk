@@ -103,7 +103,7 @@ def session(db: DB, sid: str, turns: int = 12) -> dict | None:
     if not rows:
         return None
     d = _row(rows[0])
-    q = db.query("SELECT text, options, hash FROM prompts WHERE session_id=?", (sid,))
+    q = db.query("SELECT text, options, hash, form FROM prompts WHERE session_id=?", (sid,))
     d["prompt"] = _prompt(q[0]) if q else None
     last = db.query("SELECT role, ts, text FROM turns WHERE session_id=? ORDER BY id DESC LIMIT ?",
                     (sid, max(0, min(turns, 200))))
@@ -135,7 +135,8 @@ def search(db: DB, q: str, limit: int = 50, ws=None) -> list[dict]:
 def _prompt(q) -> dict:
     opts = json.loads(q["options"])
     return {"text": q["text"], "options": opts, "hash": q["hash"],
-            "kind": "blocked" if any(o["key"] == "allow" for o in opts) else "dialog"}
+            "kind": "blocked" if any(o["key"] == "allow" for o in opts) else "dialog",
+            "form": json.loads(q["form"]) if q["form"] else None}
 
 
 def live_summary(db: DB, ws=None) -> dict:
@@ -148,7 +149,7 @@ def live_summary(db: DB, ws=None) -> dict:
         f" {SESSION_WS} AS workspace_id FROM sessions s WHERE s.status IN ('live','starting')"
         f" AND NOT {NOISE_SQL} AND {c} ORDER BY s.last_seen DESC", p)
     live = [_row(r) for r in rows]
-    asks = {r["session_id"]: r for r in db.query("SELECT session_id, text, options, hash FROM prompts")}
+    asks = {r["session_id"]: r for r in db.query("SELECT session_id, text, options, hash, form FROM prompts")}
     for r in live:
         q = asks.get(r["session_id"])
         r["prompt"] = _prompt(q) if q else None

@@ -62,6 +62,8 @@ async def shoot(args):
                         e = msg["params"]["entry"]
                         if e.get("level") in ("error", "warning"):
                             console.append(f"{e['level']}: {e.get('text', '')[:300]}")
+                    elif msg.get("method") == "Runtime.consoleAPICalled" and msg["params"].get("type") in ("error", "warning"):
+                        console.append(msg["params"]["type"] + ": " + " ".join(str(a.get("value", a.get("description", ""))) for a in msg["params"].get("args", []))[:500])
                     elif msg.get("method") == "Runtime.exceptionThrown":
                         d = msg["params"]["exceptionDetails"]
                         console.append("exception: " + (d.get("exception", {}).get("description") or d.get("text", ""))[:300])
@@ -86,7 +88,10 @@ async def shoot(args):
                     pass
                 await asyncio.sleep(0.1)
             if args.eval:
-                await call("Runtime.evaluate", expression=args.eval)
+                res = await call("Runtime.evaluate", expression=args.eval)
+                if res.get("exceptionDetails"):
+                    d = res["exceptionDetails"]
+                    console.append("eval exception: " + (d.get("exception", {}).get("description") or d.get("text", ""))[:500])
                 for _ in range(max(1, int(args.settle * 5))):   # let what the script opened finish drawing
                     await asyncio.sleep(0.2)
                     await call("Runtime.evaluate", expression="1")

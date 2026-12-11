@@ -1408,9 +1408,53 @@ function pluginsWindow(sess) {
 // The dialog is read from the session's own screen. Each press sends one key, and the server
 // refuses it if the screen no longer shows the question shown here.
 const PROMPT_KEYS = [["↑", "Up"], ["↓", "Down"], ["←", "Left"], ["→", "Right"], ["Enter", "Enter"], ["Esc", "Escape"]];
+const QUESTION_TABS = /^\s*Ask\s{2,}.+\s{2,}Submit\s*$/;
+function isMultiQuestion(p) { const first = (p.text || "").split("\n").find((l) => l.trim()); return p.kind === "dialog" && !!first && QUESTION_TABS.test(first); }
+// A multiple-choice question (tabs and a Submit step) is answered as a form: Nightdesk reads its
+// questions from the screen, then fills them in and submits, checking the screen at each step.
+function questionForm(sid, p, form, done) {
+  const f = el("div", "qform");
+  const picks = form.map(() => ({ choices: new Set(), other: "" }));
+  form.forEach((q, i) => {
+    const sec = el("div", "qfq"); sec.appendChild(el("div", "qfh", q.header)); sec.appendChild(el("div", "qft", q.question));
+    const name = "q" + sid.slice(0, 8) + "-" + i;
+    q.options.forEach((o) => { const row = el("label", "qfo"); const inp = el("input"); inp.type = q.multiSelect ? "checkbox" : "radio"; inp.name = name;
+      inp.addEventListener("change", () => { if (q.multiSelect) { if (inp.checked) picks[i].choices.add(o.label); else picks[i].choices.delete(o.label); }
+        else { picks[i].choices = new Set([o.label]); picks[i].other = ""; if (otherText) otherText.value = ""; } });
+      row.appendChild(inp); const t = el("span"); t.appendChild(el("span", "qfl", o.label)); if (o.description) t.appendChild(el("span", "qfd", o.description)); row.appendChild(t); sec.appendChild(row); });
+    let otherText = null;
+    if (!q.multiSelect) { const row = el("label", "qfo"); const inp = el("input"); inp.type = "radio"; inp.name = name; otherText = el("input", "finput"); otherText.placeholder = "something else: type your own answer";
+      const pickOther = () => { inp.checked = true; picks[i].choices = new Set(); picks[i].other = otherText.value; };
+      inp.addEventListener("change", pickOther); otherText.addEventListener("input", pickOther); otherText.addEventListener("focus", pickOther);
+      row.appendChild(inp); row.appendChild(otherText); sec.appendChild(row); }
+    else sec.appendChild(el("div", "qfd", "Choose any number."));
+    f.appendChild(sec);
+  });
+  const go = btn("Submit answers", "primary", async () => {
+    const answers = picks.map((x) => ({ choices: [...x.choices], other: x.other.trim() || null }));
+    go.disabled = true; go.textContent = "answering…";
+    try { const r = await post("/api/sessions/" + sid + "/answer", { seen: p.hash, answers });
+      f.textContent = ""; f.appendChild(el("div", "cmeta", "Answered: " + Object.entries(r.submitted).map(([h, v]) => h + ": " + v).join(" · ")));
+      if (done) done(); }
+    catch (e) { go.disabled = false; go.textContent = "Submit answers"; if (e.message !== "signed out") toast(e.message, true); }
+  });
+  f.appendChild(go); return f;
+}
 function promptBlock(sid, p, after, sess) {
   const box = el("div", "qprompt");
+  let form = p.form || null, useKeys = false;
   const draw = () => {
+    if (isMultiQuestion(p) && !useKeys) {
+      box.textContent = ""; box.appendChild(el("div", "qhead", "A question for you"));
+      if (form) box.appendChild(questionForm(sid, p, form, () => { if (after) after(); poll(); }));
+      else { box.appendChild(el("pre", "qscreen", p.text));
+        const open = btn("Answer as a form", "primary", async () => { open.disabled = true; open.textContent = "reading the questions…";
+          try { const r = await post("/api/sessions/" + sid + "/question", { seen: p.hash }); form = r.form; p = Object.assign({}, p, { hash: r.hash, text: r.text, form: r.form }); draw(); }
+          catch (e) { open.disabled = false; open.textContent = "Answer as a form"; if (e.message !== "signed out") toast(e.message, true); } });
+        open.title = "Reads each question by moving between its tabs (no answer changes), then shows them as a form."; box.appendChild(open); }
+      const alt = el("div", "qkeys"); alt.appendChild(btn("Use keys instead", "tiny", () => { useKeys = true; draw(); }));
+      alt.appendChild(btn("Terminal", "tiny", () => terminal(sess || { session_id: sid }))); box.appendChild(alt); return;
+    }
     box.textContent = ""; box.appendChild(el("div", "qhead", p.kind === "blocked" ? "Blocked by auto mode: allow it?" : "Waiting on you"));
     box.appendChild(el("pre", "qscreen", p.text));
     if (p.options.length) { const opts = el("div", "qopts"); p.options.forEach((o) => opts.appendChild(btn(/^\d$/.test(o.key) ? o.key + ". " + o.label : o.label, "qopt", () => press(o.key)))); box.appendChild(opts); }

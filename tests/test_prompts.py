@@ -214,3 +214,79 @@ class AllowOnceTest(TempCase):
             out = prompts.press(self.db, tmux, object(), sid, "allow", q["hash"])
         self.assertEqual(keys.read_text(), repr("\x18o"))
         self.assertIsNone(out["prompt"])
+
+
+FRUIT = """\
+────────────────────────────────────────────────────────────────────────────
+  Ask  Fruit ✔   Color   Submit
+
+  Which fruit do you want?
+  ❯ 1. [✔] Apple
+           Crisp and sweet
+    2. [ ] Banana
+           Banana
+    3. [ ] Cherry
+           Cherry
+    4. [ ] Type something else
+       Next
+
+  ↑/↓ to navigate · ←/→ to switch · space to toggle · esc to cancel
+"""
+COLOR = """\
+────────────────────────────────────────────────────────────────────────────
+  Ask  Fruit ✔   Color ✔   Submit
+
+  Which color do you want?
+    1. Red
+       Red
+  ❯ 2. Blue ✔
+       Blue
+    3. Type something else
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel
+"""
+SUBMIT = """\
+────────────────────────────────────────────────────────────────────────────
+  Ask  Fruit ✔   Color ✔   Submit
+
+  Fruit:  Apple, Cherry
+  Color:  Green, darker
+  ❯ 1. Submit answers
+    2. Cancel
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel
+"""
+
+
+class FormTest(unittest.TestCase):
+    """Screens captured from Claude Code 2.1 answering a two-question AskUserQuestion."""
+    def test_tabs_headers_and_each_question(self):
+        text = prompts.extract(FRUIT)["text"]
+        self.assertEqual(prompts.headers(text), ["Fruit", "Color"])
+        self.assertEqual(prompts.tab_row(text), prompts.tab_row(prompts.extract(COLOR)["text"]))   # same question, other tab
+        q = prompts.read_question(text)
+        self.assertEqual((q["question"], q["multiSelect"]), ("Which fruit do you want?", True))
+        self.assertEqual([o["label"] for o in q["options"]], ["Apple", "Banana", "Cherry"])   # "Type something else" is not an option
+        self.assertEqual(q["options"][0]["description"], "Crisp and sweet")
+        self.assertEqual(q["options"][1]["description"], "")                                  # a description equal to its label is dropped
+        c = prompts.read_question(prompts.extract(COLOR)["text"])
+        self.assertEqual((c["multiSelect"], [o["label"] for o in c["options"]]), (False, ["Red", "Blue"]))
+        self.assertIsNone(prompts.tab_row(prompts.extract(PERMISSION)["text"]))                # a permission prompt is not a form
+
+    def test_the_submit_summary_is_what_gets_compared(self):
+        self.assertEqual(prompts._summary(SUBMIT), {"Fruit": "Apple, Cherry", "Color": "Green, darker"})
+        form = [{"header": "Fruit", "multiSelect": True, "options": [{"label": x} for x in ("Apple", "Banana", "Cherry")]},
+                {"header": "Color", "multiSelect": False, "options": [{"label": x} for x in ("Red", "Blue")]}]
+        ans = prompts.check_answers(form, [{"choices": ["Cherry", "Apple"]}, {"choices": [], "other": "Green,\n darker"}])
+        self.assertEqual(prompts._expected_summary(form, ans), prompts._summary(SUBMIT))   # option order, cleaned text
+
+    def test_answers_are_checked_against_the_form(self):
+        form = [{"header": "Fruit", "multiSelect": True, "options": [{"label": "Apple"}]},
+                {"header": "Color", "multiSelect": False, "options": [{"label": "Red"}, {"label": "Blue"}]}]
+        for bad in ([{"choices": ["Apple"]}],                                              # not every question
+                    [{"choices": []}, {"choices": ["Red"]}],                               # multi needs one
+                    [{"choices": ["Kiwi"]}, {"choices": ["Red"]}],                         # not an option
+                    [{"choices": ["Apple"]}, {"choices": ["Red", "Blue"]}],                # single takes one
+                    [{"choices": ["Apple"], "other": "x"}, {"choices": ["Red"]}]):         # own text on multi: terminal
+            with self.assertRaises(control.Refused, msg=bad):
+                prompts.check_answers(form, bad)

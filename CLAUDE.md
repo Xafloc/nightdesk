@@ -129,6 +129,13 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - The one way to answer a dialog from the page is `prompts.press`: one key from a fixed list,
   only if the screen still shows the exact question the owner saw (its hash). Option numbers
   differ between prompts (No may be 3 or 4), so the page shows each option's own label.
+- A multiple-choice question (AskUserQuestion: tabs and a Submit step) is answered as a form.
+  Claude Code writes a pending question to the transcript only after it is answered, so
+  `prompts.scan` reads the questions from the screen by moving between tabs with ← and → (they
+  change no answer and do not wrap). `prompts.answer` then ticks boxes with digits (multi-select
+  toggles and stays; single-select picks and moves on), types free text only for single-select,
+  and presses "Submit answers" only when the Submit tab's summary equals the answers. Never Esc:
+  it cancels the whole question. Observed in Claude Code 2.1; re-check when it changes.
 - Auto mode's "Blocked ... ctrl+x o to allow once and retry" is not a numbered dialog and leaves
   the session idle. `prompts.extract_blocked` finds it (idle sessions are read too); its one
   answer, "allow", sends Ctrl+X then o, and only to a screen that shows that block.

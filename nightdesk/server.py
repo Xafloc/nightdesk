@@ -781,6 +781,32 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             return out
         return await act(do)
 
+    async def api_question(request: Request):
+        """Read a multiple-choice question's tabs from the screen, so the page can show a form."""
+        sid = request.path_params["sid"]
+        b = await body_of(request)
+
+        def do():
+            adapter = adapter_for(sid)
+            if adapter is None:
+                raise control.Refused("There is no such session.")
+            return prompts.scan(db, tmux, adapter, sid, str(b.get("seen") or ""))
+        return await act(do)
+
+    async def api_answer(request: Request):
+        """The owner answers a session's multiple-choice question as a form."""
+        sid = request.path_params["sid"]
+        b = await body_of(request)
+
+        def do():
+            adapter = adapter_for(sid)
+            if adapter is None:
+                raise control.Refused("There is no such session.")
+            out = prompts.answer(db, tmux, adapter, sid, b.get("answers"), str(b.get("seen") or ""))
+            control.log_action(data, f"answered question session={sid} {out['submitted']}")
+            return out
+        return await act(do)
+
     async def api_quick(request: Request):
         b = await body_of(request)
         return await act(quick.ask, adapters["claude"], data, b.get("messages"))
@@ -850,6 +876,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/quick", api_quick, methods=["POST"]),
         Route("/api/plugins", api_plugins, methods=["GET", "POST"]),
         Route("/api/sessions/{sid}/keys", api_keys, methods=["POST"]),
+        Route("/api/sessions/{sid}/answer", api_answer, methods=["POST"]),
+        Route("/api/sessions/{sid}/question", api_question, methods=["POST"]),
         Route("/api/news", api_news, methods=["GET", "POST"]),
         Mount("/static", StaticFiles(directory=WEB / "static"), name="static"),
     ]

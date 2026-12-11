@@ -314,6 +314,7 @@ CREATE TABLE IF NOT EXISTS prompts(
   session_id TEXT PRIMARY KEY,
   text       TEXT NOT NULL,
   options    TEXT NOT NULL,       -- JSON [{"key": "1", "label": "Yes"}, ...]
+  form       TEXT,                -- JSON questions of a pending AskUserQuestion, when the dialog is one
   hash       TEXT NOT NULL,
   first_seen REAL NOT NULL,
   notified   INTEGER NOT NULL DEFAULT 0
@@ -359,6 +360,9 @@ class DB:
         wcols = {r[1] for r in self.conn.execute("PRAGMA table_info(workspaces)")}
         if "allow_push" not in wcols:          # night work may push its own branch
             self.conn.execute("ALTER TABLE workspaces ADD COLUMN allow_push INTEGER NOT NULL DEFAULT 0")
+        pcols = {r[1] for r in self.conn.execute("PRAGMA table_info(prompts)")}
+        if pcols and "form" not in pcols:
+            self.conn.execute("ALTER TABLE prompts ADD COLUMN form TEXT")
         if "private" not in wcols:             # notifications name the workspace, never the content
             self.conn.execute("ALTER TABLE workspaces ADD COLUMN private INTEGER NOT NULL DEFAULT 0")
         stcols = {r[1] for r in self.conn.execute("PRAGMA table_info(standing)")}
