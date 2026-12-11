@@ -432,9 +432,10 @@ Each entry says what was done, what was **Verified** (run and seen) and what is 
 - The checkpoint cycle (ask, handoff note, /compact, carry on) ran on a real session: this
   build session itself, at 75%.
 - Screenshots at desktop and phone width in Noir, Amber, Ice and Violet.
+- A real iPhone: the owner turned push on from the Home Screen app and sent a test. Apple's
+  push service accepted it (recorded as delivered, no error; the VAPID subject is accepted),
+  and the owner reports, through the chief, that it arrived.
 
 ### Assumed
 
-- Delivery to a real iPhone through Apple's push service. Not tried yet; needs the owner to
-  turn it on from the Home Screen app. If Apple refuses the VAPID subject, set kv `push_subject`.
 - The real chief's behaviour on autopilot wakes (stand-ins only so far).
