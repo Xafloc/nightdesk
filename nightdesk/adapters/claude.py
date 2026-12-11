@@ -64,6 +64,18 @@ class Scan:
     last_msg: str | None = None        # the last reply counted, so one reply is never counted twice
 
 
+# Claude Code wraps pasted text (and Nightdesk mail, which arrives as a paste) in these tags when it
+# writes the transcript. They are its markup, not what the person wrote, so they are taken off.
+PASTE_TAG = re.compile(r'[ \t]*</?pasted_content(?:\s+id="[^"\n]*")?\s*>[ \t]*\n?')
+
+
+def unwrap_pasted(text: str | None) -> str | None:
+    """The text without Claude Code's <pasted_content id="..."> wrappers."""
+    if not text or "pasted_content" not in text:
+        return text
+    return PASTE_TAG.sub("", text).strip()
+
+
 def _text_of(content) -> str:
     if isinstance(content, str):
         return content
@@ -275,7 +287,7 @@ class Adapter:
             if d.get("isCompactSummary"):
                 s.context_tokens, s.context_known = None, True
             return
-        text = _text_of(msg.get("content")).strip()
+        text = unwrap_pasted(_text_of(msg.get("content")).strip())
         if not text or text.startswith(NOT_PROSE_PREFIXES):
             return
         s.prompts += 1

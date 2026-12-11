@@ -96,6 +96,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - Under systemd, restarting a service kills everything in its control group. The unit sets
   `KillMode=process` so the tmux server and the agent sessions survive a Nightdesk restart.
 - Transcript entries with model `<synthetic>` carry zero usage. They are not context readings.
+- Claude Code wraps pasted text (and mail typed as a paste) in `<pasted_content id="…">` tags in the
+  transcript. `adapters.claude.unwrap_pasted` takes them off at import; `queries` also unwraps when
+  showing turns, for rows imported before.
 - After a compact there is no context figure until the next turn. The value is unknown, not 0.
 - A process started from a transient systemd scope (a cron job, another agent's shell) is
   killed when that scope ends. The tmux server therefore runs as its own unit,

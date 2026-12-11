@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.17
+
+- Messages you pasted (and Nightdesk mail, which arrives as a paste) no longer show Claude Code's
+  `<pasted_content id="…">` wrapper in Interact, session titles, search results or `nd read`.
+  New turns are stored without it; older ones are cleaned when shown, so nothing is rewritten.
+
 ## 0.1.16
 
 - **Search on every tab**, scoped to it: Chief searches the whole whiteboard (every day and
