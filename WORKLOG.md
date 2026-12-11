@@ -564,6 +564,18 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   for every such question; fixed before release. `scripts/shot.py --console` now reports
   console.error and exceptions in its own --eval script.
 
+## 2026-12-11 · Claude Code updates, once a night · Claude Code
+
+- The owner saw "Auto-update failed" in many sessions. `claude doctor`: native 2.1.345, auto-updates
+  on, last attempt failed (install_failed) today; `claude update`: already the latest. Likely a
+  dozen sessions' updaters racing; the banner stays until a session restarts, and running sessions
+  never change version on their own.
+- Built `updates.py`: a nightly system routine runs `claude update`; Nightdesk's sessions get
+  DISABLE_AUTOUPDATER=1; sessions behind the installed version (read from /proc/<pid>/exe) are moved
+  by end + resume, only when idle 10+ minutes with no prompt, mail, background command or dialog,
+  two per tick, within three hours of the update. Admin shows who is behind and why they wait.
+  All 11 real sessions read as 2.1.345 (current).
+
 ## 2026-12-11 · Not released yet · Claude Code
 
 - The owner asked where the UI shows a pending release ("it will go out with the next release").

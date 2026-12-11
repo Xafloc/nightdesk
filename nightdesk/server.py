@@ -20,7 +20,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from . import auth, control, importer, inbox, liveness, mail, queries, readings, registry, standing, term, tmuxctl, uploads
-from . import agents, board, clock, floor, looks, news, releases, notify, plugins, prompts, quick, registers, screen, workspaces
+from . import agents, board, clock, floor, looks, news, releases, updates, notify, plugins, prompts, quick, registers, screen, workspaces
 from .channels import ntfy as ntfy_channel, webpush
 from .config import Settings
 from .ledger import now_iso as ledger_now
@@ -471,6 +471,19 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
     async def api_looks(request: Request):
         b = await body_of(request)
         return await act(looks.choose, db, str(b.get("key") or ""), str(b.get("look") or ""))
+
+    async def api_updates(request: Request):
+        if request.method == "GET":
+            return JSONResponse(await asyncio.to_thread(updates.view, db, adapters, tmux))
+        b = await body_of(request)
+        if b.get("action") == "move":      # the owner's button: move idle sessions that are behind, now
+            return await act(lambda: updates.move_stale(db, data, tmux, adapters, settings, limit=20))
+        if b.get("action") == "run":
+            j = updates.job(db)
+            if j is None:
+                return JSONResponse({"error": "Turn on Claude Code updates first."}, 409)
+            return await act(lambda: {"run": updates.fire(db, adapters, j, __import__("time").time())})
+        return JSONResponse({"error": "Unknown action."}, 409)
 
     async def api_screen(request: Request):
         return JSONResponse(await asyncio.to_thread(screen.status, clock.get(db, "host_screen") == "1"))
@@ -934,6 +947,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         WebSocketRoute("/ws/screen", ws_screen),
         Route("/api/screen", api_screen),
         Route("/api/looks", api_looks, methods=["POST"]),
+        Route("/api/updates", api_updates, methods=["GET", "POST"]),
         Route("/api/standing", api_standing),
         Route("/api/health", api_health),
         Route("/sw.js", sw),

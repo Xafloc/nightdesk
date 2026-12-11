@@ -62,6 +62,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/floor.py`, `web/static/floor.js` | the Night Office: each live session's heartbeat and last action; the lit building. |
 | `nightdesk/looks.py`, `web/static/looks.js` | each project's 8-bit window animation: assigned at random, changed with the pencil. |
 | `web/static/season.js` | seasons: a pixel renderer, every sprite as rows of letters, one scene per season. |
+| `nightdesk/updates.py` | Claude Code updated once a night; sessions behind moved by end + resume, only when safe. |
 | `nightdesk/releases.py` | Not released yet: each project's working branch ahead of its release branch, from local git. |
 | `nightdesk/asks.py` | a question a session asked only in its own window, unanswered 3 min: the chief is told, once. |
 | `nightdesk/loops.py` | open loops: mail that expects an answer, watched until it comes back. |
@@ -274,6 +275,17 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - Check input on a throwaway display (`Xvfb :77` with an xterm, `screen.find_display` patched),
   never on the owner's real desktop. Screenshots of the real one are blurred and deleted.
 - Starlette's test client sends `Host: testserver` on WebSockets; tests pass `host: localhost`.
+
+## Update rules
+
+- Off until the owner turns it on (kv `updates`). While on, sessions Nightdesk starts get
+  `DISABLE_AUTOUPDATER=1` (`updates.session_env`, used by `control` and `standing`), and the system
+  routine `update` runs `claude update` at `updates_at`. `reap_commands` leaves system routines alone.
+- A session's version is its process's executable (`/proc/<pid>/exe` → `versions/<v>`). Behind =
+  older than the installed one. It is moved (control.end, then control.resume: the conversation is
+  kept) only by `updates.why_not` returning None: live, idle 10 minutes or more, no prompt, no
+  queued mail, inside Nightdesk, no background command or dialog on its screen. Two per tick, and
+  only within three hours after the update time, unless the owner presses the button in Admin.
 
 ## To-do rules
 
