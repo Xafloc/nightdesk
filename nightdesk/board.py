@@ -59,7 +59,7 @@ def _workspace_of(db: DB, sid: str | None) -> int | None:
 
 def add(db: DB, kind: str, summary, *, by: str, detail=None, recommendation=None, reasoning=None,
         session_id: str | None = None, workspace_id: int | None = None, done: bool = False,
-        follows: int | None = None) -> int:
+        follows: int | None = None, screen: bool = False) -> int:
     if kind not in ("decision", "task", "note", "rule"):
         raise Refused("Unknown kind of board line.")
     summary = _clean(summary, MAX_SUMMARY, "one-line summary")
@@ -70,9 +70,9 @@ def add(db: DB, kind: str, summary, *, by: str, detail=None, recommendation=None
     with db as conn:
         cur = conn.execute(
             "INSERT INTO items(kind, state, summary, detail, recommendation, reasoning, session_id, workspace_id,"
-            " created_by, created_at, updated_at, done_at, follows) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " created_by, created_at, updated_at, done_at, follows, screen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (kind, "done" if done else "open", summary, _opt(detail), _opt(recommendation), _opt(reasoning),
-             session_id, ws, by, now, now, now if done else None, follows))
+             session_id, ws, by, now, now, now if done else None, follows, int(bool(screen))))
         return cur.lastrowid
 
 

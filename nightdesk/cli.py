@@ -411,7 +411,7 @@ def cmd_board(args):
         if not text:
             sys.exit("Write the line, e.g. nd board ask \"Archive the two old test folders?\" --recommend yes --why ...")
         n = board.add(db, kind, text, by=me, detail=args.detail, recommendation=args.recommend, reasoning=args.why,
-                      session_id=sid, workspace_id=ws, done=(a == "done"), follows=args.follows)
+                      session_id=sid, workspace_id=ws, done=(a == "done"), follows=args.follows, screen=args.screen)
         print(f"Item {n} is on the board.")
     elif a == "done":
         board.finish(db, int(text), me)
@@ -634,6 +634,8 @@ def main(argv=None):
     s.add_argument("--session", help="the session the line is about")
     s.add_argument("--workspace", help="the workspace it belongs to (default: the session's)")
     s.add_argument("--follows", type=int, help="the item this line follows up")
+    s.add_argument("--screen", action="store_true",
+                   help="the owner must do it in the agents' browser on this machine (a sign-in): adds an Open host screen button")
     s.set_defaults(fn=cmd_board)
 
     s = sub.add_parser("press", help="check the owner's press on a board item: nd press verify N")

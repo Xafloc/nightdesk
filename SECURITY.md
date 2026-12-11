@@ -24,6 +24,11 @@ your machine. Treat access to it like SSH access.
 - Notifications carry a summary and a link, never a session's content. Mark a workspace private
   and they carry only its name. Web push is sent only to the browsers' push services.
 - The web push key lives in `~/.local/share/nightdesk/push/`, readable only by you.
+- The host screen (off until you turn it on in Admin) shows the desktop the agents' browser runs
+  on, with mouse and keyboard, to anyone signed in. It is the same level of access as the
+  terminal. It runs x11vnc only while a viewer is open, with no TCP port (a unix socket in an
+  owner-only folder; Nightdesk stops it if it ever finds a listening port), no clipboard sharing,
+  and the same cookie and origin checks as the terminal. Signing out, or turning it off, closes it.
 
 ## What it does not protect against
 

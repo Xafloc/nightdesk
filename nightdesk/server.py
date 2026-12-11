@@ -20,7 +20,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from . import auth, control, importer, inbox, liveness, mail, queries, readings, registry, standing, term, tmuxctl, uploads
-from . import agents, board, clock, news, notify, plugins, prompts, quick, registers, workspaces
+from . import agents, board, clock, news, notify, plugins, prompts, quick, registers, screen, workspaces
 from .channels import ntfy as ntfy_channel, webpush
 from .config import Settings
 from .ledger import now_iso as ledger_now
@@ -468,6 +468,38 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         await term.bridge(websocket, tmux.attach_argv(pane.session, read_only), read_only,
                           still_allowed=lambda: auth.check_session(db, token))
 
+    async def api_screen(request: Request):
+        return JSONResponse(await asyncio.to_thread(screen.status, clock.get(db, "host_screen") == "1"))
+
+    async def ws_screen(websocket):
+        """The host screen. Same gate as the terminal, plus the owner's Admin switch."""
+        origin = websocket.headers.get("origin") or ""
+        host = websocket.headers.get("x-forwarded-host") or websocket.headers.get("host") or ""
+        token = websocket.cookies.get(auth.COOKIE)
+        if not host_allowed(websocket.headers) or urlparse(origin).netloc != host or not auth.check_session(db, token):
+            await websocket.close(code=4401)
+            return
+        await websocket.accept()
+        try:
+            if clock.get(db, "host_screen") != "1":
+                raise control.Refused("The host screen is off. Turn it on in Admin, Host screen.")
+            proc, sock = await asyncio.to_thread(screen.start, data)
+        except control.Refused as e:
+            await websocket.send_text(json.dumps({"error": str(e)}))
+            await websocket.close(code=4409)
+            return
+        control.log_action(data, f"host screen open pid={proc.pid}")
+        try:
+            await screen.bridge(websocket, sock, still_allowed=lambda: auth.check_session(db, token)
+                                and clock.get(db, "host_screen") == "1")
+        finally:
+            await asyncio.to_thread(screen.stop, proc, sock)
+            control.log_action(data, f"host screen closed pid={proc.pid}")
+            try:
+                await websocket.close()
+            except Exception:
+                pass
+
     async def api_projects(request: Request):
         if request.method == "GET":
             return JSONResponse({"projects": await asyncio.to_thread(queries.projects, db, ws_param(request))})
@@ -884,6 +916,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/sessions/{sid}/turns", api_turns),
         Route("/api/messages/{mid:int}/cancel", api_cancel_message, methods=["POST"]),
         WebSocketRoute("/ws/term/{sid}", ws_term),
+        WebSocketRoute("/ws/screen", ws_screen),
+        Route("/api/screen", api_screen),
         Route("/api/standing", api_standing),
         Route("/api/health", api_health),
         Route("/sw.js", sw),
