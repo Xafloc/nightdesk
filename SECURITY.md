@@ -9,8 +9,10 @@ your machine. Treat access to it like SSH access.
 - It listens on 127.0.0.1 only, and refuses any other address.
 - Reach it from other devices through a private network you control, such as
   `tailscale serve`. **Never expose it to the public internet**, not even behind a password.
+- Only host names you allow reach it: localhost, IP addresses, and `*.ts.net` by default (set
+  `[server] allowed_hosts` for others). This stops DNS rebinding.
 - Sign-in is a passphrase (stored as a scrypt hash in `~/.config/nightdesk/`, owner-only) and a
-  session cookie. Failed attempts are rate limited. Requests that change anything must come
+  session cookie. Guesses are rate limited, one at a time. Requests that change anything must come
   from the page's own origin, and the terminal WebSocket checks the cookie and the origin.
 - The Claude Code hooks use only the Python standard library, never talk to the server, and
   cannot block a session.
@@ -25,6 +27,12 @@ your machine. Treat access to it like SSH access.
 
 ## What it does not protect against
 
+- **Your sessions from each other, beyond the `nd` rules.** Every session runs as your Unix
+  user, and the `nd` command reads and writes Nightdesk's database directly. Nightdesk's rules
+  for sessions (no pressing your whiteboard buttons, no flipping NIGHT or AFK, night work only
+  in its own folder, mail always labelled with its sender) hold for a session that uses `nd` as
+  given. A session with a general shell can do whatever your user can, including editing the
+  database. Workspaces group work; they do not isolate it.
 - Anything a session itself is allowed to do. Nightdesk launches sessions with the permission
   mode you use; it does not sandbox them.
 - Another user or process on the same machine with access to your account.

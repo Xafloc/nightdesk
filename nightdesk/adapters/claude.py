@@ -348,7 +348,7 @@ class Adapter:
         if disallowed:
             # This option takes a list, so it must be followed by another option, never by the prompt.
             argv += ["--disallowedTools", ",".join(disallowed)]
-        argv += ["--name", name]
+        argv += [f"--name={name}"]                 # one token: a name can never become an option
         if model:
             argv += ["--model", model]
         if effort:
@@ -356,7 +356,8 @@ class Adapter:
         if agent_name:
             argv += ["--agent", agent_name]
         if remote_control:
-            argv += ["--remote-control", name]
+            # Its value is optional, so a value that looks like an option would be read as one.
+            argv += ["--remote-control"] + ([] if name.startswith("-") else [name])
         if prompt:
             argv += ["--", prompt] if prompt.startswith("-") else [prompt]
         return argv
@@ -366,7 +367,7 @@ class Adapter:
         argv = [self.executable() or "claude", "--resume", agent_session_id]
         if remote_control:
             argv.append("--remote-control")
-            if name:
+            if name and not name.startswith("-"):   # a name from a transcript is not trusted
                 argv.append(name)
         return argv
 

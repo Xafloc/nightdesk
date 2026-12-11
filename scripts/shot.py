@@ -38,6 +38,7 @@ async def shoot(args):
         async with websockets.connect(ws_url, max_size=64 * 1024 * 1024) as ws:
             n = 0
             blocked = []
+            console = []
 
             async def call(method, **params):
                 nonlocal n
@@ -57,11 +58,21 @@ async def shoot(args):
                             n += 1
                             await ws.send(json.dumps({"id": n, "method": "Fetch.failRequest", "params": {
                                 "requestId": req["requestId"], "errorReason": "BlockedByClient"}}))
+                    elif msg.get("method") == "Log.entryAdded":
+                        e = msg["params"]["entry"]
+                        if e.get("level") in ("error", "warning"):
+                            console.append(f"{e['level']}: {e.get('text', '')[:300]}")
+                    elif msg.get("method") == "Runtime.exceptionThrown":
+                        d = msg["params"]["exceptionDetails"]
+                        console.append("exception: " + (d.get("exception", {}).get("description") or d.get("text", ""))[:300])
                     elif msg.get("id") == mine:
                         return msg.get("result", {})
 
             await call("Fetch.enable", patterns=[{"urlPattern": "*"}])
             await call("Page.enable")
+            if args.console:
+                await call("Log.enable")
+                await call("Runtime.enable")
             await call("Emulation.setDeviceMetricsOverride", width=args.width, height=args.height,
                        deviceScaleFactor=2 if args.mobile else 1, mobile=args.mobile)
             if args.cookie:
@@ -84,6 +95,8 @@ async def shoot(args):
                 f.write(base64.b64decode(shot["data"]))
             if blocked:
                 print("blocked:", *blocked, sep="\n  ")
+            if args.console:
+                print("console:", *(console or ["(nothing)"]), sep="\n  ")
     finally:
         proc.terminate()
         shutil.rmtree(profile, ignore_errors=True)
@@ -91,6 +104,7 @@ async def shoot(args):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
+    p.add_argument("--console", action="store_true", help="print console errors and warnings (CSP violations too)")
     p.add_argument("url")
     p.add_argument("out")
     p.add_argument("--width", type=int, default=1600)

@@ -1,5 +1,6 @@
 """Phase 4: named agents, desks, the message bus. tmux parts use a throwaway socket and `sleep`."""
 import os
+import pty
 import shutil
 import subprocess
 import sys
@@ -154,7 +155,7 @@ class MailTest(TempCase):
         m = self.db.query("SELECT * FROM messages ORDER BY id DESC LIMIT 1")[0]
         text = mail.framed(self.db, m)
         self.assertTrue(text.startswith("[Nightdesk mail from Chief]\nstatus?"))
-        self.assertIn(agents.nd_command() + ' mail send --to "Chief"', text)     # a path that works without PATH
+        self.assertIn(agents.nd_command() + ' mail send --to Chief "..."', text)   # a path that works without PATH
         mail.send(self.db, self.site, "all stop", kind="broadcast")
         b = self.db.query("SELECT * FROM messages ORDER BY id DESC LIMIT 1")[0]
         self.assertTrue(mail.framed(self.db, b).startswith("[Nightdesk broadcast from the owner]"))
@@ -181,10 +182,21 @@ class MailTest(TempCase):
                                                   text=True, env={**env, **extra}, timeout=30)
         p = run({"CLAUDE_CODE_SESSION_ID": "aaaaaaaa-1111"}, "mail", "send", "--to", "Website", "ready?")
         self.assertEqual(p.returncode, 0, p.stderr)
-        p = run({}, "mail", "send", "--to", "Website", "from a terminal")
-        self.assertEqual(p.returncode, 0, p.stderr)
+        p = run({}, "mail", "send", "--to", "Website", "no terminal, no session")
+        self.assertNotEqual(p.returncode, 0)                        # never assumed to be the owner
+        self.assertIn("from a terminal", p.stderr)
+        master, slave = pty.openpty()                               # a person at a terminal
+        try:
+            p = subprocess.run([sys.executable, "-m", "nightdesk", "mail", "send", "--to", "Website", "from a terminal"],
+                               stdout=subprocess.PIPE, stderr=slave, text=True, env=env, timeout=30)
+        finally:
+            os.close(slave); os.close(master)
+        self.assertEqual(p.returncode, 0)
         rows = self.db.query("SELECT sender, kind FROM messages ORDER BY id")
-        self.assertEqual([tuple(r) for r in rows], [(ids.session_id("claude", "aaaaaaaa-1111"), "mail"), ("owner", "reply")])
+        # The owner's terminal mail is framed too: only the signed-in page sends unframed replies.
+        self.assertEqual([tuple(r) for r in rows], [(ids.session_id("claude", "aaaaaaaa-1111"), "mail"), ("owner", "mail")])
+        self.assertTrue(mail.framed(self.db, self.db.query("SELECT * FROM messages ORDER BY id DESC LIMIT 1")[0])
+                        .startswith("[Nightdesk mail from the owner's terminal]"))
         p = run({}, "mail", "send", "--to", "nobody", "x")
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("No session is called", p.stderr)

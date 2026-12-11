@@ -7,8 +7,10 @@ next goes idle. The `messages` table is the record of everything sent.
 """
 from __future__ import annotations
 
-import os
 import re
+import shlex
+
+import os
 import threading
 
 from . import control, ledger, tmuxctl
@@ -68,17 +70,25 @@ def framed(db: DB, m) -> str:
         return f"[Nightdesk whiteboard]\n{m['text']}"
     if m["kind"] == "clock":
         return f"[Nightdesk clock]\n{m['text']}"
+    if m["sender"] == "owner" and m["kind"] == "mail":
+        return f"[Nightdesk mail from the owner's terminal]\n{m['text']}"
     if m["sender"] == "owner":
         return f"[Nightdesk broadcast from the owner]\n{m['text']}"
     from .agents import nd_command
     who = label(db, m["sender"])
+    # The hint is a command the recipient may run: quote the name, which a session chooses.
     return (f"[Nightdesk mail from {who}]\n{m['text']}\n\n"
-            f"(Answer with: {nd_command()} mail send --to \"{who}\" \"...\")")
+            f"(Answer with: {nd_command()} mail send --to {shlex.quote(who)} \"...\")")
 DIALOG = control.DIALOG
 
 
+# Control characters are never typed into a pane: some tmux versions pass them through a paste,
+# where an escape sequence could end the paste and send keys of its own.
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
 def send(db: DB, to_sid: str, text: str, *, sender: str = "owner", kind: str = "reply") -> int:
-    text = (text or "").strip()
+    text = _CONTROL.sub("", (text or "").replace("\r\n", "\n")).strip()
     if not text:
         raise control.Refused("There is nothing to send.")
     if len(text) > MAX_CHARS:

@@ -23,7 +23,7 @@ def _resize(fd: int, cols: int, rows: int):
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
 
-async def bridge(websocket, argv: list[str], read_only: bool = False):
+async def bridge(websocket, argv: list[str], read_only: bool = False, still_allowed=None):
     """Run argv on a pty and pump bytes both ways until either side closes."""
     master, slave = pty.openpty()
     _resize(master, 120, 32)
@@ -74,7 +74,12 @@ async def bridge(websocket, argv: list[str], read_only: bool = False):
                 elif m.get("t") == "i" and not read_only:
                     os.write(master, str(m.get("d", "")).encode())
 
-    tasks = [asyncio.create_task(to_browser()), asyncio.create_task(from_browser())]
+    async def watch():
+        # Signing out, or a new passphrase, ends an open terminal too.
+        while still_allowed is None or await asyncio.to_thread(still_allowed):
+            await asyncio.sleep(10)
+
+    tasks = [asyncio.create_task(to_browser()), asyncio.create_task(from_browser()), asyncio.create_task(watch())]
     try:
         await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
     finally:

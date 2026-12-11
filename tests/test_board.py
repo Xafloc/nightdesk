@@ -15,7 +15,7 @@ from nightdesk.paths import REPO
 from nightdesk.server import create_app
 from tests.util import TempCase
 
-ORIGIN = {"origin": "http://testserver"}
+ORIGIN = {"origin": "http://localhost"}
 
 
 class BoardTest(TempCase):
@@ -156,7 +156,7 @@ class BoardTest(TempCase):
 
     def test_presses_through_the_page(self):
         app = create_app(self.db, data=self.data, config=self.config, adapters={}, background=False)
-        c = TestClient(app)
+        c = TestClient(app, base_url="http://localhost")
         n = board.add(self.db, "decision", "Ship it?", by=self.chief)
         self.assertEqual(c.post(f"/api/items/{n}/press", json={"action": "yes"}, headers=ORIGIN).status_code, 401)
         self.assertEqual(c.post(f"/api/items/{n}/press", json={"action": "yes"}).status_code, 403)

@@ -35,7 +35,7 @@ class Refused(Exception):
 def log_action(data: Path, line: str):
     try:
         with open(data / "logs" / "actions.log", "a") as f:
-            f.write(f"{ledger.now_iso()} {line}\n")
+            f.write(f"{ledger.now_iso()} {' '.join(str(line).split())[:2000]}\n")   # one line, always
     except OSError:
         pass
 
@@ -64,6 +64,8 @@ def _clean_name(name: str) -> str:
     name = " ".join((name or "").split())[:MAX_NAME_CHARS]
     if not name:
         raise Refused("Give the session a name.")
+    if name.startswith("-"):
+        raise Refused("A session name cannot start with a dash.")   # it would be read as an option
     tmuxctl.session_name(name)
     return name
 

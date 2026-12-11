@@ -464,3 +464,28 @@ Each entry says what was done, what was **Verified** (run and seen) and what is 
 - Verified: 8 tests; a live run on a scratch database with the three topics took 27 s and
   returned linked items under each topic in the expected shape.
 - Assumed: the first scheduled run on the real install (next weekday 07:30).
+
+## 2026-12-10 · Pre-release security review · Claude Code
+
+A separate read-only review of the whole codebase. Fixed, each with a test in
+`tests/test_security.py`:
+
+- A session name starting with a dash could become an option of `claude` (the value of
+  `--remote-control` is optional). Such names are refused, `--name=` is one token, and a dash
+  name from a transcript is never passed on. Checked live: `claude --name=--bogus` takes it as
+  a name.
+- `nd` assumed the owner whenever `CLAUDE_CODE_SESSION_ID` was unset, so a session could send
+  unframed mail that looked typed by the owner. Now the owner only at a terminal; otherwise
+  refused. Mail from `nd` is always framed.
+- Login: guesses are counted before they are checked, one at a time (a burst could slip past
+  the limit). Host allow-list against DNS rebinding (localhost, IPs, `*.ts.net`, configurable).
+  Body size cap. CSP, nosniff, no-referrer, no framing. Sign-out ends open terminals.
+- Control characters are stripped from mail before it is typed (older tmux passes them through
+  a paste). The reply hint shell-quotes the sender's name.
+- `nd switch` is owner-only; a session queues night work only in its own folder.
+- `actions.log` entries are always one line.
+- SPEC section 5 claimed a Unix socket, tailnet identity allow-list and prompts in files; none
+  existed. Rewritten, with the same-user boundary stated plainly, also in SECURITY.md.
+
+Verified: 141 tests; the page, quick chat, the admin panels, the celebration and xterm under the
+new CSP with no console errors (`scripts/shot.py --console`, on the demo).

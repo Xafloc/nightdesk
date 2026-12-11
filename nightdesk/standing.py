@@ -20,6 +20,8 @@ MAX_ATTEMPTS = 3
 def add(db: DB, agent: str, agent_session_id: str, name: str, cwd: str, remote_control: bool = True,
         role: str | None = None):
     tmuxctl.session_name(name)  # validates the name
+    if name.startswith("-"):
+        raise ValueError("A standing session's name cannot start with a dash.")
     with db as conn:
         pos = conn.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM standing").fetchone()[0]
         conn.execute(

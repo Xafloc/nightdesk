@@ -17,6 +17,9 @@ class Settings:
     # Sessions may only be launched in folders under one of these. Default: the home folder.
     launch_roots: tuple[str, ...] = ()
     remote_control: bool = True
+    # Host names the page may be reached by, besides localhost and IP addresses. A leading "*."
+    # matches any name ending in the rest. Anything else is refused (DNS rebinding).
+    allowed_hosts: tuple[str, ...] = ("*.ts.net",)
 
 
 def load(config: Path) -> Settings:
@@ -28,6 +31,8 @@ def load(config: Path) -> Settings:
         server = data.get("server", {})
         s.host = str(server.get("host", s.host))
         s.port = int(server.get("port", s.port))
+        if "allowed_hosts" in server:
+            s.allowed_hosts = tuple(str(h).lower() for h in server["allowed_hosts"])
         s.tmux_socket = str(data.get("tmux", {}).get("socket", s.tmux_socket))
         s.restore_standing = bool(data.get("standing", {}).get("restore_at_start", s.restore_standing))
         launch = data.get("launch", {})

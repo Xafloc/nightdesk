@@ -135,10 +135,26 @@ and `backups/`. It must not be inside a synced folder; the installer checks and 
 - **Login is required** from the first version that can launch or type into anything: a
   passphrase hashed with scrypt, a session cookie (HttpOnly, Secure, SameSite=Strict), login
   rate limiting, and an Origin check on every non-GET request and WebSocket.
-- Optional allow-list of tailnet identities, read from the headers `tailscale serve` adds.
-- The `nd` CLI reaches the server over a Unix socket in the data folder, mode 0600.
-- Every launch, end, typed line and button press is written to `logs/actions.log`.
-- Prompts travel in files, never through a shell. Launch folders must resolve inside a
+- Requests whose host name is not localhost, an IP address, or in `[server] allowed_hosts`
+  (default `*.ts.net`) are refused, so DNS rebinding cannot reach the open paths. Responses
+  carry a strict Content-Security-Policy (scripts from the page's own origin only) and refuse
+  framing. Request bodies are capped. Login guesses are counted before they are checked, one at
+  a time. Signing out or a new passphrase also ends an open terminal.
+- **The same-user boundary.** Sessions run as the owner's Unix user, and the `nd` command opens
+  the database directly. Rules about what a session may do (it cannot press whiteboard buttons,
+  flip NIGHT, AFK or autopilot, queue night work outside its own folder, or send mail as the
+  owner) hold against a session that uses `nd` as given, for example one allowed only `nd`
+  commands. A session with a general shell can do anything the owner's user can. Workspaces
+  group work; they are not isolation.
+- `nd` decides who is calling: a session by `CLAUDE_CODE_SESSION_ID`; the owner only when a
+  person is at a terminal. Anything else is refused, never assumed to be the owner. Mail from
+  `nd` is always framed with its sender; only the signed-in page sends the owner's own,
+  unframed replies.
+- Text typed into a pane has control characters removed. Names never become options of
+  `claude`: a name starting with a dash is refused, and names are passed as one token.
+- Every launch, end, typed line and button press is written to `logs/actions.log`, one line
+  per entry.
+- Prompts are passed as arguments, never through a shell. Launch folders must resolve inside a
   configured root.
 
 ## 6. Coexistence with Claude's own apps

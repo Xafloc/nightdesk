@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ipaddress
 import json
 import logging
 import os
@@ -33,6 +34,15 @@ DRAIN_SECONDS = 2
 LIVENESS_SECONDS = 5
 LIVE_IMPORT_SECONDS = 20
 FULL_IMPORT_SECONDS = 900
+MAX_BODY = 2 * 1024 * 1024        # JSON bodies; uploads have their own limit
+SECURITY_HEADERS = {
+    "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self';"
+                               " connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none';"
+                               " frame-ancestors 'none'; form-action 'self'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+}
 OPEN_PATHS = ("/", "/api/state", "/api/login", "/manifest.webmanifest", "/sw.js")
 
 
@@ -40,6 +50,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                background: bool = True) -> Starlette:
     settings = settings or Settings()
     limiter = auth.Limiter()
+    login_lock = asyncio.Lock()
     tmux = tmuxctl.Tmux(settings.tmux_socket)
     health = {"started_at": time.time(), "import": "not started", "last_drain": None,
               "last_poll": None, "errors": {}}
@@ -120,6 +131,23 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
     def authed(request: Request) -> bool:
         return auth.check_session(db, request.cookies.get(auth.COOKIE))
 
+    def host_allowed(headers) -> bool:
+        """Refuse names Nightdesk was not set up for, so a web page that re-points its own
+        domain at this machine (DNS rebinding) is turned away. IP addresses and localhost are
+        always fine: a rebinding attack needs a domain name."""
+        raw = (headers.get("x-forwarded-host") or headers.get("host") or "").strip().lower()
+        name = raw[1:raw.index("]")] if raw.startswith("[") and "]" in raw else raw.rsplit(":", 1)[0] if raw.count(":") == 1 else raw
+        if not name:
+            return False
+        if name == "localhost" or name.endswith(".localhost"):
+            return True
+        try:
+            ipaddress.ip_address(name)
+            return True
+        except ValueError:
+            pass
+        return any(name == h or (h.startswith("*.") and name.endswith(h[1:])) for h in settings.allowed_hosts)
+
     def same_origin(request: Request) -> bool:
         origin = request.headers.get("origin")
         if not origin:
@@ -129,17 +157,23 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
 
     async def gate(request: Request, call_next):
         path = request.url.path
+        if not host_allowed(request.headers):
+            return JSONResponse({"error": "Unknown host name. Add it to [server] allowed_hosts in config.toml."}, 421)
+        length = request.headers.get("content-length")
+        if path != "/api/uploads" and length and length.isdigit() and int(length) > MAX_BODY:
+            return JSONResponse({"error": "That request is too large."}, 413)
         if request.method not in ("GET", "HEAD") and not same_origin(request):
             return JSONResponse({"error": "This request did not come from the Nightdesk page."}, 403)
         if path.startswith("/static/"):
             resp = await call_next(request)
             resp.headers["Cache-Control"] = "no-cache"   # no build step: always revalidate
-            return resp
-        if path in OPEN_PATHS:
-            return await call_next(request)
-        if not authed(request):
-            return JSONResponse({"error": "Sign in first."}, 401)
-        return await call_next(request)
+        elif path in OPEN_PATHS or authed(request):
+            resp = await call_next(request)
+        else:
+            resp = JSONResponse({"error": "Sign in first."}, 401)
+        for k, v in SECURITY_HEADERS.items():
+            resp.headers.setdefault(k, v)
+        return resp
 
     # ---- routes ----------------------------------------------------------
 
@@ -155,16 +189,21 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
     async def login(request: Request):
         if not auth.is_configured(config):
             return JSONResponse({"error": "No passphrase is set yet. Run `nd passwd` on the host."}, 409)
-        if limiter.blocked():
-            return JSONResponse({"error": "Too many wrong tries. Wait five minutes."}, 429)
         try:
             body = await request.json()
-            passphrase = str(body.get("passphrase", ""))
+            passphrase = str(body.get("passphrase", ""))[:1024]
         except Exception:
             return JSONResponse({"error": "Send a passphrase."}, 400)
-        ok = await asyncio.to_thread(auth.verify, config, passphrase)
-        if not ok:
+        # One guess at a time, counted before it is checked, so a burst of parallel tries
+        # cannot all slip in before the first failure is recorded.
+        async with login_lock:
+            if limiter.blocked():
+                return JSONResponse({"error": "Too many wrong tries. Wait five minutes."}, 429)
             limiter.fail()
+            ok = await asyncio.to_thread(auth.verify, config, passphrase)
+            if ok:
+                limiter.forgive()
+        if not ok:
             log.warning("failed sign-in")
             return JSONResponse({"error": "That passphrase is not right."}, 401)
         token = auth.create_session(db, request.headers.get("user-agent"))
@@ -406,7 +445,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         """The in-page terminal. The HTTP gate does not cover WebSockets, so check here."""
         origin = websocket.headers.get("origin") or ""
         host = websocket.headers.get("x-forwarded-host") or websocket.headers.get("host") or ""
-        if urlparse(origin).netloc != host or not auth.check_session(db, websocket.cookies.get(auth.COOKIE)):
+        token = websocket.cookies.get(auth.COOKIE)
+        if not host_allowed(websocket.headers) or urlparse(origin).netloc != host or not auth.check_session(db, token):
             await websocket.close(code=4401)
             return
         sid = websocket.path_params["sid"]
@@ -423,7 +463,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             return
         await websocket.accept()
         control.log_action(data, f"terminal {'view' if read_only else 'attach'} session={sid}")
-        await term.bridge(websocket, tmux.attach_argv(pane.session, read_only), read_only)
+        await term.bridge(websocket, tmux.attach_argv(pane.session, read_only), read_only,
+                          still_allowed=lambda: auth.check_session(db, token))
 
     async def api_projects(request: Request):
         if request.method == "GET":
@@ -491,7 +532,9 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         return await act(do)
 
     async def api_agents(request: Request):
-        claude = adapters["claude"]
+        claude = adapters.get("claude")
+        if claude is None:
+            return JSONResponse({"error": "Claude Code is not set up on this machine."}, 409)
         if request.method == "GET":
             def build():
                 installed = claude.named_agents()

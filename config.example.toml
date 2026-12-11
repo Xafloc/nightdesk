@@ -7,6 +7,9 @@
 # `tailscale serve` to reach the page from other devices.
 host = "127.0.0.1"
 port = 4747
+# Host names the page may be reached by, besides localhost and IP addresses. "*." matches any
+# name ending in the rest. Other names are refused, which stops DNS rebinding.
+allowed_hosts = ["*.ts.net"]
 
 [tmux]
 # The tmux socket Nightdesk's sessions live on. A scratch copy for testing must use its own

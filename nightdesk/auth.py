@@ -72,6 +72,11 @@ class Limiter:
     def fail(self):
         self.failures.append(self.clock())
 
+    def forgive(self):
+        """The attempt just counted was right."""
+        if self.failures:
+            self.failures.pop()
+
 
 def _digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()

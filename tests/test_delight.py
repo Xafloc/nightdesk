@@ -20,7 +20,7 @@ from nightdesk.paths import REPO
 from nightdesk.server import create_app
 from tests.util import TempCase
 
-ORIGIN = {"origin": "http://testserver"}
+ORIGIN = {"origin": "http://localhost"}
 UA_PUBLIC = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4"
 AUTH = "BTBZMqHH6r4Tts7J_aSIgg"
 APPLE = "https://web.push.apple.com/QGx-example"
@@ -196,7 +196,7 @@ class RoutesTest(TempCase):
     def setUp(self):
         super().setUp()
         self.client = TestClient(create_app(self.db, data=self.data, config=self.config, adapters={"claude": QuickAdapter("hello")},
-                                            background=False))
+                                            background=False), base_url="http://localhost")
 
     def test_service_worker_is_open_and_the_rest_needs_signing_in(self):
         r = self.client.get("/sw.js")
@@ -213,9 +213,9 @@ class RoutesTest(TempCase):
                              "keys": {"p256dh": UA_PUBLIC, "auth": AUTH}}}, headers=ORIGIN)
         self.assertEqual(r.status_code, 409)
         r = self.client.post("/api/notify/subscribe", json={"subscription": {"endpoint": APPLE, "keys": {"p256dh": UA_PUBLIC, "auth": AUTH}},
-                             "device": "iPhone"}, headers={"origin": "http://testserver"})
+                             "device": "iPhone"}, headers={"origin": "http://localhost"})
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(clock.get(self.db, "page_origin"), "http://testserver")
+        self.assertEqual(clock.get(self.db, "page_origin"), "http://localhost")
         self.assertEqual(self.client.post("/api/notify/ntfy", json={"url": "http://ntfy.sh/x"}, headers=ORIGIN).status_code, 409)
         self.assertEqual(self.client.post("/api/quick", json={"messages": [{"role": "user", "text": "hi"}]}, headers=ORIGIN).json()["text"], "hello")
 

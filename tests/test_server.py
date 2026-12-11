@@ -6,14 +6,14 @@ from nightdesk import auth, ledger
 from nightdesk.server import create_app
 from tests.util import TempCase, event
 
-ORIGIN = {"origin": "http://testserver"}
+ORIGIN = {"origin": "http://localhost"}
 
 
 class ServerTest(TempCase):
     def setUp(self):
         super().setUp()
         self.app = create_app(self.db, data=self.data, config=self.config, adapters={}, background=False)
-        self.client = TestClient(self.app)
+        self.client = TestClient(self.app, base_url="http://localhost")
 
     def sign_in(self):
         auth.set_passphrase(self.config, "correct horse battery")

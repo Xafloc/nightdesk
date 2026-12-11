@@ -243,7 +243,22 @@ def _me() -> str:
     every command it runs), or the owner at a terminal."""
     from .ids import session_id
     asid = os.environ.get("CLAUDE_CODE_SESSION_ID")
-    return session_id("claude", asid) if asid else "owner"
+    if asid:
+        return session_id("claude", asid)
+    if _at_terminal():
+        return "owner"
+    # Not a session we can name, and not a person at a terminal: never assume the owner.
+    raise SystemExit("Run this from a terminal, or from inside a Claude Code session.")
+
+
+def _at_terminal() -> bool:
+    """A person at a terminal. A session's tool calls never have one."""
+    return not os.environ.get("CLAUDE_CODE_SESSION_ID") and os.isatty(2)
+
+
+def _owner_only(what: str) -> None:
+    if not _at_terminal():
+        raise SystemExit(f"Only the owner {what}, from the page or a terminal.")
 
 
 def _refusal(fn):
@@ -301,7 +316,8 @@ def cmd_mail(args):
         text = " ".join(args.text) if args.text else sys.stdin.read()
         to = mail.resolve(db, args.to or "")
         me = _me()
-        mid = mail.send(db, to, text, sender=me, kind="reply" if me == "owner" else "mail")
+        # Always framed: only the signed-in page sends the owner's own, unframed replies.
+        mid = mail.send(db, to, text, sender=me, kind="mail")
         control.log_action(paths.data_dir(), f"mail {mid} from={me} to={to}")
         print(f"Queued for {mail.label(db, to)}. It is typed in as their next turn when they are idle.")
     else:
@@ -424,7 +440,15 @@ def cmd_night(args):
     db = _db()
     if args.action == "add":
         text = " ".join(args.text).strip()
-        jid = clock.add_job(db, name=args.name or text[:50], kind="night", by=_me(), target=args.cwd, text=text,
+        me = _me()
+        if me != "owner":
+            # A session may queue night work only in its own folder (or below it).
+            own = db.query("SELECT cwd FROM sessions WHERE session_id=?", (me,))
+            home = os.path.realpath(own[0]["cwd"]) if own and own[0]["cwd"] else None
+            want = os.path.realpath(os.path.expanduser(args.cwd or ""))
+            if not home or os.path.commonpath([home, want]) != home:
+                sys.exit("A session may queue night work only in its own folder. Ask the owner for anywhere else.")
+        jid = clock.add_job(db, name=args.name or text[:50], kind="night", by=me, target=args.cwd, text=text,
                             model=args.model, effort=args.effort, settings_=config_mod.load(paths.config_dir()))
         print(f"Queued for the night shift as #{jid}. It runs after {clock.get(db, 'night_start')}, "
               "one task at a time, within the usage budget.")
@@ -448,6 +472,7 @@ def cmd_night(args):
 def cmd_switch(args):
     from . import clock
     db = _db()
+    _owner_only("sets NIGHT, AFK and autopilot")
     key = {"night": "night_mode", "afk": "afk", "autopilot": "autopilot"}[args.which]
     if args.which == "night":
         if args.state not in ("auto", "on", "off"):
