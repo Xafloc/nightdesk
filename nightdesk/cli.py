@@ -399,6 +399,7 @@ def cmd_board(args):
         def after(i):
             t = [f"{x['to_name']}: {x['words']}" for x in i["trail"][:1]] + [f"see {x['id']}" for x in i["followed_by"]]
             return f"  ({'; '.join(t)})" if t else ""
+        block("You said you'd do", v["yours"], after)
         block("Answered today", v["answered"], lambda i: f"  -> {i['answer'].upper()}{after(i)}")
         block("In process", v["in_process"], after)
         block("Done today", v["done"])
@@ -406,12 +407,13 @@ def cmd_board(args):
         if v["draft"]:
             print("## Draft of the day\n" + v["draft"]["text"])
         return
-    if a in ("ask", "doing", "note", "rule") or (a == "done" and not text.isdigit()):
-        kind = {"ask": "decision", "doing": "task", "note": "note", "rule": "rule", "done": "task"}[a]
+    if a in ("ask", "doing", "todo", "note", "rule") or (a == "done" and not text.isdigit()):
+        kind = {"ask": "decision", "doing": "task", "todo": "task", "note": "note", "rule": "rule", "done": "task"}[a]
         if not text:
             sys.exit("Write the line, e.g. nd board ask \"Archive the two old test folders?\" --recommend yes --why ...")
         n = board.add(db, kind, text, by=me, detail=args.detail, recommendation=args.recommend, reasoning=args.why,
-                      session_id=sid, workspace_id=ws, done=(a == "done"), follows=args.follows, screen=args.screen)
+                      session_id=sid, workspace_id=ws, done=(a == "done"), follows=args.follows, screen=args.screen,
+                      yours=(a == "todo" or args.yours))
         print(f"Item {n} is on the board.")
     elif a == "done":
         board.finish(db, int(text), me)
@@ -625,8 +627,8 @@ def main(argv=None):
     s.add_argument("role")
     s.set_defaults(fn=cmd_desk)
 
-    s = sub.add_parser("board", help="the whiteboard: show, ask, doing, done, note, rule, withdraw, draft")
-    s.add_argument("action", choices=["show", "ask", "doing", "done", "note", "rule", "withdraw", "draft"])
+    s = sub.add_parser("board", help="the whiteboard: show, ask, doing, todo, done, note, rule, withdraw, draft")
+    s.add_argument("action", choices=["show", "ask", "doing", "todo", "done", "note", "rule", "withdraw", "draft"])
     s.add_argument("text", nargs="*")
     s.add_argument("--detail", help="what sits behind the 'more' pill")
     s.add_argument("--recommend", help="your recommendation (a decision)")
@@ -634,6 +636,8 @@ def main(argv=None):
     s.add_argument("--session", help="the session the line is about")
     s.add_argument("--workspace", help="the workspace it belongs to (default: the session's)")
     s.add_argument("--follows", type=int, help="the item this line follows up")
+    s.add_argument("--yours", action="store_true",
+                   help="a YES hands the work to the owner: it goes on their to-do list (ask)")
     s.add_argument("--screen", action="store_true",
                    help="the owner must do it in the agents' browser on this machine (a sign-in): adds an Open host screen button")
     s.set_defaults(fn=cmd_board)

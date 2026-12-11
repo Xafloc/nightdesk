@@ -20,7 +20,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from . import auth, control, importer, inbox, liveness, mail, queries, readings, registry, standing, term, tmuxctl, uploads
-from . import agents, board, clock, news, notify, plugins, prompts, quick, registers, screen, workspaces
+from . import agents, board, clock, floor, news, notify, plugins, prompts, quick, registers, screen, workspaces
 from .channels import ntfy as ntfy_channel, webpush
 from .config import Settings
 from .ledger import now_iso as ledger_now
@@ -702,7 +702,9 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                   for name, row in registry.rows().items()]
         claude = adapters.get("claude")
         office = agents_mod.desks(db, claude, ws) if claude else queries.office(db, ws)
-        return {**queries.live_summary(db, ws), "agents": agents, "office": office, "waiting": board.waiting_count(db),
+        live = queries.live_summary(db, ws)
+        floor.enrich(db, live["live"])          # heartbeat and current action, for the lit building
+        return {**live, "agents": agents, "office": office, "waiting": board.waiting_count(db),
                 "switches": clock.switches(db), "routines": routines_light(),
                 **workspaces.overview(db)}
 

@@ -49,6 +49,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/channels/` | one module per channel (`webpush.py`, `ntfy.py`) and the `CHANNELS` list. |
 | `nightdesk/plugins.py`, `templates/plugins.json` | plugins from a session's window; the suggestions list. |
 | `nightdesk/screen.py`, `web/static/screen.js` | the host screen: x11vnc per viewer on a unix socket; a small RFB client in the page. |
+| `nightdesk/floor.py`, `web/static/floor.js` | the Night Office: each live session's heartbeat and last action; the lit building. |
+| `web/static/season.js` | seasons: a pixel renderer, every sprite as rows of letters, one scene per season. |
 | `nightdesk/loops.py` | open loops: mail that expects an answer, watched until it comes back. |
 | `nightdesk/registers.py` | govkit decision registers on GitHub, read only, shown on the Chief page. |
 | `nightdesk/prompts.py` | the question a waiting session has on screen; one notification; answering by key. |
@@ -159,8 +161,18 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - Only `working` and `waiting` earn a tint or glow. Idle and ended stay dark.
 - Before a session's first reply the status line reports 0 tokens and 0%. That is stored as
   unknown, and the page shows a dash or the transcript's token count.
+- The Night Office reads only what the agent writes: `beat` is seconds since the transcript was
+  last written (None if unknown, never 0), `doing` is the last tool call in a few words, read
+  from the transcript's last 96 KB only while working and cached on mtime and size. Windows are
+  updated in place, never redrawn, so their flicker does not restart on each poll.
+- Sprites are drawn here as rows of palette letters; never copy art from elsewhere. A season has
+  a calendar day in `theme.js` (`T.season`) and a scene in `season.js`; a test checks both, and
+  that every sprite uses only palette letters. Sprites scale by whole pixels only.
 - README screenshots (`docs/screenshots/`) are taken from `scripts/demo.py` only, never from a
   real install.
+- Nothing may widen the page: grid and flex children that hold text get `min-width: 0`, and
+  notes wrap long links (`overflow-wrap: anywhere`). Check `document.documentElement.scrollWidth`
+  equals `innerWidth` in `shot.py --eval` when a layout changes.
 - Check interface work with `scripts/shot.py` at 1600x1000 and at 390x844 `--mobile`, against a
   scratch server (`NIGHTDESK_DATA=... nd serve --port 4799`), never the real one. Reference
   screenshots of other people's boards stay outside the repository.
@@ -236,6 +248,13 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - Check input on a throwaway display (`Xvfb :77` with an xterm, `screen.find_display` patched),
   never on the owner's real desktop. Screenshots of the real one are blurred and deleted.
 - Starlette's test client sends `Host: testserver` on WebSockets; tests pass `host: localhost`.
+
+## To-do rules
+
+- `items.yours`: the work is the owner's. A `todo` line (task) or a YES on an `ask --yours` line
+  shows under **You said you'd do** until the owner presses Done (`press` action `done`, mailed to
+  the chief and verifiable) or the chief closes it with `nd board done N`. `board.is_todo` is the
+  one definition. In process never shows the owner's own work.
 
 ## Loop rules
 

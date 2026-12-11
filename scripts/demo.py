@@ -140,6 +140,10 @@ def seed(data: Path, config: Path) -> None:
     board.press(db, signin, "yes")
     board.add(db, "task", "Storefront: renewal waits on the registrar sign-in", by=chief, session_id=sids["storefront"],
               screen=True)
+    mac = board.add(db, "decision", "Submit Storefront 3.1 to the app store yourself, from your own Mac?", by=chief,
+                    session_id=sids["storefront"], yours=True)
+    board.press(db, mac, "yes")
+    board.add(db, "task", "Call the registrar about the second admin approval", by=chief, yours=True)
     board.add(db, "task", "Homelab: rotating the backup keys", by=chief, session_id=sids["homelab"])
     board.add(db, "task", "Claims ETL: tracing the dropped rows", by=chief, session_id=sids["claims-etl"])
     board.add(db, "task", "Recipe API: parser tests written", by=chief, done=True)
@@ -148,6 +152,8 @@ def seed(data: Path, config: Path) -> None:
     news.post(db, "TLDR: A new open-source coding agent framework shipped with first-class tmux support.\n\n"
                   "## AI coding agents\n- **Example release**: a fictional item for this demo. [Source](https://example.com)\n")
     board.add(db, "note", "Billing Portal is waiting on a permission prompt.", by="board", session_id=sids["billing-portal"])
+    board.add(db, "note", "Claims ETL: the dropped rows came from one partner's export.", by=chief,
+              detail="Source: https://example.com/claims-etl/issues/42/docs/dropped-rows-investigation-notes-and-follow-up-plan")
     from nightdesk import prompts
     ask = prompts.extract("─" * 60 + "\n Bash command\n\n   npm run migrate -- --env staging\n   Run the tax-table migration on staging\n\n"
                           " Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don't ask again for npm run in this project\n   3. No\n"

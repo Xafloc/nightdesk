@@ -152,7 +152,7 @@ function drawFrame() {
   const rounds = $("rounds"); rounds.textContent = "";
   ROUNDS.forEach((r) => {
     const b = el("button", "round " + (r.cls || "") + (r.phase ? " off" : "")); b.appendChild(icon(r.id));
-    b.setAttribute("aria-label", r.label); b.title = r.phase ? r.label + ". " + notYet(r.phase) : r.label;
+    b.setAttribute("aria-label", r.label); b.title = r.phase ? r.label + ". " + notYet(r.phase) : r.label; b.dataset.round = r.id;
     if (r.phase) b.setAttribute("aria-disabled", "true");
     else if (r.id === "refresh") b.addEventListener("click", async () => { await load(); await poll(); });
     else if (r.id === "plus") b.addEventListener("click", () => newSession());
@@ -420,6 +420,7 @@ async function poll() {
     const ukey = JSON.stringify(r.agents.map((a) => a.usage.windows));
     if ($("usage").dataset.key !== ukey) { $("usage").dataset.key = ukey; drawUsage(r.agents); }
     drawOffice(r.office);
+    if (window.drawTower) window.drawTower(r.live);   // floor.js: the Night Office
     const byId = new Map(r.live.map((s) => [s.session_id, s]));
     document.querySelectorAll(".pill[data-sid]").forEach((p) => {
       const s = byId.get(p.dataset.sid); const word = s ? pillFor(s) : "ended";
@@ -1216,6 +1217,16 @@ function drawBoard(v) {
     v.waiting.forEach((it) => b.appendChild(waitingLine(it)));
     if (!v.waiting.length) { b.appendChild(el("div", "inboxzero", "Inbox zero.")); b.appendChild(el("div", "cempty", "Nothing is waiting on you.")); }
   }));
+  // Work a YES handed to the owner, or a to-do the chief gave them: theirs until they press Done.
+  if (v.day === v.today && (v.yours || []).length) col.appendChild(chalkSection("You said you'd do", v.yours.length, true, (b) => {
+    v.yours.forEach((it) => { const wrap = el("div"); wrap.dataset.item = it.id; const li = el("div", "cline2"); wrap.appendChild(li);
+      if (it.kind !== "task") li.appendChild(el("span", "ans yes", "yes")); li.appendChild(lineText(it));
+      const aft = afterLine(it); if (aft) li.appendChild(aft); const c = sessionChip(it); if (c) li.appendChild(c);
+      const m = lineMore(it, li); if (m) li.appendChild(m);
+      const bb = el("span", "cbtns"); const sb = screenBtn(it, ""); if (sb) bb.appendChild(sb);
+      const d = btn("Done", "yes", () => pressItem(it.id, "done")); d.title = "Tell the chief you have done it"; bb.appendChild(d);
+      bb.appendChild(btn("Chat", "", () => chatBox(it, wrap, "chat"))); li.appendChild(bb); b.appendChild(wrap); });
+  }));
   const rg = boardState.regs;
   if (rg && v.day === v.today && rg.registers.length) col.appendChild(registerSection(rg));
   if (v.parked.length && v.day === v.today) col.appendChild(chalkSection("Parked", v.parked.length, false, (b) => v.parked.forEach((it) => {
@@ -1570,17 +1581,7 @@ function promptBlock(sid, p, after, sess) {
 
 // ---- phase 7: look, celebration, quick chat, notifications ------------------
 const T = window.NIGHTDESK_THEME;
-function drawSeason() {
-  const host = document.querySelector(".masthead"); const old = host.querySelector(".season"); if (old) old.remove();
-  const season = document.documentElement.dataset.season; if (!season) return;
-  const lively = document.documentElement.dataset.motion === "lively"; const box = el("div", "season " + season); box.setAttribute("aria-hidden", "true");
-  const colours = ["var(--accent)", "var(--ink)", "var(--wait)", "var(--ok)"];
-  for (let i = 0; i < (lively ? 34 : 14); i++) { const f = el("i"); const r = Math.random;
-    f.style.cssText = "--x:" + (r() * 100).toFixed(1) + "%;--s:" + (season === "winter" ? 1.5 + r() * 2.5 : 3 + r() * 3).toFixed(1) + "px;--d:" + (7 + r() * 9).toFixed(1)
-      + "s;--delay:-" + (r() * 14).toFixed(1) + "s;--drift:" + ((r() - .5) * 40).toFixed(0) + "px;--o:" + (.25 + r() * .45).toFixed(2) + ";--c:" + colours[i % colours.length];
-    box.appendChild(f); }
-  host.prepend(box);
-}
+function drawSeason() { if (window.Season) window.Season.draw(); }   // season.js
 const ZERO_LINES = ["Nothing waits on you.", "The desk is clear.", "Every decision made.", "Clean board. Go outside.", "All answered."];
 function celebrate() {
   const line = ZERO_LINES[Math.floor(Math.random() * ZERO_LINES.length)];
@@ -1605,8 +1606,13 @@ function lookAdmin(body) {
   const motion = el("div", "swatches"); [["off", "Off"], ["subtle", "Subtle"], ["lively", "Lively"]].forEach(([k, t]) =>
     motion.appendChild(btn(t, "tiny" + (document.documentElement.dataset.motion === k ? " primary" : ""), () => set("motion", k))));
   row("Motion", motion);
-  const seas = el("div", "swatches"); [["on", "On"], ["off", "Off"]].forEach(([k, t]) => seas.appendChild(btn(t, "tiny" + (get("seasonal", "on") === k ? " primary" : ""), () => set("seasonal", k))));
-  row("Seasonal touches", seas);
+  const today = window.NIGHTDESK_SEASONS[T.season(new Date())];
+  const seas = el("div", "swatches"); [["on", "Follow the calendar" + (today ? " (" + today.label + ")" : "")], ["off", "Off"]].forEach(([k, t]) =>
+    seas.appendChild(btn(t, "tiny" + (get("seasonal", "on") === k ? " primary" : ""), () => set("seasonal", k))));
+  row("Seasons", seas);
+  const all = el("div", "swatches"); Object.entries(window.NIGHTDESK_SEASONS).forEach(([k, s]) =>
+    all.appendChild(btn(s.label, "tiny" + (get("seasonal", "on") === k ? " primary" : ""), () => set("seasonal", k))));
+  row("Show one now", all);
   body.appendChild(el("p", "ftext", "Clearing the whiteboard's Waiting on you is celebrated, more with Lively motion and not at all with Off."));
   body.appendChild(btn("Preview the celebration", "tiny", () => celebrate()));
 }

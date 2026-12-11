@@ -59,7 +59,7 @@ def _workspace_of(db: DB, sid: str | None) -> int | None:
 
 def add(db: DB, kind: str, summary, *, by: str, detail=None, recommendation=None, reasoning=None,
         session_id: str | None = None, workspace_id: int | None = None, done: bool = False,
-        follows: int | None = None, screen: bool = False) -> int:
+        follows: int | None = None, screen: bool = False, yours: bool = False) -> int:
     if kind not in ("decision", "task", "note", "rule"):
         raise Refused("Unknown kind of board line.")
     summary = _clean(summary, MAX_SUMMARY, "one-line summary")
@@ -70,9 +70,9 @@ def add(db: DB, kind: str, summary, *, by: str, detail=None, recommendation=None
     with db as conn:
         cur = conn.execute(
             "INSERT INTO items(kind, state, summary, detail, recommendation, reasoning, session_id, workspace_id,"
-            " created_by, created_at, updated_at, done_at, follows, screen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " created_by, created_at, updated_at, done_at, follows, screen, yours) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (kind, "done" if done else "open", summary, _opt(detail), _opt(recommendation), _opt(reasoning),
-             session_id, ws, by, now, now, now if done else None, follows, int(bool(screen))))
+             session_id, ws, by, now, now, now if done else None, follows, int(bool(screen)), int(bool(yours))))
         return cur.lastrowid
 
 
@@ -83,11 +83,19 @@ def get(db: DB, item_id: int):
     return r[0]
 
 
+def is_todo(it) -> bool:
+    """The owner's own to-do: a line posted as theirs, or a YES that handed the work to them."""
+    if not it["yours"]:
+        return False
+    return (it["kind"] == "task" and it["state"] == "open") or \
+        (it["kind"] in ("decision", "rule") and it["state"] == "answered" and it["answer"] == "yes")
+
+
 def finish(db: DB, item_id: int, by: str) -> None:
-    """A session marks an In process line done."""
+    """A session marks an In process line done, or one of the owner's to-dos the owner said is done."""
     it = get(db, item_id)
-    if it["kind"] != "task" or it["state"] != "open":
-        raise Refused(f"Item {item_id} is not an open In process line.")
+    if not ((it["kind"] == "task" and it["state"] == "open") or is_todo(it)):
+        raise Refused(f"Item {item_id} is not an open In process line or one of the owner's to-dos.")
     with db as conn:
         conn.execute("UPDATE items SET state='done', done_at=?, updated_at=? WHERE id=?",
                      (ledger.now_iso(), ledger.now_iso(), item_id))
@@ -129,13 +137,15 @@ def press(db: DB, item_id: int, action: str, *, text: str | None = None, later: 
     now = time.time() if now is None else now
     it = get(db, item_id)
     allowed = {
-        "decision": {"yes", "no", "later", "chat", "reopen"},
+        "decision": {"yes", "no", "later", "chat", "reopen", "done"},
         "rule": {"yes", "no", "later", "chat", "reopen"},
         "note": {"dismiss", "reply"},
-        "task": {"chat"},
+        "task": {"chat", "done"},
     }[it["kind"]]
     if action not in allowed:
         raise Refused("That button does not apply to this line.")
+    if action == "done" and not is_todo(it):
+        raise Refused(f"Item {item_id} is not one of your to-dos.")
     if action in ("yes", "no", "later") and it["state"] not in ("open", "parked"):
         raise Refused(f"Item {item_id} is already {it['state']}.")
     if action == "reopen" and it["state"] not in ("answered", "parked"):
@@ -165,6 +175,8 @@ def press(db: DB, item_id: int, action: str, *, text: str | None = None, later: 
             conn.execute("UPDATE rules SET retired_at=? WHERE item_id=? AND retired_at IS NULL", (ts, item_id))
         elif action == "dismiss":
             conn.execute("UPDATE items SET state='dismissed', updated_at=? WHERE id=?", (ts, item_id))
+        elif action == "done":
+            conn.execute("UPDATE items SET state='done', done_at=?, updated_at=? WHERE id=?", (ts, ts, item_id))
     tell = _tell_chief(db, it, action, text, until)
     return {"item": item_id, "action": action, "chief": tell}
 
@@ -178,14 +190,16 @@ def _tell_chief(db: DB, it, action: str, text: str | None, until: float | None) 
         return "Recorded."
     from .agents import nd_command
     words = {"yes": "pressed YES on", "no": "pressed NO on", "later": "parked", "chat": "wrote about",
-             "reopen": "brought back", "reply": "replied to the note"}[action]
+             "reopen": "brought back", "reply": "replied to the note", "done": "marked as done, themselves,"}[action]
     line = f"The owner {words} item {it['id']}: {it['summary']}"
     if action == "later" and until:
         line += f" (it comes back {datetime.fromtimestamp(until).strftime('%a %d %b %H:%M')})"
     if text:
         line += f"\n\nWhat they wrote:\n{text}"
-    if action in ("yes", "no"):
+    if action in ("yes", "no", "done"):
         line += f"\n\nBefore you act, check it on the board: {nd_command()} press verify {it['id']}"
+    if action == "yes" and it["yours"]:
+        line += "\n\nThis hands the work to the owner: it is now on their to-do list, not yours."
     mail.send(db, chief, line, sender="board", kind="board")
     return "Recorded and sent to the chief."
 
@@ -217,6 +231,8 @@ def verify(db: DB, item_id: int) -> str:
                      "Not answered.")
     elif it["state"] == "open":
         lines.append("State: waiting. The owner has not answered it.")
+    elif it["state"] == "done" and it["yours"]:
+        lines.append(f"State: done; the owner marked it done on the board at {it['done_at']}.")
     else:
         lines.append(f"State: {it['state']}.")
     if presses:
@@ -256,8 +272,9 @@ def view(db: DB, ws=None, day: str | None = None) -> dict:
         "day": day, "today": today(),
         "waiting": [r for r in rows if r["kind"] in ("decision", "rule") and r["state"] == "open"],
         "parked": [r for r in rows if r["state"] == "parked"],
-        "answered": [r for r in rows if r["state"] == "answered" and on_day(r["answered_at"])],
-        "in_process": [r for r in rows if r["kind"] == "task" and r["state"] == "open"],
+        "answered": [r for r in rows if r["state"] == "answered" and on_day(r["answered_at"]) and not is_todo(r)],
+        "yours": [r for r in rows if is_todo(r)],
+        "in_process": [r for r in rows if r["kind"] == "task" and r["state"] == "open" and not r["yours"]],
         "done": [r for r in rows if r["state"] == "done" and on_day(r["done_at"])],
         "notes": [r for r in rows if r["kind"] == "note" and r["state"] == "open"],
         "rules": rules(db),
