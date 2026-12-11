@@ -286,6 +286,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   kept) only by `updates.why_not` returning None: live, idle 10 minutes or more, no prompt, no
   queued mail, inside Nightdesk, no background command or dialog on its screen. Two per tick, and
   only within three hours after the update time, unless the owner presses the button in Admin.
+- The night's moves are collected (kv `updates_moved`) and posted as one Done line when everyone is
+  current or the window closes, naming anyone still behind and why.
 
 ## To-do rules
 

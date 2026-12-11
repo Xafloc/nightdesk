@@ -564,6 +564,12 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   for every such question; fixed before release. `scripts/shot.py --console` now reports
   console.error and exceptions in its own --eval script.
 
+## 2026-12-11 · The night's moves on the board · Claude Code
+
+- The chief asked that the first night's moves show on the board so the owner can see context was
+  kept. `updates.tick` now collects the moved names and posts one Done line when all are current
+  or the window closes (still-behind sessions listed with their reason).
+
 ## 2026-12-11 · Claude Code updates, once a night · Claude Code
 
 - The owner saw "Auto-update failed" in many sessions. `claude doctor`: native 2.1.345, auto-updates

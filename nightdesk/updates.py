@@ -244,15 +244,55 @@ def reap(db: DB) -> None:
             _end_run(db, r["id"], "failed", "Nightdesk restarted during the update; its result is unknown.")
 
 
+def _moved(db: DB) -> list[str]:
+    import json
+    try:
+        return json.loads(_kv(db, "updates_moved") or "[]")
+    except ValueError:
+        return []
+
+
+def _set_moved(db: DB, names: list[str]) -> None:
+    import json
+    with db as conn:
+        conn.execute("INSERT INTO kv(key, value) VALUES ('updates_moved', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                     (json.dumps(names),))
+
+
+def report(db: DB, adapter, waiting: list[dict]) -> int | None:
+    """One Done line for the night: who was moved, and who is still behind and why."""
+    from . import board
+    names = _moved(db)
+    if not names:
+        return None
+    line = (f"Claude Code update: moved {', '.join(names)} to {installed_version(adapter) or 'the new version'}, "
+            "conversations kept")
+    waiting = [w for w in waiting if w["name"] not in names]       # a moved session's old process may linger a moment
+    if waiting:
+        line += "; still on the old one: " + ", ".join(f"{w['name']} ({w['why']})" for w in waiting[:6])
+    _set_moved(db, [])
+    return board.add(db, "task", line[:300], by="board", done=True)
+
+
 def tick(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_, now: float | None = None) -> dict:
     """From the clock: keep the routine in step with the switch, and in the night window move
-    sessions that are behind."""
+    sessions that are behind. When everyone is current, or the window closes, the night's moves
+    go on the board as one Done line."""
     now = time.time() if now is None else now
     ensure_job(db)
     reap(db)
+    adapter = adapters.get("claude")
     if not enabled(db) or not in_window(db, now):
+        if _moved(db) and adapter:
+            report(db, adapter, [{"name": mail.label(db, s["session_id"]), "why": why_not(db, tmux, adapter, s["session_id"], now) or "window closed"}
+                                 for s in stale(db, adapter)])
         return {}
-    return move_stale(db, data, tmux, adapters, settings_, now)
+    out = move_stale(db, data, tmux, adapters, settings_, now)
+    if out["moved"]:
+        _set_moved(db, _moved(db) + out["moved"])
+    if _moved(db) and not out["waiting"]:
+        out["reported"] = report(db, adapter, [])
+    return out
 
 
 def view(db: DB, adapters: dict, tmux: tmuxctl.Tmux, now: float | None = None) -> dict:

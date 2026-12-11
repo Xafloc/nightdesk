@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.15
+
+- The night's Claude Code moves go on the board as one Done line: who was moved to which version,
+  conversations kept, and anyone still on the old version with the reason.
+
 ## 0.1.14
 
 - **Claude Code updates, once a night** (Admin, Claude Code updates; off until turned on). One
