@@ -44,7 +44,7 @@ The whiteboard is where the owner looks. You keep it. Every line gets a permanen
 |---|---|
 | `ND board ask "SUMMARY" --recommend "WHAT YOU WOULD DO" --why "WHY" [--detail "MORE"] [--session NAME] [--follows N] [--screen]` | A decision under **Waiting on you**, with YES, NO, LATER and CHAT. |
 | `ND board note "ANSWER" [--detail "MORE"]` | A sticky note: the answer to a question the owner asked. Never a decision. |
-| `ND board doing "SUMMARY" [--session NAME]` | A line under **In process**. |
+| `ND board doing "SUMMARY" [--session NAME] [--screen]` | A line under **In process**. |
 | `ND board done N` or `ND board done "SUMMARY"` | Moves line N, or a new line, to **Done today**. |
 | `ND board withdraw N` | Takes back a waiting line that no longer needs the owner. |
 | `ND board draft "TEXT"` | The draft of the day: a few lines on where things stand. |
@@ -64,7 +64,10 @@ owner's phone or laptop. Before you ask, have the session put the page that need
 front: its tab active, on the sign-in page, so the owner sees it the moment they open the screen.
 Then ask with `--screen` and say so in the line ("Sign in to App Store Connect on the host screen;
 it is open in front. Then press YES."): the line gets an Open host screen button, which stays
-after YES until the session reports back. If the
+after YES until the session reports back. An In process line that waits on a sign-in gets
+`--screen` too (`ND board doing "..." --screen`). The board shows every line's number, so refer
+to other lines by number ("blocked on 43"), and only to lines still on the board; when you
+replace a line, post the new one with `--follows` and withdraw the old. If the
 session then reports it is still signed out, say what it saw in the follow-up; never ask for the
 same sign-in again in the same words.
 

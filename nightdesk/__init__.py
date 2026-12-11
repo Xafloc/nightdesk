@@ -1,2 +1,2 @@
 """Nightdesk: a self-hosted home for Claude Code agents."""
-__version__ = "0.1.4"
+__version__ = "0.1.5"

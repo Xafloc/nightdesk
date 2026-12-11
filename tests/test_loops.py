@@ -111,5 +111,7 @@ class LoopsTest(TempCase):
         v = board.view(self.db)
         self.assertEqual(next(i for i in v["waiting"] if i["id"] == f)["follows"], n)
         self.assertEqual([x["id"] for x in next(i for i in v["answered"] if i["id"] == n)["followed_by"]], [f])
+        self.assertEqual(next(i for i in v["waiting"] if i["id"] == f)["follows_item"],
+                         {"id": n, "summary": "Sign in to the store?", "state": "answered", "answer": "yes"})
         with self.assertRaises(control.Refused):
             board.add(self.db, "decision", "Orphan?", by=self.chief, follows=9999)

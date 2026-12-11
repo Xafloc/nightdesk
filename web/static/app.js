@@ -1116,11 +1116,24 @@ function goItem(id) {
   const t = document.querySelector('[data-item="' + id + '"]'); if (!t) return toast("Item " + id + " is not on this view.");
   t.scrollIntoView({ block: "center", behavior: "smooth" }); t.classList.add("flash"); setTimeout(() => t.classList.remove("flash"), 1600);
 }
+// Every line shows its permanent number, so "follows 41" and the chief's "item 41" can be found.
+function lineText(it) {
+  const s = el("span", "ctext2"); s.appendChild(el("span", "cnum", String(it.id))); s.appendChild(document.createTextNode(it.summary)); return s;
+}
+const FATE = { open: "waiting", parked: "parked", answered: "answered", done: "done", withdrawn: "replaced", dismissed: "dismissed" };
 function afterLine(it) {
   const trail = it.trail || [], next = it.followed_by || [];
   if (!trail.length && !next.length && !it.follows) return null;
   const a = el("span", "cafter");
-  if (it.follows) { const f = btn("follows " + it.follows, "tiny link", () => goItem(it.follows)); f.title = "This follows up item " + it.follows; a.appendChild(f); }
+  if (it.follows) { const p = it.follows_item || { id: it.follows, summary: "", state: "" };
+    const fate = p.state === "answered" && p.answer ? "you said " + p.answer.toUpperCase() : FATE[p.state] || p.state;
+    const f = btn("follows " + p.id + (fate ? " · " + fate : ""), "tiny link", () => {
+      if (document.querySelector('[data-item="' + p.id + '"]')) return goItem(p.id);
+      const li = f.closest(".cline2"), open = li.nextElementSibling;
+      if (open && open.classList.contains("cfollow")) return open.remove();
+      const box = el("div", "cfollow"); box.appendChild(el("span", "cnum", String(p.id))); box.appendChild(document.createTextNode(p.summary));
+      box.appendChild(el("span", "cmeta", " · " + (fate || "earlier"))); li.after(box); });
+    f.title = p.summary ? "Follows " + p.id + ": " + p.summary : "Follows item " + p.id; a.appendChild(f); }
   const t = trail[0];
   if (t) { const told = t.state !== "open" && t.state !== "answered";
     const s = el("span", "ctrail " + (t.state === "open" ? "live" : told ? "warn" : "ok"), t.to_name + ": " + t.words + (told ? " · chief told" : ""));
@@ -1142,7 +1155,7 @@ function screenOpen(it) { return !!it.screen && !(it.trail || []).some((t) => t.
 function waitingLine(it) {
   const wrap = el("div"); const li = el("div", "cline2"); wrap.appendChild(li); wrap.dataset.item = it.id;
   if (it.kind === "rule") li.appendChild(el("span", "rulechip", "rule"));
-  li.appendChild(el("span", "ctext2", it.summary));
+  li.appendChild(lineText(it));
   const aft = afterLine(it); if (aft) li.appendChild(aft);
   const chip = sessionChip(it); if (chip) li.appendChild(chip);
   const more = lineMore(it, li); if (more) li.appendChild(more);
@@ -1206,16 +1219,17 @@ function drawBoard(v) {
   const rg = boardState.regs;
   if (rg && v.day === v.today && rg.registers.length) col.appendChild(registerSection(rg));
   if (v.parked.length && v.day === v.today) col.appendChild(chalkSection("Parked", v.parked.length, false, (b) => v.parked.forEach((it) => {
-    const li = el("div", "cline2"); li.appendChild(el("span", "ctext2", it.summary));
+    const li = el("div", "cline2"); li.appendChild(lineText(it));
     li.appendChild(el("span", "cmeta", "back " + new Date(it.parked_until * 1000).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })));
     const bb = el("span", "cbtns"); bb.appendChild(btn("Bring back now", "", () => pressItem(it.id, "reopen"))); li.appendChild(bb); b.appendChild(li); })));
   // An answer stays in process until what it started has come back.
   const following = v.answered.filter((it) => afterPending(it) || screenOpen(it));
   if (v.day === v.today) col.appendChild(chalkSection("In process", v.in_process.length + following.length, true, (b) => {
     following.forEach((it) => { const li = el("div", "cline2"); li.dataset.item = it.id; li.appendChild(el("span", "ans " + it.answer, it.answer));
-      li.appendChild(el("span", "ctext2", it.summary)); const aft = afterLine(it); if (aft) li.appendChild(aft);
+      li.appendChild(lineText(it)); const aft = afterLine(it); if (aft) li.appendChild(aft);
       const sb = screenBtn(it, "tiny"); if (sb && screenOpen(it)) li.appendChild(sb); b.appendChild(li); });
-    v.in_process.forEach((it) => { const li = el("div", "cline2"); li.dataset.item = it.id; li.appendChild(el("span", "ctext2", it.summary)); const aft = afterLine(it); if (aft) li.appendChild(aft); const c = sessionChip(it); if (c) li.appendChild(c); const m = lineMore(it, li); if (m) li.appendChild(m); b.appendChild(li); });
+    v.in_process.forEach((it) => { const li = el("div", "cline2"); li.dataset.item = it.id; li.appendChild(lineText(it)); const aft = afterLine(it); if (aft) li.appendChild(aft);
+      const sb = screenBtn(it, "tiny"); if (sb) li.appendChild(sb); const c = sessionChip(it); if (c) li.appendChild(c); const m = lineMore(it, li); if (m) li.appendChild(m); b.appendChild(li); });
     if (!v.in_process.length && !following.length) b.appendChild(el("div", "cempty", "Nothing is in process."));
   }));
   col.appendChild(chalkSection(v.day === v.today ? "Done today" : "Done", v.done.length, true, (b) => {
@@ -1227,10 +1241,10 @@ function drawBoard(v) {
     if (boardState.earlier) { const days = el("div", "cpills"); v.days.forEach((d) => { const x = btn(d === v.today ? "today" : d, "cpill", () => { boardState.day = d === v.today ? null : d; loadBoard(); }); x.setAttribute("aria-pressed", String(d === v.day)); days.appendChild(x); });
       if (!v.days.length) days.appendChild(el("span", "cmeta", "No earlier days yet.")); b.appendChild(days); }
     if (boardState.answered) v.answered.forEach((it) => { const li = el("div", "cline2 dim"); li.dataset.item = it.id; li.appendChild(el("span", "ans " + it.answer, it.answer));
-      li.appendChild(el("span", "ctext2", it.summary)); const aft = afterLine(it); if (aft) li.appendChild(aft); const bb = el("span", "cbtns"); bb.appendChild(btn("Bring back", "", () => pressItem(it.id, "reopen"))); li.appendChild(bb); b.appendChild(li); });
+      li.appendChild(lineText(it)); const aft = afterLine(it); if (aft) li.appendChild(aft); const bb = el("span", "cbtns"); bb.appendChild(btn("Bring back", "", () => pressItem(it.id, "reopen"))); li.appendChild(bb); b.appendChild(li); });
     v.done.filter((it) => !(boardState.hide && it.read)).forEach((it) => { const li = el("label", "cline2 done"); li.dataset.item = it.id; const cb = el("input"); cb.type = "checkbox"; cb.checked = !!it.read; cb.title = "Mark as read";
       cb.addEventListener("change", async () => { try { await post("/api/items/" + it.id + "/read", { read: cb.checked }); boardState.key = ""; refreshBoard(); } catch (e) { toast(e.message, true); } });
-      li.appendChild(cb); li.appendChild(el("span", "ctext2", it.summary)); b.appendChild(li); });
+      li.appendChild(cb); li.appendChild(lineText(it)); b.appendChild(li); });
     if (!v.done.length) b.appendChild(el("div", "cempty", "Nothing finished yet."));
   }));
   if (v.draft) col.appendChild(chalkSection("Draft of the day", "·", true, (b) => b.appendChild(md(v.draft.text))));
