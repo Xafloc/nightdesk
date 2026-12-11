@@ -32,6 +32,11 @@ class Refused(Exception):
     """The action was not carried out. The message is a sentence for the person."""
 
 
+def _session_env(db: DB) -> dict:
+    from .updates import session_env
+    return session_env(db)
+
+
 def log_action(data: Path, line: str):
     try:
         with open(data / "logs" / "actions.log", "a") as f:
@@ -109,7 +114,8 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
                                agent_name=agent_name, remote_control=settings.remote_control,
                                **({"disallowed": disallowed} if disallowed else {}))
     try:
-        tmux.new_session(tname, cwd, argv, env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name})
+        tmux.new_session(tname, cwd, argv, env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name,
+                                                **_session_env(db)})
     except Exception as e:
         with db as conn:
             ledger.set_ended(conn, sid, "lost", "could not start", ledger.now_iso())
@@ -150,7 +156,7 @@ def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
     try:
         tmux.new_session(tname, s["cwd"],
                          adapter.resume_argv(s["agent_session_id"], name=name, remote_control=settings.remote_control),
-                         env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name})
+                         env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name, **_session_env(db)})
     except Exception as e:
         with db as conn:
             ledger.set_ended(conn, sid, "lost", "could not start", ledger.now_iso())

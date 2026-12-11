@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.14
+
+- **Claude Code updates, once a night** (Admin, Claude Code updates; off until turned on). One
+  `claude update` at night instead of every session trying at once ("Auto-update failed"), and
+  sessions left on an older version are moved to the new one by ending and resuming them, so
+  their conversation is kept: only idle ones with no question, background command or mail
+  waiting. Nothing moves when nothing is newer.
+
 ## 0.1.13
 
 - **Not released yet**, on the Chief page: every project whose working branch has changes its

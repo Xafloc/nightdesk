@@ -17,6 +17,11 @@ from .db import DB
 MAX_ATTEMPTS = 3
 
 
+def _session_env(db: DB) -> dict:
+    from .updates import session_env      # lazily: updates imports control, which imports this
+    return session_env(db)
+
+
 def add(db: DB, agent: str, agent_session_id: str, name: str, cwd: str, remote_control: bool = True,
         role: str | None = None):
     tmuxctl.session_name(name)  # validates the name
@@ -71,7 +76,7 @@ def restore(db: DB, tmux: tmuxctl.Tmux, adapters: dict, log=print) -> list[dict]
                 tmux.new_session(
                     tname, row["cwd"],
                     adapter.resume_argv(asid, name=name, remote_control=bool(row["remote_control"])),
-                    env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name})
+                    env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name, **_session_env(db)})
                 res.update(action="started", reason=f"tmux session {tname}")
             except Exception as e:
                 res.update(action="failed", reason=str(e))

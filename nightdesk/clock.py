@@ -39,7 +39,9 @@ DEFAULTS = {
     "notify": "1",               # notifications for new whiteboard lines
     "notify_questions": "1",     # and for a session left waiting on a question
     "quiet": "1",
-    "host_screen": "0",          # the host screen in the page (x11vnc on demand); off until the owner turns it on
+    "host_screen": "0",
+    "updates": "0",              # Nightdesk keeps Claude Code up to date: one update a night (updates.py)
+    "updates_at": "04:30",          # the host screen in the page (x11vnc on demand); off until the owner turns it on
     "quiet_start": "22:00",      # quiet hours hold every notification channel
     "quiet_end": "07:00",
 }
@@ -80,11 +82,11 @@ def update_settings(db: DB, changes: dict) -> dict:
         if k not in DEFAULTS:
             raise Refused(f"Unknown setting {k}.")
         v = str(v).strip()
-        if k.endswith(("_start", "_end")) and not HM.match(v):
+        if k.endswith(("_start", "_end", "_at")) and not HM.match(v):
             raise Refused("Write times as HH:MM, like 22:00.")
         if k == "night_mode" and v not in ("auto", "on", "off"):
             raise Refused("NIGHT is auto, on or off.")
-        if k in ("afk", "autopilot", "notify", "notify_questions", "quiet", "host_screen") and v not in ("0", "1"):
+        if k in ("afk", "autopilot", "notify", "notify_questions", "quiet", "host_screen", "updates") and v not in ("0", "1"):
             raise Refused("A switch is on or off.")
         if k == "autopilot_gap" and not (v.isdigit() and 5 <= int(v) <= 240):
             raise Refused("The gap between wakes is 5 to 240 minutes.")
@@ -166,8 +168,8 @@ def add_job(db: DB, *, name: str, kind: str, by: str, target: str | None = None,
     name = " ".join(str(name or "").split())[:80]
     if not name:
         raise Refused("Give the routine a name.")
-    if system == "news":
-        raise Refused("The morning brief is kept by Nightdesk.")
+    if system in ("news", "update"):
+        raise Refused("That routine is kept by Nightdesk.")
     if kind not in ("desk", "launch", "command", "night"):
         raise Refused("A routine calls a desk, launches a session, runs a command, or is night work.")
     if kind == "command" and by != "owner":
@@ -266,6 +268,9 @@ def fire(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
         if job["system"] == "news":
             from . import news
             return news.fire(db, data, adapters, job, now)
+        if job["system"] == "update":
+            from . import updates
+            return updates.fire(db, adapters, job, now)
         if kind == "desk":
             return _fire_desk(db, data, tmux, adapters, settings_, job, now)
         if kind == "launch":
@@ -335,7 +340,7 @@ def _last_line(path: str | None) -> str:
 def reap_commands(db: DB, now=None) -> None:
     now = time.time() if now is None else now
     for r in db.query("SELECT r.* FROM job_runs r JOIN jobs j ON j.id=r.job_id WHERE r.status='running' AND j.kind='command'"
-                      " AND j.system IS NOT 'news'"):
+                      " AND j.system IS NULL"):
         p = _procs.get(r["id"])
         if p is None:   # the server restarted while it ran
             _end_run(db, r["id"], "failed", "Nightdesk restarted while this ran, so its result is unknown.")
@@ -725,6 +730,11 @@ def _news():
     return news
 
 
+def _updates():
+    from . import updates
+    return updates
+
+
 def _asks():
     from . import asks
     return asks
@@ -752,6 +762,7 @@ def tick(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
                      ("night", lambda: night_shift(db, data, tmux, adapters, settings_, now)),
                      ("loops", lambda: _loops().run(db, now)),
                      ("asks", lambda: _asks().scan(db, now)),
+                     ("updates", lambda: _updates().tick(db, data, tmux, adapters, settings_, now)),
                      ("autopilot", lambda: autopilot(db, tmux, adapters, now)),
                      ("waiting", lambda: watch_waiting(db, now)),
                      ("checkpoints", lambda: checkpoints(db, data, tmux, adapters, now)),

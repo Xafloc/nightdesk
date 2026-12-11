@@ -911,6 +911,7 @@ async function loadAdmin() {
   main.appendChild(fold("Notifications", "phone and browser · quiet hours · other channels", false, (b) => notifyAdmin(b)));
   main.appendChild(fold("Clock", "night hours · budget · autopilot · checkpoints", false, (b) => clockAdmin(b)));
   main.appendChild(fold("Host screen", "sign-ins in the agents' browser, from here", false, (b) => screenAdmin(b)));
+  main.appendChild(fold("Claude Code updates", "one update a night · sessions moved without losing context", false, (b) => updatesAdmin(b)));
   main.appendChild(fold("Named agents", "roles with their own desks", false, (b) => agentAdmin(b)));
   main.appendChild(fold("Workspaces", "group projects · set their order and colour", false, (b) => workspaceAdmin(b)));
   const outer = fold("Weekly token usage", (state.ws === null ? "every workspace" : wsLabel(state.ws)) + " · by week · newest first", true, (body) => {
@@ -1696,6 +1697,25 @@ async function pushStatus(server) {
   const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription();
   const known = sub && server.devices.some((d) => d.service === new URL(sub.endpoint).hostname);
   return { can: true, reg, sub: known ? sub : null };
+}
+function updatesAdmin(body) {
+  body.textContent = "";
+  body.appendChild(el("p", "ftext", "With this on, Nightdesk runs one Claude Code update a night instead of every session trying at once (which is what shows \"Auto-update failed\"). A running session keeps the version it started with, so afterwards, within three hours of the update time, each session that is behind is moved: ended and resumed, its whole conversation kept, as after a reboot. Only when it is safe: idle 10 minutes or more, no question on screen, no background command, no mail waiting. Nothing moves when nothing is newer. A moved session's next reply reads its whole conversation again (no warm cache), and any mode you switched by hand (shift+tab) returns to your default."));
+  api("/api/updates").then((u) => {
+    const set = async (k, v) => { try { await post("/api/clock", { [k]: v }); toast("Saved."); } catch (e) { toast(e.message, true); } updatesAdmin(body); };
+    const r1 = el("div", "wsrow"); r1.appendChild(el("span", "ftitle cl", "Nightdesk keeps Claude Code up to date"));
+    r1.appendChild(btn(u.enabled ? "on" : "off", "tiny" + (u.enabled ? " primary" : ""), () => set("updates", u.enabled ? "0" : "1"))); body.appendChild(r1);
+    const r2 = el("div", "wsrow"); r2.appendChild(el("span", "ftitle cl", "Update at")); const i = el("input", "finput short"); i.type = "time"; i.value = u.at;
+    i.addEventListener("change", () => set("updates_at", i.value)); r2.appendChild(i); body.appendChild(r2);
+    body.appendChild(el("div", "cmeta", "Installed: " + (u.installed || "unknown") + (u.last ? " · last run " + ago(new Date(u.last.started_at * 1000).toISOString()) + ": " + (u.last.result || u.last.status) : " · not run yet")));
+    if (u.enabled) body.appendChild(btn("Update now", "tiny", async () => { try { await post("/api/updates", { action: "run" }); toast("Updating. The result shows here in a minute."); } catch (e) { toast(e.message, true); } }));
+    body.appendChild(el("div", "label", "Sessions on an older version"));
+    if (!u.behind.length) body.appendChild(el("div", "cempty", "None. Every running session is on " + (u.installed || "the installed version") + "."));
+    u.behind.forEach((s) => { const r = el("div", "devrow"); r.appendChild(el("span", "", s.name)); r.appendChild(el("span", "cmeta", s.running));
+      r.appendChild(el("span", s.why ? "cmeta" : "ok", s.why ? "waits: " + s.why : "ready to move")); body.appendChild(r); });
+    if (u.behind.some((s) => !s.why)) body.appendChild(btn("Move the ready ones now", "tiny primary", async () => {
+      try { const r = await post("/api/updates", { action: "move" }); toast(r.moved.length ? "Moved: " + r.moved.join(", ") + ". Their conversations are kept." : "None could be moved just now."); } catch (e) { toast(e.message, true); } updatesAdmin(body); }));
+  }).catch((e) => body.appendChild(el("div", "err", e.message)));
 }
 function screenAdmin(body) {
   body.textContent = "";
