@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.13
+
+- **Not released yet**, on the Chief page: every project whose working branch has changes its
+  release branch lacks (as `govkit.json` names them), how many, and how long the oldest has
+  waited, read from each project's own git. Nothing is fetched or changed; sync merges don't count.
+
 ## 0.1.12
 
 - **Questions don't hide in a session's window.** Every session is told at start to put what it

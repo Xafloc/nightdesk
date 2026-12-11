@@ -1251,6 +1251,17 @@ function drawBoard(v) {
       const sb = screenBtn(it, "tiny"); if (sb) li.appendChild(sb); const c = sessionChip(it); if (c) li.appendChild(c); const m = lineMore(it, li); if (m) li.appendChild(m); b.appendChild(li); });
     if (!v.in_process.length && !following.length) b.appendChild(el("div", "cempty", "Nothing is in process."));
   }));
+  // Work finished in a project but not released: its working branch is ahead of its release branch.
+  if (v.day === v.today && (v.unreleased || []).length) col.appendChild(chalkSection("Not released yet", v.unreleased.length, true, (b) => {
+    v.unreleased.forEach((r) => { const li = el("div", "cline2");
+      li.appendChild(el("span", "ctext2", r.project + ": " + r.count + (r.count === 1 ? " change" : " changes") + " on " + r.working + ", not in " + r.release));
+      const age = r.oldest_at ? ago(new Date(r.oldest_at * 1000).toISOString()) : ""; const meta = el("span", "ctrail" + (r.oldest_at && Date.now() / 1000 - r.oldest_at > 86400 ? " warn" : ""), "waiting " + age);
+      meta.title = "Newest: " + (r.latest || []).join(" · ") + (r.unpushed ? " · " + r.unpushed + " not pushed yet" : ""); li.appendChild(meta);
+      if (r.unpushed) li.appendChild(el("span", "ctrail", r.unpushed + " not pushed"));
+      if (r.session_id) { const bb = el("span", "cbtns"); bb.appendChild(btn("Open its session", "tiny", () => interact(r.session_id))); li.appendChild(bb); }
+      b.appendChild(li); });
+    b.appendChild(el("div", "cmeta", "Read from each project's own git (govkit.json names its branches). Release is the project's merge into its release branch."));
+  }));
   col.appendChild(chalkSection(v.day === v.today ? "Done today" : "Done", v.done.length, true, (b) => {
     const pills = el("div", "cpills");
     const p1 = btn("earlier days", "cpill", () => { boardState.earlier = !boardState.earlier; boardState.key = ""; refreshBoard(); }); p1.setAttribute("aria-pressed", String(boardState.earlier));

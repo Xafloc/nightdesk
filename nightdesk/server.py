@@ -20,7 +20,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from . import auth, control, importer, inbox, liveness, mail, queries, readings, registry, standing, term, tmuxctl, uploads
-from . import agents, board, clock, floor, looks, news, notify, plugins, prompts, quick, registers, screen, workspaces
+from . import agents, board, clock, floor, looks, news, releases, notify, plugins, prompts, quick, registers, screen, workspaces
 from .channels import ntfy as ntfy_channel, webpush
 from .config import Settings
 from .ledger import now_iso as ledger_now
@@ -587,7 +587,15 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         return await act(agents.call, db, data, tmux, adapters["claude"], settings, request.path_params["role"])
 
     async def api_board(request: Request):
-        return JSONResponse(await asyncio.to_thread(board.view, db, ws_param(request), request.query_params.get("day") or None))
+        ws = ws_param(request)
+
+        def build():
+            out = board.view(db, ws, request.query_params.get("day") or None)
+            rows = releases.pending(db)
+            out["unreleased"] = [r for r in rows if ws is None or (ws == "none" and r["workspace_id"] is None)
+                                 or (ws not in (None, "none") and str(r["workspace_id"]) == str(ws))]
+            return out
+        return JSONResponse(await asyncio.to_thread(build))
 
     async def api_press(request: Request):
         b = await body_of(request)
