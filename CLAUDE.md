@@ -18,9 +18,15 @@ Work lands on `dev`; `main` changes only through a pull request from `dev`, merg
 owner's explicit yes (govkit's branch flow, below). The pre-push hook refuses a direct push to
 `main` once `git config core.hooksPath .githooks` is set (`npm run prepare` does it).
 
-When a change waits on the owner's merge and deploy, put it on their whiteboard, not only in this
-window: `nd board ask "Merge and deploy nightdesk PR #N (what it does)?"`. Their YES there is the
-go-ahead; after the deploy, close it with `nd board done N`.
+Who approves a merge (DEC-003): the owner, or the chief under the owner's agreed rule (whiteboard
+item 80, `nd rules`): CI green, Nightdesk only, and not sign-in, cookies, security headers, board
+press rights, the host screen, or a database change that rebuilds or deletes data.
+- Eligible: mail the chief, not the board: `nd mail send --to Chief "Nightdesk PR #N ready: <what it
+  does>. CI green. Approve under the merge rule?"`. On its yes, merge, tag, restart, and post
+  `nd board done "Nightdesk 0.1.x deployed: <what> (approved by the chief under the merge rule)"`.
+- Not eligible, or the rule is not agreed yet: put it on the owner's board,
+  `nd board ask "Merge and deploy nightdesk PR #N (what it does)?"`, and close it after the deploy.
+- The owner saying "merge and deploy" in this window is always enough.
 
 Commit messages end with the `Co-Authored-By` line only. The owner decided session links
 (`Claude-Session: ...`) stay out of this public history.
