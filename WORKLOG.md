@@ -564,6 +564,17 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   for every such question; fixed before release. `scripts/shot.py --console` now reports
   console.error and exceptions in its own --eval script.
 
+## 2026-12-11 · A character for every project · Claude Code
+
+- The owner liked the typing figure in the windows and asked for 20 to 30 different ones, picked
+  at random per new project and easy to change from the window itself.
+- Built: 28 looks in `looks.js` (2 to 3 frames each, drawn at 3x), `looks.py` assigns one per
+  project folder from the least used and stores it (table `looks`), the poll carries it, and a
+  pencil on each window opens a picker with every look running and Surprise me. The window is
+  now a div holding two buttons (open, pencil): a button inside a button is not allowed.
+- Verified: tests (least-used assignment, folder sharing, the owner's choice and refusals, ids
+  match, palette, frames); the demo's windows and picker, desktop and phone.
+
 ## 2026-12-11 · The Night Office and 8-bit seasons · Claude Code
 
 - The owner wanted running sessions obvious on the whole dashboard, "outside the box", and

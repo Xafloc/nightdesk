@@ -576,7 +576,21 @@ main { --hcell: 15px; }
 .floor { display: flex; flex-wrap: wrap; gap: 10px 12px; }
 .floor.up { padding-bottom: 8px; border-bottom: 1px dashed var(--line); }
 .floor.up .win { transform: scale(.88); transform-origin: left bottom; }
-.win { display: grid; justify-items: start; gap: 3px; width: 128px; padding: 0; background: none; border: 0; color: inherit; cursor: pointer; text-align: left; }
+.win { position: relative; width: 128px; }
+.winopen { display: grid; justify-items: start; gap: 3px; width: 100%; padding: 0; background: none; border: 0; color: inherit; cursor: pointer; text-align: left; font: inherit; }
+.winedit { position: absolute; left: 4px; top: 4px; z-index: 2; width: 20px; height: 20px; padding: 0; font: 12px/1 var(--mono); border-radius: 3px;
+  background: color-mix(in srgb, var(--bg) 75%, transparent); color: var(--ink); border: 1px solid var(--line); cursor: pointer; opacity: 0; transition: opacity .15s; }
+.win:hover .winedit, .winedit:focus-visible { opacity: 1; }
+@media (hover: none) { .winedit { opacity: .7; } }
+.lookgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 12px; }
+.looktile { display: grid; gap: 4px; padding: 0; background: none; border: 0; color: inherit; cursor: pointer; text-align: left; font: inherit; }
+.looktile .pane { position: relative; display: block; height: 58px; border: 2px solid var(--line); border-radius: 2px; overflow: hidden;
+  background: radial-gradient(120% 90% at 50% 100%, color-mix(in srgb, var(--accent) 70%, #fff3) 0%, color-mix(in srgb, var(--accent) 45%, #000) 60%, #1a0d06 100%); }
+.looktile .sil { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); background-repeat: no-repeat; image-rendering: pixelated;
+  animation: sheet var(--ft) steps(var(--n)) infinite; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .55)); }
+.looktile .nm { font: 700 10px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+.looktile:hover .pane { border-color: var(--line-strong); } .looktile.current .pane { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.looktile.current .nm { color: var(--accent); }
 .win .pane { position: relative; display: block; width: 100%; height: 48px; border: 2px solid var(--line); border-radius: 2px; overflow: hidden;
   background: linear-gradient(180deg, #09090b, #121216); box-shadow: inset 0 0 0 3px #050506; }
 .win .pane::before { content: ""; position: absolute; left: 50%; top: 3px; bottom: 3px; width: 2px; background: #050506; opacity: .8; }   /* the mullion */
@@ -585,24 +599,24 @@ main { --hcell: 15px; }
 .win .dot { position: absolute; right: 5px; top: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); opacity: 0; }
 .win .nm { font: 700 10.5px/1.2 var(--mono); letter-spacing: .1em; text-transform: uppercase; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .win .now { font: 11px/1.25 var(--mono); color: var(--dim); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.win:hover .pane, .win:focus-visible .pane { border-color: var(--line-strong); }
+.win:hover .pane, .winopen:focus-visible .pane { border-color: var(--line-strong); }
 /* Working: a warm lamp that flickers at the session's own pace, and someone typing. */
 .win.working .pane { border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
   background: radial-gradient(120% 90% at 50% 100%, color-mix(in srgb, var(--accent) 70%, #fff3) 0%, color-mix(in srgb, var(--accent) 45%, #000) 60%, #1a0d06 100%);
   box-shadow: inset 0 0 0 3px #050506, 0 0 18px -4px var(--accent-glow); animation: lamp var(--beat) ease-in-out infinite; }
-.win.working .sil, .win.starting .sil { opacity: .9; animation: sheet .5s steps(2) infinite; }
+.win.working .sil, .win.starting .sil { opacity: 1; animation: sheet var(--ft) steps(var(--n)) infinite; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .55)); }
 .win.working .nm { color: var(--accent); }
 .win.working .now { color: var(--ink); }
 @keyframes lamp { 0%, 100% { filter: brightness(1); } 45% { filter: brightness(1.18); } 50% { filter: brightness(.82); } 55% { filter: brightness(1.12); } }
 /* Waiting on you: amber, pulsing, with a question mark. */
 .win.waiting .pane { border-color: var(--wait); background: radial-gradient(120% 100% at 50% 100%, var(--wait), color-mix(in srgb, var(--wait) 45%, #000));
   box-shadow: inset 0 0 0 3px #050506, 0 0 22px -2px color-mix(in srgb, var(--wait) 70%, transparent); animation: ask 1.2s ease-in-out infinite; }
-.win.waiting .sil { opacity: .85; } .win.waiting .q { opacity: 1; animation: qbob 1.2s ease-in-out infinite; }
+.win.waiting .sil { opacity: .9; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .45)); } .win.waiting .q { opacity: 1; animation: qbob 1.2s ease-in-out infinite; }
 .win.waiting .nm, .win.waiting .now { color: var(--wait); }
 @keyframes ask { 50% { filter: brightness(1.25); box-shadow: inset 0 0 0 3px #050506, 0 0 30px 2px color-mix(in srgb, var(--wait) 70%, transparent); } }
 @keyframes qbob { 50% { transform: translateY(-3px); } }
 /* Idle: dark. A dot until its reply has been read. */
-.win.idle .sil { opacity: .18; }
+.win.idle .sil { opacity: .22; filter: grayscale(1); }
 .win.unread .dot { opacity: .9; }
 .win.unread .now { color: var(--ink); }
 /* Switching on (a new session) and going dark (an ended one). */
@@ -702,3 +716,4 @@ main { --hcell: 15px; }
 .rgid { font: 700 10.5px/1 var(--mono); letter-spacing: .06em; color: var(--wait); border: 1px solid color-mix(in srgb, var(--wait) 50%, transparent); border-radius: 3px; padding: 3px 5px; white-space: nowrap; }
 .rgrec { font: 12px/1.45 var(--body); color: var(--dim); margin: -2px 0 6px 28px; }
 @media (max-width: 820px) { .streettext { letter-spacing: .05em; font-size: 10px; } }
+.tower[data-size="compact"] .winedit { display: none; }

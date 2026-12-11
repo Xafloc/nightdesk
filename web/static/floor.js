@@ -6,11 +6,32 @@
 // above. The browser tab's title and icon carry the count, so another tab shows it too.
 "use strict";
 (function () {
-  const DESK = [
-    ["....xxx.....", "...xxxxx....", "...xxxxx....", "....xxx.....", "..xxxxxxx.kk", ".xxxxxxxxxkk", ".xxxxxxxx.kk", "xxxxxxxxxxxx", "x..........x"],
-    [".....xxx....", "....xxxxx...", "....xxxxx...", ".....xxx....", "..xxxxxxx.kk", ".xxxxxxx.xkk", ".xxxxxxxx.kk", "xxxxxxxxxxxx", "x..........x"],
-  ];
-  const T = { wins: new Map(), first: true, order: "", sheet: null, icon: "", baseIcon: null };
+  const T = { wins: new Map(), first: true, order: "", sheets: {}, icon: "", baseIcon: null };
+  const LOOKS = () => window.NIGHTDESK_LOOKS || {};
+  // Each look's frames, drawn once, then shown as a stepping sprite sheet.
+  function paint(el, id, scale) {
+    const L = LOOKS()[id] || LOOKS().typist; if (!L || !window.Pixel) return;
+    const sh = T.sheets[id] || (T.sheets[id] = window.Pixel.sheet(L.frames));
+    const W = sh.w * scale, H = sh.h * scale;
+    el.style.cssText = "width:" + W + "px;height:" + H + "px;background-image:url(" + sh.url + ");background-size:" + (W * sh.n) + "px " + H
+      + "px;--sw:" + (W * sh.n) + "px;--n:" + sh.n + ";--ft:" + ((L.t || 0.25) * sh.n).toFixed(2) + "s";
+  }
+  // The pencil: pick this project's animation from all of them, each shown running.
+  function picker(s) {
+    if (typeof modal !== "function") return;
+    const m = modal("Animation for " + (s.name || s.project || "this project"), "wide");
+    m.body.appendChild(mk("p", "ftext", "Every session in " + (s.project || "this project") + " shows it while it works. New projects get one at random."));
+    const grid = mk("div", "lookgrid"); m.body.appendChild(grid);
+    const pickIt = async (id) => {
+      try { await post("/api/looks", { key: s.look_key, look: id }); m.close(); toast((LOOKS()[id] || {}).label + " it is."); await poll(); }
+      catch (e) { toast(e.message, true); } };
+    Object.entries(LOOKS()).forEach(([id, L]) => {
+      const t = mk("button", "looktile" + (id === s.look ? " current" : "")); t.type = "button"; t.title = L.label;
+      const pane = mk("span", "pane"); const sp = mk("i", "sil"); paint(sp, id, 3); pane.appendChild(sp); t.appendChild(pane);
+      t.appendChild(mk("span", "nm", L.label)); t.addEventListener("click", () => pickIt(id)); grid.appendChild(t); });
+    m.foot.appendChild(btn("Surprise me", "", () => { const ids = Object.keys(LOOKS()).filter((x) => x !== s.look); pickIt(ids[Math.floor(Math.random() * ids.length)]); }));
+    m.foot.appendChild(btn("Close", "", () => m.close()));
+  }
   const $ = (id) => document.getElementById(id);
   const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   const seenKey = (sid) => "nightdesk.seen." + sid;
@@ -32,29 +53,31 @@
   }
 
   function make(s) {
-    const w = mk("button", "win"); w.type = "button"; w.dataset.sid = s.session_id;
-    const pane = mk("span", "pane"); const who = mk("i", "sil");
-    if (!T.sheet && window.Pixel) T.sheet = window.Pixel.sheet(DESK);
-    if (T.sheet) { const W = T.sheet.w * 2, H = T.sheet.h * 2;
-      who.style.cssText = "width:" + W + "px;height:" + H + "px;background-image:url(" + T.sheet.url + ");background-size:" + (W * 2) + "px " + H + "px;--sw:" + (W * 2) + "px"; }
-    pane.appendChild(who); pane.appendChild(mk("b", "q", "?")); pane.appendChild(mk("i", "dot"));
-    w.appendChild(pane); w.appendChild(mk("span", "nm")); w.appendChild(mk("span", "now"));
-    w.addEventListener("click", () => {
-      const cur = T.wins.get(s.session_id); const at = cur && cur.dataset.at;
-      localStorage.setItem(seenKey(s.session_id), at || new Date().toISOString()); w.classList.remove("unread");
+    const w = mk("div", "win"); w.dataset.sid = s.session_id;
+    const open = mk("button", "winopen"); open.type = "button";
+    const pane = mk("span", "pane"); pane.appendChild(mk("i", "sil")); pane.appendChild(mk("b", "q", "?")); pane.appendChild(mk("i", "dot"));
+    open.appendChild(pane); open.appendChild(mk("span", "nm")); open.appendChild(mk("span", "now")); w.appendChild(open);
+    const edit = mk("button", "winedit", "✎"); edit.type = "button"; edit.title = "Change this project's animation"; edit.setAttribute("aria-label", edit.title);
+    edit.addEventListener("click", (e) => { e.stopPropagation(); picker(w._s || s); }); w.appendChild(edit);
+    open.addEventListener("click", () => {
+      localStorage.setItem(seenKey(s.session_id), w.dataset.at || new Date().toISOString()); w.classList.remove("unread");
       if (typeof interact === "function") interact(s.session_id);
     });
     return w;
   }
   function update(w, s) {
+    w._s = s;
     const k = kind(s), cls = "win " + k + (unread(s) ? " unread" : "") + (w.classList.contains("on") ? " on" : "");
     if (w.className !== cls) w.className = cls;
     w.style.setProperty("--beat", beat(s.beat));
     w.dataset.at = s.activity_at || "";
+    const look = s.look || "typist";
+    if (w.dataset.look !== look) { w.dataset.look = look; paint(w.querySelector(".sil"), look, 3); }
     const name = s.name || s.project || s.session_id.slice(0, 8), cap = caption(s);
-    if (w.children[1].textContent !== name) w.children[1].textContent = name;
-    if (w.children[2].textContent !== cap) w.children[2].textContent = cap;
-    w.title = name + " · " + cap + (s.project && s.project !== name ? " · " + s.project : "") + ". Click to open.";
+    const nm = w.querySelector(".nm"), now = w.querySelector(".now");
+    if (nm.textContent !== name) nm.textContent = name;
+    if (now.textContent !== cap) now.textContent = cap;
+    w.firstChild.title = name + " · " + cap + (s.project && s.project !== name ? " · " + s.project : "") + ". Click to open.";
   }
   function arrive(w) {
     w.classList.add("on"); setTimeout(() => w.classList.remove("on"), 1500);

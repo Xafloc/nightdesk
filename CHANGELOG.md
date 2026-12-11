@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.7
+
+- **A character for every project.** 28 original 8-bit animations for the Night Office's
+  windows (a cat on the keys, a wizard, a robot, a hamster wheel, a rocket, a night owl and more).
+  A project gets one at random, from the least used, the first time it is seen; the pencil on a
+  window opens a picker showing them all running, with Surprise me.
+
 ## 0.1.6
 
 - **The Night Office.** Every running session is a lit window in a building across the top of

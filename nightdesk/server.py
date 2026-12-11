@@ -20,7 +20,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from . import auth, control, importer, inbox, liveness, mail, queries, readings, registry, standing, term, tmuxctl, uploads
-from . import agents, board, clock, floor, news, notify, plugins, prompts, quick, registers, screen, workspaces
+from . import agents, board, clock, floor, looks, news, notify, plugins, prompts, quick, registers, screen, workspaces
 from .channels import ntfy as ntfy_channel, webpush
 from .config import Settings
 from .ledger import now_iso as ledger_now
@@ -468,6 +468,10 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         await term.bridge(websocket, tmux.attach_argv(pane.session, read_only), read_only,
                           still_allowed=lambda: auth.check_session(db, token))
 
+    async def api_looks(request: Request):
+        b = await body_of(request)
+        return await act(looks.choose, db, str(b.get("key") or ""), str(b.get("look") or ""))
+
     async def api_screen(request: Request):
         return JSONResponse(await asyncio.to_thread(screen.status, clock.get(db, "host_screen") == "1"))
 
@@ -704,6 +708,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         office = agents_mod.desks(db, claude, ws) if claude else queries.office(db, ws)
         live = queries.live_summary(db, ws)
         floor.enrich(db, live["live"])          # heartbeat and current action, for the lit building
+        looks.for_live(db, live["live"])        # each project's 8-bit animation
         return {**live, "agents": agents, "office": office, "waiting": board.waiting_count(db),
                 "switches": clock.switches(db), "routines": routines_light(),
                 **workspaces.overview(db)}
@@ -920,6 +925,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         WebSocketRoute("/ws/term/{sid}", ws_term),
         WebSocketRoute("/ws/screen", ws_screen),
         Route("/api/screen", api_screen),
+        Route("/api/looks", api_looks, methods=["POST"]),
         Route("/api/standing", api_standing),
         Route("/api/health", api_health),
         Route("/sw.js", sw),
