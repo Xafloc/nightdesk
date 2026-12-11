@@ -412,6 +412,10 @@ main { --hcell: 15px; }
 .ctrail.live { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
 .ctrail.warn { color: var(--wait); border-color: color-mix(in srgb, var(--wait) 50%, transparent); }
 .ctrail.ok { color: var(--ok); }
+.searchres { grid-template-columns: minmax(0, 1fr); }
+.sres { padding: 4px 0 6px; border-bottom: 1px dashed var(--line); }
+.sres .sstate { min-width: 64px; text-align: center; }
+.sdetail { white-space: pre-wrap; padding: 2px 0 0 96px; max-height: 7.5em; overflow: hidden; }
 .cline2.signing { padding: 6px 10px; margin: 2px 0 4px; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
   border-radius: var(--radius-small); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .btn.tiny.link { background: transparent; border-style: dashed; }

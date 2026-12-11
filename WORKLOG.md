@@ -564,6 +564,14 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   for every such question; fixed before release. `scripts/shot.py --console` now reports
   console.error and exceptions in its own --eval script.
 
+## 2026-12-11 · Search on every tab · Claude Code
+
+- The owner (via the chief, item 110): the search box should search whatever tab it is on. Added
+  `board.search` (all words, any day or state, including the owner's CHAT and reply texts),
+  `queries.heatmap(q=)` (the full-text index, words only), and an Admin filter that opens every
+  section and hides what does not mention the words. Checked on a copy of the real board:
+  "crosswalk" finds 7 lines and one day of 7 prompts.
+
 ## 2026-12-11 · The night's moves on the board · Claude Code
 
 - The chief asked that the first night's moves show on the board so the owner can see context was

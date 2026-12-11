@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.16
+
+- **Search on every tab**, scoped to it: Chief searches the whole whiteboard (every day and
+  state, notes, briefs and your CHAT texts); Heatmap shows only the days of prompts with those
+  words; Admin shows only the settings that mention them. No greyed-out box anywhere.
+
 ## 0.1.15
 
 - The night's Claude Code moves go on the board as one Done line: who was moved to which version,

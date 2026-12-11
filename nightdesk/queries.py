@@ -229,9 +229,12 @@ def projects(db: DB, ws=None) -> list[dict]:
     return out
 
 
-def heatmap(db: DB, year: int, ws=None) -> dict:
-    """Prompts typed per local day in one year."""
+def heatmap(db: DB, year: int, ws=None, q: str = "") -> dict:
+    """Prompts typed per local day in one year; with `q`, only prompts containing those words."""
     c, p = ws_clause(ws)
+    match = fts_query(q or "")
+    if match:
+        c, p = f"({c}) AND t.id IN (SELECT rowid FROM turns_fts WHERE turns_fts MATCH ?)", [*p, match]
     rows = db.query(
         "SELECT date(t.ts, 'localtime') AS d, COUNT(*) AS n, COUNT(DISTINCT t.session_id) AS s FROM turns t"
         " JOIN sessions s ON s.session_id = t.session_id WHERE t.role='user' AND t.ts IS NOT NULL"
@@ -244,7 +247,7 @@ def heatmap(db: DB, year: int, ws=None) -> dict:
     years = [int(r[0]) for r in db.query(
         "SELECT DISTINCT strftime('%Y', ts, 'localtime') FROM turns WHERE ts IS NOT NULL ORDER BY 1") if r[0]]
     busiest = max(days.items(), key=lambda kv: kv[1]["turns"], default=(None, None))
-    return {"year": year, "years": years, "days": days, "turns": sum(d["turns"] for d in days.values()),
+    return {"year": year, "years": years, "days": days, "turns": sum(d["turns"] for d in days.values()), "q": q or "",
             "sessions": sessions_n, "active_days": len(days),
             "busiest": {"day": busiest[0], "turns": busiest[1]["turns"]} if busiest[0] else None}
 
