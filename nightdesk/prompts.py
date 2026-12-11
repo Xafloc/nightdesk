@@ -19,7 +19,12 @@ RULE = re.compile(r"^\s*[─━]{12,}\s*$")
 OPTION = re.compile(r"^\s*(?:[❯›>]\s*)?(\d{1,2})\.\s+(\S.*?)\s*$")
 DIVIDER = re.compile(r"^[\s─━╌┄┈═\-_]{8,}$")
 FOOTER = re.compile(r"(to navigate|to select|esc to cancel|enter to confirm)", re.I)
-KEYS = {str(n) for n in range(1, 10)} | {"Up", "Down", "Left", "Right", "Enter", "Escape", "Tab"}
+KEYS = {str(n) for n in range(1, 10)} | {"Up", "Down", "Left", "Right", "Enter", "Escape", "Tab", "allow"}
+# Auto mode refused a tool call and Claude Code offers a shortcut to allow it once. It is not a
+# numbered dialog and the session is idle, not waiting, so it is looked for separately.
+BLOCKED = re.compile(r"Blocked by auto mode", re.I)
+ALLOW_HINT = re.compile(r"ctrl\+x o to allow once", re.I)
+LATER_OUTPUT = re.compile(r"^\s*[●⏺✻✽✢✳✶]")
 NOTIFY_AFTER = 20          # seconds a question stays unanswered before the phone is told
 MAX_LINES = 40
 
@@ -49,11 +54,33 @@ def extract(screen: str) -> dict | None:
         if m and not FOOTER.search(l):
             options.append({"key": m.group(1), "label": m.group(2)})
     text = "\n".join(body)
-    return {"text": text, "options": options[:9], "hash": hashlib.sha1(text.encode()).hexdigest()[:16]}
+    return {"text": text, "kind": "dialog", "options": options[:9], "hash": hashlib.sha1(text.encode()).hexdigest()[:16]}
+
+
+def extract_blocked(screen: str) -> dict | None:
+    """Auto mode's "Blocked ... ctrl+x o to allow once and retry", if it is still current."""
+    lines = [l.rstrip() for l in (screen or "").splitlines()]
+    idx = max((i for i, l in enumerate(lines) if BLOCKED.search(l)), default=None)
+    if idx is None:
+        return None
+    hint = next((j for j in range(idx, min(idx + 8, len(lines))) if ALLOW_HINT.search(lines[j])), None)
+    if hint is None or any(LATER_OUTPUT.match(l) for l in lines[hint + 1:]):
+        return None                                   # answered, or the conversation moved on
+    body = [l.strip().lstrip("•●").strip() for l in lines[idx:hint + 1] if l.strip()]
+    text = "\n".join(body)
+    return {"text": text, "kind": "blocked", "options": [{"key": "allow", "label": "Allow once and retry"}],
+            "hash": hashlib.sha1(text.encode()).hexdigest()[:16]}
+
+
+def extract_any(screen: str) -> dict | None:
+    return extract(screen) or extract_blocked(screen)
 
 
 def question_line(text: str) -> str:
     """The most telling line of a dialog, for a notification."""
+    if BLOCKED.search(text):
+        cmd = next((l.strip() for l in text.splitlines()[1:] if l.strip() and not ALLOW_HINT.search(l)), "")
+        return ("Blocked by auto mode: " + cmd)[:180] if cmd else "Blocked by auto mode."
     for l in text.splitlines():
         s = l.strip().lstrip("│|").strip()
         if not s or OPTION.match(l) or FOOTER.search(s) or DIVIDER.match(s):
@@ -68,14 +95,14 @@ def question_line(text: str) -> str:
 
 def _read(db: DB, tmux: tmuxctl.Tmux, adapter, sid: str) -> dict | None:
     _, pane = control.prove(db, tmux, adapter, sid)
-    return extract(tmux.capture(pane.pane_id, 60))
+    return extract_any(tmux.capture(pane.pane_id, 60))
 
 
 def refresh(db: DB, tmux: tmuxctl.Tmux, adapters: dict, now: float | None = None) -> list[str]:
     """Called every few seconds. Keeps one row per session that has a question on screen.
     Returns the ids of sessions whose question is new."""
     now = time.time() if now is None else now
-    waiting = db.query("SELECT session_id, agent FROM sessions WHERE status='live' AND activity='waiting'")
+    waiting = db.query("SELECT session_id, agent FROM sessions WHERE status='live' AND activity IN ('waiting','idle')")
     seen, new = set(), []
     for s in waiting:
         adapter = adapters.get(s["agent"])
@@ -109,7 +136,9 @@ def current(db: DB, sid: str) -> dict | None:
     r = db.query("SELECT * FROM prompts WHERE session_id=?", (sid,))
     if not r:
         return None
-    return {"text": r[0]["text"], "options": json.loads(r[0]["options"]), "hash": r[0]["hash"], "since": r[0]["first_seen"]}
+    opts = json.loads(r[0]["options"])
+    return {"text": r[0]["text"], "options": opts, "hash": r[0]["hash"], "since": r[0]["first_seen"],
+            "kind": "blocked" if any(o["key"] == "allow" for o in opts) else "dialog"}
 
 
 def due(db: DB, now: float | None = None) -> list:
@@ -129,14 +158,21 @@ def press(db: DB, tmux: tmuxctl.Tmux, adapter, sid: str, key: str, seen: str) ->
     if key not in KEYS:
         raise control.Refused("That key cannot be sent from the page.")
     _, pane = control.prove(db, tmux, adapter, sid)
-    p = extract(tmux.capture(pane.pane_id, 60))
+    p = extract_any(tmux.capture(pane.pane_id, 60))
     if p is None:
         raise control.Refused("There is no question on its screen now.")
     if p["hash"] != seen:
         raise control.Refused("The question on its screen changed. Look again before answering.")
-    tmux.send_key(pane.pane_id, key)
+    if (key == "allow") != (p["kind"] == "blocked"):
+        raise control.Refused("That answer does not fit the question on its screen.")
+    if key == "allow":
+        tmux.send_key(pane.pane_id, "C-x")
+        time.sleep(0.2)
+        tmux.send_key(pane.pane_id, "o")
+    else:
+        tmux.send_key(pane.pane_id, key)
     time.sleep(0.5)
-    after = extract(tmux.capture(pane.pane_id, 60))
+    after = extract_any(tmux.capture(pane.pane_id, 60))
     with db as conn:
         if after is None:
             conn.execute("DELETE FROM prompts WHERE session_id=?", (sid,))

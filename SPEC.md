@@ -196,7 +196,9 @@ dialog itself is read from the session's screen every 3 seconds (`nightdesk/prom
 shown on its card and in its conversation view, with one button per option and the arrow,
 Enter and Esc keys. A key is sent only if the screen still shows the question the owner saw.
 If it stays unanswered for 20 seconds, one notification is sent (quiet hours hold it; a
-private workspace shows only its name). The link opens that session.
+private workspace shows only its name). The link opens that session. An auto-mode block ("Blocked by
+auto mode ... ctrl+x o to allow once and retry") is treated the same way, with one button,
+"Allow once and retry".
 
 ## 8. Workspaces, agents and the office
 

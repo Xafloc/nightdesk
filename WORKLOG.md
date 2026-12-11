@@ -505,3 +505,8 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   auto mode", No was 4): the probe's blind "3" ran `touch` in a scratch folder. The page shows
   labels and refuses stale screens for that reason. The owner's settings were not touched.
 - Screenshots on the demo: the card and the phone view opened from a notification link.
+- Same day, second miss: a push refused by Claude Code's auto mode waited in the terminal as
+  "Blocked by auto mode ... ctrl+x o to allow once and retry". That is not a numbered dialog
+  and the session goes idle, so the new panel missed it. Now found on idle sessions too and
+  offered as "Allow once and retry" (Ctrl+X, o), only while it is the latest thing on screen.
+  Verified with the screen from the owner's screenshot and a real pane that records the keys.

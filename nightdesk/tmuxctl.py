@@ -121,7 +121,7 @@ class Tmux:
 
     def send_key(self, pane_id: str, key: str):
         """One named key (Enter, Up, Escape, ...) or one digit. Never text: tmux reads a key name."""
-        if not (key.isdigit() and len(key) == 1) and key not in ("Up", "Down", "Left", "Right", "Enter", "Escape", "Tab"):
+        if not (key.isdigit() and len(key) == 1) and key not in ("Up", "Down", "Left", "Right", "Enter", "Escape", "Tab", "C-x", "o"):
             raise ValueError("not an allowed key")
         self._run("send-keys", "-t", pane_id, key)
 

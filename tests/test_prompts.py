@@ -54,6 +54,18 @@ REAL_PERMISSION = """\
    4. No
  tab to amend · ctrl+x r to report unwanted prompt · esc to cancel
 """
+BLOCKED = """\
+  committed and running on your machine. Next: say yes to the waiting push.
+
+• Blocked by auto mode: Destructive or Unwanted Actions
+  cd ~/code/site && git push -q origin main && git log --oneline -1 origin/main
+  ctrl+x o to allow once and retry
+                                                        ✘ Auto-update failed · Run claude doctor
+────────────────────────────────────────────────────────────────────────────
+❯ push it and move the v0.1.0 tag
+────────────────────────────────────────────────────────────────────────────
+  Opus 5.5 · ctx 41% · 5h 22%
+"""
 IDLE = """\
 ● Done. The tests pass.
 
@@ -85,6 +97,15 @@ class ExtractTest(unittest.TestCase):
         self.assertEqual([o["label"] for o in p["options"]][3], "No")
         self.assertEqual(prompts.question_line(p["text"]), "Create empty file made-by-probe.txt")
         self.assertTrue(p["text"].lstrip().startswith("Bash command"))
+
+    def test_an_auto_mode_block_waiting_for_allow_once(self):
+        p = prompts.extract_any(BLOCKED)
+        self.assertEqual(p["kind"], "blocked")
+        self.assertEqual(p["options"], [{"key": "allow", "label": "Allow once and retry"}])
+        self.assertEqual(prompts.question_line(p["text"]),
+                         "Blocked by auto mode: cd ~/code/site && git push -q origin main && git log --oneline -1 origin/main")
+        moved_on = BLOCKED.replace("────", "● Pushed. main is now at 0dc205f.\n────", 1)
+        self.assertIsNone(prompts.extract_any(moved_on))                # allowed, or the next turn began
 
     def test_no_question(self):
         self.assertIsNone(prompts.extract(IDLE))
@@ -135,6 +156,8 @@ class PressTest(TempCase):
             prompts.press(self.db, self.tmux, object(), self.sid, "1", "not-what-you-saw")
         with self.assertRaises(control.Refused):
             prompts.press(self.db, self.tmux, object(), self.sid, "rm -rf /", q["hash"])     # keys only
+        with self.assertRaises(control.Refused):
+            prompts.press(self.db, self.tmux, object(), self.sid, "allow", q["hash"])   # not an auto-mode block
         out = prompts.press(self.db, self.tmux, object(), self.sid, "3", q["hash"])
         self.assertEqual(self.keys.read_text(), "3")
         self.assertIsNone(out["prompt"])
@@ -159,3 +182,35 @@ class PressTest(TempCase):
             self.db.conn.commit()
             notify.questions(self.db, now + 90)
             self.assertEqual(ch.send.call_args[0][1:3], ("A question is waiting", "A session in Client needs you."))
+
+
+@unittest.skipUnless(shutil.which("tmux"), "tmux is not installed")
+class AllowOnceTest(TempCase):
+    def test_allow_once_sends_ctrl_x_then_o(self):
+        tmux = tmuxctl.Tmux(f"nd-test-a-{os.getpid()}")
+        self.addCleanup(tmux.kill_server)
+        keys = self.tmp / "keys.txt"
+        script = self.tmp / "blocked.py"
+        script.write_text("import sys, tty\n"
+                          f"print({BLOCKED!r}, flush=True)\n"
+                          "tty.setraw(sys.stdin.fileno())\n"
+                          f"ks = sys.stdin.read(2)\nopen({str(keys)!r}, 'w').write(repr(ks))\n"
+                          "print('\\r\\n● Allowed. Pushing.', flush=True)\nimport time; time.sleep(60)\n")
+        tmux.new_session("nd-blocked", str(self.tmp), [sys.executable, str(script)])
+        pane = next(p for p in tmux.panes() if p.session == "nd-blocked")
+        with self.db as conn:
+            sid, _ = ledger.ensure_session(conn, "claude", "asid-b", name="Site", name_source="user", turns=1)
+            conn.execute("UPDATE sessions SET activity='idle' WHERE session_id=?", (sid,))
+        with mock.patch.object(control, "prove", lambda db, t, a, s: ({}, pane)):
+            for _ in range(50):
+                if "allow once" in tmux.capture(pane.pane_id):
+                    break
+                time.sleep(0.1)
+            self.assertEqual(prompts.refresh(self.db, tmux, {"claude": object()}), [sid])
+            q = prompts.current(self.db, sid)
+            self.assertEqual(q["kind"], "blocked")
+            with self.assertRaises(control.Refused):
+                prompts.press(self.db, tmux, object(), sid, "1", q["hash"])          # digits do not fit
+            out = prompts.press(self.db, tmux, object(), sid, "allow", q["hash"])
+        self.assertEqual(keys.read_text(), repr("\x18o"))
+        self.assertIsNone(out["prompt"])

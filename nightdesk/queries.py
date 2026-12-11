@@ -104,7 +104,7 @@ def session(db: DB, sid: str, turns: int = 12) -> dict | None:
         return None
     d = _row(rows[0])
     q = db.query("SELECT text, options, hash FROM prompts WHERE session_id=?", (sid,))
-    d["prompt"] = {"text": q[0]["text"], "options": json.loads(q[0]["options"]), "hash": q[0]["hash"]} if q else None
+    d["prompt"] = _prompt(q[0]) if q else None
     last = db.query("SELECT role, ts, text FROM turns WHERE session_id=? ORDER BY id DESC LIMIT ?",
                     (sid, max(0, min(turns, 200))))
     d["recent_turns"] = [dict(r) for r in reversed(last)]
@@ -132,6 +132,12 @@ def search(db: DB, q: str, limit: int = 50, ws=None) -> list[dict]:
     return [_row(r) for r in rows]
 
 
+def _prompt(q) -> dict:
+    opts = json.loads(q["options"])
+    return {"text": q["text"], "options": opts, "hash": q["hash"],
+            "kind": "blocked" if any(o["key"] == "allow" for o in opts) else "dialog"}
+
+
 def live_summary(db: DB, ws=None) -> dict:
     """A small payload for the page's poll and for agents: who is live and what each is doing."""
     c, p = ws_clause(ws)
@@ -145,7 +151,7 @@ def live_summary(db: DB, ws=None) -> dict:
     asks = {r["session_id"]: r for r in db.query("SELECT session_id, text, options, hash FROM prompts")}
     for r in live:
         q = asks.get(r["session_id"])
-        r["prompt"] = {"text": q["text"], "options": json.loads(q["options"]), "hash": q["hash"]} if q else None
+        r["prompt"] = _prompt(q) if q else None
     total = db.query("SELECT COUNT(*), MAX(last_seen) FROM sessions")[0]
     digest = hashlib.sha1(repr((total[0], total[1], [(r["session_id"], r["status"], (r["prompt"] or {}).get("hash"))
                                                      for r in live]))
