@@ -772,6 +772,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         def do():
             if b.get("action") == "reload":
                 out = plugins.reload(db, tmux, claude, str(b.get("sid") or ""))
+            elif b.get("action") == "setup":
+                out = plugins.set_up(db, tmux, claude, str(b.get("sid") or ""), str(b.get("plugin") or ""))
             else:
                 out = plugins.act(db, claude, b.get("sid") or None, str(b.get("action") or ""),
                                   str(b.get("plugin") or ""), str(b.get("scope") or ""))

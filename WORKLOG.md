@@ -525,3 +525,7 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - Verified: tests with a fake Claude; a real install, re-install, failure and uninstall at
   local scope in a throwaway folder (JSON shapes taken from that); the real catalog (4,578)
   and this session's view read live; a screenshot on an isolated scratch server.
+- The owner noticed govkit showed as installed while this repo was never initialised. Installed
+  (the plugin is loaded) and set up (its `/govkit-init` has written `govkit.json` here) are now
+  shown apart, with "Set up here" typing the plugin's own setup command. govkit and docs-kit are
+  listed. Checked live: nightdesk set up for neither, bidclear for govkit.

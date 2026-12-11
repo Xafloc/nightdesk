@@ -210,6 +210,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
   in `templates/plugins.json`, can be installed from the page; a marketplace is added only from
   that file. A marketplace-declared install command is never accepted for the owner (no `-y`).
 - Project and local scopes run in the session's own folder.
+- Installed is not set up. `setup` in `templates/plugins.json` names, per plugin, the file at the
+  repository root that shows it is set up and the slash command that sets it up. "Set up here"
+  types only that command, only where the file is missing, only into an idle empty input.
 - `/reload-plugins` is typed only into an idle session whose input line is empty.
   `tmuxctl.input_is_empty` reads the styled screen: Claude Code's grey suggested prompt (SGR 2)
   does not count as a draft; normal-weight text does.

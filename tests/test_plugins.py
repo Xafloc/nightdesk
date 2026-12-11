@@ -68,3 +68,28 @@ class InputTest(unittest.TestCase):
         self.assertTrue(tmuxctl.input_is_empty("\x1b[38;5;246m❯\xa0\x1b[39m\n"))
         self.assertFalse(tmuxctl.input_is_empty("\x1b[39m❯\xa0half a message\x1b[0m\n"))
         self.assertFalse(tmuxctl.input_is_empty("no input line here"))
+
+
+class SetupTest(TempCase):
+    def test_installed_is_not_set_up_until_the_marker_is_in_the_repo(self):
+        repo = self.tmp / "site"
+        (repo / ".git").mkdir(parents=True)
+        (repo / "web").mkdir()
+        st = plugins.setup_state("govkit@govkit-marketplace", str(repo / "web"))    # a subfolder of the repo
+        self.assertEqual((st["done"], st["command"], st["root"]), (False, "/govkit-init", str(repo)))
+        (repo / "govkit.json").write_text("{}")
+        self.assertTrue(plugins.setup_state("govkit@govkit-marketplace", str(repo / "web"))["done"])
+        self.assertIsNone(plugins.setup_state("lint-pro@claude-plugins-official", str(repo)))   # nothing to set up
+
+    def test_setup_refusals(self):
+        repo = self.tmp / "site"
+        (repo / ".git").mkdir(parents=True)
+        (repo / "govkit.json").write_text("{}")
+        with self.db as conn:
+            sid, _ = ledger.ensure_session(conn, "claude", "s", cwd=str(repo), turns=1)
+        with self.assertRaises(control.Refused):
+            plugins.set_up(self.db, None, None, sid, "govkit@govkit-marketplace")      # already set up
+        with self.assertRaises(control.Refused):
+            plugins.set_up(self.db, None, None, sid, "lint-pro@claude-plugins-official")
+        with self.assertRaises(control.Refused):
+            plugins.type_slash(self.db, None, None, sid, "/x; rm -rf ~")

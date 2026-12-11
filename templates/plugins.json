@@ -1,5 +1,5 @@
 {
-  "_about": "Plugins Nightdesk suggests in a session's Plugins window. Edit freely: each needs its plugin id, the marketplace's source (a GitHub owner/repo, as `claude plugin marketplace add` takes it), and one line on why.",
+  "_about": "Plugins Nightdesk knows about. `suggested` are offered in a session's Plugins window: each needs its plugin id, the marketplace's source (a GitHub owner/repo, as `claude plugin marketplace add` takes it), and one line on why. `setup` lists plugins that must also be set up in each project: the file that shows it is (at the repository's root) and the slash command that does it.",
   "suggested": [
     {
       "id": "govkit@govkit-marketplace",
@@ -7,6 +7,18 @@
       "title": "govkit",
       "why": "Governance for any repo: a branch flow, a release gate when CI is missing, doc-sync checks and project trackers, set up once and kept current. By Techsilon.",
       "scope": "user"
+    }
+  ],
+  "setup": [
+    {
+      "id": "govkit@govkit-marketplace",
+      "marker": "govkit.json",
+      "command": "/govkit-init"
+    },
+    {
+      "id": "docs-kit@docs-kit-marketplace",
+      "marker": "docs-kit.json",
+      "command": "/docs-kit-init"
     }
   ]
 }

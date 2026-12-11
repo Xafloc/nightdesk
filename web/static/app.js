@@ -1347,6 +1347,17 @@ function pluginsWindow(sess) {
     load(true);
   };
   const state_ = (p) => p.installed ? el("span", "pill " + (p.installed.enabled ? "live" : "ended"), (p.installed.enabled ? "on · " : "off · ") + SCOPE_TEXT[p.installed.scope]) : null;
+  // Installed is not the same as set up: some plugins also need their own setup in each project.
+  const setupRow = (id, st, installed) => {
+    if (!st || !installed) return null;
+    const r = el("div", "plsetup");
+    if (st.done) { r.appendChild(el("span", "pill live", "set up in this project")); r.title = st.marker + " is in " + st.root; return r; }
+    r.appendChild(el("span", "pill waiting", "not set up in this project"));
+    const b = btn("Set up here · " + st.command, "tiny primary", async () => {
+      try { const x = await post("/api/plugins", { action: "setup", plugin: id, sid: sess.session_id }); toast(x.message); m.close(); }
+      catch (e) { if (e.message !== "signed out") toast(e.message, true); } });
+    b.title = "Types " + st.command + " into this session. It asks its own questions there."; r.appendChild(b); return r;
+  };
   async function load(fresh) {
     try { data = await api("/api/plugins?sid=" + sess.session_id + "&q=" + encodeURIComponent(q) + (fresh ? "&fresh=1" : "")); } catch (e) { body.textContent = e.message; return; }
     draw();
@@ -1361,13 +1372,14 @@ function pluginsWindow(sess) {
       data.suggested.forEach((p) => { const r = el("div", "plrow sugg"); const t = el("div", "pltext"); t.appendChild(el("div", "plname", p.title || p.id)); t.appendChild(el("div", "cmeta", p.why)); r.appendChild(t);
         const st = state_(p); if (st) r.appendChild(st);
         else { const want = data.cwd ? scope : "user"; const b = btn("Install · " + SCOPE_TEXT[want], "tiny primary"); b.addEventListener("click", () => doIt("install", p.id, want, b)); r.appendChild(b); }
-        body.appendChild(r); }); }
+        body.appendChild(r); const su = setupRow(p.id, p.setup, p.installed); if (su) r.after(su); }); }
     body.appendChild(el("div", "label", "Installed"));
     const mine = data.installed.filter((p) => p.applies && !p.id.endsWith("@builtin"));
     if (!mine.length) body.appendChild(el("div", "cempty", "No plugins apply to this session yet."));
     mine.forEach((p) => { const r = el("div", "plrow"); const t = el("div", "pltext"); t.appendChild(el("div", "plname", p.id)); t.appendChild(el("div", "cmeta", (p.version || "") + " · " + SCOPE_TEXT[p.scope])); r.appendChild(t);
       r.appendChild(btn(p.enabled ? "on" : "off", "tiny" + (p.enabled ? " primary" : ""), (e) => doIt(p.enabled ? "disable" : "enable", p.id, p.scope, e.target)));
-      r.appendChild(btn("Uninstall", "tiny danger", () => doIt("uninstall", p.id, p.scope))); body.appendChild(r); });
+      r.appendChild(btn("Uninstall", "tiny danger", () => doIt("uninstall", p.id, p.scope))); body.appendChild(r);
+      const su = setupRow(p.id, p.setup, p); if (su) body.appendChild(su); });
     body.appendChild(el("div", "label", "Find in the marketplaces (" + data.catalog_size.toLocaleString() + " plugins)"));
     const f = el("input", "finput"); f.placeholder = "search by name or what it does"; f.value = q; body.appendChild(f);
     let t; f.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => { q = f.value; load(); }, 300); });
