@@ -50,6 +50,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/plugins.py`, `templates/plugins.json` | plugins from a session's window; the suggestions list. |
 | `nightdesk/screen.py`, `web/static/screen.js` | the host screen: x11vnc per viewer on a unix socket; a small RFB client in the page. |
 | `nightdesk/floor.py`, `web/static/floor.js` | the Night Office: each live session's heartbeat and last action; the lit building. |
+| `nightdesk/looks.py`, `web/static/looks.js` | each project's 8-bit window animation: assigned at random, changed with the pencil. |
 | `web/static/season.js` | seasons: a pixel renderer, every sprite as rows of letters, one scene per season. |
 | `nightdesk/loops.py` | open loops: mail that expects an answer, watched until it comes back. |
 | `nightdesk/registers.py` | govkit decision registers on GitHub, read only, shown on the Chief page. |
@@ -168,6 +169,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - Sprites are drawn here as rows of palette letters; never copy art from elsewhere. A season has
   a calendar day in `theme.js` (`T.season`) and a scene in `season.js`; a test checks both, and
   that every sprite uses only palette letters. Sprites scale by whole pixels only.
+- A look belongs to a project folder (`looks.key`), so every session there shares it. New keys get
+  a random look among the least used. `LOOKS` in `looks.py` and the ids in `looks.js` match (a
+  test checks), and every look has two or more frames.
 - README screenshots (`docs/screenshots/`) are taken from `scripts/demo.py` only, never from a
   real install.
 - Nothing may widen the page: grid and flex children that hold text get `min-width: 0`, and

@@ -262,6 +262,9 @@ CREATE TABLE IF NOT EXISTS drafts(
 -- Small settings and switch states the page changes: night hours, NIGHT, AFK, autopilot.
 CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT);
 
+-- The 8-bit animation each project's window shows (looks.py). Keyed by project folder.
+CREATE TABLE IF NOT EXISTS looks(key TEXT PRIMARY KEY, look TEXT NOT NULL, chosen_by TEXT NOT NULL, at TEXT NOT NULL);
+
 -- The one list of everything that runs on a clock: routines, timed launches, queued night work.
 CREATE TABLE IF NOT EXISTS jobs(
   id          INTEGER PRIMARY KEY,
