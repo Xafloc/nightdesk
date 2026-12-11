@@ -1,0 +1,107 @@
+"""The host screen: x11vnc on demand, no network port, other remote desktops left alone."""
+import json
+import os
+from pathlib import Path
+from unittest import mock
+
+from starlette.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from nightdesk import auth, board, clock, control, screen
+from nightdesk.server import create_app
+from tests.util import TempCase
+
+ORIGIN = {"origin": "http://localhost"}
+
+
+def fake_proc(root: Path, pid: int, comm: str, env: dict, uid_ok=True):
+    d = root / str(pid)
+    d.mkdir(parents=True)
+    (d / "comm").write_text(comm + "\n")
+    (d / "environ").write_bytes(b"\0".join(f"{k}={v}".encode() for k, v in env.items()) + b"\0")
+    return d
+
+
+class ScreenTest(TempCase):
+    def test_options_open_no_port_and_change_nothing_on_the_desktop(self):
+        a = screen.argv({"display": ":1", "xauthority": "/home/x/.Xauthority-gpu"}, Path("/d/screen/rfb.sock"))
+        self.assertEqual(a[1:5], ["-display", ":1", "-auth", "/home/x/.Xauthority-gpu"])
+        joined = " ".join(a)
+        for need in ("-rfbport 0", "-rfbportv6 0", "-no6", "-noipv6", "-unixsock /d/screen/rfb.sock", "-once",
+                     "-repeat", "-nosel", "-noclipboard", "-nosetclipboard", "-noprimary", "-nosetprimary", "-ncache 0"):
+            self.assertIn(need, joined)
+        # Options that would change the desktop for whoever else is using it, or open it up.
+        for never in ("-norepeat", "-xrandr", "-forcedpms", "-clientdpms", "-nodpms", "-passwd", "-forever",
+                      "-shared", "-listen", "-localhost", "-6", "-scale", "-solid", "-blackout", "-clip"):
+            self.assertNotIn(never, a)
+
+    def test_finds_the_display_chrome_is_on(self):
+        root = self.tmp / "proc"
+        fake_proc(root, 10, "xfce4-panel", {"DISPLAY": ":0"})
+        fake_proc(root, 20, "chrome", {"DISPLAY": ":1", "XAUTHORITY": "/h/.Xauthority-gpu", "SECRET": "no"})
+        fake_proc(root, 30, "bash", {"HOME": "/h"})
+        self.assertEqual(screen.find_display(root), {"display": ":1", "xauthority": "/h/.Xauthority-gpu", "via": "chrome"})
+        (root / "20" / "environ").write_bytes(b"HOME=/h\0")
+        self.assertEqual(screen.find_display(root)["display"], ":0")       # any of the owner's displays, else nothing
+        self.assertIsNone(screen.find_display(root, uid=os.getuid() + 1))   # never another user's
+        # Chrome with its environment rewritten: the display comes from its parent.
+        fake_proc(root, 40, "xfce4-panel", {"DISPLAY": ":5", "XAUTHORITY": "/h/.Xa"})
+        c = fake_proc(root, 41, "chrome", {})
+        (c / "stat").write_text("41 (chrome) S 40 41 41 0 -1")
+        self.assertEqual(screen.find_display(root), {"display": ":5", "xauthority": "/h/.Xa", "via": "chrome"})
+
+    def test_counts_tcp_listeners_of_the_process(self):
+        root = self.tmp / "proc"
+        fd = root / "77" / "fd"
+        fd.mkdir(parents=True)
+        os.symlink("socket:[555]", fd / "3")
+        os.symlink("/dev/null", fd / "4")
+        (root / "net").mkdir()
+        head = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+        (root / "net" / "tcp").write_text(head)
+        (root / "net" / "tcp6").write_text(head + "   0: 00000000000000000000000000000000:170C 00000000000000000000000000000000:0000 0A "
+                                           "00000000:00000000 00:00000000 00000000  1000        0 555 1\n")
+        self.assertEqual(screen.tcp_listeners(77, root), 1)
+        (root / "net" / "tcp6").write_text(head)
+        self.assertEqual(screen.tcp_listeners(77, root), 0)
+
+    def test_start_refusals(self):
+        with mock.patch.object(screen, "x11vnc", return_value=None):
+            with self.assertRaisesRegex(control.Refused, "not installed"):
+                screen.start(self.data)
+        with mock.patch.object(screen, "x11vnc", return_value="/usr/bin/x11vnc"), \
+                mock.patch.object(screen, "find_display", return_value=None):
+            with self.assertRaisesRegex(control.Refused, "No desktop display"):
+                screen.start(self.data)
+        with mock.patch.object(screen, "x11vnc", return_value="/usr/bin/x11vnc"), \
+                mock.patch.object(screen, "find_display", return_value={"display": ":1"}), \
+                mock.patch.dict(screen._open, {"proc": object()}):
+            with self.assertRaisesRegex(control.Refused, "already open"):
+                screen.start(self.data)
+
+    def test_websocket_needs_sign_in_and_the_switch(self):
+        app = create_app(self.db, data=self.data, config=self.config, adapters={}, background=False)
+        client = TestClient(app, base_url="http://localhost")
+        with self.assertRaises(WebSocketDisconnect):
+            with client.websocket_connect("/ws/screen", headers=ORIGIN):
+                pass
+        self.assertEqual(client.get("/api/screen").status_code, 401)
+        auth.set_passphrase(self.config, "correct horse battery")
+        client.post("/api/login", json={"passphrase": "correct horse battery"}, headers=ORIGIN)
+        me = {**ORIGIN, "host": "localhost", "cookie": f"{auth.COOKIE}={client.cookies.get(auth.COOKIE)}"}
+        with self.assertRaises(WebSocketDisconnect):                       # wrong origin
+            with client.websocket_connect("/ws/screen", headers={**me, "origin": "http://evil.example"}):
+                pass
+        self.assertFalse(client.get("/api/screen").json()["enabled"])
+        with client.websocket_connect("/ws/screen", headers=me) as ws:  # off: says so, starts nothing
+            self.assertIn("off", json.loads(ws.receive_text())["error"])
+        clock.update_settings(self.db, {"host_screen": "1"})
+        self.assertTrue(clock.switches(self.db)["host_screen"])
+        with mock.patch.object(screen, "start", side_effect=control.Refused("No desktop display was found.")):
+            with client.websocket_connect("/ws/screen", headers=me) as ws:
+                self.assertIn("No desktop display", json.loads(ws.receive_text())["error"])
+
+    def test_a_board_line_can_ask_for_the_host_screen(self):
+        n = board.add(self.db, "decision", "Sign in to the store on the host screen?", by="owner", screen=True)
+        self.assertEqual(board.view(self.db)["waiting"][0]["screen"], 1)
+        self.assertEqual(board.get(self.db, n)["screen"], 1)

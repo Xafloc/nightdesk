@@ -909,6 +909,7 @@ async function loadAdmin() {
   main.appendChild(fold("Morning brief", "news on your topics · weekdays", false, (b) => newsAdmin(b)));
   main.appendChild(fold("Notifications", "phone and browser · quiet hours · other channels", false, (b) => notifyAdmin(b)));
   main.appendChild(fold("Clock", "night hours · budget · autopilot · checkpoints", false, (b) => clockAdmin(b)));
+  main.appendChild(fold("Host screen", "sign-ins in the agents' browser, from here", false, (b) => screenAdmin(b)));
   main.appendChild(fold("Named agents", "roles with their own desks", false, (b) => agentAdmin(b)));
   main.appendChild(fold("Workspaces", "group projects · set their order and colour", false, (b) => workspaceAdmin(b)));
   const outer = fold("Weekly token usage", (state.ws === null ? "every workspace" : wsLabel(state.ws)) + " · by week · newest first", true, (body) => {
@@ -1136,6 +1137,10 @@ function waitingLine(it) {
   const chip = sessionChip(it); if (chip) li.appendChild(chip);
   const more = lineMore(it, li); if (more) li.appendChild(more);
   const btns = el("span", "cbtns");
+  if (it.screen) { const sb = btn("Open host screen", "primary", () => {
+      if (!(state.shell && state.shell.switches && state.shell.switches.host_screen)) return toast("Turn on the host screen in Admin first.", true);
+      hostScreen(); });
+    sb.title = "This needs you in the agents' browser on the host. Do it there, then press Yes."; btns.appendChild(sb); }
   const yes = btn("Yes", "yes", () => pressItem(it.id, "yes")); yes.title = it.kind === "rule" ? "Agree the rule" : "Yes";
   btns.appendChild(yes); btns.appendChild(btn("No", "", () => pressItem(it.id, "no")));
   btns.appendChild(btn("Later", "", () => laterMenu(it, wrap))); btns.appendChild(btn("Chat", "", () => chatBox(it, wrap, "chat")));
@@ -1178,6 +1183,7 @@ function drawBoard(v) {
     act(() => post("/api/desks/chief/call"), "Calling the chief to its desk.");
   }));
   const talk = btn("Talk", "", () => quickChat(chief)); talk.title = "A quick question to the small model, or a message to the chief."; right.appendChild(talk);
+  if (ap.host_screen) { const sc = btn("Screen", "", () => hostScreen()); sc.title = "The host's desktop, where the agents' browser runs: for sign-ins only you can do."; right.appendChild(sc); }
   right.appendChild(btn("Poke", "", () => act(() => post("/api/board/poke"), "Poked. The chief will bring the board up to date.")));
   head.appendChild(right); main.appendChild(head);
   if (boardState.routines) { const holder = el("div"); main.appendChild(holder); drawRoutines(holder); }
@@ -1643,6 +1649,20 @@ async function pushStatus(server) {
   const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription();
   const known = sub && server.devices.some((d) => d.service === new URL(sub.endpoint).hostname);
   return { can: true, reg, sub: known ? sub : null };
+}
+function screenAdmin(body) {
+  body.textContent = "";
+  body.appendChild(el("p", "ftext", "Some things only you can do happen in the browser the agents drive on this machine: signing in to a store, a two-factor code. The host screen shows that desktop here so you can do them from anywhere. It starts only when you open it, listens on no network port, shares no clipboard, and stops when you close it. Splashtop, RDP and the VM console keep working beside it. Anyone signed in to Nightdesk can use it, as they can the terminal."));
+  api("/api/screen").then((s) => {
+    const r = el("div", "wsrow"); r.appendChild(el("span", "ftitle cl", "Host screen"));
+    r.appendChild(btn(s.enabled ? "on" : "off", "tiny" + (s.enabled ? " primary" : ""), async () => {
+      try { await post("/api/clock", { host_screen: s.enabled ? "0" : "1" }); await poll(); toast(s.enabled ? "Host screen off." : "Host screen on."); } catch (e) { toast(e.message, true); } screenAdmin(body); }));
+    if (s.enabled) r.appendChild(btn("Open", "tiny", () => hostScreen()));
+    body.appendChild(r);
+    body.appendChild(el("div", "cmeta", !s.installed ? "x11vnc is not installed (sudo apt install x11vnc)." :
+      !s.display ? "No desktop display found: nothing of yours is running on a screen." :
+      "Display " + s.display + " (found from " + s.via + ")" + (s.open ? " · open now" : "") + "."));
+  }).catch((e) => body.appendChild(el("div", "err", e.message)));
 }
 function notifyAdmin(body) {
   body.textContent = "";

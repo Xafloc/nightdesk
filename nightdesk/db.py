@@ -227,7 +227,8 @@ CREATE TABLE IF NOT EXISTS items(
   answered_at   TEXT,
   done_at       TEXT,
   read          INTEGER NOT NULL DEFAULT 0,  -- the owner ticked a Done line as read
-  follows       INTEGER              -- the item this one follows up
+  follows       INTEGER,             -- the item this one follows up
+  screen        INTEGER NOT NULL DEFAULT 0   -- the owner must act on the host screen (a sign-in)
 );
 CREATE INDEX IF NOT EXISTS items_state ON items(kind, state);
 
@@ -393,6 +394,8 @@ class DB:
         icols = {r[1] for r in self.conn.execute("PRAGMA table_info(items)")}
         if "follows" not in icols:             # a follow-up names the item it follows
             self.conn.execute("ALTER TABLE items ADD COLUMN follows INTEGER")
+        if "screen" not in icols:              # the owner must act on the host screen
+            self.conn.execute("ALTER TABLE items ADD COLUMN screen INTEGER NOT NULL DEFAULT 0")
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(import_state)")}
         if "last_msg" not in cols:
             self.conn.execute("ALTER TABLE import_state ADD COLUMN last_msg TEXT")

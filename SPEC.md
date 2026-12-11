@@ -154,6 +154,12 @@ and `backups/`. It must not be inside a synced folder; the installer checks and 
   `claude`: a name starting with a dash is refused, and names are passed as one token.
 - Every launch, end, typed line and button press is written to `logs/actions.log`, one line
   per entry.
+- **The host screen** is off by default. When on, the page can show the desktop the agents'
+  browser draws on (found from the owner's Chrome) and send it mouse and keyboard, for sign-ins
+  only the owner can do. x11vnc runs per viewer on a unix socket in an owner-only folder, with
+  every TCP listener disabled (checked after start), no clipboard, and options that leave key
+  repeat, screen size and power settings alone, so other remote desktops keep working. The
+  WebSocket has the terminal's checks plus the switch; opening and closing are logged.
 - Prompts are passed as arguments, never through a shell. Launch folders must resolve inside a
   configured root.
 

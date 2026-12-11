@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-11 by Claude Code (open loops).
+Last worked on: 2026-12-11 by Claude Code (host screen).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -48,6 +48,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/notify.py` | what deserves a notification, what it may say, quiet hours. |
 | `nightdesk/channels/` | one module per channel (`webpush.py`, `ntfy.py`) and the `CHANNELS` list. |
 | `nightdesk/plugins.py`, `templates/plugins.json` | plugins from a session's window; the suggestions list. |
+| `nightdesk/screen.py`, `web/static/screen.js` | the host screen: x11vnc per viewer on a unix socket; a small RFB client in the page. |
 | `nightdesk/loops.py` | open loops: mail that expects an answer, watched until it comes back. |
 | `nightdesk/registers.py` | govkit decision registers on GitHub, read only, shown on the Chief page. |
 | `nightdesk/prompts.py` | the question a waiting session has on screen; one notification; answering by key. |
@@ -215,6 +216,24 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - Theme colours live in `theme.css` and `themes/*.css` only. Components use `var(--accent)` and
   `color-mix()`, never a literal accent colour (a test checks).
 - The celebration fires on a seen transition to zero, never on a page that loads at zero.
+
+## Host screen rules
+
+- Off until the owner turns it on (kv `host_screen`). The WebSocket has the terminal's checks plus
+  that switch, and closes when either goes.
+- The display is the one the owner's Chrome draws on. Chrome rewrites its own environment block,
+  so `screen.find_display` reads `DISPLAY` and `XAUTHORITY` from its parent processes.
+- x11vnc listens on no TCP port. This build listens on IPv6 by default and ignores `-rfbport 0`
+  there; only `-rfbport 0 -rfbportv6 0 -no6 -noipv6` together close every port (`-localhost`
+  re-adds `::1`). `screen.start` checks `/proc` for a listening socket and stops it if one exists.
+- Other remote desktops (Splashtop, RDP, the VM console) must keep working. Never add an option
+  that changes the display for others: x11vnc turns key auto-repeat off by default, so `-repeat`
+  is required; no `-xrandr`, DPMS, `-scale`, `-solid`, `-blackout`, or clipboard sharing. A test
+  lists the forbidden ones.
+- One viewer at a time, `-once`; Nightdesk stops x11vnc by its own process group, never by name.
+- Check input on a throwaway display (`Xvfb :77` with an xterm, `screen.find_display` patched),
+  never on the owner's real desktop. Screenshots of the real one are blurred and deleted.
+- Starlette's test client sends `Host: testserver` on WebSockets; tests pass `host: localhost`.
 
 ## Loop rules
 

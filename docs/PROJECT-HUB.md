@@ -1,6 +1,6 @@
 # Nightdesk — Project Hub
 
-last checked 2026-12-10
+last checked 2026-12-11
 
 > The single source of truth for architecture decisions, current state, and session-to-session context. `/govkit-session status` reads this file. Keep it current — a stale hub poisons the next session's context.
 >
@@ -10,9 +10,9 @@ last checked 2026-12-10
 
 ## Current Status
 
-- **Stage:** live. v0.1.0 public at github.com/Xafloc/nightdesk; used daily on one machine.
-- **Health:** tests 156 passing (`unittest`), privacy check clean, CI (`test.yml`, Python 3.11 and 3.13) green on main.
-- **Now:** govkit adopted (branch flow `dev` → `main`, trackers, doc-sync, release gate). Opt-in modules being set up.
+- **Stage:** live. v0.1.2 public at github.com/Xafloc/nightdesk; used daily on one machine.
+- **Health:** tests 177 passing (`unittest`), privacy check clean, CI (`test.yml`, Python 3.11 and 3.13) and doc-sync green on main.
+- **Now:** open loops shipped (0.1.2). The host screen (0.1.3) is on `dev` in a pull request: sign-ins in the agents' browser from the page.
 
 ## Key Decisions Log
 
@@ -27,6 +27,12 @@ last checked 2026-12-10
 ## Session Handoff
 
 > One entry per working session (most recent first): what shipped, test/build state, and the next step. Keeps continuity across sessions.
+
+### Session 2 — 2026-12-11 — Registers, open loops, 0.1.1 and 0.1.2
+- Shipped: decision registers on the Chief page (0.1.1, PR #3); open loops (0.1.2, PR #4): mail from the chief and the owner's replies are watched until answered, the chief is told when a session finishes, stops or goes quiet, answered items show what happened next and follow-ups link back. Details in WORKLOG.md.
+- State: 171 tests pass; CI green; v0.1.2 tagged on main and deployed; installed chief agent updated (old copy in the data folder's backups).
+- Then: the host screen (0.1.3, on `dev`, PR to main awaiting the owner's yes): x11vnc per viewer on a unix socket, an RFB client in the page, Splashtop and the VM console untouched.
+- Next: merge 0.1.3 and turn the host screen on in Admin; sign in for MJMobile through it; watch the chief through a day of loop alerts; owner to protect `main` and `v*` tags; `npm i -D tsx` so the release gate runs.
 
 ### Session 1 — 2026-12-10 — Phases 1 to 7, release, and govkit
 - Shipped: all seven phases of SPEC.md section 13; security review fixes; v0.1.0 published; questions and auto-mode blocks surface on the page; the Plugins window; govkit initialised. Details in WORKLOG.md.

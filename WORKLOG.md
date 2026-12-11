@@ -564,6 +564,24 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   for every such question; fixed before release. `scripts/shot.py --console` now reports
   console.error and exceptions in its own --eval script.
 
+## 2026-12-11 · The host screen · Claude Code
+
+- MJMobile asked twice for an App Store Connect sign-in and got Apple's sign-in page both times.
+  The browser it drives (Chrome with the Claude extension) runs on this machine's desktop,
+  display :1; the owner had no easy way to reach that window, and a YES on the board cannot sign
+  in. The owner asked for a way from the page, without breaking Splashtop or the VM's console.
+- Built: the host screen. x11vnc per viewer on a unix socket, relayed over the signed-in
+  WebSocket to a small RFB client in the page (Raw and CopyRect over a compressed WebSocket).
+  Admin switch, a Screen button on the Chief page, `nd board ask --screen` for an Open host
+  screen button on a line. The chief template says sign-ins are on the host's screen.
+- Found on the way: this x11vnc listens on `[::]:5900` even with `-rfbport 0` and `-unixsock`;
+  only `-rfbportv6 0 -noipv6` as well closes it. `-localhost` re-adds `::1`. Chrome's own
+  environment shows no DISPLAY; its parents do.
+- Verified: tests (options, display discovery, the port check, refusals, the WebSocket gate);
+  live on the real display :1 with key repeat, DPMS and the screen-saver timeout unchanged and
+  Splashtop running, no TCP port, x11vnc gone after close; typing, Shift, Enter, a click and the
+  phone text box end to end on a throwaway Xvfb display; layout at desktop and phone size.
+
 ## 2026-12-11 · Open loops: nothing lost in a session · Claude Code
 
 - The owner pressed YES on "sign in to App Store Connect" and saw nothing come back. In fact

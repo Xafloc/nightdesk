@@ -39,6 +39,7 @@ DEFAULTS = {
     "notify": "1",               # notifications for new whiteboard lines
     "notify_questions": "1",     # and for a session left waiting on a question
     "quiet": "1",
+    "host_screen": "0",          # the host screen in the page (x11vnc on demand); off until the owner turns it on
     "quiet_start": "22:00",      # quiet hours hold every notification channel
     "quiet_end": "07:00",
 }
@@ -83,7 +84,7 @@ def update_settings(db: DB, changes: dict) -> dict:
             raise Refused("Write times as HH:MM, like 22:00.")
         if k == "night_mode" and v not in ("auto", "on", "off"):
             raise Refused("NIGHT is auto, on or off.")
-        if k in ("afk", "autopilot", "notify", "notify_questions", "quiet") and v not in ("0", "1"):
+        if k in ("afk", "autopilot", "notify", "notify_questions", "quiet", "host_screen") and v not in ("0", "1"):
             raise Refused("A switch is on or off.")
         if k == "autopilot_gap" and not (v.isdigit() and 5 <= int(v) <= 240):
             raise Refused("The gap between wakes is 5 to 240 minutes.")
@@ -115,7 +116,7 @@ def switches(db: DB, now: float | None = None) -> dict:
     return {"night": night_on(db, now), "night_mode": get(db, "night_mode"), "afk": get(db, "afk") == "1",
             "autopilot": get(db, "autopilot") == "1", "night_start": get(db, "night_start"),
             "night_end": get(db, "night_end"), "autopilot_gap": int(get(db, "autopilot_gap")),
-            "autopilot_note": get(db, "autopilot_note") or None}
+            "autopilot_note": get(db, "autopilot_note") or None, "host_screen": get(db, "host_screen") == "1"}
 
 
 def write_switch_file(db: DB, data: Path) -> None:

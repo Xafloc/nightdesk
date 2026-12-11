@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.3
+
+- **The host screen.** Sign-ins and two-factor codes in the browser the agents drive can be done
+  from the page: Admin, Host screen, then Screen on the Chief page or Open host screen on a line
+  the chief marked `--screen`. It shows the desktop that browser is on, with mouse, keyboard and
+  a text box for phones. Off by default; needs `x11vnc`; runs only while open, listens on no
+  network port, shares no clipboard, and leaves other remote desktops (Splashtop, RDP, a VM
+  console) as they are.
+- The chief asks for a sign-in with `--screen` and says it is on the host's screen; it no longer
+  asks again in the same words after a failed one.
+
 ## 0.1.2
 
 - **Nothing you start is lost in a session.** Mail from the chief to a session, and anything you

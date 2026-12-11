@@ -63,6 +63,9 @@ Nightdesk is down.
 - **Questions come to you.** When a session stops at a permission prompt or a multiple-choice
   question, the question appears on its card and in its conversation view with a button per
   option, and your phone is told if it stays unanswered for 20 seconds.
+- **The host screen.** When something only you can do happens in the browser the agents drive
+  (a store sign-in, a two-factor code), open that desktop in the page and do it from your phone.
+  Off until you turn it on; needs `x11vnc`; runs only while open, on no network port.
 - **An office.** Named agents with desks, grouped by workspace, and a message bus between
   sessions (`nd mail`).
 - **A chief of staff** that keeps the whiteboard: Waiting on you (YES, NO, LATER, CHAT), In
@@ -169,7 +172,7 @@ Nothing personal is stored in the repository.
 | `nd launch --name N --cwd DIR "prompt"` | start a session (from inside one: a worker) |
 | `nd agents list`, `nd agents install chief` | named agents from the templates |
 | `nd desk chief` | call a named agent to its desk |
-| `nd board show`, `nd board ask "..." --recommend ... --why ... [--follows N]` | read and write the whiteboard |
+| `nd board show`, `nd board ask "..." --recommend ... --why ... [--follows N] [--screen]` | read and write the whiteboard |
 | `nd press verify N` | the board's record of what the owner pressed on item N |
 | `nd night add --cwd DIR "task"`, `nd night report` | queue work for tonight; read what ran |
 | `nd switch night auto\|on\|off`, `nd switch afk\|autopilot on\|off` | the NIGHT, AFK and autopilot switches |
