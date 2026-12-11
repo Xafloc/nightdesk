@@ -900,6 +900,7 @@ function fold(title, right, open, build) {
 async function loadAdmin() {
   const r = await api("/api/tokens?weeks=12" + wsAmp()); const main = $("content"); main.textContent = "";
   main.appendChild(fold("Look", "theme · motion · seasonal touches", false, (b) => lookAdmin(b)));
+  main.appendChild(fold("Morning brief", "news on your topics · weekdays", false, (b) => newsAdmin(b)));
   main.appendChild(fold("Notifications", "phone and browser · quiet hours · other channels", false, (b) => notifyAdmin(b)));
   main.appendChild(fold("Clock", "night hours · budget · autopilot · checkpoints", false, (b) => clockAdmin(b)));
   main.appendChild(fold("Named agents", "roles with their own desks", false, (b) => agentAdmin(b)));
@@ -1256,7 +1257,7 @@ async function drawRoutines(holder) {
   const grid = el("div", "rgrid");
   o.routines.filter((r) => !(r.kind === "launch" && r.sched === "once")).forEach((r) => {
     const c = el("div", "rcard"); const top = el("div", "ctop"); top.appendChild(el("span", "pill " + (HEALTH_CLASS[r.health] || ""), r.health)); top.appendChild(el("span", "rname", r.name)); c.appendChild(top);
-    const chips = el("div", "cpills"); chips.appendChild(el("span", "wstag none", r.schedule)); chips.appendChild(el("span", "wstag none", { desk: "desk call", launch: "starts a session", command: "command", night: "night" }[r.kind]));
+    const chips = el("div", "cpills"); chips.appendChild(el("span", "wstag none", r.schedule)); chips.appendChild(el("span", "wstag none", (r.system === "news" ? "web search brief" : { desk: "desk call", launch: "starts a session", command: "command", night: "night" }[r.kind])));
     if (r.night_ok) chips.appendChild(el("span", "wstag none", "runs at night")); if (r.system) chips.appendChild(el("span", "wstag none", "kept by Nightdesk")); c.appendChild(chips);
     c.appendChild(el("div", "rresult" + (r.health === "failed" || r.health === "late" ? " bad" : ""), r.result));
     c.appendChild(el("div", "cmeta", (r.last_ran ? "ran " + ago(new Date(r.last_ran * 1000).toISOString()) : "never ran") + (r.next_due && r.enabled ? " · next " + untilText(r.next_due) : "")));
@@ -1363,6 +1364,25 @@ function lookAdmin(body) {
   row("Seasonal touches", seas);
   body.appendChild(el("p", "ftext", "Clearing the whiteboard's Waiting on you is celebrated, more with Lively motion and not at all with Off."));
   body.appendChild(btn("Preview the celebration", "tiny", () => celebrate()));
+}
+function newsAdmin(body) {
+  body.textContent = "";
+  body.appendChild(el("p", "ftext", "A short TL;DR of the news on your topics, posted on the whiteboard as a sticky note (which also sends a notification). It is one run of Claude that may only search and read the web: no commands, no files, nothing saved. Yesterday's brief is taken down when today's arrives."));
+  api("/api/news").then((n) => {
+    const save = async (b) => { try { await post("/api/news", b); toast("Saved."); } catch (e) { toast(e.message, true); } newsAdmin(body); };
+    const row = (t, node) => { const r = el("div", "wsrow"); r.appendChild(el("span", "ftitle cl", t)); r.appendChild(node); body.appendChild(r); };
+    const topics = el("textarea", "msg"); topics.value = n.topics.join("\n"); topics.rows = Math.max(3, n.topics.length + 1); topics.placeholder = "one topic per line";
+    const tbox = el("div", "col"); tbox.style.flex = "1"; tbox.appendChild(topics); tbox.appendChild(btn("Save topics", "tiny primary", () => save({ topics: topics.value }))); row("Topics, one per line", tbox);
+    const at = el("input", "finput short"); at.type = "time"; at.value = n.at_time || "07:30"; at.addEventListener("change", () => save({ at_time: at.value })); row("Time", at);
+    const days = new Set((n.days || "").split(",").filter(Boolean)); const dbox = el("div", "swatches");
+    ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].forEach((d) => dbox.appendChild(btn(d, "tiny" + (days.has(d) ? " primary" : ""), () => {
+      if (days.has(d)) days.delete(d); else days.add(d); save({ days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].filter((x) => days.has(x)).join(",") }); })));
+    row("Days", dbox);
+    const mbox = el("div", "swatches"); n.models.forEach((m) => mbox.appendChild(btn(m, "tiny" + (n.model === m ? " primary" : ""), () => save({ model: m })))); row("Model", mbox);
+    const last = n.last ? n.last.status + " · " + new Date(n.last.at * 1000).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" }) + (n.last.result ? " · " + n.last.result : "") : "has not run yet";
+    row("Last brief", el("span", "cmeta", last + (n.enabled ? "" : " · paused (Routines)")));
+    body.appendChild(btn("Write one now", "tiny", async () => { try { await post("/api/jobs/" + n.job_id, { action: "run" }); toast("Writing the brief. It appears on the whiteboard in a minute or two."); } catch (e) { toast(e.message, true); } }));
+  }).catch((e) => body.appendChild(el("div", "empty", e.message)));
 }
 // Quick chat: the small model with no tools. The conversation lives in this page only.
 const quickState = { msgs: [] };

@@ -164,6 +164,8 @@ def add_job(db: DB, *, name: str, kind: str, by: str, target: str | None = None,
     name = " ".join(str(name or "").split())[:80]
     if not name:
         raise Refused("Give the routine a name.")
+    if system == "news":
+        raise Refused("The morning brief is kept by Nightdesk.")
     if kind not in ("desk", "launch", "command", "night"):
         raise Refused("A routine calls a desk, launches a session, runs a command, or is night work.")
     if kind == "command" and by != "owner":
@@ -259,6 +261,9 @@ def fire(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
     now = time.time() if now is None else now
     kind = job["kind"]
     try:
+        if job["system"] == "news":
+            from . import news
+            return news.fire(db, data, adapters, job, now)
         if kind == "desk":
             return _fire_desk(db, data, tmux, adapters, settings_, job, now)
         if kind == "launch":
@@ -327,7 +332,8 @@ def _last_line(path: str | None) -> str:
 
 def reap_commands(db: DB, now=None) -> None:
     now = time.time() if now is None else now
-    for r in db.query("SELECT r.* FROM job_runs r JOIN jobs j ON j.id=r.job_id WHERE r.status='running' AND j.kind='command'"):
+    for r in db.query("SELECT r.* FROM job_runs r JOIN jobs j ON j.id=r.job_id WHERE r.status='running' AND j.kind='command'"
+                      " AND j.system IS NOT 'news'"):
         p = _procs.get(r["id"])
         if p is None:   # the server restarted while it ran
             _end_run(db, r["id"], "failed", "Nightdesk restarted while this ran, so its result is unknown.")
@@ -398,7 +404,9 @@ def describe(job) -> str:
     s = job["sched"]
     if s == "daily":
         days = job["days"] or ""
-        return f"{'every day' if not days or len(days.split(',')) == 7 else days.replace(',', ' ')} at {job['at_time']}"
+        when = ("every day" if not days or len(days.split(",")) == 7 else "weekdays" if days == "mon,tue,wed,thu,fri"
+                else days.replace(",", " "))
+        return f"{when} at {job['at_time']}"
     if s == "every":
         m = int(job["every_min"])
         return f"every {m // 60} h" if m % 60 == 0 else f"every {m} min"
@@ -710,6 +718,11 @@ def checkpoints(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, now=None
     return acted
 
 
+def _news():
+    from . import news
+    return news
+
+
 def _notify():
     from . import notify          # notify reads the clock's settings; import late to avoid a cycle
     return notify
@@ -721,6 +734,7 @@ def tick(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
     out = {}
     for name, fn in (("switches", lambda: write_switch_file(db, data)),
                      ("morning", lambda: ensure_morning_report(db)),
+                     ("brief", lambda: (_news().ensure_job(db), _news().reap(db))),
                      ("due", lambda: fire_due(db, data, tmux, adapters, settings_, now)),
                      ("commands", lambda: reap_commands(db, now)),
                      ("night", lambda: night_shift(db, data, tmux, adapters, settings_, now)),

@@ -269,6 +269,11 @@ in. The owner edits the installed file to make the role their own.
 - **Checkpoints**: at the set context level (75% by default) an idle session is asked for a
   handoff note in `<data>/handoffs/`, then `/compact` is typed; after the compact the hook
   points it at the note.
+- **The morning brief** (a system routine, weekdays 07:30 by default): one `claude -p` run that
+  may only search and read the web, on topics the owner edits in Admin. Nightdesk posts the
+  answer as a sticky note headed with a one-line TL;DR, withdraws yesterday's, and the note
+  sends a notification titled "Morning brief". It is not a session, so it cannot stop at a
+  question or run anything.
 - Timed launches are once-jobs, shown at the top of the sprint plan with a countdown.
 - Routines Nightdesk does not run (system cron, other schedulers) are out of scope: their health
   is not read.

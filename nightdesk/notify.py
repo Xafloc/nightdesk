@@ -64,6 +64,9 @@ def _line(db: DB, item) -> str:
 def compose(db: DB, rows, held: bool) -> tuple[str, str]:
     asks = [r for r in rows if r["kind"] in ("decision", "rule")]
     notes = [r for r in rows if r["kind"] == "note"]
+    if len(rows) == 1 and rows[0]["created_by"] == "news":
+        return ("Morning brief" if not held else "While it was quiet: morning brief"), \
+            rows[0]["summary"].removeprefix("Morning brief: ")
     if len(rows) == 1:
         title = "Waiting on you" if asks else "A note on the whiteboard"
     else:

@@ -40,6 +40,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `web/static/app.css`, `app.js` | components and behaviour. No build step. |
 | `nightdesk/notify.py` | what deserves a notification, what it may say, quiet hours. |
 | `nightdesk/channels/` | one module per channel (`webpush.py`, `ntfy.py`) and the `CHANNELS` list. |
+| `nightdesk/news.py` | the morning brief: web-only `claude -p`, posted as a note. |
 | `nightdesk/quick.py` | quick chat: `claude -p`, small model, no tools, no settings, nothing saved. |
 | `web/sw.js`, `web/static/themes/` | the service worker (push only, caches nothing); one CSS file per theme. |
 | `scripts/shot.py` | read-only screenshots with headless Chrome (refuses every non-GET). |
@@ -179,6 +180,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - Quiet hours hold; they never drop. Lines answered meanwhile are not sent.
 - Quick chat runs with `--tools ""` and `--setting-sources ""`, so no hooks fire and it is not
   a session. Claude Code still creates an empty project folder for `<data>/quick`.
+- The morning brief is the only print-mode run with tools, and only `WebSearch,WebFetch`. Its
+  topics live in kv `news_topics` (runtime data); repository defaults stay generic.
+- Print mode writes `~/.claude/sessions/<pid>.json` too; liveness skips `entrypoint: sdk-cli`.
 - Theme colours live in `theme.css` and `themes/*.css` only. Components use `var(--accent)` and
   `color-mix()`, never a literal accent colour (a test checks).
 - The celebration fires on a seen transition to zero, never on a page that loads at zero.

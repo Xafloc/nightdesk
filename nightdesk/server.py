@@ -19,7 +19,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from . import auth, control, importer, inbox, liveness, mail, queries, readings, registry, standing, term, tmuxctl, uploads
-from . import agents, board, clock, notify, quick, workspaces
+from . import agents, board, clock, news, notify, quick, workspaces
 from .channels import ntfy as ntfy_channel, webpush
 from .config import Settings
 from .ledger import now_iso as ledger_now
@@ -689,6 +689,17 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             control.log_action(data, "ntfy " + ("set" if url else "cleared"))
         return await act(do)
 
+    async def api_news(request: Request):
+        if request.method == "GET":
+            return JSONResponse(await asyncio.to_thread(news.view, db))
+        b = await body_of(request)
+
+        def do():
+            out = news.update(db, topics_=b.get("topics"), at_time=b.get("at_time"), days=b.get("days"), model_=b.get("model"))
+            control.log_action(data, "morning brief settings")
+            return out
+        return await act(do)
+
     async def api_quick(request: Request):
         b = await body_of(request)
         return await act(quick.ask, adapters["claude"], data, b.get("messages"))
@@ -756,6 +767,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/notify/test", api_notify_test, methods=["POST"]),
         Route("/api/notify/ntfy", api_notify_ntfy, methods=["POST"]),
         Route("/api/quick", api_quick, methods=["POST"]),
+        Route("/api/news", api_news, methods=["GET", "POST"]),
         Mount("/static", StaticFiles(directory=WEB / "static"), name="static"),
     ]
     return Starlette(routes=routes, lifespan=lifespan,

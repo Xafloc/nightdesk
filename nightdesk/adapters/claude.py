@@ -377,6 +377,12 @@ class Adapter:
                 "--strict-mcp-config", "--no-session-persistence", "--output-format", "json",
                 "--append-system-prompt", system]
 
+    def news_argv(self, model: str = "sonnet") -> list[str]:
+        """Like quick_argv, but it may search and read the web, and nothing else."""
+        return [self.executable() or "claude", "-p", "--model", model, "--tools", "WebSearch,WebFetch",
+                "--allowedTools", "WebSearch,WebFetch", "--setting-sources", "", "--strict-mcp-config",
+                "--no-session-persistence", "--output-format", "json"]
+
     def quick_answer(self, out: str) -> tuple[str | None, str | None]:
         """(answer, problem) from quick_argv's JSON."""
         try:

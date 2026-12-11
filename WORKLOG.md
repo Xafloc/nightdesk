@@ -452,3 +452,15 @@ Each entry says what was done, what was **Verified** (run and seen) and what is 
   `NOT NULL` hid it everywhere. Fixed with COALESCE.
 - Verified: 124 tests pass, including a check that a print-mode file is not a session.
 - Out of scope, by the owner's decision: other schedulers' routines (Hermes, cron).
+
+## 2026-12-10 · The morning brief · Claude Code
+
+- The owner's last open item: a weekday TL;DR of news on AI coding agents, Anthropic and
+  Claude, and the owner's business field, on the board and as a notification, topics editable.
+- Built as a system routine (Admin, Morning brief): topics, time, days, model, "write one now".
+  One `claude -p` run with only web search and fetch; Nightdesk posts the answer as a note and
+  withdraws yesterday's. Looks back to the last good brief (24 to 96 hours, so Monday covers
+  the weekend).
+- Verified: 8 tests; a live run on a scratch database with the three topics took 27 s and
+  returned linked items under each topic in the expected shape.
+- Assumed: the first scheduled run on the real install (next weekday 07:30).
