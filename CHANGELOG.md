@@ -2,9 +2,12 @@
 
 ## 0.1.17
 
-- Messages you pasted (and Nightdesk mail, which arrives as a paste) no longer show Claude Code's
-  `<pasted_content id="…">` wrapper in Interact, session titles, search results or `nd read`.
-  New turns are stored without it; older ones are cleaned when shown, so nothing is rewritten.
+- Pasted text (and Nightdesk mail, which arrives as a paste) no longer shows Claude Code's raw
+  `<pasted_content id="…">` tags. Interact draws it as a block marked PASTED, set apart from what you
+  typed; `nd read`, session titles and search show `[pasted]`. The stored text is unchanged.
+- **CHAT on register rows.** Each row under "In your projects' registers" now has CHAT beside
+  Decide or Done: ask about it or ask for a change. It goes to the project's session, which answers
+  on your whiteboard and updates the register row if the item changes.
 
 ## 0.1.16
 

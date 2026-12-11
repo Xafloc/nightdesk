@@ -613,6 +613,20 @@ function filterCards() {
   document.querySelectorAll(".scard, .ptile").forEach((c) => { c.hidden = !!q && !c.dataset.search.includes(q); });
 }
 
+// What the owner typed, with anything pasted (mail, logs, someone else's words) set apart in a
+// marked block. Claude Code records a paste as <pasted_content id="…">…</pasted_content id="…">;
+// the stored text keeps the tags, because they are the only sign it was not typed.
+const PASTE = /<pasted_content(?:\s+id="[^"\n]*")?\s*>([\s\S]*?)(?:<\/pasted_content(?:\s+id="[^"\n]*")?\s*>|$)/g;
+function userText(text) {
+  const f = document.createDocumentFragment(); let at = 0, m; PASTE.lastIndex = 0;
+  while ((m = PASTE.exec(text || ""))) {
+    const before = text.slice(at, m.index).replace(/^\n+|\n+$/g, ""); if (before) f.appendChild(document.createTextNode(before));
+    const p = el("div", "pasted"); p.appendChild(el("span", "plabel", "pasted")); p.appendChild(document.createTextNode(m[1].replace(/^\n+|\n+$/g, "")));
+    f.appendChild(p); at = PASTE.lastIndex; if (m[0].length === 0) break; }
+  const rest = (text || "").slice(at).replace(/^\n+/, ""); if (rest) f.appendChild(document.createTextNode(rest));
+  return f;
+}
+
 // ---- Interact: read one session's conversation and reply -----------------
 async function interact(sid) {
   const m = modal("Interact", "wide"); let timer = null, lastKey = "", limit = 30, sess = null;
@@ -646,7 +660,7 @@ async function interact(sid) {
     if (!d.turns.length) convo.appendChild(el("div", "empty", "Nothing has been said in this session yet."));
     d.turns.forEach((t) => { const div = el("div", "turn " + t.role);
       div.appendChild(el("span", "label", (t.role === "user" ? "You" : "The session") + " " + ago(t.ts)));
-      if (t.role === "assistant") div.appendChild(md(t.text)); else div.appendChild(document.createTextNode(t.text));
+      if (t.role === "assistant") div.appendChild(md(t.text)); else div.appendChild(userText(t.text));
       convo.appendChild(div); });
     if (atBottom || force) convo.scrollTop = convo.scrollHeight;
     activity.textContent = sess.status === "starting" ? "◆ " + (sess.starting_note || "Starting.") : live ? "◆ " + (sess.activity === "working" ? "Working" : sess.activity === "waiting" ? "Waiting on a permission prompt: open the terminal to answer it"
@@ -1357,26 +1371,31 @@ function registerSection(rg) {
       if (r.error) b.appendChild(el("div", "cmeta", r.error));
       r.decisions.forEach((d) => { const wrap = el("div"); const li = el("div", "cline2"); li.appendChild(el("span", "rgid", d.id));
         const qt = el("span", "ctext2"); mdInline(d.question, qt); li.appendChild(qt); if (d.decide_by) li.appendChild(el("span", "cmeta", "by " + d.decide_by));
-        const bb = el("span", "cbtns"); bb.appendChild(btn("Decide", "", () => registerBox(r, d.id, "decision", wrap, d.recommendation))); li.appendChild(bb);
+        const bb = el("span", "cbtns"); bb.appendChild(btn("Chat", "", () => registerBox(r, d.id, "chat", wrap))); bb.appendChild(btn("Decide", "", () => registerBox(r, d.id, "decision", wrap, d.recommendation))); li.appendChild(bb);
         wrap.appendChild(li); if (d.recommendation) { const rc = el("div", "rgrec"); mdInline("Recommended: " + d.recommendation, rc); wrap.appendChild(rc); } b.appendChild(wrap); });
       r.actions.forEach((x) => { const wrap = el("div"); const li = el("div", "cline2"); li.appendChild(el("span", "rgid", "you · " + x.num));
         const at = el("span", "ctext2"); mdInline(x.action, at); li.appendChild(at); if (x.blocks) li.appendChild(el("span", "cmeta", "blocks: " + x.blocks));
-        const bb = el("span", "cbtns"); bb.appendChild(btn("Done", "", () => registerBox(r, x.num, "action", wrap))); li.appendChild(bb); wrap.appendChild(li); b.appendChild(wrap); });
+        const bb = el("span", "cbtns"); bb.appendChild(btn("Chat", "", () => registerBox(r, x.num, "chat", wrap))); bb.appendChild(btn("Done", "", () => registerBox(r, x.num, "action", wrap))); li.appendChild(bb); wrap.appendChild(li); b.appendChild(wrap); });
       if (!r.decisions.length && !r.actions.length && !r.error) b.appendChild(el("div", "cempty", "Nothing open."));
     });
-    b.appendChild(el("div", "cmeta", "Read from GitHub " + (rg.read_at ? ago(new Date(rg.read_at * 1000).toISOString()) : "not yet") + ". Your answer goes to the project's session, which records it in the register."));
+    b.appendChild(el("div", "cmeta", "Read from GitHub " + (rg.read_at ? ago(new Date(rg.read_at * 1000).toISOString()) : "not yet") + ". Chat, Decide and Done go to the project's session: it answers on your whiteboard and records changes in the register."));
   }, refresh);
 }
+// kind: "decision" (Decide), "action" (Done) or "chat" (a question or a change: the session answers
+// on the whiteboard and edits the register row if the item changes).
 function registerBox(r, item, kind, wrap, rec) {
-  if (wrap.querySelector(".inline")) return wrap.querySelector(".inline").remove();
-  const box = el("div", "inline col"); const t = el("textarea", "msg"); t.maxLength = 4000;
-  t.placeholder = kind === "decision" ? "your decision" : "anything to add (optional)"; box.appendChild(t);
-  const row = el("div", "crow");
+  const open = wrap.querySelector(".inline"); if (open) { const same = open.dataset.kind === kind; open.remove(); if (same) return; }
+  const box = el("div", "inline col"); box.dataset.kind = kind; const t = el("textarea", "msg"); t.maxLength = 4000;
+  t.placeholder = kind === "decision" ? "your decision" : kind === "chat" ? "a question about this, or the change you want — the project's session answers on your whiteboard" : "anything to add (optional)"; box.appendChild(t);
+  const row = el("div", "crow"); const needs = kind !== "action";
   const send = async (text) => { try { const x = await post("/api/registers", { repo: r.repo, issue: r.issue, item, kind, text });
-      toast("Sent to " + x.to + ", which records it in the register."); box.remove(); } catch (e) { if (e.message !== "signed out") toast(e.message, true); } };
+      box.remove(); toast(kind === "chat" ? "Sent to " + x.to + ". Its answer comes to your whiteboard." : "Sent to " + x.to + ", which records it in the register."); const sent = el("div", "cmeta rgsent", kind === "chat" ? "Sent to " + x.to + ". Its answer comes to your whiteboard. " : "Sent to " + x.to + ", which records it in the register. ");
+      if (x.session_id) sent.appendChild(btn("open its session", "more", () => interact(x.session_id))); wrap.appendChild(sent); }
+    catch (e) { if (e.message !== "signed out") toast(e.message, true); } };
   row.appendChild(btn("Cancel", "", () => box.remove()));
   if (kind === "decision" && rec) row.appendChild(btn("Take the recommendation", "", () => send("Take the recommendation: " + rec)));
-  row.appendChild(btn(kind === "decision" ? "Send decision" : "Mark done", "primary", () => { if (kind === "decision" && !t.value.trim()) return toast("Write your decision.", true); send(t.value); }));
+  row.appendChild(btn(kind === "decision" ? "Send decision" : kind === "chat" ? "Send" : "Mark done", "primary", () => { if (needs && !t.value.trim()) return toast(kind === "chat" ? "Write your question or the change you want." : "Write your decision.", true); send(t.value); }));
+  t.addEventListener("keydown", (e) => { if (kind === "chat" && e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); row.lastChild.click(); } });
   box.appendChild(row); wrap.appendChild(box); t.focus();
 }
 

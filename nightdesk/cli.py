@@ -298,13 +298,15 @@ def cmd_sessions(args):
 @_refusal
 def cmd_read(args):
     from . import mail
+    from .adapters.claude import mark_pasted
     db = _db()
     sid = mail.resolve(db, args.key)
     d = queries.conversation(db, sid, args.turns)
     print(f"# {mail.label(db, sid)} ({d['session']['status']}, {d['session']['project']})\n")
     for t in d["turns"]:
         who = "OWNER OR SENDER" if t["role"] == "user" else "SESSION"
-        text = t["text"] if len(t["text"]) <= args.chars else t["text"][:args.chars] + " …"
+        text = mark_pasted(t["text"]) if t["role"] == "user" else t["text"]   # pasted, not typed
+        text = text if len(text) <= args.chars else text[:args.chars] + " …"
         print(f"--- {who} {t['ts'] or ''}\n{text}\n")
 
 

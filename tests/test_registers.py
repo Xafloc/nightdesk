@@ -64,6 +64,20 @@ class RegistersTest(TempCase):
         self.assertIn("The owner's decision: Tag v0.1.1", m["text"])
         self.assertIn("gh issue edit 7 --repo acme/site", m["text"])
 
+    def test_a_chat_asks_the_projects_session_to_answer_on_the_whiteboard(self):
+        self.load()
+        for item in ("1", "D-001"):                                       # an owner's action or a decision
+            out = registers.answer(self.db, "acme/site", 7, item, "Can this wait a week?", "chat")
+            self.assertEqual((out["to"], out["session_id"]), ("Site", self.site))
+            m = self.db.query("SELECT * FROM messages ORDER BY id DESC LIMIT 1")[0]
+            self.assertIn("The owner: Can this wait a week?", m["text"])
+            self.assertIn("not a decision", m["text"])
+            self.assertIn(" board note ", m["text"])
+            self.assertIn("issue #7 of acme/site", m["text"])
+        self.assertIn("Item: Protect `main`", self.db.query("SELECT text FROM messages ORDER BY id LIMIT 1")[0][0])
+        with self.assertRaises(control.Refused):
+            registers.answer(self.db, "acme/site", 7, "1", "   ", "chat")       # a chat needs words
+
     def test_with_no_session_in_the_project_the_chief_records_it(self):
         w = workspaces.create(self.db, "Work")["id"]                        # a filed project stays listed
         self.db.conn.execute("INSERT INTO projects(cwd, workspace_id, created_at) VALUES (?,?,'t')", (str(self.repo / "web"), w))

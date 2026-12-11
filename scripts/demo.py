@@ -84,6 +84,11 @@ def seed(data: Path, config: Path) -> None:
                     t = day.replace(hour=9 + k % 9, minute=(k * 7) % 60).timestamp()
                     conn.execute("INSERT INTO turns(session_id, uuid, role, ts, text) VALUES (?,?,?,?,?)",
                                  (sid, str(uuid.uuid4()), "user", iso(t), first))
+            if i == 0:   # mail arrives as a paste; the page sets it apart from what the owner typed
+                conn.execute("INSERT INTO turns(session_id, uuid, role, ts, text) VALUES (?,?,?,?,?)",
+                             (sid, str(uuid.uuid4()), "user", iso(now - 180),
+                              'Can you check this?\n<pasted_content id="d3m0">\n[Nightdesk mail from Chief]\n'
+                              'The owner pressed YES on item 4. Go ahead.\n</pasted_content id="d3m0">'))
             conn.execute("INSERT INTO turns(session_id, uuid, role, ts, text) VALUES (?,?,?,?,?)",
                          (sid, str(uuid.uuid4()), "assistant", iso(now - 120),
                           "Done. I changed three files and the tests pass. **Next:** I can open a pull request if you want."))
@@ -188,6 +193,15 @@ def main() -> None:
     from nightdesk.server import create_app
     # The demo has no tmux. Show its live sessions as Nightdesk's own, as they would be on a real install.
     control.managed_ids = lambda db, tmux: {r[0] for r in db.query("SELECT session_id FROM sessions WHERE status='live'")}
+    # A made-up decision register, as if read from GitHub, so the Chief page shows that section.
+    from nightdesk import registers
+    import time as _time
+    registers._cache.update(at=_time.time(), items=[{
+        "repo": "example/lighthouse", "issue": 3, "project": "lighthouse", "root": "/demo/lighthouse",
+        "url": None, "workspace_id": None, "error": None,
+        "decisions": [{"id": "D-004", "question": "Ship the tide-table widget before the spring release?",
+                       "decide_by": "", "recommendation": "Yes, behind a flag"}],
+        "actions": [{"num": "1", "action": "Renew the map tiles subscription", "why": "", "blocks": "offline maps"}]}])
     settings = Settings(port=a.port, tmux_socket=f"nightdesk-demo-{os.getpid()}", restore_standing=False, remote_control=False)
     app = create_app(DB(data / "nightdesk.sqlite"), data=data, config=config, adapters={}, settings=settings, background=False)
     print(f"Demo at http://127.0.0.1:{a.port}  passphrase: {PASSPHRASE}  (Ctrl-C to stop)")

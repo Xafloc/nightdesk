@@ -218,6 +218,8 @@ button.th:hover { color: var(--accent); }
 .turn.user { border-color: var(--accent); color: var(--accent); }
 .turn .label { display: block; margin-bottom: 4px; }
 .turn.user .label { color: var(--accent); }
+.turn .pasted { color: var(--dim); border: 1px dashed var(--line); border-radius: 4px; padding: 6px 10px; margin: 4px 0; }
+.turn .pasted .plabel { display: block; font: 10px/1.4 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--faint); margin-bottom: 2px; }
 
 .empty { padding: 28px 16px; color: var(--dim); font: 12px/1.5 var(--mono); }
 .foot { padding: 0 24px 28px; }

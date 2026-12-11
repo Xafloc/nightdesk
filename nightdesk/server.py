@@ -882,7 +882,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         b = await body_of(request)
 
         def do():
-            kind = "decision" if b.get("kind") == "decision" else "action"
+            kind = b.get("kind") if b.get("kind") in ("decision", "chat") else "action"
             out = registers.answer(db, str(b.get("repo") or ""), int(b.get("issue") or 0), str(b.get("item") or ""),
                                    str(b.get("text") or ""), kind)
             control.log_action(data, f"register {kind} {b.get('repo')}#{b.get('issue')} {b.get('item')} -> {out['to']}")

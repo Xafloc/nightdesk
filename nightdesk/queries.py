@@ -7,7 +7,7 @@ import os
 import re
 import tempfile
 
-from .adapters.claude import unwrap_pasted
+from .adapters.claude import mark_pasted
 from .db import DB
 
 # The one definition of "noise": sessions hidden unless asked for.
@@ -68,15 +68,7 @@ def _row(r) -> dict:
     d["project"] = os.path.basename(d["cwd"].rstrip("/")) if d.get("cwd") else None
     d["standing"] = bool(d.get("standing"))
     if d.get("first_message"):
-        d["first_message"] = unwrap_pasted(d["first_message"])
-    return d
-
-
-def _turn(r) -> dict:
-    """A turn as shown. Turns imported before the importer unwrapped pastes still carry the tags."""
-    d = dict(r)
-    if d.get("role") == "user":
-        d["text"] = unwrap_pasted(d.get("text"))
+        d["first_message"] = mark_pasted(d["first_message"])
     return d
 
 
@@ -119,14 +111,21 @@ def session(db: DB, sid: str, turns: int = 12) -> dict | None:
     d["prompt"] = _prompt(q[0]) if q else None
     last = db.query("SELECT role, ts, text FROM turns WHERE session_id=? ORDER BY id DESC LIMIT ?",
                     (sid, max(0, min(turns, 200))))
-    d["recent_turns"] = [_turn(r) for r in reversed(last)]
+    d["recent_turns"] = [dict(r) for r in reversed(last)]
     d["runs"] = [dict(r) for r in db.query(
         "SELECT pid, started_at, ended_at FROM runs WHERE session_id=? ORDER BY run_id DESC LIMIT 5", (sid,))]
     return d
 
 
-# A search snippet can cut a paste tag in half, so any piece of one is dropped.
-SNIPPET_TAG = re.compile(r'</?pasted_content(?:\s+id="[^"]*"?)?>?|(?<=\s)id="[0-9a-f]+">')
+# A search snippet shows a paste as [pasted], and drops a piece of a tag the snippet cut in half.
+SNIPPET_OPEN = re.compile(r'<pasted_content(?:\s+id="[^"]*")?\s*>')
+SNIPPET_CLOSE = re.compile(r'</pasted_content(?:\s+id="[^"]*")?\s*>')
+SNIPPET_PIECE = re.compile(r'</?pasted_content[^>]*>?|^[^<>]*?id="[0-9a-f]*">')
+
+
+def _snippet(text: str) -> str:
+    text = SNIPPET_CLOSE.sub("[/pasted]", SNIPPET_OPEN.sub("[pasted]", text or ""))
+    return SNIPPET_PIECE.sub("[pasted]", text)
 
 
 def fts_query(q: str) -> str:
@@ -148,7 +147,7 @@ def search(db: DB, q: str, limit: int = 50, ws=None) -> list[dict]:
     out = []
     for r in rows:
         d = _row(r)
-        d["snippet"] = SNIPPET_TAG.sub("", d["snippet"] or "")
+        d["snippet"] = _snippet(d["snippet"])
         out.append(d)
     return out
 
@@ -205,7 +204,7 @@ def conversation(db: DB, sid: str, limit: int = 30, before: int = 0) -> dict | N
         (sid, before, before, limit + 1))
     more = len(rows) > limit
     head.pop("recent_turns", None)
-    return {"session": head, "turns": [_turn(r) for r in reversed(rows[:limit])], "earlier": more}
+    return {"session": head, "turns": [dict(r) for r in reversed(rows[:limit])], "earlier": more}
 
 
 def plans(db: DB, ws=None) -> list[dict]:

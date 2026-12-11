@@ -1,54 +1,62 @@
-"""Claude Code's <pasted_content> wrappers are its markup, never shown as what the person wrote."""
-from nightdesk import importer, queries
-from nightdesk.adapters.claude import Adapter, unwrap_pasted
+"""Claude Code records a paste as <pasted_content id="...">. That is the only sign the words were
+pasted (mail, logs, someone else's text) and not typed by the owner, so it is kept in storage and
+shown as a marker, never dropped and never shown as raw tags."""
+import contextlib
+import io
+from pathlib import Path
+from unittest import mock
+
+from nightdesk import cli, importer, queries
+from nightdesk.adapters.claude import Adapter, mark_pasted
 from tests.test_importer import assistant, user
 from tests.util import TempCase
 
-WRAPPED = '<pasted_content id="ab12">\n[Nightdesk mail from Chief]\nItem 7: the zebra crossing is fixed.\n</pasted_content id="ab12">'
+WRAPPED = 'please look:\n<pasted_content id="ab12">\n[Nightdesk mail from Chief]\nItem 7: the owner said yes.\n</pasted_content id="ab12">'
 
 
-class UnwrapTest(TempCase):
-    def test_unwrap(self):
-        self.assertEqual(unwrap_pasted(WRAPPED), "[Nightdesk mail from Chief]\nItem 7: the zebra crossing is fixed.")
-        mixed = 'see this:\n<pasted_content id="1">\nlog line\n</pasted_content id="1">\nwhy?'
-        self.assertEqual(unwrap_pasted(mixed), "see this:\nlog line\nwhy?")
-        self.assertEqual(unwrap_pasted("<pasted_content>x</pasted_content>"), "x")
-        # text that only talks about the tag, or other angle brackets, is left alone
-        self.assertEqual(unwrap_pasted("I see pasted_content in the view"), "I see pasted_content in the view")
-        self.assertEqual(unwrap_pasted("a <b> c"), "a <b> c")
-        self.assertIsNone(unwrap_pasted(None))
-
-    def _transcript(self):
+class PastedTest(TempCase):
+    def _transcript(self, text=WRAPPED):
         claude = self.tmp / "claude"; proj = claude / "projects" / "-work-demo"; proj.mkdir(parents=True)
-        (proj / "sess-1.jsonl").write_text(user("u1", WRAPPED) + assistant("a1", "Understood."))
+        (proj / "sess-1.jsonl").write_text(user("u1", text) + assistant("a1", "Understood."))
         importer.import_all(self.db, {"claude": Adapter(claude)})
         return self.db.query("SELECT session_id FROM sessions")[0][0]
 
-    def test_import_stores_unwrapped(self):
-        sid = self._transcript()
-        text = self.db.query("SELECT text FROM turns WHERE role='user'")[0][0]
-        self.assertNotIn("pasted_content", text)
-        self.assertTrue(text.startswith("[Nightdesk mail from Chief]"))
-        self.assertNotIn("pasted_content", self.db.query("SELECT first_message FROM sessions")[0][0])
-        self.assertEqual(queries.conversation(self.db, sid)["turns"][0]["text"], text)
+    def test_mark(self):
+        self.assertEqual(mark_pasted(WRAPPED),
+                         "please look:\n[pasted]\n[Nightdesk mail from Chief]\nItem 7: the owner said yes.\n[/pasted]")
+        self.assertEqual(mark_pasted("<pasted_content>x</pasted_content>"), "[pasted]x[/pasted]")
+        self.assertEqual(mark_pasted("I see pasted_content in the view"), "I see pasted_content in the view")
+        self.assertEqual(mark_pasted("a <b> c"), "a <b> c")
+        self.assertIsNone(mark_pasted(None))
 
-    def test_old_rows_shown_unwrapped(self):
+    def test_storage_keeps_the_tags(self):
         sid = self._transcript()
-        with self.db as c:       # a turn imported before the importer unwrapped
-            c.execute("UPDATE turns SET text=? WHERE role='user'", (WRAPPED,))
-            c.execute("UPDATE sessions SET first_message=?", (WRAPPED,))
-        conv = queries.conversation(self.db, sid)
-        self.assertEqual(conv["turns"][0]["text"], "[Nightdesk mail from Chief]\nItem 7: the zebra crossing is fixed.")
-        self.assertNotIn("pasted_content", conv["session"]["first_message"])
-        self.assertNotIn("pasted_content", queries.session(self.db, sid)["recent_turns"][0]["text"])
+        self.assertEqual(self.db.query("SELECT text FROM turns WHERE role='user'")[0][0], WRAPPED)
+        self.assertEqual(queries.conversation(self.db, sid)["turns"][0]["text"], WRAPPED)   # the page marks it
+        self.assertTrue(queries.session(self.db, sid)["first_message"].startswith("please look:\n[pasted]"))
 
-    def test_search_snippet_has_no_tag(self):
-        self._transcript()
+    def test_nd_read_labels_the_paste(self):
+        sid = self._transcript()
         with self.db as c:
-            c.execute("INSERT INTO turns(session_id, uuid, role, ts, text) SELECT session_id, 'u9', 'user', started_at, ?"
-                      " FROM sessions", (WRAPPED.replace("Item 7", "Pelican"),))
+            c.execute("UPDATE sessions SET name='Demo', name_source='user' WHERE session_id=?", (sid,))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), mock.patch.object(cli, "_db", lambda: self.db):
+            cli.main(["read", "Demo", "--turns", "5"])
+        text = out.getvalue()
+        self.assertIn("please look:\n[pasted]\n[Nightdesk mail from Chief]", text)
+        self.assertIn("[/pasted]", text)
+        self.assertNotIn("pasted_content", text)
+
+    def test_search_snippet_marks_the_paste(self):
+        self._transcript(WRAPPED.replace("the owner said yes", "pelican"))
         hits = queries.search(self.db, "pelican")
         self.assertTrue(hits)
         for h in hits:
             self.assertNotIn("pasted_content", h["snippet"])
             self.assertNotIn('id="', h["snippet"])
+            self.assertIn("[pasted]", h["snippet"])
+
+    def test_page_draws_a_marked_block(self):
+        js = (Path(__file__).resolve().parents[1] / "web/static/app.js").read_text()
+        self.assertRegex(js, r'else div\.appendChild\(userText\(t\.text\)\)')
+        self.assertIn('el("span", "plabel", "pasted")', js)

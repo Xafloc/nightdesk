@@ -65,15 +65,17 @@ class Scan:
 
 
 # Claude Code wraps pasted text (and Nightdesk mail, which arrives as a paste) in these tags when it
-# writes the transcript. They are its markup, not what the person wrote, so they are taken off.
-PASTE_TAG = re.compile(r'[ \t]*</?pasted_content(?:\s+id="[^"\n]*")?\s*>[ \t]*\n?')
+# writes the transcript. They are the only record of what the owner typed versus what was pasted
+# (mail, logs, someone else's words), so the stored text keeps them. Readers show a marker instead.
+PASTE_OPEN = re.compile(r'<pasted_content(?:\s+id="[^"\n]*")?\s*>')
+PASTE_CLOSE = re.compile(r'</pasted_content(?:\s+id="[^"\n]*")?\s*>')
 
 
-def unwrap_pasted(text: str | None) -> str | None:
-    """The text without Claude Code's <pasted_content id="..."> wrappers."""
+def mark_pasted(text: str | None) -> str | None:
+    """For plain-text readers (nd read, titles): the tags become [pasted] ... [/pasted]."""
     if not text or "pasted_content" not in text:
         return text
-    return PASTE_TAG.sub("", text).strip()
+    return PASTE_CLOSE.sub("[/pasted]", PASTE_OPEN.sub("[pasted]", text))
 
 
 def _text_of(content) -> str:
@@ -287,7 +289,7 @@ class Adapter:
             if d.get("isCompactSummary"):
                 s.context_tokens, s.context_known = None, True
             return
-        text = unwrap_pasted(_text_of(msg.get("content")).strip())
+        text = _text_of(msg.get("content")).strip()
         if not text or text.startswith(NOT_PROSE_PREFIXES):
             return
         s.prompts += 1
