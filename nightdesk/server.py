@@ -166,9 +166,9 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             return JSONResponse({"error": "That request is too large."}, 413)
         if request.method not in ("GET", "HEAD") and not same_origin(request):
             return JSONResponse({"error": "This request did not come from the Nightdesk page."}, 403)
-        if path.startswith("/static/"):
+        if path.startswith("/static/") or path == "/":
             resp = await call_next(request)
-            resp.headers["Cache-Control"] = "no-cache"   # no build step: always revalidate
+            resp.headers["Cache-Control"] = "no-cache"   # no build step: always revalidate, so a deploy shows at once
         elif path in OPEN_PATHS or authed(request):
             resp = await call_next(request)
         else:
