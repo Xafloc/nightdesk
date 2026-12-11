@@ -18,6 +18,10 @@ Work lands on `dev`; `main` changes only through a pull request from `dev`, merg
 owner's explicit yes (govkit's branch flow, below). The pre-push hook refuses a direct push to
 `main` once `git config core.hooksPath .githooks` is set (`npm run prepare` does it).
 
+When a change waits on the owner's merge and deploy, put it on their whiteboard, not only in this
+window: `nd board ask "Merge and deploy nightdesk PR #N (what it does)?"`. Their YES there is the
+go-ahead; after the deploy, close it with `nd board done N`.
+
 Commit messages end with the `Co-Authored-By` line only. The owner decided session links
 (`Claude-Session: ...`) stay out of this public history.
 
@@ -52,6 +56,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/floor.py`, `web/static/floor.js` | the Night Office: each live session's heartbeat and last action; the lit building. |
 | `nightdesk/looks.py`, `web/static/looks.js` | each project's 8-bit window animation: assigned at random, changed with the pencil. |
 | `web/static/season.js` | seasons: a pixel renderer, every sprite as rows of letters, one scene per season. |
+| `nightdesk/asks.py` | a question a session asked only in its own window, unanswered 3 min: the chief is told, once. |
 | `nightdesk/loops.py` | open loops: mail that expects an answer, watched until it comes back. |
 | `nightdesk/registers.py` | govkit decision registers on GitHub, read only, shown on the Chief page. |
 | `nightdesk/prompts.py` | the question a waiting session has on screen; one notification; answering by key. |

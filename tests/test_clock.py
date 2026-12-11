@@ -288,6 +288,10 @@ class ClockTest(TempCase):
         (self.data / "handoffs").mkdir(exist_ok=True)
         (self.data / "handoffs" / "abc-1.md").write_text("next: tests")
         self.assertIn("handoff note", hook("SessionStart", "compact"))
+        start = hook("SessionStart", "startup")                                    # every session learns the board
+        self.assertIn("put it on their whiteboard", start)
+        self.assertIn(" board ask ", start)
+        self.assertNotIn("whiteboard", hook())                                     # at its start, not every prompt
 
 
 if __name__ == "__main__":

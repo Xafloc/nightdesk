@@ -564,6 +564,15 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   for every such question; fixed before release. `scripts/shot.py --console` now reports
   console.error and exceptions in its own --eval script.
 
+## 2026-12-11 · Questions don't hide in a session's window · Claude Code
+
+- The owner noticed that "merge and deploy?" waited only in the nightdesk window: nothing on the
+  whiteboard said a release was pending. The same is true of any session's question.
+- Now: the hook tells every session at start to use `nd board ask` for what it needs from the
+  owner (a project session's ask names itself); `asks.py` reports, once, a turn that ended on a
+  question unanswered for 3 minutes with nothing on the board, and the chief posts it; this repo's
+  runbook puts pending merges on the board.
+
 ## 2026-12-11 · The block with no allow-once · Claude Code
 
 - MJWeb's production apply was refused by auto mode in a second form, "Blocked by auto mode:

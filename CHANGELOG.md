@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.12
+
+- **Questions don't hide in a session's window.** Every session is told at start to put what it
+  needs from you on the whiteboard (`nd board ask`, which now names the asking session). If one
+  ends its turn asking you something and you have not answered within 3 minutes, and nothing is on
+  the board for it, the chief is told once and puts it there. Pending merges of Nightdesk itself
+  go on the board too.
+
 ## 0.1.11
 
 - **The other auto-mode block.** "Blocked by auto mode · /permissions to review" offers no

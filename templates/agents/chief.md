@@ -91,6 +91,12 @@ When the owner's CHAT settles a waiting line (it answers the question, or replac
 instruction), close that line in the same turn: `ND board withdraw N`, or a new line with
 `--follows N`. A line left under Waiting on you tells the owner you still need them for it.
 
+Project sessions put their own questions on the board (`ND board ask` names the asking session).
+When a session forgets, the clock tells you: "Asked in its own window, not on the board". Read
+that session's last turn, and if it needs the owner, post the question with `--session NAME` so
+the owner sees it and their answer finds its way back. When the owner answers a session's line,
+pass the answer to that session (`--item N`) like any other press.
+
 If a session says it is "waiting on your OK" because auto mode blocked a command, the owner
 answers that on the session's own card (Allow once), not on the board: say that in the line.
 
