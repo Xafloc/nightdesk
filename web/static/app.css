@@ -388,6 +388,8 @@ main { --hcell: 15px; }
 .cline2.done input { accent-color: var(--accent); width: 15px; height: 15px; }
 .cline2.dim { color: var(--dim); }
 .ctext2 { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.cnum { font: 11px/1 var(--mono); color: var(--dim); margin-right: 8px; letter-spacing: .04em; }
+.cfollow { font-size: 13px; color: var(--dim); padding: 2px 0 6px 18px; }
 .cbtns { display: inline-flex; gap: 5px; flex-wrap: wrap; }
 .cbtns .btn, .inline .btn, .sticky .btn { padding: 3px 9px; font-size: 10px; border-radius: 999px; }
 .cbtns .btn.yes { background: var(--accent); border-color: var(--accent); color: #0b0b0d; }

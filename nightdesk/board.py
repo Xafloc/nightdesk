@@ -285,7 +285,14 @@ def _link(db: DB, rows: list[dict]) -> None:
     for r in db.query("SELECT id, follows, kind, state, summary FROM items WHERE follows IS NOT NULL ORDER BY id"):
         after.setdefault(r["follows"], []).append({"id": r["id"], "kind": r["kind"], "state": r["state"],
                                                     "summary": r["summary"]})
+    earlier = {r["follows"] for r in rows if r.get("follows")}
+    if earlier:
+        q = ",".join("?" * len(earlier))
+        earlier = {r["id"]: dict(r) for r in db.query(f"SELECT id, summary, state, answer FROM items WHERE id IN ({q})",
+                                                       list(earlier))}
     for r in rows:
+        if r.get("follows"):
+            r["follows_item"] = earlier.get(r["follows"]) if earlier else None
         r["trail"] = trails.get(r["id"], [])
         r["followed_by"] = after.get(r["id"], [])
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.5
+
+- **Every board line shows its number**, so "follows 41" and the chief's "item 41" can be found.
+  A follow-up's chip says what became of the earlier line ("follows 41 · replaced", "· you said
+  YES"), and opens its words in place when that line is no longer on the board.
+- In process lines can carry the Open host screen button too (`nd board doing ... --screen`).
+
 ## 0.1.4
 
 - **Fix:** a line asking for the host screen kept its Open host screen button only until YES, so

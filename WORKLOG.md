@@ -564,6 +564,15 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   for every such question; fixed before release. `scripts/shot.py --console` now reports
   console.error and exceptions in its own --eval script.
 
+## 2026-12-11 · Line numbers on the board · Claude Code
+
+- The owner saw "follows 41" with no numbers anywhere, and a line saying a sign-in was needed
+  without the host screen button. The board had never shown numbers (only the chief's text and
+  `nd board show` did), 41 had been withdrawn when the chief re-posted it as 43, and the line
+  without the button was an In process task, which could not carry `--screen`. Now: numbers on
+  every line, the follows chip names the earlier line's fate and shows its words in place, and
+  `doing` lines take `--screen`. The chief refers only to lines still on the board.
+
 ## 2026-12-11 · Host screen follow-ups · Claude Code
 
 - The owner found a chicken-and-egg: the Open host screen button vanished on YES, and before YES
