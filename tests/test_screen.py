@@ -105,3 +105,7 @@ class ScreenTest(TempCase):
         n = board.add(self.db, "decision", "Sign in to the store on the host screen?", by="owner", screen=True)
         self.assertEqual(board.view(self.db)["waiting"][0]["screen"], 1)
         self.assertEqual(board.get(self.db, n)["screen"], 1)
+        board.press(self.db, n, "yes")                                      # YES before signing in
+        self.assertEqual(board.view(self.db)["answered"][0]["screen"], 1)   # the page keeps the button
+        js = (Path(__file__).resolve().parents[1] / "web/static/app.js").read_text()
+        self.assertIn("afterPending(it) || screenOpen(it)", js)

@@ -135,6 +135,9 @@ def seed(data: Path, config: Path) -> None:
     loops.run(db)
     board.add(db, "decision", "Storefront's key renewal needs a second admin approval at the registrar. Approve it?",
               by=chief, session_id=sids["storefront"], follows=keys)
+    signin = board.add(db, "decision", "Sign in to the app store console on the host screen; it is open in front. Then press YES.",
+                       by=chief, session_id=sids["storefront"], screen=True)
+    board.press(db, signin, "yes")
     board.add(db, "task", "Homelab: rotating the backup keys", by=chief, session_id=sids["homelab"])
     board.add(db, "task", "Claims ETL: tracing the dropped rows", by=chief, session_id=sids["claims-etl"])
     board.add(db, "task", "Recipe API: parser tests written", by=chief, done=True)

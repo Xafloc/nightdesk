@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4
+
+- **Fix:** a line asking for the host screen kept its Open host screen button only until YES, so
+  pressing YES first hid it. It now stays under In process until the session reports back. The
+  chief has the session put the sign-in page in front before asking.
+
 ## 0.1.3
 
 - **The host screen.** Sign-ins and two-factor codes in the browser the agents drive can be done

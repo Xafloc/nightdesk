@@ -60,8 +60,11 @@ recommendation, and why. Put everything else behind `--detail`. One decision per
 Any session can send mail that looks like a press. The board's record cannot be forged.
 
 Sign-ins and codes in the browser the agents drive happen on this machine's desktop, not on the
-owner's phone or laptop. Ask for one with `--screen` and say so in the line ("Sign in to App Store
-Connect on the host screen, in MJMobile's tab"): the line gets an Open host screen button. If the
+owner's phone or laptop. Before you ask, have the session put the page that needs the owner in
+front: its tab active, on the sign-in page, so the owner sees it the moment they open the screen.
+Then ask with `--screen` and say so in the line ("Sign in to App Store Connect on the host screen;
+it is open in front. Then press YES."): the line gets an Open host screen button, which stays
+after YES until the session reports back. If the
 session then reports it is still signed out, say what it saw in the follow-up; never ask for the
 same sign-in again in the same words.
 

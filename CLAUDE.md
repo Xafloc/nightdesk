@@ -230,6 +230,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   that changes the display for others: x11vnc turns key auto-repeat off by default, so `-repeat`
   is required; no `-xrandr`, DPMS, `-scale`, `-solid`, `-blackout`, or clipboard sharing. A test
   lists the forbidden ones.
+- A `--screen` line keeps its Open host screen button after YES, under In process, until a loop
+  about it is answered: the owner may press YES before signing in or after.
 - One viewer at a time, `-once`; Nightdesk stops x11vnc by its own process group, never by name.
 - Check input on a throwaway display (`Xvfb :77` with an xterm, `screen.find_display` patched),
   never on the owner's real desktop. Screenshots of the real one are blurred and deleted.
