@@ -564,6 +564,16 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   for every such question; fixed before release. `scripts/shot.py --console` now reports
   console.error and exceptions in its own --eval script.
 
+## 2026-12-11 · Host screen follow-ups · Claude Code
+
+- The owner found a chicken-and-egg: the Open host screen button vanished on YES, and before YES
+  the agent had not opened the sign-in page. The button now stays on an answered `--screen` line
+  under In process until a loop about it is answered; the chief template has the session put the
+  page in front first. Checked on the demo board.
+- The App Store sign-in through the host screen did not take: one Chrome, Default profile (the
+  extension's), but no Apple session cookie was ever set (names checked, never values), so it
+  failed at Apple's end, not in Nightdesk. Cause not established; the owner submitted by hand.
+
 ## 2026-12-11 · The host screen · Claude Code
 
 - MJMobile asked twice for an App Store Connect sign-in and got Apple's sign-in page both times.

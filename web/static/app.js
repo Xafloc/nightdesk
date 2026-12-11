@@ -1129,6 +1129,16 @@ function afterLine(it) {
     const b = btn("→ " + f.id + " " + w, "tiny link", () => goItem(f.id)); b.title = f.summary; a.appendChild(b); });
   return a;
 }
+// A line that needs the owner on the host screen keeps its button until the session reports
+// back, whether they press YES before or after signing in.
+function screenBtn(it, cls) {
+  if (!it.screen) return null;
+  const b = btn("Open host screen", cls || "", () => {
+    if (!(state.shell && state.shell.switches && state.shell.switches.host_screen)) return toast("Turn on the host screen in Admin first.", true);
+    hostScreen(); });
+  b.title = "This needs you in the agents' browser on this machine. Do it there; press Yes before or after."; return b;
+}
+function screenOpen(it) { return !!it.screen && !(it.trail || []).some((t) => t.state === "answered"); }
 function waitingLine(it) {
   const wrap = el("div"); const li = el("div", "cline2"); wrap.appendChild(li); wrap.dataset.item = it.id;
   if (it.kind === "rule") li.appendChild(el("span", "rulechip", "rule"));
@@ -1137,10 +1147,7 @@ function waitingLine(it) {
   const chip = sessionChip(it); if (chip) li.appendChild(chip);
   const more = lineMore(it, li); if (more) li.appendChild(more);
   const btns = el("span", "cbtns");
-  if (it.screen) { const sb = btn("Open host screen", "primary", () => {
-      if (!(state.shell && state.shell.switches && state.shell.switches.host_screen)) return toast("Turn on the host screen in Admin first.", true);
-      hostScreen(); });
-    sb.title = "This needs you in the agents' browser on the host. Do it there, then press Yes."; btns.appendChild(sb); }
+  const sb = screenBtn(it, "primary"); if (sb) btns.appendChild(sb);
   const yes = btn("Yes", "yes", () => pressItem(it.id, "yes")); yes.title = it.kind === "rule" ? "Agree the rule" : "Yes";
   btns.appendChild(yes); btns.appendChild(btn("No", "", () => pressItem(it.id, "no")));
   btns.appendChild(btn("Later", "", () => laterMenu(it, wrap))); btns.appendChild(btn("Chat", "", () => chatBox(it, wrap, "chat")));
@@ -1203,10 +1210,11 @@ function drawBoard(v) {
     li.appendChild(el("span", "cmeta", "back " + new Date(it.parked_until * 1000).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })));
     const bb = el("span", "cbtns"); bb.appendChild(btn("Bring back now", "", () => pressItem(it.id, "reopen"))); li.appendChild(bb); b.appendChild(li); })));
   // An answer stays in process until what it started has come back.
-  const following = v.answered.filter(afterPending);
+  const following = v.answered.filter((it) => afterPending(it) || screenOpen(it));
   if (v.day === v.today) col.appendChild(chalkSection("In process", v.in_process.length + following.length, true, (b) => {
     following.forEach((it) => { const li = el("div", "cline2"); li.dataset.item = it.id; li.appendChild(el("span", "ans " + it.answer, it.answer));
-      li.appendChild(el("span", "ctext2", it.summary)); const aft = afterLine(it); if (aft) li.appendChild(aft); b.appendChild(li); });
+      li.appendChild(el("span", "ctext2", it.summary)); const aft = afterLine(it); if (aft) li.appendChild(aft);
+      const sb = screenBtn(it, "tiny"); if (sb && screenOpen(it)) li.appendChild(sb); b.appendChild(li); });
     v.in_process.forEach((it) => { const li = el("div", "cline2"); li.dataset.item = it.id; li.appendChild(el("span", "ctext2", it.summary)); const aft = afterLine(it); if (aft) li.appendChild(aft); const c = sessionChip(it); if (c) li.appendChild(c); const m = lineMore(it, li); if (m) li.appendChild(m); b.appendChild(li); });
     if (!v.in_process.length && !following.length) b.appendChild(el("div", "cempty", "Nothing is in process."));
   }));
