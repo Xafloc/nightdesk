@@ -127,8 +127,8 @@ class Adapter:
                 pid, start, asid = int(d["pid"]), int(d["procStart"]), d["sessionId"]
             except (OSError, ValueError, KeyError, TypeError):
                 continue
-            if d.get("kind") != "interactive":
-                continue
+            if d.get("kind") != "interactive" or d.get("entrypoint") == "sdk-cli":
+                continue  # print mode (claude -p, quick chat, SDK apps) writes this file too; not a session
             if procs.proc_start(pid) != start:
                 continue  # stale file from a dead or recycled pid
             out[asid] = LiveInfo(

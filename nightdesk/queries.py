@@ -15,7 +15,7 @@ from .db import DB
 _TMP = tempfile.gettempdir().rstrip("/").replace("'", "''")
 NOISE_SQL = f"""(
   s.archived = 1
-  OR (s.cwd LIKE '{_TMP}/%' AND s.status NOT IN ('live', 'starting'))
+  OR (COALESCE(s.cwd, '') LIKE '{_TMP}/%' AND s.status NOT IN ('live', 'starting'))
   OR (s.entrypoint IS NOT NULL AND s.entrypoint <> 'cli')
   OR (COALESCE(s.turns, 0) = 0 AND s.status NOT IN ('live', 'starting'))
 )"""

@@ -239,3 +239,25 @@ class ThemeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PrintModeIsNotASessionTest(TempCase):
+    def test_liveness_skips_print_mode_and_autopilot_skips_noise(self):
+        import os as _os
+        from nightdesk import ledger, procs, standing
+        from nightdesk.adapters.claude import Adapter
+        cfg = self.tmp / "claude"
+        (cfg / "sessions").mkdir(parents=True)
+        me, start = _os.getpid(), procs.proc_start(_os.getpid())
+        for name, entry in (("a", "cli"), ("b", "sdk-cli")):
+            (cfg / "sessions" / f"{name}.json").write_text(json.dumps(
+                {"pid": me, "procStart": str(start), "sessionId": "conv-" + name, "kind": "interactive", "entrypoint": entry}))
+        self.assertEqual(list(Adapter(cfg).live()), ["conv-a"])
+        with self.db as conn:
+            chief, _ = ledger.ensure_session(conn, "claude", "chief-1", turns=3)
+            ghost, _ = ledger.ensure_session(conn, "claude", "ghost", turns=0)
+            real, _ = ledger.ensure_session(conn, "claude", "real", name="Website", name_source="user", turns=4)
+            ts = datetime.fromtimestamp(time.time() - 60).astimezone().isoformat()
+            for sid in (chief, ghost, real):
+                conn.execute("UPDATE sessions SET status='lost', ended_at=? WHERE session_id=?", (ts, sid))
+        self.assertEqual(clock.pulse(self.db, chief, time.time() - 3600, time.time())["lost"], [real])

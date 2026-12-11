@@ -19,6 +19,7 @@ from pathlib import Path
 from . import agents, board, control, ledger, mail, readings, standing, tmuxctl
 from .config import Settings
 from .db import DB
+from .queries import NOISE_SQL
 
 Refused = control.Refused
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
@@ -576,8 +577,9 @@ def pulse(db: DB, chief: str | None, since: float, now: float) -> dict:
     finished = [s for s in finished if s not in night]      # night work is the morning report's
     waiting = [r[0] for r in db.query("SELECT session_id FROM sessions WHERE status='live' AND activity='waiting'"
                                       " AND session_id IS NOT ?", (chief,))]
-    lost = [r["session_id"] for r in db.query("SELECT session_id, ended_at FROM sessions WHERE status='lost'"
-                                              " AND ended_at IS NOT NULL") if recent(r["ended_at"])]
+    lost = [r["session_id"] for r in db.query(f"SELECT s.session_id, s.ended_at FROM sessions s WHERE s.status='lost'"
+                                              f" AND s.ended_at IS NOT NULL AND s.session_id IS NOT ? AND NOT {NOISE_SQL}",
+                                              (chief,)) if recent(r["ended_at"])]
     failed = [r["name"] for r in db.query("SELECT j.name FROM job_runs r JOIN jobs j ON j.id=r.job_id"
                                           " WHERE r.status='failed' AND r.ended_at >= ?", (since,))]
     return {"finished": finished, "waiting": waiting, "lost": lost, "failed": failed, "newest_stop_age": newest}

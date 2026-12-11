@@ -439,3 +439,16 @@ Each entry says what was done, what was **Verified** (run and seen) and what is 
 ### Assumed
 
 - The real chief's behaviour on autopilot wakes (stand-ins only so far).
+
+## 2026-12-10 · Bug: autopilot reported test debris and quick chat as "stopped unexpectedly" · Claude Code
+
+- The real chief's first autopilot wake (20:15) listed four sessions as stopped unexpectedly:
+  stand-ins from earlier live tests in scratch folders, and "qc", a quick-chat test.
+- Cause 1: print mode (`claude -p`) writes `~/.claude/sessions/<pid>.json` like an interactive
+  session, so liveness recorded quick chat as a session, then as lost when it exited.
+  Liveness now skips `entrypoint: sdk-cli`.
+- Cause 2: the pulse's lost list did not exclude the chief or noise. It does now.
+- Found by the test: `NOISE_SQL` treated a session with no folder as unknown (SQL NULL), and
+  `NOT NULL` hid it everywhere. Fixed with COALESCE.
+- Verified: 124 tests pass, including a check that a print-mode file is not a session.
+- Out of scope, by the owner's decision: other schedulers' routines (Hermes, cron).
