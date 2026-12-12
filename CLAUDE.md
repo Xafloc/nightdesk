@@ -49,6 +49,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/mail.py` | replies: typed into an idle session, queued otherwise. The `messages` table. |
 | `nightdesk/workspaces.py` | workspaces, filing projects and sessions, creating project folders. |
 | `nightdesk/uploads.py` | attachments, stored by the hash of their bytes. Never executed, never served back. |
+| `nightdesk/shown.py` | `nd show`: pictures a session shows the owner in its Interact window. PNG/JPEG only, signed in only. |
 | `nightdesk/term.py` | the in-page terminal: a pty running `tmux attach`, over a WebSocket. |
 | `nightdesk/auth.py`, `server.py`, `queries.py` | login, API, read queries. |
 | `nightdesk/readings.py` | context and usage figures from the status line, never estimated. |
@@ -329,6 +330,16 @@ Restart the real server only through systemd. Never kill by matching a name or c
   change, mailed to the same session. It answers on the owner's whiteboard (`nd board note`) and edits
   the register row itself only if the item changes; a chat never decides anything.
 
+## Picture rules
+
+- `nd show FILE` is the one way a session puts a picture in front of the owner (the Claude app's file
+  tool does not reach the page). Only PNG and JPEG, by their bytes (`shown.kind_of`), 10 MB at most,
+  stored as `<data>/shown/<sha256>.<png|jpg>`, kept 30 days.
+- `/api/shown/{id}` takes a row number only. The file name is built from the hash and kind in that row,
+  never from the request; the bytes are re-hashed before they are served. Behind the sign-in gate,
+  with the exact type, `nosniff`, `default-src 'none'; sandbox` and private caching. Owner uploads
+  (`uploads.py`) are still never served back.
+
 ## Plugin rules
 
 - Claude Code installs, enables and removes plugins (`claude plugin ... --json`); Nightdesk never
@@ -350,7 +361,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 
 Sessions use the `nd` command, not the HTTP API: `nd live` (who is running, a few lines),
 `nd sessions --q WORDS`, `nd read NAME --turns N`, `nd mail send --to NAME "TEXT"`,
-`nd mail log`, `nd launch`, `nd board ...`, `nd press verify N`, `nd rules`, `nd registers`. The templates
+`nd mail log`, `nd launch`, `nd board ...`, `nd press verify N`, `nd rules`, `nd registers`, `nd show FILE`. The templates
 name these; keep them in step.
 
 <!-- govkit:start -->

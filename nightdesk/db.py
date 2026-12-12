@@ -342,6 +342,16 @@ CREATE TABLE IF NOT EXISTS prompts(
   notified   INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS shown(
+  id         INTEGER PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  hash       TEXT NOT NULL,
+  kind       TEXT NOT NULL CHECK(kind IN ('png','jpeg')),
+  caption    TEXT,
+  ts         TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS shown_session ON shown(session_id, id);
+
 CREATE TABLE IF NOT EXISTS web_sessions(
   token_hash TEXT PRIMARY KEY,
   created_at TEXT NOT NULL,

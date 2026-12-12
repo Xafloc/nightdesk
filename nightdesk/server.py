@@ -15,12 +15,12 @@ from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse
+from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from . import auth, control, importer, inbox, liveness, mail, queries, readings, registry, standing, term, tmuxctl, uploads
-from . import agents, board, clock, floor, looks, news, releases, updates, notify, plugins, prompts, quick, registers, screen, workspaces
+from . import agents, board, clock, floor, looks, news, releases, updates, notify, plugins, prompts, quick, registers, screen, shown, workspaces
 from .channels import ntfy as ntfy_channel, webpush
 from .config import Settings
 from .ledger import now_iso as ledger_now
@@ -103,6 +103,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             standing.restore(db, tmux, adapters, log=log.info)
         inbox.prune_processed(data)
         uploads.prune(data)
+        shown.prune(db, data)
 
     @contextlib.asynccontextmanager
     async def lifespan(app):
@@ -377,6 +378,16 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         ok = await asyncio.to_thread(mail.cancel, db, int(request.path_params["mid"]))
         return JSONResponse({"ok": ok})
 
+    async def api_shown(request: Request):
+        # Behind the gate (signed in). The row number is the only input; the file comes from the row.
+        got = await asyncio.to_thread(shown.load, db, data, int(request.path_params["pid"]))
+        if got is None:
+            return JSONResponse({"error": "No such picture."}, 404)
+        body, ctype = got
+        return Response(body, media_type=ctype, headers={
+            "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400",
+            "Content-Disposition": "inline", "Content-Security-Policy": "default-src 'none'; sandbox"})
+
     async def api_turns(request: Request):
         sid = request.path_params["sid"]
         def fresh():
@@ -390,6 +401,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             d = queries.conversation(db, sid, _int(request, "limit", 30), _int(request, "before", 0))
             if d:
                 mark_managed([d["session"]])
+                d["shown"] = shown.for_session(db, sid)
             return d
         d = await asyncio.to_thread(fresh)
         if d is None:
@@ -944,6 +956,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/sessions/{sid}/end", api_end, methods=["POST"]),
         Route("/api/sessions/{sid}/adopt", api_adopt, methods=["POST"]),
         Route("/api/uploads", api_upload, methods=["POST"]),
+        Route("/api/shown/{pid:int}", api_shown),
         Route("/api/sessions/{sid}/reply", api_reply, methods=["POST"]),
         Route("/api/sessions/{sid}/archive", api_archive, methods=["POST"]),
         Route("/api/sessions/{sid}/turns", api_turns),

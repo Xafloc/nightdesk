@@ -102,6 +102,12 @@ def seed(data: Path, config: Path) -> None:
                      (now - 45, json.dumps({"five_hour": {"used_percentage": 38, "resets_at": reset_5h},
                                             "seven_day": {"used_percentage": 54, "resets_at": reset_7d}})))
 
+    # A picture the first session showed the owner (nd show): one of the README's own demo screenshots.
+    from nightdesk import shown
+    pic = Path(__file__).resolve().parent.parent / "docs" / "screenshots" / "heatmap.png"
+    if pic.exists():
+        shown.save(db, data, sids[PROJECTS[0][0]], pic.read_bytes(), "The heat map after the change")
+
     for name, wsname, *_ in PROJECTS:
         workspaces.assign_project(db, data, f"{HOME}/{name}", ws[wsname])
 

@@ -63,6 +63,7 @@ Nightdesk is down.
 - **A terminal in the page,** and on a phone a plain conversation view with a reply box.
   Replies are typed only into an idle session, never into a permission prompt. Anything pasted
   (including mail between sessions) is marked as pasted, so it never reads as something you typed.
+  A session can show you a picture (`nd show shot.png`): it appears in that conversation.
 - **Questions come to you.** When a session stops at a permission prompt or a multiple-choice
   question, the question appears on its card and in its conversation view with a button per
   option, and your phone is told if it stays unanswered for 20 seconds. Auto mode's "Blocked"
