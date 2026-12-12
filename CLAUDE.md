@@ -49,6 +49,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/mail.py` | replies: typed into an idle session, queued otherwise. The `messages` table. |
 | `nightdesk/workspaces.py` | workspaces, filing projects and sessions, creating project folders. |
 | `nightdesk/uploads.py` | attachments, stored by the hash of their bytes. Never executed, never served back. |
+| `nightdesk/monitor.py` | the health monitor's outbox: files a timer writes, mailed to the Support desk only. |
 | `nightdesk/shown.py` | `nd show`: pictures a session shows the owner in its Interact window. PNG/JPEG only, signed in only. |
 | `nightdesk/term.py` | the in-page terminal: a pty running `tmux attach`, over a WebSocket. |
 | `nightdesk/auth.py`, `server.py`, `queries.py` | login, API, read queries. |
@@ -334,6 +335,17 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - Every register row has CHAT beside Decide or Done (`registers.answer` kind `chat`): a question or a
   change, mailed to the same session. It answers on the owner's whiteboard (`nd board note`) and edits
   the register row itself only if the item changes; a chat never decides anything.
+
+## Monitor rules
+
+- A timer cannot use `nd mail` (`_me` refuses a caller that is neither a session nor a person). It
+  writes `*.txt` into `<data>/monitor/outbox/`; `clock.tick` drains them (`monitor.drain`) into one
+  message from the fixed sender `monitor` to the desk whose `standing.role` is `support`, never a
+  session found by name, and to no one else. No Support desk: the files wait.
+- The folder is read only while it is a real directory, ours, and not group or other writable. Files:
+  regular, ours, opened with `O_NOFOLLOW`, plain names, 4 KB each, 5 per drain. Read files go to
+  `done/`, refused ones to `refused/`, both kept 7 days. The message is framed as a script's
+  findings, not the owner, with no reply hint, and opens no loop (`fyi`).
 
 ## Picture rules
 

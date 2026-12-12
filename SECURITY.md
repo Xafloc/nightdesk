@@ -30,6 +30,9 @@ your machine. Treat access to it like SSH access.
   owner-only folder; Nightdesk stops it if it ever finds a listening port), no clipboard sharing,
   and the same cookie and origin checks as the terminal. Signing out, or turning it off, closes it.
 
+- The health monitor's outbox (`~/.local/share/nightdesk/monitor/outbox/`) is mailed only to the
+  Support desk, framed as a script's findings. Anything running as your user can write there, as it
+  can type into your sessions anyway; Nightdesk refuses the folder if anyone else can write it.
 - Pictures a session shows you (`nd show`) are PNG or JPEG only, checked by their bytes, and
   served only to the signed-in page, by row number, with their exact type and `nosniff`. Files
   you attach are never served back.

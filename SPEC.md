@@ -165,6 +165,10 @@ and `backups/`. It must not be inside a synced folder; the installer checks and 
   WebSocket has the terminal's checks plus the switch; opening and closing are logged.
 - Prompts are passed as arguments, never through a shell. Launch folders must resolve inside a
   configured root.
+- **The health monitor** (a timer, not a session) reaches Support only through
+  `<data>/monitor/outbox/`: Nightdesk's own 0700 folder, read only while nobody else can write it.
+  Plain `*.txt` files, no symlinks, 4 KB and 5 files a drain, mailed as one message from `monitor`
+  to the Support desk (by role) and to no one else, framed as a script's findings, never the owner.
 - **Shown pictures** are the only files the page serves from the data folder. `/api/shown/{id}`
   takes a row number only; the file name comes from that row's own hash and kind, and the bytes
   are re-hashed before they are sent. Signed in only, exact image type, `nosniff`, a
