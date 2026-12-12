@@ -73,7 +73,18 @@ def add(db: DB, kind: str, summary, *, by: str, detail=None, recommendation=None
             " created_by, created_at, updated_at, done_at, follows, screen, yours) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (kind, "done" if done else "open", summary, _opt(detail), _opt(recommendation), _opt(reasoning),
              session_id, ws, by, now, now, now if done else None, follows, int(bool(screen)), int(bool(yours))))
+        if done:
+            _settle_parent(conn, follows, now)
         return cur.lastrowid
+
+
+def _settle_parent(conn, parent: int | None, ts: str) -> None:
+    """A follow-up just finished: the host-screen sign-in it followed is over too, so it leaves
+    In process for Done instead of coming back as 'signing in'."""
+    if parent is None:
+        return
+    conn.execute("UPDATE items SET state='done', done_at=?, updated_at=? WHERE id=? AND screen=1"
+                 " AND kind='decision' AND state='answered' AND answer='yes'", (ts, ts, parent))
 
 
 def get(db: DB, item_id: int):
@@ -94,7 +105,8 @@ def is_todo(it) -> bool:
 def screen_running(it) -> bool:
     """A YES on a host-screen line: the session is doing the sign-in, the owner may watch or finish
     it on the host screen. It stays under In process, with its button, until a session closes it
-    (nd board done N) or a follow-up line replaces it."""
+    (nd board done N), a follow-up line replaces it, or a line that follows it is done (which
+    closes it too: `nd board done "..." --follows N`)."""
     return bool(it["screen"]) and it["kind"] == "decision" and it["state"] == "answered" and it["answer"] == "yes"
 
 
@@ -105,8 +117,9 @@ def finish(db: DB, item_id: int, by: str) -> None:
     if not ((it["kind"] == "task" and it["state"] == "open") or is_todo(it) or screen_running(it)):
         raise Refused(f"Item {item_id} is not an open In process line, a sign-in under way, or one of the owner's to-dos.")
     with db as conn:
-        conn.execute("UPDATE items SET state='done', done_at=?, updated_at=? WHERE id=?",
-                     (ledger.now_iso(), ledger.now_iso(), item_id))
+        ts = ledger.now_iso()
+        conn.execute("UPDATE items SET state='done', done_at=?, updated_at=? WHERE id=?", (ts, ts, item_id))
+        _settle_parent(conn, it["follows"], ts)
 
 
 def withdraw(db: DB, item_id: int, by: str) -> None:
@@ -185,6 +198,7 @@ def press(db: DB, item_id: int, action: str, *, text: str | None = None, later: 
             conn.execute("UPDATE items SET state='dismissed', updated_at=? WHERE id=?", (ts, item_id))
         elif action == "done":
             conn.execute("UPDATE items SET state='done', done_at=?, updated_at=? WHERE id=?", (ts, ts, item_id))
+            _settle_parent(conn, it["follows"], ts)
     tell = _tell_chief(db, it, action, text, until)
     return {"item": item_id, "action": action, "chief": tell}
 
@@ -281,8 +295,10 @@ def view(db: DB, ws=None, day: str | None = None) -> dict:
         "waiting": [r for r in rows if r["kind"] in ("decision", "rule") and r["state"] == "open"],
         "parked": [r for r in rows if r["state"] == "parked"],
         "answered": [r for r in rows if r["state"] == "answered" and on_day(r["answered_at"]) and not is_todo(r)],
+        # A follow-up replaces a sign-in for good, whether it is still open or already finished;
+        # only one taken back (withdrawn, dismissed) hands the button back.
         "signing_in": [r["id"] for r in rows if screen_running(r)
-                       and not any(f["state"] in ("open", "parked") for f in r.get("followed_by", []))],
+                       and not any(f["state"] not in ("withdrawn", "dismissed") for f in r.get("followed_by", []))],
         "yours": [r for r in rows if is_todo(r)],
         "in_process": [r for r in rows if r["kind"] == "task" and r["state"] == "open" and not r["yours"]],
         "done": [r for r in rows if r["state"] == "done" and on_day(r["done_at"])],
