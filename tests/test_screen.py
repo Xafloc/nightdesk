@@ -67,7 +67,7 @@ class ScreenTest(TempCase):
 
     def test_start_refusals(self):
         with mock.patch.object(screen, "x11vnc", return_value=None):
-            with self.assertRaisesRegex(control.Refused, "not installed"):
+            with self.assertRaisesRegex(control.Refused, "not installed|Linux only"):
                 screen.start(self.data)
         with mock.patch.object(screen, "x11vnc", return_value="/usr/bin/x11vnc"), \
                 mock.patch.object(screen, "find_display", return_value=None):

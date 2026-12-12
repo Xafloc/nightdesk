@@ -80,7 +80,11 @@ def find_display(proc: Path = Path("/proc"), uid: int | None = None) -> dict | N
     display one of the owner's own processes uses. Never guessed beyond that."""
     uid = os.getuid() if uid is None else uid
     best = None
-    for d in proc.iterdir():
+    try:
+        entries = list(proc.iterdir())
+    except OSError:
+        return None   # no /proc (macOS): no display to find
+    for d in entries:
         if not d.name.isdigit():
             continue
         try:

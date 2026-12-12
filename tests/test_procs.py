@@ -28,7 +28,13 @@ class RealProcesses(unittest.TestCase):
         self.assertEqual(procs.boot_id(), b)
 
     def test_executable(self):
-        self.assertEqual(os.path.realpath(procs.exe(os.getpid())), os.path.realpath(sys.executable))
+        exe = procs.exe(os.getpid())
+        if sys.platform == "darwin":
+            # A framework Python runs Python.app/Contents/MacOS/Python, not the bin/ link.
+            self.assertTrue(os.path.isfile(exe), exe)
+            self.assertIn("python", os.path.basename(exe).lower())
+        else:
+            self.assertEqual(os.path.realpath(exe), os.path.realpath(sys.executable))
 
     def test_a_child_that_ends(self):
         p = subprocess.Popen(["sleep", "30"])
