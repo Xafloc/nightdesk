@@ -152,7 +152,7 @@ CREATE TABLE IF NOT EXISTS launches(
   requested_epoch  REAL NOT NULL
 );
 
--- Work that is planned but not started: the left column of the Sprint board.
+-- Work that is planned but not started: Up next, on the Now tab.
 CREATE TABLE IF NOT EXISTS plans(
   id         INTEGER PRIMARY KEY,
   name       TEXT NOT NULL,

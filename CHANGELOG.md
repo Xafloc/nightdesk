@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.28
+
+- **Sprint is now called Now.** The first tab shows what is running (In process) and what comes next:
+  **Up next** holds the cards you queued and timed launches, and **Pick up again** lists stopped
+  sessions you can resume. In New session, the button that files a session for later is **Queue**.
+  Old `#sprint` links still work.
+- README: running on a Mac with Tailscale, and Mac Screen Sharing for sign-ins from elsewhere. The
+  screenshots are retaken from the demo, which now has two queued cards.
+
 ## 0.1.27
 
 - **Nightdesk runs on a Mac.** It reads which process is which from the macOS kernel, matches Claude

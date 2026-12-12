@@ -811,3 +811,15 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   Linux unchanged: the same suite passes here and on ubuntu.
 - Not tried: a Mac someone uses every day (sleep, login at boot, a full night of agents), and
   ending a real session on macOS outside the tests' tmux panes.
+
+## 2026-12-12 · Sprint renamed to Now · Claude Code
+
+- The owner found "Sprint" read as agile. The chief and I argued it out (WORK collides with workspace
+  names, QUEUE undersells a tab that is half running work); the owner pressed YES on item 189.
+- Now: the tab is **Now**; its left column is **Up next** (queued and timed cards) with a **Pick up
+  again** sub-heading for resumable sessions; the right column stays In process. The New session
+  button is **Queue**. Labels and strings only: the tab id `sprint`, `/api/plans` and the CSS class
+  names are unchanged, so saved links and the API keep working.
+- Found on the way: the sub-heading first used the class `sub`, which a page-wide rule hides; it is
+  `again` now. The demo seeds two queued cards; all five README screenshots retaken from it
+  (`sprint.png` is now `now.png`). Page width checked at 1600 and 390.

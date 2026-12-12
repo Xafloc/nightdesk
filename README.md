@@ -52,11 +52,11 @@ Nightdesk is down.
 
 | | |
 |---|---|
-| ![Sprint](docs/screenshots/sprint.png) | ![Phone](docs/screenshots/phone.png) |
+| ![The Now tab](docs/screenshots/now.png) | ![Phone](docs/screenshots/phone.png) |
 
 - **Every session, past and live,** with context bars and usage limits as Claude Code reports
   them. Nothing is estimated; unknown is shown as unknown.
-- **Search on every tab,** scoped to it: conversations on Sprint and Sessions, the whole
+- **Search on every tab,** scoped to it: conversations on Now and Sessions, the whole
   whiteboard history on Chief, the days you typed those words on Heatmap, settings on Admin.
 - **Sessions that survive.** They run in tmux; a boot service brings the standing ones back,
   each on its own conversation, after a reboot.
@@ -157,6 +157,10 @@ tailscale serve --bg --https=8443 http://127.0.0.1:4747
 
 It is then at `https://<machine>.<tailnet>.ts.net:8443` for devices on your tailnet only. Do not
 expose it to the public internet.
+
+On a Mac, the Tailscale app's `tailscale` command may need turning on first (in the app's
+settings). The host screen is Linux only; to finish a sign-in on a Mac from elsewhere, turn on
+Screen Sharing (System Settings → General → Sharing) and connect over your tailnet.
 
 ### Notifications on an iPhone
 
