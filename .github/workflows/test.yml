@@ -68,15 +68,17 @@ jobs:
         run: |
           export PATH="$HOME/.local/bin:$PATH"
           # Skip first-run setup. The key is a dummy: the session only has to start, never to answer.
-          echo '{"hasCompletedOnboarding": true, "theme": "dark"}' > ~/.claude.json
-          tmux -L nightdesk new-session -d -s agent -c "$PWD" -e ANTHROPIC_API_KEY=sk-ant-dummy-for-ci \
+          # An empty folder, trusted in advance, so the session starts without a question.
+          work="$RUNNER_TEMP/agent-work"; mkdir -p "$work"; work=$(cd "$work" && pwd -P)
+          printf '{"hasCompletedOnboarding": true, "theme": "dark", "projects": {"%s": {"hasTrustDialogAccepted": true}}}' "$work" > ~/.claude.json
+          tmux -L nightdesk new-session -d -s agent -c "$work" -e ANTHROPIC_API_KEY=sk-ant-dummy-for-ci \
             sh -c 'claude; echo "claude exited: $?"; sleep 300'
           for i in $(seq 1 30); do
             ls ~/.claude/sessions/*.json >/dev/null 2>&1 && break
             if [ $((i % 5)) = 0 ]; then
               echo "--- screen at ${i}s"; tmux -L nightdesk capture-pane -p -t agent | grep -v '^\s*$' | tail -12
-              # Accept a first-screen question (custom key, folder trust) with its default.
-              tmux -L nightdesk send-keys -t agent Enter
+              # Pick the first answer to the custom-key question ("Yes" is above "No" there).
+              tmux -L nightdesk send-keys -t agent Up Enter
             fi
             sleep 1
           done
