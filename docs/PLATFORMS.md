@@ -1,21 +1,25 @@
 # Platforms
 
-Nightdesk runs on **Linux**, including **Windows through WSL2** (which is Linux). On macOS and on
+Nightdesk runs on **Linux**, **macOS** (0.1.27), and **Windows through WSL2** (which is Linux). On
 native Windows, `nd` and `install.sh` stop with a sentence saying so and what to do instead;
 `nd doctor` still answers everywhere. The check lives in `nightdesk/platforms.py`.
 
-The page itself works in any browser on any device. Only the machine that runs the sessions has
-to be Linux.
+The page itself works in any browser on any device.
 
-## What is Linux-specific today
+## What differs by platform
 
-| Part | Uses | On macOS | On native Windows |
+| Part | Linux | macOS | Native Windows |
 |---|---|---|---|
-| Process proof (`procs.py`, the hook) | `/proc/<pid>/stat` start time, `/proc/sys/kernel/random/boot_id` | `sysctl kern.proc.pid` start time, `kern.boottime` | none needed: use WSL2 |
+| Process proof (`procs.py`, the hook) | `/proc/<pid>/stat` start time, `/proc/sys/kernel/random/boot_id` | `sysctl kern.proc.pid` start time, `kern.bootsessionuuid`; Claude Code's `procStart` is `ps` text, matched to the second | use WSL2 |
 | Sessions (`tmuxctl.py`, `term.py`) | tmux, a pty | tmux and pty work | none: use WSL2 |
-| Boot service (`packaging/`) | systemd user units | a launchd agent | systemd inside WSL2 |
-| Host screen (`screen.py`) | x11vnc on the X display | macOS Screen Sharing or none | none |
+| Boot service (`packaging/`) | systemd user units | launchd agents (`packaging/macos/`) | systemd inside WSL2 |
+| Host screen (`screen.py`) | x11vnc on the X display | off (Linux only) | none |
 | Claude Code version (`updates.py`) | `/proc/<pid>/exe` | `proc_pidpath` | WSL2 |
+
+How the Mac version is tested: every test runs on GitHub's macOS machines (free for public
+repositories), and the `smoke-macos` job installs for real, restarts through launchd with a session
+running, and starts a real Claude Code session (with a dummy key: it never answers) to check that
+Nightdesk proves its process.
 
 Anything Nightdesk cannot prove on a platform is shown as unknown, never guessed. A process whose
 identity cannot be proven is never ended.
@@ -27,11 +31,10 @@ identity cannot be proven is never ended.
    Linux behaviour unchanged.
 2. **Windows through WSL2.** A README section and an installer path that checks systemd is on in
    WSL2 (`/etc/wsl.conf`). Tried on a real WSL2 install before it is called supported.
-3. **macOS.** Process proof from `sysctl` behind the same three functions in `procs.py` (start
-   time, boot id, executable), a launchd agent instead of systemd, the host screen off. This
-   touches the proof that guards End, so it goes to the owner, not the merge rule.
-4. **CI on all three.** The tests on `ubuntu-latest`, `macos-latest`, and Windows (WSL2 tests
-   where Actions allows, otherwise the refusal only).
+3. **macOS** (0.1.27). Process proof from `sysctl` behind the same three functions in `procs.py`
+   (start time, boot id, executable), launchd agents instead of systemd, the host screen off. It
+   touches the proof that guards End, so it went to the owner, not the merge rule.
+4. **CI on all three.** Linux and macOS done (0.1.27). Windows: the refusal only, until step 2.
 
 ## Why not Docker instead
 

@@ -2,7 +2,7 @@
 
 A self-hosted home for your Claude Code agents.
 
-Nightdesk runs on one always-on Linux machine. Every Claude Code session lives there inside
+Nightdesk runs on one always-on Linux machine or Mac. Every Claude Code session lives there inside
 tmux, so it survives closed browser tabs, sleeping laptops and restarts. You open the web page
 from whatever you are holding (a desktop browser or your phone) to see every session, past and
 live, and to find the one where the work happened.
@@ -122,9 +122,10 @@ sessions.
 
 ## Install
 
-Requirements: Linux, Python 3.11+, tmux, and Claude Code. On Windows, use WSL2 (`wsl --install`)
-and install everything inside it. macOS is not supported yet: `nd` and the installer say so. The
-plan for other systems is in [docs/PLATFORMS.md](docs/PLATFORMS.md).
+Requirements: Linux or macOS, Python 3.11+, tmux (`brew install tmux` on a Mac), and Claude Code.
+On Windows, use WSL2 (`wsl --install`) and install everything inside it. `./install.sh --service`
+uses systemd on Linux and launchd on macOS. The host screen is Linux only. Details:
+[docs/PLATFORMS.md](docs/PLATFORMS.md).
 
 ```sh
 git clone https://github.com/Xafloc/nightdesk && cd nightdesk
@@ -138,7 +139,7 @@ you:
 ```sh
 .venv/bin/nd passwd            # set the passphrase for the page
 .venv/bin/nd hooks install     # shows the exact change to settings.json, then asks
-./install.sh --service         # start at boot (systemd user service)
+./install.sh --service         # start at boot (systemd on Linux, launchd on macOS)
 .venv/bin/nd doctor            # check everything
 ```
 

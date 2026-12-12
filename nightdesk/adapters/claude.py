@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import re
 import shutil
 import subprocess
@@ -35,18 +36,32 @@ STATUS_TO_ACTIVITY = {"busy": "working", "idle": "idle", "waiting": "waiting"}
 MAC_START_SLACK_MS = 2000
 
 
+def _mac_lstart(text) -> int | None:
+    """Claude Code on macOS writes procStart as `ps -o lstart` does: local time to the second,
+    "Sat Dec 12 22:42:30 2026" (seen in CI, Claude Code 2.1). Seconds since the epoch, or None."""
+    if not isinstance(text, str):
+        return None
+    try:
+        return int(time.mktime(time.strptime(" ".join(text.split()), "%a %b %d %H:%M:%S %Y")))
+    except (ValueError, OverflowError):
+        return None
+
+
 def _proven_start(pid: int, d: dict) -> int | None:
     """The start time of the process a session file names, only if it is that process.
 
     Linux: Claude Code writes the process's start in clock ticks (`procStart`), which must equal
-    /proc's. macOS: what Claude Code writes there is not documented, so the process's own start
-    (from the kernel) must come no later than the session's `startedAt`, which the process wrote
-    after it began. A process that started after the session did is a different one.
+    /proc's. macOS: it writes the start as `ps` shows it, to the second, which must equal the
+    kernel's start to the second. If that ever cannot be read, the process must at least have
+    started no later than the session's `startedAt` (a recycled pid starts after it).
     """
     now = procs.proc_start(pid)
     if now is None:
         return None
     if procs.MACOS:
+        written = _mac_lstart(d.get("procStart"))
+        if written is not None:
+            return now if now // 1_000_000 == written else None
         started = d.get("startedAt")
         if isinstance(started, bool) or not isinstance(started, (int, float)):
             return None

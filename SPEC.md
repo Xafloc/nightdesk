@@ -87,7 +87,12 @@ and `backups/`. It must not be inside a synced folder; the installer checks and 
 - **Statuses:** `starting`, `live`, `ended`, `lost`, `killed`. Activity (`working`, `waiting`,
   `idle`, `unknown`) is separate and comes from hook events and Claude's own status file.
 - **Liveness** is a poll. A run is alive only if its pid exists **and** its start time matches
-  the one recorded. SessionEnd is a hint.
+  the one recorded. SessionEnd is a hint. The start time comes from the kernel: `/proc` on Linux
+  (clock ticks since boot), `sysctl kern.proc.pid` on macOS (microseconds since the epoch), with a
+  boot id from `/proc/sys/kernel/random/boot_id` or `kern.bootsessionuuid`. The hook reads them the
+  same way (`nightdesk/procs.py` and its copy in the hook; a test checks they agree). Claude Code's
+  own session file names a process by its start: clock ticks on Linux (must be equal), the `ps`
+  time to the second on macOS (must be equal to the second).
 - **Ending a session** requires proof: the pane belongs to Nightdesk's tmux socket, the pane's
   process is the Claude executable by full path, and pid plus start time match the run. If any
   check fails, Nightdesk refuses and says which one. The status is claimed as `killed` before
@@ -182,7 +187,7 @@ and mobile apps. Verified on Claude Code 2.1.341: a session started inside tmux 
 Remote Control. Claude Code's background sessions and agent view (research preview) are not
 used and not shown in the first version.
 
-**Standing sessions and reboot.** A systemd user service starts Nightdesk at boot. Nightdesk
+**Standing sessions and reboot.** A systemd user service (a launchd agent on macOS) starts Nightdesk at boot. Nightdesk
 then recreates one tmux session per row in `standing` and resumes each conversation by its
 exact id. Resuming by id, not "most recent in this folder", is what guarantees the right
 conversation comes back.

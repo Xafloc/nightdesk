@@ -64,14 +64,13 @@ jobs:
       - name: Install Claude Code
         run: curl -fsSL https://claude.ai/install.sh | bash
       - name: A real Claude Code session is proven
-        continue-on-error: true   # needs Claude Code to write its session file before signing in
         run: |
           export PATH="$HOME/.local/bin:$PATH"
           # Skip first-run setup. The key is a dummy: the session only has to start, never to answer.
           # An empty folder, trusted in advance, so the session starts without a question.
           work="$RUNNER_TEMP/agent-work"; mkdir -p "$work"; work=$(cd "$work" && pwd -P)
           printf '{"hasCompletedOnboarding": true, "theme": "dark", "projects": {"%s": {"hasTrustDialogAccepted": true}}}' "$work" > ~/.claude.json
-          tmux -L nightdesk new-session -d -s agent -c "$work" -e ANTHROPIC_API_KEY=sk-ant-dummy-for-ci \
+          tmux -L nightdesk new-session -d -s agent -c "$work" -e ANTHROPIC_API_KEY=dummy-key-for-ci \
             sh -c 'claude; echo "claude exited: $?"; sleep 300'
           for i in $(seq 1 30); do
             ls ~/.claude/sessions/*.json >/dev/null 2>&1 && break

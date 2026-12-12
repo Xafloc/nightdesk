@@ -97,6 +97,21 @@ class SessionFileProof(unittest.TestCase):
             with mock.patch.object(procs, "proc_start", return_value=None):
                 self.assertIsNone(claude._proven_start(7, {"startedAt": started_ms}))  # gone
 
+    def test_macos_procstart_as_ps_writes_it(self):
+        text = "Sat Dec 12 22:42:30 2026"
+        sec = claude._mac_lstart(text)
+        self.assertEqual(time.strftime("%a %b %d %H:%M:%S %Y", time.localtime(sec)), text)
+        self.assertEqual(claude._mac_lstart("Sat Dec  5 01:02:03 2026"),
+                         int(time.mktime((2026, 12, 5, 1, 2, 3, 0, 0, -1))))       # space-padded day
+        for bad in (None, 12, "", "yesterday"):
+            self.assertIsNone(claude._mac_lstart(bad))
+        with mock.patch.object(procs, "MACOS", True):
+            with mock.patch.object(procs, "proc_start", return_value=sec * 1_000_000 + 407_376):
+                self.assertEqual(claude._proven_start(7, {"procStart": text}), sec * 1_000_000 + 407_376)
+            with mock.patch.object(procs, "proc_start", return_value=(sec + 1) * 1_000_000):
+                # written start wins over startedAt: a second off is another process
+                self.assertIsNone(claude._proven_start(7, {"procStart": text, "startedAt": (sec + 5) * 1000}))
+
 
 if __name__ == "__main__":
     unittest.main()

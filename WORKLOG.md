@@ -791,3 +791,23 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   on, no POSIX-only import in the module, `nd` does not load the terminal module, the installer's
   check comes first); 260 tests pass; `nd doctor` on this machine; `sh -n install.sh`. Not tried on a
   real Mac or Windows machine.
+
+## 2026-12-12 · Nightdesk on macOS (step 3 of every platform) · Claude Code
+
+- The owner chose native support over a Docker image (DEC-004) and asked for macOS next, tested on
+  GitHub's Mac machines (free for public repositories).
+- Now: `procs.py` reads the macOS kernel through ctypes (kinfo_proc's start time in microseconds,
+  `kern.bootsessionuuid`, `proc_pidpath`); the hook has its own copy and walks parents with one `ps`
+  call. Claude Code's session file is matched by its `procStart`, which on macOS is `ps -o lstart`
+  text, to the second; if that cannot be read, the process must not be younger than `startedAt`.
+  `updates.py` reads the executable through `procs.exe`. launchd agents in `packaging/macos/`;
+  `install.sh --service` installs them and never reloads the tmux one. The host screen is off on macOS.
+- Verified on GitHub's macOS (arm64) runners, Python 3.11 and 3.13: the whole suite, new real-process
+  tests (this process, a child that ends, no such pid, boot id, executable, the hook agreeing with
+  `procs`), `plutil -lint` on the agents. The `smoke-macos` job: `install.sh` and `--service`, the page
+  answers, a tmux session survives `launchctl kickstart -k` of the server, and a real Claude Code
+  2.1 session started in Nightdesk's tmux (dummy key, empty trusted folder) is proven:
+  `procStart 'Sat Dec 12 22:42:30 2026'`, kernel start 1797115350.407376, `startedAt` 4.4 s later.
+  Linux unchanged: the same suite passes here and on ubuntu.
+- Not tried: a Mac someone uses every day (sleep, login at boot, a full night of agents), and
+  ending a real session on macOS outside the tests' tmux panes.
