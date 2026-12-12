@@ -11,7 +11,7 @@ from nightdesk.db import DB
 class TempCase(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self.tmp = Path(self._tmp.name)
+        self.tmp = Path(self._tmp.name).resolve()   # macOS: /var is a link to /private/var
         self.data = self.tmp / "data"
         self.config = self.tmp / "config"
         for sub in ("inbox", "processed", "status", "logs", "backups"):

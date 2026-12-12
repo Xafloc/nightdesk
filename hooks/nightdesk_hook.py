@@ -31,8 +31,50 @@ def data_dir():
     return os.path.join(base, "nightdesk")
 
 
+MACOS = sys.platform == "darwin"
+
+
+def _mac_libc():
+    import ctypes
+    import ctypes.util
+    return ctypes.CDLL(ctypes.util.find_library("c") or "/usr/lib/libc.dylib")
+
+
+def _mac_start(pid):
+    # Copy of nightdesk.procs._mac_start: p_starttime of kinfo_proc, in microseconds.
+    import ctypes
+    import struct
+    mib = (ctypes.c_int * 4)(1, 14, 1, int(pid))
+    buf = ctypes.create_string_buffer(1024)
+    size = ctypes.c_size_t(len(buf))
+    if _mac_libc().sysctl(mib, 4, buf, ctypes.byref(size), None, ctypes.c_size_t(0)) != 0 or size.value < 648:
+        return None
+    sec, usec = struct.unpack_from("=qi", buf.raw, 0)
+    return sec * 1000000 + usec if sec > 0 else None
+
+
+_PS = None
+
+
+def _mac_ps():
+    """{pid: (ppid, argv0)} from one `ps` call; macOS has no /proc."""
+    global _PS
+    if _PS is None:
+        _PS = {}
+        import subprocess
+        out = subprocess.run(["/bin/ps", "-A", "-o", "pid=,ppid=,args="], capture_output=True,
+                             text=True, timeout=2).stdout
+        for line in out.splitlines():
+            parts = line.split(None, 2)
+            if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+                _PS[int(parts[0])] = (int(parts[1]), (parts[2].split() or [""])[0] if len(parts) > 2 else "")
+    return _PS
+
+
 def proc_start(pid):
     try:
+        if MACOS:
+            return _mac_start(pid)
         with open("/proc/%d/stat" % pid) as f:
             stat = f.read()
         return int(stat[stat.rindex(")") + 2:].split()[19])
@@ -42,6 +84,8 @@ def proc_start(pid):
 
 def parent(pid):
     try:
+        if MACOS:
+            return _mac_ps()[pid][0]
         with open("/proc/%d/stat" % pid) as f:
             stat = f.read()
         return int(stat[stat.rindex(")") + 2:].split()[1])
@@ -51,6 +95,8 @@ def parent(pid):
 
 def looks_like_agent(pid):
     try:
+        if MACOS:
+            return os.path.basename(_mac_ps()[pid][1]) == "claude"
         with open("/proc/%d/cmdline" % pid, "rb") as f:
             argv0 = f.read().split(b"\0")[0].decode("utf-8", "replace")
         return os.path.basename(argv0) == "claude"
@@ -77,6 +123,13 @@ def agent_process():
 
 def boot_id():
     try:
+        if MACOS:
+            import ctypes
+            buf = ctypes.create_string_buffer(256)
+            size = ctypes.c_size_t(len(buf))
+            if _mac_libc().sysctlbyname(b"kern.bootsessionuuid", buf, ctypes.byref(size), None, ctypes.c_size_t(0)) == 0:
+                return buf.value.decode("ascii", "replace").strip() or None
+            return None
         with open("/proc/sys/kernel/random/boot_id") as f:
             return f.read().strip()
     except Exception:

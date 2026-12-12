@@ -251,7 +251,8 @@ class PrintModeIsNotASessionTest(TempCase):
         me, start = _os.getpid(), procs.proc_start(_os.getpid())
         for name, entry in (("a", "cli"), ("b", "sdk-cli")):
             (cfg / "sessions" / f"{name}.json").write_text(json.dumps(
-                {"pid": me, "procStart": str(start), "sessionId": "conv-" + name, "kind": "interactive", "entrypoint": entry}))
+                {"pid": me, "procStart": str(start), "sessionId": "conv-" + name, "kind": "interactive", "entrypoint": entry,
+                 "startedAt": int(time.time() * 1000)}))
         self.assertEqual(list(Adapter(cfg).live()), ["conv-a"])
         with self.db as conn:
             chief, _ = ledger.ensure_session(conn, "claude", "chief-1", turns=3)

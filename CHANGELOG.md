@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.27
+
+- **Nightdesk runs on a Mac.** It reads which process is which from the macOS kernel, matches Claude
+  Code's sessions the way Claude Code itself names them, and `./install.sh --service` installs two
+  launchd agents (the tmux server that holds the sessions, and the server), so it starts when you log
+  in. Restarting the server keeps every session running. Install tmux with `brew install tmux`. The
+  host screen stays Linux only.
+- **Tested on real Macs.** Every test now also runs on GitHub's macOS machines, plus a smoke test that
+  installs Nightdesk, restarts it through launchd, and proves a real Claude Code session.
+
 ## 0.1.26
 
 - **A clear answer on other systems.** Nightdesk runs on Linux, and on Windows through WSL2. On macOS

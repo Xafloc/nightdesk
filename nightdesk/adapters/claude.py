@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import re
 import shutil
 import subprocess
@@ -29,6 +30,43 @@ NOT_PROSE_PREFIXES = ("<command-", "<local-command", "<task-notification", "<sys
                       "<bash-", "Caveat: The messages below")
 STATUS_TO_ACTIVITY = {"busy": "working", "idle": "idle", "waiting": "waiting"}
 
+
+# A recycled pid starts after the session it once belonged to. On macOS, allow this much
+# between the process starting and Claude Code writing its own start time.
+MAC_START_SLACK_MS = 2000
+
+
+def _mac_lstart(text) -> int | None:
+    """Claude Code on macOS writes procStart as `ps -o lstart` does: local time to the second,
+    "Sat Dec 12 22:42:30 2026" (seen in CI, Claude Code 2.1). Seconds since the epoch, or None."""
+    if not isinstance(text, str):
+        return None
+    try:
+        return int(time.mktime(time.strptime(" ".join(text.split()), "%a %b %d %H:%M:%S %Y")))
+    except (ValueError, OverflowError):
+        return None
+
+
+def _proven_start(pid: int, d: dict) -> int | None:
+    """The start time of the process a session file names, only if it is that process.
+
+    Linux: Claude Code writes the process's start in clock ticks (`procStart`), which must equal
+    /proc's. macOS: it writes the start as `ps` shows it, to the second, which must equal the
+    kernel's start to the second. If that ever cannot be read, the process must at least have
+    started no later than the session's `startedAt` (a recycled pid starts after it).
+    """
+    now = procs.proc_start(pid)
+    if now is None:
+        return None
+    if procs.MACOS:
+        written = _mac_lstart(d.get("procStart"))
+        if written is not None:
+            return now if now // 1_000_000 == written else None
+        started = d.get("startedAt")
+        if isinstance(started, bool) or not isinstance(started, (int, float)):
+            return None
+        return now if now // 1000 <= started + MAC_START_SLACK_MS else None
+    return now if now == int(d["procStart"]) else None
 
 @dataclass
 class LiveInfo:
@@ -138,12 +176,13 @@ class Adapter:
             try:
                 with open(e.path) as f:
                     d = json.load(f)
-                pid, start, asid = int(d["pid"]), int(d["procStart"]), d["sessionId"]
+                pid, asid = int(d["pid"]), d["sessionId"]
+                start = _proven_start(pid, d)
             except (OSError, ValueError, KeyError, TypeError):
                 continue
             if d.get("kind") != "interactive" or d.get("entrypoint") == "sdk-cli":
                 continue  # print mode (claude -p, quick chat, SDK apps) writes this file too; not a session
-            if procs.proc_start(pid) != start:
+            if start is None:
                 continue  # stale file from a dead or recycled pid
             out[asid] = LiveInfo(
                 agent_session_id=asid, pid=pid, proc_start=start, cwd=d.get("cwd"),

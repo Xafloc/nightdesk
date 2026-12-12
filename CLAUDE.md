@@ -44,7 +44,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/liveness.py` | the poll: the agent's own status files plus `/proc`. |
 | `nightdesk/importer.py` | copies transcript prose into the database, incrementally. |
 | `nightdesk/adapters/claude.py` | everything Claude-specific. |
-| `nightdesk/platforms.py` | which system this is; `nd` and `install.sh` refuse non-Linux in plain words. Plan: `docs/PLATFORMS.md`. |
+| `nightdesk/platforms.py` | which system this is; `nd` and `install.sh` refuse native Windows and others in plain words. Plan: `docs/PLATFORMS.md`. |
+| `packaging/macos/` | the launchd agents (tmux server, server) and `with-env.sh`, the macOS twins of the systemd units. |
 | `nightdesk/tmuxctl.py`, `standing.py` | tmux on the `nightdesk` socket; restore after boot. |
 | `nightdesk/control.py` | launch, resume, end. Folder checks, proof before ending, the actions log. |
 | `nightdesk/mail.py` | replies: typed into an idle session, queued otherwise. The `messages` table. |
@@ -124,6 +125,14 @@ Restart the real server only through systemd. Never kill by matching a name or c
   that it starts with Remote Control off and its screen says to run /remote-control.
   `standing.reconnect_remote()` does that for idle standing sessions with an empty input box.
 - `pane_current_command` reads `tmux` for a moment after a pane starts.
+- macOS: the kernel's process start is microseconds since the epoch (`procs._mac_start`, kinfo_proc's
+  first field), Claude Code writes `procStart` as `ps -o lstart` text ("Sat Dec 12 22:42:30 2026",
+  local time), so the session file is matched to the second (`adapters.claude._proven_start`). The hook
+  has its own copy of the macOS reads and walks parents with one `ps` call. Temp folders live under
+  `/var`, a link to `/private/var`: tests resolve paths. The CI job `smoke-macos` installs for real,
+  restarts through launchd, and proves a real Claude Code session; it is the only Mac this project has.
+- On macOS never reload `com.nightdesk.tmux` (it holds the sessions); `install.sh --service` reloads
+  only `com.nightdesk.server`. Restart: `launchctl kickstart -k gui/$(id -u)/com.nightdesk.server`.
 - Claude Code's transcript format and `~/.claude/sessions/<pid>.json` are undocumented. Read
   them defensively and expect them to change.
 
@@ -270,6 +279,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 
 ## Host screen rules
 
+- Linux and X11 only: on macOS `screen.x11vnc()` is None and opening it says so.
 - Off until the owner turns it on (kv `host_screen`). The WebSocket has the terminal's checks plus
   that switch, and closes when either goes.
 - The display is the one the owner's Chrome draws on. Chrome rewrites its own environment block,

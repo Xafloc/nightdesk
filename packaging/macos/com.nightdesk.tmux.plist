@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The tmux server that holds every agent session (the macOS twin of nightdesk-tmux.service).
+     install.sh --service fills in the paths and installs it to ~/Library/LaunchAgents.
+     tmux puts itself in its own session, so the agents outlive this job and nightdesk restarts. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.nightdesk.tmux</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>@REPO@/packaging/macos/with-env.sh</string>
+    <string>@CONFIG@/env</string>
+    <string>tmux</string><string>-L</string><string>nightdesk</string>
+    <string>-f</string><string>@REPO@/packaging/tmux.conf</string><string>start-server</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><false/>
+  <key>AbandonProcessGroup</key><true/>
+  <key>StandardErrorPath</key><string>@LOGS@/tmux-launchd.log</string>
+</dict>
+</plist>
