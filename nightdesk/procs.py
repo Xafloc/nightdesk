@@ -1,14 +1,91 @@
-"""Process facts read from /proc. Linux only for now.
+"""Process facts: Linux reads /proc, macOS asks the kernel through sysctl.
 
 A pid alone proves nothing, because pids are recycled. A process is identified by
-(pid, start time in clock ticks since boot, boot id).
+(pid, start time, boot id). The start time's unit is the platform's own and only ever compared
+with a value read the same way on the same machine:
+  Linux: clock ticks since boot, field 22 of /proc/<pid>/stat (the same number Claude Code writes);
+  macOS: microseconds since the epoch, p_starttime of the kernel's kinfo_proc.
+Anything that cannot be read is None, never a guess.
 """
 from __future__ import annotations
 
 import os
+import sys
 
+MACOS = sys.platform == "darwin"
+
+
+# ---- macOS: libc's sysctl and proc_pidpath through ctypes --------------------------------
+
+_libc = None
+
+
+def _mac_libc():
+    global _libc
+    if _libc is None:
+        import ctypes
+        import ctypes.util
+        lib = ctypes.CDLL(ctypes.util.find_library("c") or "/usr/lib/libc.dylib", use_errno=True)
+        sz = ctypes.POINTER(ctypes.c_size_t)
+        lib.sysctl.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_uint, ctypes.c_void_p, sz,
+                               ctypes.c_void_p, ctypes.c_size_t]
+        lib.sysctlbyname.argtypes = [ctypes.c_char_p, ctypes.c_void_p, sz, ctypes.c_void_p, ctypes.c_size_t]
+        lib.proc_pidpath.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+        _libc = lib
+    return _libc
+
+
+# CTL_KERN, KERN_PROC, KERN_PROC_PID. struct kinfo_proc begins with extern_proc, whose first
+# member is a union holding p_starttime (struct timeval: 64-bit seconds, 32-bit microseconds).
+_KINFO = (1, 14, 1)
+_KINFO_SIZE = 648
+
+
+def _mac_start(pid: int) -> int | None:
+    import ctypes
+    import struct
+    lib = _mac_libc()
+    mib = (ctypes.c_int * 4)(*_KINFO, int(pid))
+    buf = ctypes.create_string_buffer(1024)
+    size = ctypes.c_size_t(len(buf))
+    if lib.sysctl(mib, 4, buf, ctypes.byref(size), None, 0) != 0 or size.value < _KINFO_SIZE:
+        return None   # no such process (the kernel returns an empty answer)
+    sec, usec = struct.unpack_from("=qi", buf.raw, 0)
+    if sec <= 0:
+        return None
+    return sec * 1_000_000 + usec
+
+
+def _mac_sysctl_text(name: str) -> str | None:
+    import ctypes
+    lib = _mac_libc()
+    buf = ctypes.create_string_buffer(256)
+    size = ctypes.c_size_t(len(buf))
+    if lib.sysctlbyname(name.encode(), buf, ctypes.byref(size), None, 0) != 0:
+        return None
+    return buf.value.decode("ascii", "replace").strip() or None
+
+
+def _mac_boot_id() -> str | None:
+    # The same source as the hook's copy; if they differed, every session would look rebooted.
+    return _mac_sysctl_text("kern.bootsessionuuid")
+
+
+def _mac_exe(pid: int) -> str | None:
+    import ctypes
+    buf = ctypes.create_string_buffer(4096)
+    n = _mac_libc().proc_pidpath(int(pid), buf, len(buf))
+    return buf.value.decode("utf-8", "replace") if n > 0 else None
+
+
+# ---- the three facts -----------------------------------------------------------------------
 
 def boot_id() -> str | None:
+    if MACOS:
+        try:
+            return _mac_boot_id()
+        except Exception:
+            return None
     try:
         with open("/proc/sys/kernel/random/boot_id") as f:
             return f.read().strip()
@@ -17,7 +94,12 @@ def boot_id() -> str | None:
 
 
 def proc_start(pid: int) -> int | None:
-    """Field 22 of /proc/<pid>/stat. None when the process does not exist."""
+    """When the process started, in this platform's unit. None when it does not exist."""
+    if MACOS:
+        try:
+            return _mac_start(int(pid))
+        except Exception:
+            return None
     try:
         with open(f"/proc/{int(pid)}/stat") as f:
             stat = f.read()
@@ -31,6 +113,11 @@ def proc_start(pid: int) -> int | None:
 
 
 def exe(pid: int) -> str | None:
+    if MACOS:
+        try:
+            return _mac_exe(int(pid))
+        except Exception:
+            return None
     try:
         return os.readlink(f"/proc/{int(pid)}/exe")
     except (OSError, ValueError):

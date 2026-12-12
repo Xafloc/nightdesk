@@ -22,7 +22,8 @@ class Kind(unittest.TestCase):
     def test_supported(self):
         self.assertTrue(platforms.supported("linux"))
         self.assertTrue(platforms.supported("wsl"))
-        for k in ("macos", "windows", "other"):
+        self.assertTrue(platforms.supported("macos"))
+        for k in ("windows", "other"):
             self.assertFalse(platforms.supported(k))
 
     def test_this_machine_is_supported(self):
@@ -33,18 +34,16 @@ class Kind(unittest.TestCase):
 class Refusal(unittest.TestCase):
     def test_sentences(self):
         self.assertIsNone(platforms.why_not("linux"))
-        mac = platforms.why_not("macos")
-        self.assertIn("macOS", mac)
-        self.assertIn("docs/PLATFORMS.md", mac)
+        self.assertIsNone(platforms.why_not("macos"))
         win = platforms.why_not("windows")
         self.assertIn("wsl --install", win)
         self.assertIn("docs/PLATFORMS.md", platforms.why_not("other"))
 
-    def test_every_command_refuses_on_macos_but_doctor(self):
-        with mock.patch.object(platforms, "kind", return_value="macos"):
+    def test_every_command_refuses_on_windows_but_doctor(self):
+        with mock.patch.object(platforms, "kind", return_value="windows"):
             with self.assertRaises(SystemExit) as e:
                 cli.main(["live"])
-            self.assertIn("macOS", str(e.exception.code))
+            self.assertIn("WSL2", str(e.exception.code))
             with mock.patch.object(cli, "cmd_doctor") as doctor:
                 cli.main(["doctor"])
             doctor.assert_called_once()
@@ -54,9 +53,11 @@ class Refusal(unittest.TestCase):
             platforms.refuse("serve")
 
     def test_doctor_lines(self):
-        rows = platforms.facts("macos")
+        rows = platforms.facts("windows")
         self.assertEqual(rows[0][0], "platform")
         self.assertFalse(rows[0][2])
+        mac = dict((n, d) for n, d, _ in platforms.facts("macos"))
+        self.assertEqual(mac["host screen"], "Linux only for now")
         self.assertTrue(platforms.facts("linux")[0][2])
 
 
@@ -77,8 +78,8 @@ class ImportSafety(unittest.TestCase):
 
     def test_installer_refuses_other_systems(self):
         sh = (ROOT / "install.sh").read_text()
-        self.assertLess(sh.index('case "$(uname -s)"'), sh.index("need python3"))
-        for word in ("Darwin)", "MINGW*", "docs/PLATFORMS.md"):
+        self.assertLess(sh.index('case "$OS" in'), sh.index("need python3"))
+        for word in ("Linux|Darwin)", "MINGW*", "docs/PLATFORMS.md", "launchctl bootstrap"):
             self.assertIn(word, sh)
 
 

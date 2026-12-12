@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The Nightdesk server (the macOS twin of nightdesk.service). install.sh --service fills in the
+     paths. Restart it with: launchctl kickstart -k gui/$(id -u)/com.nightdesk.server
+     AbandonProcessGroup keeps anything it started alive across a restart, like KillMode=process. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.nightdesk.server</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>@REPO@/packaging/macos/with-env.sh</string>
+    <string>@CONFIG@/env</string>
+    <string>@REPO@/.venv/bin/python</string><string>-m</string><string>nightdesk</string><string>serve</string>
+  </array>
+  <key>WorkingDirectory</key><string>@REPO@</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ThrottleInterval</key><integer>3</integer>
+  <key>AbandonProcessGroup</key><true/>
+  <key>StandardErrorPath</key><string>@LOGS@/launchd.log</string>
+</dict>
+</plist>

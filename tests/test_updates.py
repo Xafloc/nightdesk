@@ -62,9 +62,9 @@ class UpdatesTest(TempCase):
         self.assertEqual(self.db.query("SELECT status FROM job_runs WHERE id=?", (rid,))[0][0], "failed")
 
     def test_versions_from_the_process_and_the_install(self):
-        with mock.patch("os.readlink", return_value="/home/x/.local/share/claude/versions/2.1.340"):
+        with mock.patch.object(updates.procs, "exe", return_value="/home/x/.local/share/claude/versions/2.1.340"):
             self.assertEqual(updates.running_version(1), "2.1.340")
-        with mock.patch("os.readlink", return_value="/usr/bin/node"):
+        with mock.patch.object(updates.procs, "exe", return_value="/usr/bin/node"):
             self.assertIsNone(updates.running_version(1))                       # not a native install: unknown
         with mock.patch("os.path.realpath", return_value="/home/x/.local/share/claude/versions/2.1.345"):
             self.assertEqual(updates.installed_version(FakeAdapter({})), "2.1.345")

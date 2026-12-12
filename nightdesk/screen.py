@@ -19,6 +19,7 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -42,7 +43,8 @@ _open: dict = {}
 
 
 def x11vnc() -> str | None:
-    return shutil.which("x11vnc")
+    # X11 and /proc only: on macOS there is no x11vnc display to share (docs/PLATFORMS.md).
+    return shutil.which("x11vnc") if sys.platform.startswith("linux") else None
 
 
 def _environ(pid: str, proc: Path) -> dict:
@@ -144,7 +146,9 @@ def status(enabled: bool) -> dict:
 def start(data: Path) -> tuple[subprocess.Popen, Path]:
     """Start x11vnc for one viewer. Refuses if one is already open."""
     if not x11vnc():
-        raise control.Refused("x11vnc is not installed on this machine (sudo apt install x11vnc).")
+        raise control.Refused("x11vnc is not installed on this machine (sudo apt install x11vnc)."
+                              if sys.platform.startswith("linux") else
+                              "The host screen works on Linux only for now.")
     d = find_display()
     if d is None:
         raise control.Refused("No desktop display was found: nothing of yours is running on a screen.")

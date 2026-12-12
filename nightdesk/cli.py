@@ -223,10 +223,10 @@ def cmd_env(args):
     tmp = target.with_suffix(".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
-        f.write("# Written by `nd env capture`. Read by the Nightdesk systemd units.\n" + "\n".join(lines) + "\n")
+        f.write("# Written by `nd env capture`. Read by the Nightdesk boot service (systemd or launchd).\n" + "\n".join(lines) + "\n")
     os.replace(tmp, target)
     print(f"Saved {', '.join(k for k in ENV_KEYS if os.environ.get(k))} to {target}.")
-    print("Restart Nightdesk to use it: systemctl --user restart nightdesk")
+    print("Restart Nightdesk to use it: " + platforms.restart_hint())
 
 
 def _saved_path() -> str | None:

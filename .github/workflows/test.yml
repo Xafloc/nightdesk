@@ -9,17 +9,27 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Free for public repositories, macOS included. macOS is the only Mac this project has.
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
+        os: [ubuntu-latest, macos-latest]
         python: ["3.11", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - name: Install tmux
+      - name: Install tmux (Linux)
+        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y tmux
+      - name: Install tmux (macOS)
+        if: runner.os == 'macOS'
+        run: brew install tmux
+      - name: Check the launchd agents (macOS)
+        if: runner.os == 'macOS'
+        run: plutil -lint packaging/macos/*.plist && sh -n install.sh
       - name: Install
         run: python -m venv .venv && .venv/bin/pip install -q -e '.[dev]'
       - name: Tests

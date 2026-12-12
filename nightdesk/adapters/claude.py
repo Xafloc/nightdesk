@@ -30,6 +30,29 @@ NOT_PROSE_PREFIXES = ("<command-", "<local-command", "<task-notification", "<sys
 STATUS_TO_ACTIVITY = {"busy": "working", "idle": "idle", "waiting": "waiting"}
 
 
+# A recycled pid starts after the session it once belonged to. On macOS, allow this much
+# between the process starting and Claude Code writing its own start time.
+MAC_START_SLACK_MS = 2000
+
+
+def _proven_start(pid: int, d: dict) -> int | None:
+    """The start time of the process a session file names, only if it is that process.
+
+    Linux: Claude Code writes the process's start in clock ticks (`procStart`), which must equal
+    /proc's. macOS: what Claude Code writes there is not documented, so the process's own start
+    (from the kernel) must come no later than the session's `startedAt`, which the process wrote
+    after it began. A process that started after the session did is a different one.
+    """
+    now = procs.proc_start(pid)
+    if now is None:
+        return None
+    if procs.MACOS:
+        started = d.get("startedAt")
+        if isinstance(started, bool) or not isinstance(started, (int, float)):
+            return None
+        return now if now // 1000 <= started + MAC_START_SLACK_MS else None
+    return now if now == int(d["procStart"]) else None
+
 @dataclass
 class LiveInfo:
     agent_session_id: str
@@ -138,12 +161,13 @@ class Adapter:
             try:
                 with open(e.path) as f:
                     d = json.load(f)
-                pid, start, asid = int(d["pid"]), int(d["procStart"]), d["sessionId"]
+                pid, asid = int(d["pid"]), d["sessionId"]
+                start = _proven_start(pid, d)
             except (OSError, ValueError, KeyError, TypeError):
                 continue
             if d.get("kind") != "interactive" or d.get("entrypoint") == "sdk-cli":
                 continue  # print mode (claude -p, quick chat, SDK apps) writes this file too; not a session
-            if procs.proc_start(pid) != start:
+            if start is None:
                 continue  # stale file from a dead or recycled pid
             out[asid] = LiveInfo(
                 agent_session_id=asid, pid=pid, proc_start=start, cwd=d.get("cwd"),

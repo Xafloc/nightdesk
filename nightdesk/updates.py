@@ -21,7 +21,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import control, ledger, mail, tmuxctl
+from . import control, ledger, mail, procs, tmuxctl
 from .db import DB
 
 SYSTEM = "update"
@@ -73,9 +73,8 @@ def ensure_job(db: DB) -> None:
 
 def running_version(pid: int) -> str | None:
     """The version a session's process runs: its executable is versions/<version>."""
-    try:
-        exe = os.readlink(f"/proc/{pid}/exe")
-    except OSError:
+    exe = procs.exe(pid)
+    if not exe:
         return None
     exe = exe.removesuffix(" (deleted)")
     return os.path.basename(exe) if "/versions/" in exe else None

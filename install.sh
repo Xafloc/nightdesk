@@ -1,18 +1,15 @@
 #!/bin/sh
 # Nightdesk installer. Safe to run again.
 #   ./install.sh             virtual environment, dependencies, tests
-#   ./install.sh --service   also install and start the systemd user service
+#   ./install.sh --service   also install and start the boot service (systemd on Linux, launchd on macOS)
 set -eu
 cd "$(dirname "$0")"
 REPO=$(pwd)
 
-# Linux only for now (WSL2 is Linux). The same words as nightdesk/platforms.py; plan: docs/PLATFORMS.md.
-case "$(uname -s)" in
-  Linux) ;;
-  Darwin)
-    echo "Nightdesk runs on Linux for now, and this is macOS. macOS support is planned. Until then,"
-    echo "run it on a Linux machine or VM and open the page from your Mac. Plan: docs/PLATFORMS.md."
-    exit 1 ;;
+# Linux (WSL2 is Linux) and macOS. The same words as nightdesk/platforms.py; plan: docs/PLATFORMS.md.
+OS=$(uname -s)
+case "$OS" in
+  Linux|Darwin) ;;
   MINGW*|MSYS*|CYGWIN*)
     echo "Nightdesk runs on Linux for now, and this is Windows. Install WSL2 (wsl --install in an"
     echo "administrator terminal), then install Claude Code and Nightdesk inside it. Plan: docs/PLATFORMS.md."
@@ -24,7 +21,11 @@ esac
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "Missing: $1. $2"; exit 1; }; }
 need python3 "Install Python 3.11 or newer."
-need tmux "Install tmux with your package manager."
+if [ "$OS" = Darwin ]; then
+  need tmux "Install tmux with Homebrew: brew install tmux."
+else
+  need tmux "Install tmux with your package manager."
+fi
 python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' \
   || { echo "Python 3.11 or newer is needed."; exit 1; }
 command -v claude >/dev/null 2>&1 || echo "Note: the 'claude' command is not on PATH yet."
@@ -39,6 +40,33 @@ fi
 
 echo "Running tests..."
 .venv/bin/python -W ignore -m unittest discover -s tests -t . 2>&1 | tail -3
+
+if [ "${1:-}" = "--service" ] && [ "$OS" = Darwin ]; then
+  # launchd agents, the macOS twins of the systemd units below.
+  agents="$HOME/Library/LaunchAgents"
+  mkdir -p "$agents"
+  config_dir="${NIGHTDESK_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/nightdesk}"
+  logs="${NIGHTDESK_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/nightdesk}/logs"
+  mkdir -p "$logs"
+  .venv/bin/nd env capture
+  for label in com.nightdesk.tmux com.nightdesk.server; do
+    sed -e "s|@REPO@|$REPO|g" -e "s|@CONFIG@|$config_dir|g" -e "s|@LOGS@|$logs|g" \
+      "packaging/macos/$label.plist" > "$agents/$label.plist"
+    if launchctl print "gui/$(id -u)/$label" >/dev/null 2>&1; then
+      # Already loaded. Never reload the tmux job: it holds the sessions. The server is reloaded
+      # so a changed plist takes effect.
+      if [ "$label" = com.nightdesk.server ]; then
+        launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
+        launchctl bootstrap "gui/$(id -u)" "$agents/$label.plist"
+      fi
+    else
+      launchctl bootstrap "gui/$(id -u)" "$agents/$label.plist"
+    fi
+  done
+  echo "Service started. It starts again when you log in. Logs: $logs"
+  echo "Restart: launchctl kickstart -k gui/$(id -u)/com.nightdesk.server"
+  exit 0
+fi
 
 if [ "${1:-}" = "--service" ]; then
   if grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null && ! command -v systemctl >/dev/null 2>&1; then
