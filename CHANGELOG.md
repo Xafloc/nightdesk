@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.26
+
+- **A clear answer on other systems.** Nightdesk runs on Linux, and on Windows through WSL2. On macOS
+  or native Windows, `nd` and `./install.sh` now stop with a sentence saying why and what to do,
+  instead of failing somewhere later. `nd doctor` works everywhere and lists what the machine gives
+  Nightdesk (process proof, boot service, host screen). On WSL2 without systemd, `install.sh --service`
+  says how to turn it on. Nothing changes on Linux. The plan for macOS and the rest:
+  `docs/PLATFORMS.md`.
+
 ## 0.1.25
 
 - **The health monitor can reach Support.** A timer writes short `*.txt` findings into

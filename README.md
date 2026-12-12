@@ -122,7 +122,9 @@ sessions.
 
 ## Install
 
-Requirements: Linux, Python 3.11+, tmux, and Claude Code.
+Requirements: Linux, Python 3.11+, tmux, and Claude Code. On Windows, use WSL2 (`wsl --install`)
+and install everything inside it. macOS is not supported yet: `nd` and the installer say so. The
+plan for other systems is in [docs/PLATFORMS.md](docs/PLATFORMS.md).
 
 ```sh
 git clone https://github.com/Xafloc/nightdesk && cd nightdesk
