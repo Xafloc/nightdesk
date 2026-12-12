@@ -20,7 +20,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from . import auth, control, importer, inbox, liveness, mail, queries, readings, registry, standing, term, tmuxctl, uploads
-from . import agents, board, clock, floor, looks, news, releases, updates, notify, plugins, prompts, quick, registers, screen, shown, workspaces
+from . import agents, board, clock, floor, looks, news, releases, updates, notify, plugins, prompts, quick, registers, screen, shown, monitor, workspaces
 from .channels import ntfy as ntfy_channel, webpush
 from .config import Settings
 from .ledger import now_iso as ledger_now
@@ -104,6 +104,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         inbox.prune_processed(data)
         uploads.prune(data)
         shown.prune(db, data)
+        monitor.ensure(data)
+        monitor.prune(data)
 
     @contextlib.asynccontextmanager
     async def lifespan(app):

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.25
+
+- **The health monitor can reach Support.** A timer writes short `*.txt` findings into
+  `~/.local/share/nightdesk/monitor/outbox/`; Nightdesk mails them to the Support desk as one message
+  from "the health monitor", marked as a script's findings, not the owner. Support only, plain files
+  only, 4 KB each, 5 at a time; read files move to `done/`.
+
 ## 0.1.24
 
 - **Each role desk has its own window.** Support and the chief work in the same folder, so they

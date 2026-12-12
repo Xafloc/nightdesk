@@ -724,6 +724,16 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   Splashtop running, no TCP port, x11vnc gone after close; typing, Shift, Enter, a click and the
   phone text box end to end on a throwaway Xvfb display; layout at desktop and phone size.
 
+## 2026-12-12 · The health monitor's outbox · Claude Code
+
+- The chief asked for a way for Support's health monitor (a systemd timer) to reach Support: `nd`
+  rightly refuses a caller that is neither a session nor a person. The clock now drains
+  `<data>/monitor/outbox/*.txt` into one message from `monitor` to the Support desk only.
+- Changed from the request: the folder is Nightdesk's own (under its data folder, made 0700),
+  not one the monitor chose, and Support is found by its role, never by name.
+- Verified: tests for one message to Support only, no desk (files wait), symlinks, other names,
+  big files, the per-drain cap, a folder others can write, the framing, pruning.
+
 ## 2026-12-12 · nd show: pictures in Interact · Claude Code
 
 - The owner could not see screenshots a session "sent": the Claude app's file tool does not reach
