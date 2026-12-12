@@ -198,7 +198,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - Sprites are drawn here as rows of palette letters; never copy art from elsewhere. A season has
   a calendar day in `theme.js` (`T.season`) and a scene in `season.js`; a test checks both, and
   that every sprite uses only palette letters. Sprites scale by whole pixels only.
-- A look belongs to a project folder (`looks.key`), so every session there shares it. New keys get
+- A look belongs to a project folder (`looks.key_of`), so every session there shares it. A role desk is
+  keyed `role:<role>` instead, so the chief and support have their own windows; the chief keeps the look
+  its folder had. New keys get
   a random look among the least used. `LOOKS` in `looks.py` and the ids in `looks.js` match (a
   test checks), and every look has two or more frames.
 - README screenshots (`docs/screenshots/`) are taken from `scripts/demo.py` only, never from a

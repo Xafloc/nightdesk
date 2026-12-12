@@ -29,6 +29,25 @@ class LooksTest(TempCase):
             with self.assertRaises(control.Refused):
                 looks.choose(self.db, key, look)
 
+    def test_role_desks_in_one_folder_get_their_own_windows_and_the_chief_keeps_its_look(self):
+        from nightdesk import ledger, standing
+        with self.db as conn:
+            chief, _ = ledger.ensure_session(conn, "claude", "c1", cwd="/w/office", turns=1)
+            support, _ = ledger.ensure_session(conn, "claude", "s1", cwd="/w/office", turns=1)
+        standing.add(self.db, "claude", "c1", "Chief", "/w/office", role="chief")
+        with self.db.lock:                                    # the look the chief had, by folder, before roles
+            self.db.conn.execute("INSERT INTO looks(key, look, chosen_by, at) VALUES ('/w/office','owl','owner','x')")
+            self.db.conn.commit()
+        standing.add(self.db, "claude", "s1", "Support", "/w/office", role="support")
+        live = [{"session_id": chief, "cwd": "/w/office"}, {"session_id": support, "cwd": "/w/office"}]
+        looks.for_live(self.db, live, random.Random(3))
+        self.assertEqual([s["look_key"] for s in live], ["role:chief", "role:support"])
+        self.assertEqual(live[0]["look"], "owl")                                    # the chief keeps its look
+        self.assertNotEqual(live[1]["look"], "owl")                                 # support gets its own
+        looks.choose(self.db, "role:support", "bee")                                # the pencil works per desk
+        looks.for_live(self.db, live)
+        self.assertEqual((live[0]["look"], live[1]["look"]), ("owl", "bee"))
+
     def test_ids_match_the_sprites_and_use_only_the_palette(self):
         src = (REPO / "web/static/looks.js").read_text()
         ids = re.findall(r"^  (\w+): \{ label:", src, re.M)
