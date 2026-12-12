@@ -39,6 +39,13 @@ class BoardGridTest(unittest.TestCase):
         self.assertIn("var(--accent)", rule)
         self.assertEqual(set(re.findall(r"#[0-9a-fA-F]{3,8}\b", rule)) - {"#000"}, set())
 
+    def test_headers_use_the_page_type_not_handwriting(self):
+        self.assertNotIn("var(--hand)", self.css)
+        chead = re.search(r"\.chead \{([^}]*)\}", self.css).group(1)
+        self.assertIn("var(--display)", chead)
+        self.assertIn("uppercase", chead)
+        self.assertIn(".csec.hot > summary .chead::before", self.css)
+
 
 if __name__ == "__main__":
     unittest.main()
