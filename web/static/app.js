@@ -1151,7 +1151,9 @@ async function pressItem(id, action, extra) {
   catch (e) { if (e.message !== "signed out") toast(e.message, true); return false; }
 }
 function chalkSection(title, count, open, build, extraHead) {
-  const d = el("details", "csec"); d.open = open; const sm = el("summary"); sm.appendChild(el("span", "chead", title));
+  // Each section is a framed panel on the board grid: its key places it (app.css), "hot" lights a non-empty one.
+  const key = title.toLowerCase().replace(/[^a-z]+/g, "-").replace(/^-|-$/g, "");
+  const d = el("details", "csec s-" + key + (typeof count === "number" && count > 0 ? " hot" : "")); d.open = open; const sm = el("summary"); sm.appendChild(el("span", "chead", title));
   sm.appendChild(el("span", "ccount", String(count))); if (extraHead) sm.appendChild(extraHead); d.appendChild(sm);
   const body = el("div", "cbody"); build(body); d.appendChild(body);
   d.addEventListener("toggle", () => { boardState["sec_" + title] = d.open; });
@@ -1281,7 +1283,7 @@ function drawBoard(v) {
     n.appendChild(btn("Go to Admin", "tiny", () => goTab("admin"))); main.appendChild(n); }
   if (v.day !== v.today) { const n = el("div", "bnote"); n.appendChild(el("span", "", "Showing " + v.day + ".")); n.appendChild(btn("Back to today", "tiny", () => { boardState.day = null; loadBoard(); })); main.appendChild(n); }
 
-  const chalk = el("div", "chalk"); const col = el("div", "ccol"); const side = el("div", "cside"); chalk.appendChild(col); chalk.appendChild(side);
+  const chalk = el("div", "chalk"); const col = el("div", "ccol cgrid"); const side = el("div", "cside"); chalk.appendChild(col); chalk.appendChild(side);
   if (v.day === v.today) col.appendChild(chalkSection("Waiting on you", v.waiting.length, true, (b) => {
     v.waiting.forEach((it) => b.appendChild(waitingLine(it)));
     if (!v.waiting.length) { b.appendChild(el("div", "inboxzero", "Inbox zero.")); b.appendChild(el("div", "cempty", "Nothing is waiting on you.")); }

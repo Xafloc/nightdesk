@@ -10,8 +10,9 @@ last checked 2026-12-11
 
 - **Tier 1 — now (risk/deadline-driven):**
   - Watch the real chief through a full day of autopilot wakes and open-loop messages (0.1.2): does it use `--item`, `--follows` and `--fyi`, and do loop alerts stay useful rather than noisy?
-  - Owner action (register #1): protect `main` and the `v*` tags; set merge commits only.
+  - Owner action (register #1): protect `main` and the `v*` tags; set merge commits only. Done 2026-12-11 (rulesets).
 - **Tier 2 — next (high-value, start-ready):**
+  - **Weekly autonomy retro** (owner agreed 2026-12-11; build after rules 2 and wider 1 have run a week, ~2026-12-18). Nightdesk gathers the week for free: each question that reached the owner by project and kind (sign-in, merge, setup, production data, people), how long it waited, how often the recommendation was taken unchanged, repeated asks, what the rules handled. One gated chief wake a week (Monday morning) with that summary; the chief proposes at most three rule changes (adds or removals) as `rule` lines for the owner's YES. Nothing changes without a press.
   - Night shift and morning report against the real chief (tested with stand-ins only).
   - A history of the weekly usage reading, so past weeks show their allowance (SPEC section 16 lists what is out of scope).
 - **Tier 3 — later:**
@@ -24,3 +25,4 @@ last checked 2026-12-11
 | Date | Session | Changes |
 |------|---------|---------|
 | 2026-12-10 | 1 | Roadmap scaffolded by govkit and filled from WORKLOG.md's open items. |
+| 2026-12-11 | 2 | Weekly autonomy retro added to Tier 2; branch protection marked done. |

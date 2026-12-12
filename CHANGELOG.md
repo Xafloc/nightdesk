@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.19
+
+- The whiteboard is a grid of framed panels. Waiting on you spans the top and glows while it has lines; In
+  process, You said you'd do, Not released yet, the registers and Done sit two by two. Each panel keeps
+  its header and scrolls inside; the frame and corner brackets come from the theme's accent. On a phone
+  it is one column with Waiting on you first.
+
 ## 0.1.18
 
 - **The chief belongs to the whole office.** It shows under every workspace (sessions, the Night
