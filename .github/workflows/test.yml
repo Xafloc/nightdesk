@@ -67,8 +67,15 @@ jobs:
         continue-on-error: true   # needs Claude Code to write its session file before signing in
         run: |
           export PATH="$HOME/.local/bin:$PATH"
-          tmux -L nightdesk new-session -d -s agent -c "$PWD" claude
-          for i in $(seq 1 30); do ls ~/.claude/sessions/*.json >/dev/null 2>&1 && break; sleep 1; done
+          # Skip first-run setup. The key is a dummy: the session only has to start, never to answer.
+          echo '{"hasCompletedOnboarding": true, "theme": "dark"}' > ~/.claude.json
+          tmux -L nightdesk new-session -d -s agent -c "$PWD" -e ANTHROPIC_API_KEY=sk-ant-dummy-for-ci claude
+          for i in $(seq 1 30); do
+            ls ~/.claude/sessions/*.json >/dev/null 2>&1 && break
+            # Accept any first-screen question (custom key, folder trust) with its default.
+            [ $((i % 5)) = 0 ] && tmux -L nightdesk send-keys -t agent Enter
+            sleep 1
+          done
           tmux -L nightdesk capture-pane -p -t agent | tail -15
           .venv/bin/python - <<'PY'
           import glob, json, os
