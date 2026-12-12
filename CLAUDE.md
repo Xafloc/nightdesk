@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-11 by Claude Code (host screen).
+Last worked on: 2026-12-12 by Claude Code (platform layer).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -44,6 +44,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/liveness.py` | the poll: the agent's own status files plus `/proc`. |
 | `nightdesk/importer.py` | copies transcript prose into the database, incrementally. |
 | `nightdesk/adapters/claude.py` | everything Claude-specific. |
+| `nightdesk/platforms.py` | which system this is; `nd` and `install.sh` refuse non-Linux in plain words. Plan: `docs/PLATFORMS.md`. |
 | `nightdesk/tmuxctl.py`, `standing.py` | tmux on the `nightdesk` socket; restore after boot. |
 | `nightdesk/control.py` | launch, resume, end. Folder checks, proof before ending, the actions log. |
 | `nightdesk/mail.py` | replies: typed into an idle session, queued otherwise. The `messages` table. |

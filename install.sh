@@ -6,6 +6,22 @@ set -eu
 cd "$(dirname "$0")"
 REPO=$(pwd)
 
+# Linux only for now (WSL2 is Linux). The same words as nightdesk/platforms.py; plan: docs/PLATFORMS.md.
+case "$(uname -s)" in
+  Linux) ;;
+  Darwin)
+    echo "Nightdesk runs on Linux for now, and this is macOS. macOS support is planned. Until then,"
+    echo "run it on a Linux machine or VM and open the page from your Mac. Plan: docs/PLATFORMS.md."
+    exit 1 ;;
+  MINGW*|MSYS*|CYGWIN*)
+    echo "Nightdesk runs on Linux for now, and this is Windows. Install WSL2 (wsl --install in an"
+    echo "administrator terminal), then install Claude Code and Nightdesk inside it. Plan: docs/PLATFORMS.md."
+    exit 1 ;;
+  *)
+    echo "Nightdesk runs on Linux for now. Run it on a Linux machine or VM. Plan: docs/PLATFORMS.md."
+    exit 1 ;;
+esac
+
 need() { command -v "$1" >/dev/null 2>&1 || { echo "Missing: $1. $2"; exit 1; }; }
 need python3 "Install Python 3.11 or newer."
 need tmux "Install tmux with your package manager."
@@ -25,6 +41,10 @@ echo "Running tests..."
 .venv/bin/python -W ignore -m unittest discover -s tests -t . 2>&1 | tail -3
 
 if [ "${1:-}" = "--service" ]; then
+  if grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null && ! command -v systemctl >/dev/null 2>&1; then
+    echo "WSL2 without systemd: add 'systemd=true' under [boot] in /etc/wsl.conf, run 'wsl --shutdown' from Windows, then try again."
+    exit 1
+  fi
   need systemctl "The boot service needs systemd. Run '.venv/bin/nd serve' another way."
   unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
   mkdir -p "$unit_dir"

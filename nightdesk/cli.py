@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from . import auth, config as config_mod, hooks_install, importer, inbox, liveness, paths, queries
-from . import registry, standing, tmuxctl
+from . import platforms, registry, standing, tmuxctl
 from .db import DB
 
 
@@ -566,7 +566,7 @@ def cmd_jobs(args):
 def cmd_doctor(args):
     import shutil
     data, cfg = paths.data_dir(), paths.config_dir()
-    checks = [
+    checks = platforms.facts() + [
         ("data folder", str(data), data.is_dir()),
         ("config folder", str(cfg), cfg.is_dir()),
         ("passphrase set", "", auth.is_configured(cfg)),
@@ -732,6 +732,7 @@ def main(argv=None):
         setattr(args, field, getattr(args, field) + extra)
     if getattr(args, "prompt_opt", None):
         args.prompt = [args.prompt_opt]
+    platforms.refuse(args.cmd)
     args.fn(args)
 
 

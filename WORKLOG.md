@@ -773,3 +773,21 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   scratch copy and shown on the page.
 - D-001 decided by the owner: tag v0.1.1. Version bumped to 0.1.1 with a changelog entry, to be
   tagged on main after the merge.
+
+## 2026-12-12 · The platform layer (step 1 of every platform) · Claude Code
+
+- The owner asked what happens on a Mac or Windows, then pressed YES on item 178: put a plan for
+  every platform on the roadmap and start with a platform layer and a clear message. Before this,
+  `nd` on macOS would start and then mark every session lost (no `/proc`, so no proof), and on native
+  Windows the installer could not run at all.
+- Now: `nightdesk/platforms.py` (standard library only, nothing POSIX-only) names the system (Linux,
+  WSL2, macOS, Windows, other). Every `nd` command except `doctor` stops on an unsupported system with
+  a sentence saying why and what to do; `install.sh` does the same before checking anything else, and
+  on WSL2 without systemd `--service` says how to turn it on. `nd doctor` lists the platform, process
+  proof, boot service and host screen. The plan is `docs/PLATFORMS.md`; the roadmap has it in Tier 2.
+- Not touched: `procs.py`, `control.py` (End and the proof behind it), the host screen. On Linux the
+  only visible change is four new lines at the top of `nd doctor`.
+- Verified: 10 new tests (names, sentences, every command refuses on macOS except doctor, Linux runs
+  on, no POSIX-only import in the module, `nd` does not load the terminal module, the installer's
+  check comes first); 260 tests pass; `nd doctor` on this machine; `sh -n install.sh`. Not tried on a
+  real Mac or Windows machine.
