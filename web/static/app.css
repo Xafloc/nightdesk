@@ -427,9 +427,10 @@ main { --hcell: 15px; }
 .ccol { min-width: 0; }
 /* The whiteboard as a grid of framed panels. Waiting on you spans the top; each panel keeps its header
    and scrolls inside; corner brackets and the frame come from the theme's accent. */
-.cgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; align-content: start; grid-auto-flow: row dense; }
+.cgrid { columns: 2 340px; column-gap: 16px; }
+.cgrid > * { break-inside: avoid; margin: 0 0 16px; }
 .cgrid > .csec { --frame: color-mix(in srgb, var(--accent) 28%, var(--line)); --corner: color-mix(in srgb, var(--accent) 75%, transparent);
-  margin: 0; min-width: 0; padding: 10px 12px 10px; border: 1px solid var(--frame); border-radius: 4px; background:
+  display: block; min-width: 0; padding: 10px 12px 10px; border: 1px solid var(--frame); border-radius: 4px; background:
     linear-gradient(var(--corner), var(--corner)) top left / 14px 2px no-repeat, linear-gradient(var(--corner), var(--corner)) top left / 2px 14px no-repeat,
     linear-gradient(var(--corner), var(--corner)) top right / 14px 2px no-repeat, linear-gradient(var(--corner), var(--corner)) top right / 2px 14px no-repeat,
     linear-gradient(var(--corner), var(--corner)) bottom left / 14px 2px no-repeat, linear-gradient(var(--corner), var(--corner)) bottom left / 2px 14px no-repeat,
@@ -439,12 +440,11 @@ main { --hcell: 15px; }
 .cgrid > .csec > .cbody { padding: 8px 4px 2px 6px; max-height: 340px; overflow-y: auto; overscroll-behavior: contain;
   scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--accent) 45%, transparent) transparent; }
 .cgrid .chead { font-size: 26px; }
-.cgrid > .s-waiting-on-you { grid-column: 1 / -1; order: 0; } .cgrid > .s-waiting-on-you > .cbody { max-height: 460px; }
+.cgrid > .s-waiting-on-you { column-span: all; } .cgrid > .s-waiting-on-you > .cbody { max-height: 460px; }
 .cgrid > .s-waiting-on-you.hot { border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
   box-shadow: inset 0 0 24px rgba(0,0,0,.35), 0 0 18px -4px var(--accent-glow); }
-.cgrid > .s-in-process { order: 1; } .cgrid > .s-you-said-you-d-do { order: 2; } .cgrid > .s-not-released-yet { order: 3; }
-.cgrid > .s-in-your-projects-registers { order: 4; } .cgrid > .s-done-today, .cgrid > .s-done { order: 5; } .cgrid > .s-parked { order: 6; }
-.cgrid > .s-draft-of-the-day { order: 7; } .cgrid > .s-rules-agreed { order: 8; }
+/* Long lines start beside their bullet, not on the row below it. */
+.cgrid .cline2 > .ctext2 { flex: 1 1 14em; }
 .cline2 .ans + .ctext2, .cline2.done .ctext2 { flex: 1 1 14em; }   /* a badge or tick stays on the same row as its words */
 /* A long link or path in a note wraps inside it; it never widens the page. */
 .sticky, .sticky .md, .cside .md { overflow-wrap: anywhere; min-width: 0; }
@@ -521,7 +521,7 @@ main { --hcell: 15px; }
   .ptile .btn { padding: 9px 12px; }
   .wsbar { padding: 8px 12px; } .wschip { padding: 8px 11px; }
   .chalk { grid-template-columns: 1fr; padding: 14px 12px 20px; } .cside { order: -1; } .chead { font-size: 27px; }
-  .chalk:has(.cgrid) .cside { order: 1; } .cgrid { grid-template-columns: minmax(0, 1fr); gap: 12px; } .cgrid > .csec > .cbody, .cgrid > .s-waiting-on-you > .cbody { max-height: 60vh; }
+  .chalk:has(.cgrid) .cside { order: 1; } .cgrid { columns: 1; } .cgrid > * { margin-bottom: 12px; } .cgrid > .csec > .cbody, .cgrid > .s-waiting-on-you > .cbody { max-height: 60vh; }
   .cbody { padding-left: 4px; } .cline2::before { content: none; } .cline2 .ctext2 { flex: 1 1 100%; }
   .cline2:not(.done):not(.dim) { border-left: 2px solid var(--line); padding-left: 10px; } .cbtns .btn { padding: 8px 13px; font-size: 11px; } .cline2 { padding: 5px 0; }
   .bhead .right { margin-left: 0; }

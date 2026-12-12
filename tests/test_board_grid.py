@@ -20,17 +20,19 @@ class BoardGridTest(unittest.TestCase):
         self.assertIn('count > 0 ? " hot"', self.js)
 
     def test_waiting_spans_the_top_and_panels_scroll_inside(self):
-        self.assertRegex(self.css, r"\.cgrid > \.s-waiting-on-you \{ grid-column: 1 / -1; order: 0; \}")
+        self.assertIn(".cgrid > .s-waiting-on-you { column-span: all; }", self.css)
+        self.assertIn("break-inside: avoid", self.css)
         body = re.search(r"\.cgrid > \.csec > \.cbody \{([^}]*)\}", self.css).group(1)
         self.assertIn("overflow-y: auto", body)
         self.assertIn("max-height", body)
 
     def test_every_section_title_has_a_place(self):
+        rank = re.search(r"const RANK = \[([^\]]*)\]", self.js).group(1)
         titles = ["Waiting on you", "You said you'd do", "In process", "Not released yet",
                   "In your projects' registers", "Done today", "Done", "Parked", "Draft of the day", "Rules agreed"]
         for t in titles:
             key = re.sub(r"^-|-$", "", re.sub(r"[^a-z]+", "-", t.lower()))
-            self.assertIn(".s-" + key, self.css, t)
+            self.assertIn('"' + key + '"', rank, t)
 
     def test_the_frame_comes_from_the_theme(self):
         rule = re.search(r"\.cgrid > \.csec \{(.*?)\}", self.css, re.S).group(1)

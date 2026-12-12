@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.20
+
+- The whiteboard's panels stack in two columns, each directly under the one above it, so a short panel
+  no longer leaves an empty gap beside a tall one. A long line starts beside its bullet instead of on
+  the row below it.
+
 ## 0.1.19
 
 - The whiteboard is a grid of framed panels. Waiting on you spans the top and glows while it has lines; In
