@@ -113,6 +113,35 @@ class ScreenTest(TempCase):
         board.finish(self.db, n, "owner")                                      # the session reports it worked
         self.assertEqual((board.view(self.db)["signing_in"], board.get(self.db, n)["state"]), ([], "done"))
 
+    def test_a_finished_follow_up_closes_the_sign_in_and_it_does_not_come_back(self):
+        n = board.add(self.db, "decision", "Look at the new headers on the host screen. Happy?", by="owner", screen=True)
+        board.press(self.db, n, "yes")
+        f = board.add(self.db, "task", "Releasing the new headers", by="owner", follows=n)
+        self.assertEqual(board.view(self.db)["signing_in"], [])                # the follow-up took over
+        board.finish(self.db, f, "owner")                                      # the work behind it is done
+        self.assertEqual(board.get(self.db, n)["state"], "done")
+        self.assertEqual(board.view(self.db)["signing_in"], [])                # not back as 'signing in'
+
+    def test_a_done_line_that_follows_a_sign_in_closes_it(self):
+        n = board.add(self.db, "decision", "Sign in to the store console?", by="owner", screen=True)
+        board.press(self.db, n, "yes")
+        board.add(self.db, "task", "Signed in; the release is submitted", by="owner", done=True, follows=n)
+        self.assertEqual(board.get(self.db, n)["state"], "done")
+
+    def test_an_answered_follow_up_keeps_the_sign_in_from_coming_back(self):
+        n = board.add(self.db, "decision", "Sign in to the registrar?", by="owner", screen=True)
+        board.press(self.db, n, "yes")
+        f = board.add(self.db, "decision", "Approve the second admin too?", by="owner", follows=n)
+        board.press(self.db, f, "yes")
+        self.assertEqual(board.view(self.db)["signing_in"], [])
+
+    def test_finishing_an_ordinary_follow_up_leaves_other_lines_alone(self):
+        n = board.add(self.db, "decision", "Archive the old folders?", by="owner")
+        board.press(self.db, n, "yes")
+        f = board.add(self.db, "task", "Archiving", by="owner", follows=n)
+        board.finish(self.db, f, "owner")
+        self.assertEqual(board.get(self.db, n)["state"], "answered")
+
     def test_nd_screen_env_gives_the_display_for_a_sign_in(self):
         import contextlib, io
         from nightdesk import cli

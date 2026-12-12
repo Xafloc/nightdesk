@@ -277,9 +277,12 @@ Restart the real server only through systemd. Never kill by matching a name or c
   that changes the display for others: x11vnc turns key auto-repeat off by default, so `-repeat`
   is required; no `-xrandr`, DPMS, `-scale`, `-solid`, `-blackout`, or clipboard sharing. A test
   lists the forbidden ones.
-- A `--screen` question's YES means "start the sign-in": the line stays under In process with its
-  Open host screen button (`board.screen_running`, `view()["signing_in"]`) until a session closes
-  it with `nd board done N` or a follow-up replaces it. Sessions start the sign-in on the owner's
+- A `--screen` question's YES means "start the sign-in" (or "look at this there"): the line stays under
+  In process with its Open host screen button (`board.screen_running`, `view()["signing_in"]`) until a
+  session closes it with `nd board done N`, or a follow-up replaces it. A follow-up replaces it for
+  good: when that follow-up is done (`finish`, a Done press, or `nd board done "..." --follows N`),
+  `board._settle_parent` moves the host-screen line to Done; only a withdrawn or dismissed follow-up
+  hands the button back. Sessions start the sign-in on the owner's
   display with `eval "$(nd screen env)"`, so the browser opens where the owner can watch.
 - One viewer at a time, `-once`; Nightdesk stops x11vnc by its own process group, never by name.
 - Check input on a throwaway display (`Xvfb :77` with an xterm, `screen.find_display` patched),

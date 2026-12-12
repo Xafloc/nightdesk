@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.23
+
+- **A host-screen line no longer sticks under In process.** When the line that follows it is done (the
+  work behind it finished, or `nd board done "..." --follows N`), the host-screen line moves to Done too.
+  A follow-up that was answered or finished never brings it back as "signing in"; only one that was
+  withdrawn does.
+
 ## 0.1.22
 
 - **Sessions can show you a picture.** `nd show FILE --caption "..."` puts a PNG or JPEG in the session's

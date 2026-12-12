@@ -46,7 +46,7 @@ The whiteboard is where the owner looks. You keep it. Every line gets a permanen
 | `ND board note "ANSWER" [--detail "MORE"]` | A sticky note: the answer to a question the owner asked. Never a decision. |
 | `ND board doing "SUMMARY" [--session NAME] [--screen]` | A line under **In process**: work a session is doing. |
 | `ND board todo "SUMMARY" [--session NAME] [--follows N] [--screen]` | A line under **You said you'd do**: work only the owner can do, with a Done button. |
-| `ND board done N` or `ND board done "SUMMARY"` | Moves line N, or a new line, to **Done today**. |
+| `ND board done N` or `ND board done "SUMMARY" [--follows N]` | Moves line N, or a new line, to **Done today**. A done line that follows a host-screen line closes that line too. |
 | `ND board withdraw N` | Takes back a waiting line that no longer needs the owner. |
 | `ND board draft "TEXT"` | The draft of the day: a few lines on where things stand. |
 | `ND board rule "SHORT NAME" --detail "THE RULE IN FULL" --why "THE PATTERN YOU SAW"` | Proposes a triage rule. It exists only once the owner presses YES. |
