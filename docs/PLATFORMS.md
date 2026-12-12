@@ -32,3 +32,12 @@ identity cannot be proven is never ended.
    touches the proof that guards End, so it goes to the owner, not the merge rule.
 4. **CI on all three.** The tests on `ubuntu-latest`, `macos-latest`, and Windows (WSL2 tests
    where Actions allows, otherwise the refusal only).
+
+## Why not Docker instead
+
+Considered on 2026-12-12 and set aside by the owner. A container is Linux, so it would avoid the
+macOS port, but the sessions would have to run inside it too: Nightdesk must own the processes it
+proves and ends. The agents would then use the container's tools rather than the Mac's (no Xcode),
+see only mounted folders (slower on a Mac), have no desktop for sign-ins, and could not adopt a
+session started in a Mac terminal. Native support keeps Nightdesk managing the work people already
+do on their own machine. A container may still come later as an optional "agent box".

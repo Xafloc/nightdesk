@@ -27,6 +27,9 @@ last checked 2026-12-12
 ### DEC-003: The chief approves routine Nightdesk merges
 2026-12-11 · The owner delegated merge-and-deploy approval to the chief for routine changes: CI green, Nightdesk only, and not sign-in/cookies/security headers/press rights, the host screen, or data-rebuilding migrations; those still go to the owner. Agreed as a whiteboard rule (item 80) so the chief can verify it with `nd rules`. Every such release is posted as a Done line. · Why: approving routine merges was taking the owner's time. · Status: active; the owner agreed rule 1 (item 80) on 2026-12-11.
 
+### DEC-004: Native support on every platform, not a Docker image
+2026-12-12 · Nightdesk will run natively on Linux, Windows through WSL2 and macOS (plan: `docs/PLATFORMS.md`). Docker was considered and set aside: the sessions would have to live in the container, losing the Mac's own tools and folders, sign-ins on a desktop, and adopting sessions started outside. · The owner wants Nightdesk to manage the work people already do on their machine. · Accepted; a container may come later as an optional agent box.
+
 ## Session Handoff
 
 > One entry per working session (most recent first): what shipped, test/build state, and the next step. Keeps continuity across sessions.
