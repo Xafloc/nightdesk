@@ -643,7 +643,8 @@ async function interact(sid) {
   async function refresh(force) {
     let d; try { d = await api("/api/sessions/" + sid + "/turns?limit=" + limit); } catch (e) { convo.textContent = e.message; return; }
     sess = d.session; const live = sess.status === "live" || sess.status === "starting";
-    const key = JSON.stringify([d.turns.length && d.turns[d.turns.length - 1].id, d.turns.length, sess.status, sess.activity, sess.context_pct, d.pending.map((p) => [p.id, p.note]), sess.prompt && sess.prompt.hash]);
+    const pics = d.shown || [];
+    const key = JSON.stringify([d.turns.length && d.turns[d.turns.length - 1].id, d.turns.length, pics.map((p) => p.id), sess.status, sess.activity, sess.context_pct, d.pending.map((p) => [p.id, p.note]), sess.prompt && sess.prompt.hash]);
     if (key === lastKey && !force) return; lastKey = key;
     sub.textContent = ""; sub.appendChild(el("span", "tag", "#" + sess.agent)); sub.appendChild(el("span", "ititle", titleOf(sess)));
     const wb = el("button", "wsbtn"); wb.appendChild(wsTag(sess.workspace_id)); if (sess.workspace_override !== null) wb.appendChild(el("span", "cmeta", " moved on its own"));
@@ -658,7 +659,17 @@ async function interact(sid) {
     const atBottom = convo.scrollHeight - convo.scrollTop - convo.clientHeight < 60;
     convo.textContent = "";
     if (!d.turns.length) convo.appendChild(el("div", "empty", "Nothing has been said in this session yet."));
-    d.turns.forEach((t) => { const div = el("div", "turn " + t.role);
+    // Pictures the session showed (nd show) sit among the turns by time; older than the shown turns, left out.
+    const from = d.earlier && d.turns.length ? d.turns[0].ts || "" : "";
+    const items = d.turns.map((t) => ({ ts: t.ts || "", t })).concat(pics.filter((p) => p.ts >= from).map((p) => ({ ts: p.ts, p })));
+    items.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
+    items.forEach(({ t, p }) => {
+      if (p) { const div = el("div", "turn assistant shown"); div.appendChild(el("span", "label", "The session showed you " + ago(p.ts)));
+        const a = el("a"); a.href = "/api/shown/" + p.id; a.target = "_blank"; a.rel = "noopener noreferrer";
+        const img = el("img", "shownimg"); img.src = "/api/shown/" + p.id; img.alt = p.caption || "A picture from the session";
+        img.addEventListener("load", () => { if (atBottom || force) convo.scrollTop = convo.scrollHeight; });   // it grows after the first scroll
+        a.appendChild(img); div.appendChild(a); if (p.caption) div.appendChild(el("div", "cmeta", p.caption)); convo.appendChild(div); return; }
+      const div = el("div", "turn " + t.role);
       div.appendChild(el("span", "label", (t.role === "user" ? "You" : "The session") + " " + ago(t.ts)));
       if (t.role === "assistant") div.appendChild(md(t.text)); else div.appendChild(userText(t.text));
       convo.appendChild(div); });

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.22
+
+- **Sessions can show you a picture.** `nd show FILE --caption "..."` puts a PNG or JPEG in the session's
+  Interact conversation, among its turns; click it to open it full size. Checked by its bytes, 10 MB at
+  most, stored once by its hash for 30 days, and served only to the signed-in page. Every session is
+  told about it when it starts.
+
 ## 0.1.21
 
 - The whiteboard's headers speak the page's own type: condensed capitals like the tabs, a square mono

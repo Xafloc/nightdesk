@@ -30,6 +30,10 @@ your machine. Treat access to it like SSH access.
   owner-only folder; Nightdesk stops it if it ever finds a listening port), no clipboard sharing,
   and the same cookie and origin checks as the terminal. Signing out, or turning it off, closes it.
 
+- Pictures a session shows you (`nd show`) are PNG or JPEG only, checked by their bytes, and
+  served only to the signed-in page, by row number, with their exact type and `nosniff`. Files
+  you attach are never served back.
+
 ## What it does not protect against
 
 - **Your sessions from each other, beyond the `nd` rules.** Every session runs as your Unix

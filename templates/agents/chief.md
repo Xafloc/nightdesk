@@ -54,6 +54,7 @@ The whiteboard is where the owner looks. You keep it. Every line gets a permanen
 | `ND press verify N` | The board's own record of what the owner pressed on item N. |
 | `ND screen env` | Shell exports for the host screen's display, so a sign-in a session starts opens there. |
 | `ND rules` | The rules the owner has agreed. Apply them instead of asking. |
+| `ND show FILE [--caption "..."]` | Shows the owner a picture (PNG or JPEG) in your Interact window. Sessions use it for screenshots. |
 
 How to write a waiting line: one sentence the owner can answer from a phone, your
 recommendation, and why. Put everything else behind `--detail`. One decision per line.
