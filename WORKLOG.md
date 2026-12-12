@@ -724,6 +724,16 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   Splashtop running, no TCP port, x11vnc gone after close; typing, Shift, Enter, a click and the
   phone text box end to end on a throwaway Xvfb display; layout at desktop and phone size.
 
+## 2026-12-12 · nd show: pictures in Interact · Claude Code
+
+- The owner could not see screenshots a session "sent": the Claude app's file tool does not reach
+  the Nightdesk page. Now `nd show FILE --caption "..."` puts a PNG or JPEG in that session's
+  Interact conversation, placed among its turns by time. The owner said YES on item 156; the chief
+  set the scope (bytes-checked type, size cap, hash storage, signed in only, no path from input).
+- Verified: tests for each of those, including a `.png` that is SVG, path-like requests, a row
+  with a bad hash, and a file changed under it; on the demo, 200 `image/png` signed in, 401
+  signed out, and the picture drawn in Interact with its caption.
+
 ## 2026-12-11 · Open loops: nothing lost in a session · Claude Code
 
 - The owner pressed YES on "sign in to App Store Connect" and saw nothing come back. In fact

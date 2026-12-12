@@ -99,7 +99,10 @@ and `backups/`. It must not be inside a synced folder; the installer checks and 
   matches, and the executable is Claude Code. The session must be idle. Nothing is forced.
 - **Attachments** (screenshots, images, files) are stored under `uploads/` in the data folder,
   named by the hash of their bytes, and the session is given the path. They are pruned after
-  30 days unused.
+  30 days unused. They are never served back.
+- **Pictures a session shows** (`nd show FILE`) go the other way: PNG or JPEG only, decided by
+  the bytes, 10 MB at most, stored under `shown/` by their SHA-256 for 30 days, and drawn in that
+  session's Interact conversation. The SessionStart hint tells every session the command exists.
 - **Transcripts** are copied into the database (prose turns, timestamps, usage figures), since
   Claude Code deletes old transcript files. The format is undocumented and unstable, so the
   importer ignores entry types it does not know and records what it skipped.
@@ -162,6 +165,10 @@ and `backups/`. It must not be inside a synced folder; the installer checks and 
   WebSocket has the terminal's checks plus the switch; opening and closing are logged.
 - Prompts are passed as arguments, never through a shell. Launch folders must resolve inside a
   configured root.
+- **Shown pictures** are the only files the page serves from the data folder. `/api/shown/{id}`
+  takes a row number only; the file name comes from that row's own hash and kind, and the bytes
+  are re-hashed before they are sent. Signed in only, exact image type, `nosniff`, a
+  `default-src 'none'; sandbox` policy, private caching.
 
 ## 6. Coexistence with Claude's own apps
 
