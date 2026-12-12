@@ -237,7 +237,7 @@ answers are compared with Claude Code's own summary before it is submitted.
   can be created from the page on an existing folder, or on a new folder made inside one of
   the launch roots. A session launched while a workspace is selected files an unfiled folder
   into that workspace.
-- A workspace filter at the top of the page applies to every view: Sprint, Sessions, search,
+- A workspace filter at the top of the page applies to every view: Now, Sessions, search,
   Projects, Heatmap, token usage and the office. The usage band stays account-wide, because
   the vendor's limits are per account.
 - Built ahead of phase 4. Per-workspace night-shift rules arrive with phase 6.
@@ -330,7 +330,7 @@ in. The owner edits the installed file to make the role their own.
   answer as a sticky note headed with a one-line TL;DR, withdraws yesterday's, and the note
   sends a notification titled "Morning brief". It is not a session, so it cannot stop at a
   question or run anything.
-- Timed launches are once-jobs, shown at the top of the sprint plan with a countdown.
+- Timed launches are once-jobs, shown at the top of Up next with a countdown.
 - Routines Nightdesk does not run (system cron, other schedulers) are out of scope: their health
   is not read.
 
@@ -371,7 +371,7 @@ identity is Nightdesk's own: its wordmark, tagline, accent colour and agent name
 
 1. **Masthead.** A large centred wordmark in a heavy condensed face, the second word in the
    accent colour with wide letter spacing, and a small spaced tagline.
-2. **Tab row.** Sprint, Chief, Sessions, Projects, Heatmap, Admin as squared tabs, the active
+2. **Tab row.** Now, Chief, Sessions, Projects, Heatmap, Admin as squared tabs, the active
    one outlined in the accent. A search box at the right whose placeholder follows the tab,
    with a DEEP toggle inside it on Sessions and a disabled state where search does not apply.
 3. **Action row.** Six round buttons (refresh, new session, open project folder, broadcast,
@@ -406,15 +406,16 @@ two files.
 | Screen | Phase |
 |---|---|
 | Frame, Sessions table, usage band, office chips for standing sessions | 1 |
-| Sprint (plan and in-process cards), Interact (conversation, reply, terminal), New session | 2 |
+| Now (Up next and In process cards), Interact (conversation, reply, terminal), New session | 2 |
 | Projects, Heatmap, Admin (weekly token usage) | 3 |
 | Named-agent desks, Broadcast, Agent mail | 4 |
 | Chief's whiteboard and sticky notes | 5 |
 | Routines and night shift, NIGHT and AFK switches | 6 |
 | Quick chat, further themes, celebrations | 7 |
 
-The Sprint board is fed from Nightdesk's own database: live sessions are "in process" cards,
-and planned or resumable work is "sprint plan" cards. No outside task tool is involved.
+The Now tab (once called Sprint; its id is still `sprint`) is fed from Nightdesk's own database:
+live sessions are "In process" cards, planned and timed work is "Up next" (filed with the Queue
+button in New session), and stopped sessions that can be resumed are under "Pick up again". No outside task tool is involved.
 
 ## 12. Installing hooks
 

@@ -108,6 +108,13 @@ def seed(data: Path, config: Path) -> None:
     if pic.exists():
         shown.save(db, data, sids[PROJECTS[0][0]], pic.read_bytes(), "The heat map after the change")
 
+    # Two cards queued under Up next on the Now tab (the Queue button in New session).
+    with db as conn:
+        for pname, proj, prompt in (("Dark mode audit", PROJECTS[0][0], "Check every screen in dark mode and list the contrast problems."),
+                                    ("Upgrade test runner", PROJECTS[1][0], "Move the tests to the new runner and keep them green.")):
+            conn.execute("INSERT INTO plans(name, cwd, prompt, model, created_at) VALUES (?,?,?,?,?)",
+                         (pname, f"{HOME}/{proj}", prompt, "sonnet-5-5", ledger.now_iso()))
+
     for name, wsname, *_ in PROJECTS:
         workspaces.assign_project(db, data, f"{HOME}/{name}", ws[wsname])
 

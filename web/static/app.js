@@ -8,7 +8,7 @@ const DASH = "–";   // "no reading" is a real state
 
 // Tabs, in order. `phase` marks a screen that is not built yet: it is shown, but inactive.
 const TABS = [
-  { id: "sprint", label: "Sprint", search: "search the board" },
+  { id: "sprint", label: "Now", search: "search the board" },   // id stays "sprint": saved #sprint links
   { id: "chief", label: "Chief", search: "search the whiteboard, every day" },
   { id: "sessions", label: "Sessions", search: "search sessions", deep: true },
   { id: "projects", label: "Projects", search: "search projects" },
@@ -552,7 +552,7 @@ async function adoptSession(s) {
   return !!(await act(() => post("/api/sessions/" + s.session_id + "/adopt"), "Moved. It is resuming here and appears as live in a few seconds."));
 }
 
-// ---- Sprint --------------------------------------------------------------
+// ---- Now (id "sprint"): Up next, Pick up again, In process -----------------
 function chipRow(items) { const r = el("div", "crow"); items.forEach((i) => i && r.appendChild(i)); return r; }
 function sessionCard(s) {
   const word = pillFor(s); const live = word !== "ended";
@@ -603,8 +603,12 @@ async function loadSprint() {
     const l = el("span", "label", label); l.appendChild(el("span", "n", String(n))); h.appendChild(l); if (extra) h.appendChild(extra); c.appendChild(h);
     cards.forEach((x) => c.appendChild(x)); if (!cards.length) c.appendChild(el("div", "empty", empty)); return c; };
   const sorts = el("div", "sorts"); sorts.appendChild(toggleBtn("Needs me first", "needsMe", "Working and waiting sessions at the top"));
-  cols.appendChild(col("Sprint plan", plans.plans.length + ended.length, null,
-    timed.map(timedCard).concat(plans.plans.map(planCard), ended.map(sessionCard)), "Nothing planned. The plus button files a card here or launches a session."));
+  const next = col("Up next", timed.length + plans.plans.length, null, timed.map(timedCard).concat(plans.plans.map(planCard)),
+    "Nothing up next. The plus button queues a card here or launches a session.");
+  if (ended.length) { const h = el("div", "heading again"); const l = el("span", "label", "Pick up again");
+    l.appendChild(el("span", "n", String(ended.length))); h.appendChild(l); h.title = "Sessions that stopped; Resume carries on the same conversation";
+    next.appendChild(h); ended.forEach((s) => next.appendChild(sessionCard(s))); }
+  cols.appendChild(next);
   cols.appendChild(col("In process", live.length, sorts, live.map(sessionCard), "No session is running."));
   main.appendChild(cols); filterCards();
 }
@@ -781,13 +785,14 @@ async function newSession(folder) {
     const box = el("span", "tpick"); [["30 min", 30], ["1 h", 60], ["2 h", 120], ["4 h", 240]].forEach(([t, mins]) => box.appendChild(btn(t, "tiny", async () => {
       const b = body(); if (pc.busy()) return toast("An attachment is still uploading.");
       try { await post("/api/jobs", { kind: "launch", name: b.name || "Timed session", target: b.cwd, text: b.prompt, model: b.model, effort: b.effort, sched: "once", in_minutes: mins });
-        m.close(); toast("It starts in " + t + ". It waits at the top of the sprint plan."); goTab("sprint"); } catch (e) { toast(e.message, true); } })));
+        m.close(); toast("It starts in " + t + ". It waits at the top of Up next."); goTab("sprint"); } catch (e) { toast(e.message, true); } })));
     left.appendChild(box); });
   timer.title = "Start this session later"; left.appendChild(timer);
   const body = () => ({ agent: pick.agent, agent_name: pick.agent_name, model: pick.model, effort: pick.effort, cwd: path.value.trim(), name: name.value.trim(), prompt: pc.text(), workspace_id: typeof state.ws === "number" ? state.ws : null });
   const go = async (pathname, done) => { if (pc.busy()) return toast("An attachment is still uploading."); try { await post(pathname, body()); m.close(); toast(done); await load(); await poll(); } catch (e) { if (e.message !== "signed out") toast(e.message, true); } };
   m.foot.appendChild(btn("Cancel", "", () => m.close()));
-  m.foot.appendChild(btn("Sprint", "", () => go("/api/plans", "Filed on the sprint plan.")));
+  const queue = btn("Queue", "", () => go("/api/plans", "Queued under Up next.")); queue.title = "Put it under Up next on Now, to start later";
+  m.foot.appendChild(queue);
   m.foot.appendChild(btn("Launch", "primary", () => go("/api/launch", "Launching. It appears as live in a few seconds.")));
   name.focus();
 }

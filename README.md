@@ -52,11 +52,11 @@ Nightdesk is down.
 
 | | |
 |---|---|
-| ![Sprint](docs/screenshots/sprint.png) | ![Phone](docs/screenshots/phone.png) |
+| ![The Now tab](docs/screenshots/now.png) | ![Phone](docs/screenshots/phone.png) |
 
 - **Every session, past and live,** with context bars and usage limits as Claude Code reports
   them. Nothing is estimated; unknown is shown as unknown.
-- **Search on every tab,** scoped to it: conversations on Sprint and Sessions, the whole
+- **Search on every tab,** scoped to it: conversations on Now and Sessions, the whole
   whiteboard history on Chief, the days you typed those words on Heatmap, settings on Admin.
 - **Sessions that survive.** They run in tmux; a boot service brings the standing ones back,
   each on its own conversation, after a reboot.
