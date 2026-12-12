@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.24
+
+- **Each role desk has its own window.** Support and the chief work in the same folder, so they
+  shared one animation. A role desk's look now belongs to its role: the chief keeps the one it had,
+  and Support gets its own (the pencil changes each separately).
+
 ## 0.1.23
 
 - **A host-screen line no longer sticks under In process.** When the line that follows it is done (the
