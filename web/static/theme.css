@@ -33,7 +33,7 @@
              "Arial Narrow", Impact, sans-serif;
   --mono: "Nightdesk Mono", ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas,
           "DejaVu Sans Mono", monospace;
-  --hand: "Nightdesk Hand", "Caveat", "Segoe Print", "Bradley Hand", cursive;   /* the whiteboard only */
+  --hand: "Nightdesk Hand", "Caveat", "Segoe Print", "Bradley Hand", cursive;   /* unused since 0.1.21: the whiteboard speaks the display font */
   --board: #121615;       /* the whiteboard's chalkboard */
   --paper: #ebe3c9;       /* sticky notes */
   --paper-ink: #24211b;

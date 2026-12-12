@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.21
+
+- The whiteboard's headers speak the page's own type: condensed capitals like the tabs, a square mono
+  count, and a small square that lights in the accent colour while the panel has lines. Empty text,
+  Inbox zero and register names left the handwriting font too; sticky notes are unchanged.
+
 ## 0.1.20
 
 - The whiteboard's panels stack in two columns, each directly under the one above it, so a short panel
