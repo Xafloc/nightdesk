@@ -158,6 +158,10 @@ tailscale serve --bg --https=8443 http://127.0.0.1:4747
 It is then at `https://<machine>.<tailnet>.ts.net:8443` for devices on your tailnet only. Do not
 expose it to the public internet.
 
+On a Mac, the Tailscale app's `tailscale` command may need turning on first (in the app's
+settings). The host screen is Linux only; to finish a sign-in on a Mac from elsewhere, turn on
+Screen Sharing (System Settings → General → Sharing) and connect over your tailnet.
+
 ### Notifications on an iPhone
 
 Web push needs the https address. In Safari, open the page, tap Share, then Add to Home
