@@ -36,3 +36,50 @@ jobs:
         run: .venv/bin/python -W ignore -m unittest discover -s tests -t . -v
       - name: Privacy check
         run: sh scripts/privacy-check.sh
+
+  # The real thing on a Mac: install, the launchd agents, the page, and whether Nightdesk proves a
+  # real Claude Code session's process (what Claude Code writes on macOS is not documented).
+  smoke-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install tmux
+        run: brew install tmux
+      - name: Install and start the boot service
+        run: ./install.sh && ./install.sh --service
+      - name: The page answers
+        run: |
+          for i in $(seq 1 20); do curl -fsS -o /dev/null http://127.0.0.1:4747/ && exit 0; sleep 1; done
+          cat ~/.local/share/nightdesk/logs/*.log; exit 1
+      - name: The sessions' tmux server survives a server restart
+        run: |
+          tmux -L nightdesk new-session -d -s probe sleep 600
+          launchctl kickstart -k "gui/$(id -u)/com.nightdesk.server"
+          sleep 3
+          tmux -L nightdesk has-session -t probe
+          curl -fsS -o /dev/null http://127.0.0.1:4747/
+      - name: Install Claude Code
+        run: curl -fsSL https://claude.ai/install.sh | bash
+      - name: A real Claude Code session is proven
+        continue-on-error: true   # needs Claude Code to write its session file before signing in
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          tmux -L nightdesk new-session -d -s agent -c "$PWD" claude
+          for i in $(seq 1 30); do ls ~/.claude/sessions/*.json >/dev/null 2>&1 && break; sleep 1; done
+          tmux -L nightdesk capture-pane -p -t agent | tail -15
+          .venv/bin/python - <<'PY'
+          import glob, json, os
+          from pathlib import Path
+          from nightdesk import procs
+          from nightdesk.adapters.claude import Adapter
+          for f in glob.glob(os.path.expanduser("~/.claude/sessions/*.json")):
+              d = json.load(open(f))
+              print(f, {k: d.get(k) for k in ("pid", "procStart", "startedAt", "kind", "entrypoint")},
+                    "kernel start:", procs.proc_start(d["pid"]))
+          live = Adapter(Path(os.path.expanduser("~/.claude"))).live()
+          print("proven:", list(live))
+          assert live, "no session proven"
+          PY
