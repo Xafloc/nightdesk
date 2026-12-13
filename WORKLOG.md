@@ -889,9 +889,10 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - Checked on the demo: Daylight saved through the API; a fresh browser with nothing local opened in
   Daylight. 276 tests pass. Not tried: the owner's phone.
 
-## 2026-12-13 · Helper access: design only · Claude Code
+## 2026-12-13 · Helper access: dropped · Claude Code
 
-- The owner asked how a helper could use Nightdesk, perhaps per project or workspace. Wrote
-  `docs/HELPERS.md`: three levels (viewer, operator, own desk), what stays the owner's alone, identity
-  through Tailscale's serve headers instead of OAuth, and the trap that a local process can forge those
-  headers on 127.0.0.1. Nothing built; the go/no-go is on the owner's board.
+- The owner asked how a helper could use Nightdesk, perhaps per project or workspace. A design was
+  written and then dropped at the owner's word. The reason to remember: every session runs as the
+  owner, with their Claude login, keys and files, so anyone who can reply to a session or open its
+  terminal has the owner's shell; only a read-only view can be limited by the server. A helper today
+  gets repository access and their own Claude Code, and their work arrives as pull requests.
