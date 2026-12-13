@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.33
+
+- **Your theme follows you.** The theme you pick (or Auto with its day and night picks) is saved on the
+  server, so a new tab, another browser or a phone opened from a notification starts with it. Each
+  browser keeps a copy so the page never flashes dark first. Motion and seasons are still per browser.
+
 ## 0.1.32
 
 - **Softer light themes.** In Paper, Daylight and Ledger the masthead is a dusk grey mixed from the

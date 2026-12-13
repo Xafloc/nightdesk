@@ -19,7 +19,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
-from . import auth, control, importer, inbox, liveness, mail, queries, readings, registry, standing, term, tmuxctl, uploads
+from . import auth, control, importer, inbox, liveness, mail, prefs, queries, readings, registry, standing, term, tmuxctl, uploads
 from . import agents, board, clock, floor, looks, news, releases, updates, notify, plugins, prompts, quick, registers, screen, shown, monitor, workspaces
 from .channels import ntfy as ntfy_channel, webpush
 from .config import Settings
@@ -812,6 +812,19 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             control.log_action(data, "ntfy " + ("set" if url else "cleared"))
         return await act(do)
 
+    async def api_look(request: Request):
+        """The owner's theme choice, shared by every tab and device (signed in, like every other setting)."""
+        if request.method == "GET":
+            return JSONResponse(await asyncio.to_thread(prefs.look, db))
+        b = await body_of(request)
+
+        def do():
+            try:
+                return {"look": prefs.save(db, b)}
+            except ValueError:
+                raise control.Refused("That is not a theme setting.")
+        return await act(do)
+
     async def api_news(request: Request):
         if request.method == "GET":
             return JSONResponse(await asyncio.to_thread(news.view, db))
@@ -971,6 +984,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/standing", api_standing),
         Route("/api/health", api_health),
         Route("/sw.js", sw),
+        Route("/api/look", api_look, methods=["GET", "POST"]),
         Route("/api/notify", api_notify),
         Route("/api/notify/subscribe", api_notify_subscribe, methods=["POST"]),
         Route("/api/notify/unsubscribe", api_notify_unsubscribe, methods=["POST"]),

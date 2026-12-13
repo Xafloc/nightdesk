@@ -19,8 +19,8 @@ window.NIGHTDESK_THEME = {
   ],
 };
 
-// Applied before the page draws, so there is no flash of the wrong theme. Choices are kept per
-// browser: a phone and a desktop may differ.
+// Applied before the page draws, so there is no flash of the wrong theme. The theme choice is saved on the
+// server too (app.js syncLook, /api/look) so every device starts with it; motion and seasons stay per browser.
 (function applyLook() {
   const T = window.NIGHTDESK_THEME, root = document.documentElement, get = (k, d) => localStorage.getItem("nightdesk." + k) || d;
   T.apply = function () {

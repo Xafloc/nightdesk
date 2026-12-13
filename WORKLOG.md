@@ -876,3 +876,15 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   `--glass`, `--glass-2` and `--glass-edge` (50/58/66% ink), with Noir's black as the fallback, so dark
   themes are unchanged and the working and waiting colours still win over the glass.
 - Checked on the demo: Paper and Daylight on Sessions at 1600; Noir unchanged.
+
+## 2026-12-13 · The theme follows the owner · Claude Code
+
+- A notification opened a new tab on the owner's phone in Noir, though they had chosen a light theme: the
+  choice lived only in that one tab's localStorage (per browser, per address). The chief agreed (rule 2)
+  to save it on the server behind the sign-in.
+- `prefs.py` keeps `theme`, `theme_light` and `theme_dark` in kv (`look_*`); `/api/look` reads and saves
+  them (signed in, same origin; unknown keys and odd ids refused, nothing half-saved). The page still
+  draws from localStorage first, then `syncLook()` on sign-in, load and returning to the tab copies the
+  saved choice in; a server with no choice yet takes the first browser's own.
+- Checked on the demo: Daylight saved through the API; a fresh browser with nothing local opened in
+  Daylight. 276 tests pass. Not tried: the owner's phone.

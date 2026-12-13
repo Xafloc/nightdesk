@@ -219,6 +219,28 @@ class RoutesTest(TempCase):
         self.assertEqual(self.client.post("/api/notify/ntfy", json={"url": "http://ntfy.sh/x"}, headers=ORIGIN).status_code, 409)
         self.assertEqual(self.client.post("/api/quick", json={"messages": [{"role": "user", "text": "hi"}]}, headers=ORIGIN).json()["text"], "hello")
 
+    def test_the_theme_is_saved_on_the_server_behind_the_sign_in(self):
+        self.assertEqual(self.client.get("/api/look").status_code, 401)
+        self.assertEqual(self.client.post("/api/look", json={"theme": "paper"}, headers=ORIGIN).status_code, 401)
+        auth.set_passphrase(self.config, "correct horse battery")
+        self.client.post("/api/login", json={"passphrase": "correct horse battery"}, headers=ORIGIN)
+        self.assertEqual(self.client.get("/api/look").json(), {})                      # never chosen: nothing, not a default
+        self.assertEqual(self.client.post("/api/look", json={"theme": "paper"}).status_code, 403)   # another origin
+        r = self.client.post("/api/look", json={"theme": "auto", "theme_light": "ledger"}, headers=ORIGIN)
+        self.assertEqual(r.json()["look"], {"theme": "auto", "theme_light": "ledger"})
+        self.assertEqual(self.client.get("/api/look").json(), {"theme": "auto", "theme_light": "ledger"})
+        # Only the three theme keys, only plain ids, and nothing half-saved.
+        for bad in ({"motion": "off"}, {"theme": "../x"}, {"theme": "<b>"}, {"theme": 3}, {"theme_dark": "noir", "evil": "x"}):
+            self.assertEqual(self.client.post("/api/look", json=bad, headers=ORIGIN).status_code, 409, bad)
+        self.assertEqual(self.client.get("/api/look").json(), {"theme": "auto", "theme_light": "ledger"})
+
+    def test_the_page_follows_the_saved_theme_and_keeps_a_local_copy(self):
+        js = (REPO / "web/static/app.js").read_text()
+        self.assertIn('const LOOK_KEYS = ["theme", "theme_light", "theme_dark"]', js)
+        self.assertIn('api("/api/look")', js)
+        self.assertIn("syncLook(); drawFrame()", js)                 # on every sign-in and page load
+        self.assertIn('localStorage.getItem("nightdesk." + k)', (REPO / "web/static/theme.js").read_text())   # drawn before the answer
+
 
 class ThemeTest(unittest.TestCase):
     def test_every_listed_theme_is_one_file_setting_the_core_colours(self):

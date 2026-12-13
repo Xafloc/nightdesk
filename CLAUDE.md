@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-13 by Claude Code (softer light themes).
+Last worked on: 2026-12-13 by Claude Code (theme saved on the server).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -74,6 +74,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/prompts.py` | the question a waiting session has on screen; one notification; answering by key. |
 | `nightdesk/news.py` | the morning brief: web-only `claude -p`, posted as a note. |
 | `nightdesk/quick.py` | quick chat: `claude -p`, small model, no tools, no settings, nothing saved. |
+| `nightdesk/prefs.py` | the owner's theme choice, saved on the server (`/api/look`) so every tab and device starts with it. |
 | `web/sw.js`, `web/static/themes/` | the service worker (push only, caches nothing); one CSS file per theme. |
 | `scripts/demo.py` | a demo copy with made-up data and no background loops; README screenshots come from it. |
 | `scripts/shot.py` | read-only screenshots with headless Chrome (refuses every non-GET). |
@@ -278,7 +279,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - Theme colours live in `theme.css` and `themes/*.css` only. A light theme (`light: true` in `theme.js`) must also set
   the light-page variables (`--on-accent`, `--shadow`, `--grain` and the rest; a test lists them); under
   `data-light` the masthead is a dusk grey (`--sky`, mixed from the theme's ink and page) and window panes are grey
-  glass (`--glass`, `--glass-2`, `--glass-edge`; dark themes fall back to black). Auto is a mode (`theme_light`, `theme_dark`), not a theme. Components use `var(--accent)` and
+  glass (`--glass`, `--glass-2`, `--glass-edge`; dark themes fall back to black). Auto is a mode (`theme_light`, `theme_dark`), not a theme. Those three keys are saved on
+  the server (`prefs.py`, kv `look_*`) and copied to localStorage, which draws the page first; motion and seasons stay per browser. Components use `var(--accent)` and
   `color-mix()`, never a literal accent colour (a test checks).
 - The celebration fires on a seen transition to zero, never on a page that loads at zero.
 
