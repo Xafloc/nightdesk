@@ -252,10 +252,17 @@ class ThemeTest(unittest.TestCase):
         self.assertIn('"theme_dark"', js)
         self.assertNotIn('id: "auto"', js)   # auto is a mode, not a theme file
 
-    def test_light_themes_keep_the_night_sky_dark(self):
+    def test_light_themes_soften_the_sky_and_the_window_glass(self):
         css = (REPO / "web/static/theme.css").read_text()
+        app = (REPO / "web/static/app.css").read_text()
         self.assertIn(":root[data-light] .masthead {", css)
+        self.assertIn("--bg: var(--sky)", css)            # a dusk grey from the theme, not black
+        for v in ("--sky:", "--glass:", "--glass-2:", "--glass-edge:"):
+            self.assertIn(v, css)
         self.assertNotIn(":is(.masthead, .tower)", css)   # the building follows the light theme by day
+        # Dark themes keep black glass: the panes read the variables with Noir's values as fallbacks.
+        self.assertIn("var(--glass, #09090b)", app)
+        self.assertNotIn("inset 0 0 0 3px #050506", app)
 
     def test_components_take_shadows_and_code_blocks_from_the_theme(self):
         app = (REPO / "web/static/app.css").read_text()

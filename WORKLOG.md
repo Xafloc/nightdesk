@@ -868,3 +868,11 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   the street is a pale tint of the ink, and the roof gets a tint so the white snow shows.
 - Checked on the demo: Paper and Daylight on Sessions; Noir unchanged. 274 tests pass.
 
+## 2026-12-13 · Softer light themes · Claude Code
+
+- The owner found the black masthead and the black window panes too harsh on a light page. Under
+  `data-light` the masthead's `--bg` is now `--sky` (72% of the theme's ink into its page: a warm grey on
+  Paper, a slate on Daylight), with light text and a lightened accent for "DESK". Window panes read
+  `--glass`, `--glass-2` and `--glass-edge` (50/58/66% ink), with Noir's black as the fallback, so dark
+  themes are unchanged and the working and waiting colours still win over the glass.
+- Checked on the demo: Paper and Daylight on Sessions at 1600; Noir unchanged.

@@ -54,15 +54,21 @@
   --radius-small: 3px;
 }
 
-/* Light themes keep the night sky: the masthead stays dark (its seasons are drawn for a night sky), framed
-   in the page (theme.js sets data-light). The Night Office building takes the light theme by day; its
-   windows stay dark glass, so a lit one still glows. */
+/* Light themes soften the night: the masthead is a dusk sky, a dark grey mixed from the theme's own ink and
+   page (its seasons are drawn for a dark sky, so it stays darker than the page), and the Night Office windows
+   are grey glass, so a lit one still glows without black boxes on a pale page (theme.js sets data-light). */
+:root[data-light] {
+  --sky: color-mix(in srgb, var(--ink) 72%, var(--bg));
+  --glass: color-mix(in srgb, var(--ink) 50%, var(--bg)); --glass-2: color-mix(in srgb, var(--ink) 58%, var(--bg));
+  --glass-edge: color-mix(in srgb, var(--ink) 66%, var(--bg));
+  --sky-accent: color-mix(in srgb, var(--accent) 38%, #fff); }
 :root[data-light] .masthead {
-  --bg: #050505; --band: #0e0e0f; --panel: #161617; --panel-2: #1e1e20; --line: #2c2c30; --line-strong: #e9e6df;
-  --ink: #f4f1ea; --dim: #a09d96; --faint: #6a6862; --ok: #7fd18b; --wait: #ffc53d; --bad: #ff4d5e;
-  --empty: #2a2a2d; --shadow: rgba(0,0,0,.6); color: var(--ink); }
+  --bg: var(--sky); --band: var(--sky); --panel: var(--sky); --panel-2: var(--sky); --line: rgba(255,255,255,.18);
+  --line-strong: #f4f1ea; --ink: #f6f3ed; --dim: #dcd8d0; --faint: #b4b0a8; --ok: #7fd18b; --wait: #ffc53d; --bad: #ff4d5e;
+  --empty: rgba(255,255,255,.12); --shadow: rgba(0,0,0,.35); color: var(--ink); }
 :root[data-light] .masthead { background: var(--bg); }
-:root[data-light] .win .dot { background: #f4f1ea; }   /* the unread dot sits on dark glass */
+:root[data-light] .masthead .wordmark .w2 { color: var(--sky-accent); border-bottom-color: var(--sky-accent); }
+:root[data-light] .win .dot { background: #fff; }   /* the unread dot sits on grey glass */
 :root[data-light] { color-scheme: light; --term-ink: #f4f1ea; }
 :root[data-light] .wstag:not(.none) { color: color-mix(in srgb, var(--ws) 62%, #000); border-color: color-mix(in srgb, var(--ws) 70%, #000); }
 /* A working row's glow is gentler on a light page. */
