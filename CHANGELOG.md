@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.31
+
+- **The Night Office follows a light theme.** In Paper, Daylight and Ledger the building is drawn by day:
+  a light front, a pale street and a roof for the snow. Its windows stay dark glass, so the lit ones
+  still glow. Only the masthead's sky stays dark.
+
 ## 0.1.30
 
 - **Light themes.** Paper (warm white, the orange accent; the Chief page is a real whiteboard),

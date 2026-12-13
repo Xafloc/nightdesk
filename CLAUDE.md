@@ -277,7 +277,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - Print mode writes `~/.claude/sessions/<pid>.json` too; liveness skips `entrypoint: sdk-cli`.
 - Theme colours live in `theme.css` and `themes/*.css` only. A light theme (`light: true` in `theme.js`) must also set
   the light-page variables (`--on-accent`, `--shadow`, `--grain` and the rest; a test lists them); the masthead and
-  the Night Office keep Noir's palette under `data-light`. Auto is a mode (`theme_light`, `theme_dark`), not a theme. Components use `var(--accent)` and
+  the masthead keeps Noir's palette under `data-light` (the Night Office follows the light theme; its window glass stays dark). Auto is a mode (`theme_light`, `theme_dark`), not a theme. Components use `var(--accent)` and
   `color-mix()`, never a literal accent colour (a test checks).
 - The celebration fires on a seen transition to zero, never on a page that loads at zero.
 
