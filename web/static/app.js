@@ -1920,6 +1920,35 @@ $("deep").addEventListener("click", () => { state.deep = !state.deep; load(); })
 hoverCard($("usage"), usageText);
 
 drawBrand(); drawSeason();
+// Pull down to reload. Only in the installed app, which has no browser reload button: a full reload, so a
+// new deploy's page code arrives too (the Refresh button only fetches data again). It never starts inside a
+// dialog or a panel scrolled down, and never throws away something being typed.
+const PULL_FULL = 80;
+function pullToReload(force) {
+  const standalone = (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+  if (!(standalone || force) || document.querySelector(".ptr")) return;
+  const ind = el("div", "ptr"); ind.appendChild(icon("refresh")); document.body.appendChild(ind);
+  let y0 = null, pull = 0;
+  const scrolledInside = (n) => { for (; n && n !== document.body; n = n.parentElement) if (n.scrollTop > 0) return true; return false; };
+  const reset = () => { y0 = null; pull = 0; ind.classList.remove("on", "ready"); ind.style.setProperty("--pull", "0px"); };
+  document.addEventListener("touchstart", (e) => {
+    y0 = e.touches.length === 1 && window.scrollY <= 0 && !modalOpen() && !scrolledInside(e.target) ? e.touches[0].clientY : null; pull = 0; }, { passive: true });
+  document.addEventListener("touchmove", (e) => {
+    if (y0 === null) return;
+    if (window.scrollY > 0 || e.touches.length !== 1) { reset(); return; }
+    pull = Math.max(0, e.touches[0].clientY - y0);
+    ind.style.setProperty("--pull", Math.min(pull, PULL_FULL * 1.5) * .7 + "px"); ind.style.setProperty("--turn", Math.min(pull / PULL_FULL, 1.5) * 270 + "deg");
+    ind.classList.toggle("on", pull > 10); ind.classList.toggle("ready", pull >= PULL_FULL); }, { passive: true });
+  document.addEventListener("touchend", () => {
+    if (y0 === null) return;
+    const go = pull >= PULL_FULL; reset();
+    if (!go) return;
+    if ([...document.querySelectorAll("textarea")].some((t) => t.value.trim())) { toast("Not reloaded: finish or clear what you are typing first.", true); return; }
+    ind.classList.add("on", "busy"); ind.style.setProperty("--pull", PULL_FULL * .7 + "px"); location.reload(); }, { passive: true });
+  document.addEventListener("touchcancel", reset, { passive: true });
+}
+pullToReload();
+
 (async function start() {
   const fromHash = location.hash.slice(1); if (TABS.some((t) => t.id === fromHash)) state.tab = fromHash;
   const askSid = /^q=([0-9a-f-]{36})$/.exec(fromHash);   // a notification about a question opens that session

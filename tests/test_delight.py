@@ -234,6 +234,17 @@ class RoutesTest(TempCase):
             self.assertEqual(self.client.post("/api/look", json=bad, headers=ORIGIN).status_code, 409, bad)
         self.assertEqual(self.client.get("/api/look").json(), {"theme": "auto", "theme_light": "ledger"})
 
+    def test_pull_to_reload_only_in_the_installed_app_and_never_over_a_draft(self):
+        js = (REPO / "web/static/app.js").read_text()
+        fn = js[js.index("function pullToReload("):js.index("pullToReload();\n")]
+        self.assertIn('display-mode: standalone', fn)              # a browser tab keeps its own reload
+        self.assertIn("!modalOpen()", fn)                           # not over a dialog (Interact, the terminal)
+        self.assertIn("scrolledInside(e.target)", fn)               # not while a panel is scrolled down
+        self.assertIn("window.scrollY <= 0", fn)
+        self.assertIn('querySelectorAll("textarea")', fn)           # a reply being typed is never thrown away
+        self.assertIn("location.reload()", fn)                     # a full reload, so a deploy arrives
+        self.assertIn("{ passive: true }", fn)                      # never blocks scrolling
+
     def test_the_page_follows_the_saved_theme_and_keeps_a_local_copy(self):
         js = (REPO / "web/static/app.js").read_text()
         self.assertIn('const LOOK_KEYS = ["theme", "theme_light", "theme_dark"]', js)
