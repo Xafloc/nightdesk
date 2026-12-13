@@ -320,6 +320,13 @@ class PrintModeIsNotASessionTest(TempCase):
                 {"pid": me, "procStart": str(start), "sessionId": "conv-" + name, "kind": "interactive", "entrypoint": entry,
                  "startedAt": int(time.time() * 1000)}))
         self.assertEqual(list(Adapter(cfg).live()), ["conv-a"])
+        # Claude Code's status words: "shell" is a finished turn with a background shell, so idle;
+        # a word it has never used stays unknown.
+        for word, want in (("busy", "working"), ("idle", "idle"), ("waiting", "waiting"), ("shell", "idle"), ("pondering", None)):
+            (cfg / "sessions" / "a.json").write_text(json.dumps(
+                {"pid": me, "procStart": str(start), "sessionId": "conv-a", "kind": "interactive", "entrypoint": "cli",
+                 "startedAt": int(time.time() * 1000), "status": word}))
+            self.assertEqual(Adapter(cfg).live()["conv-a"].activity, want, word)
         with self.db as conn:
             chief, _ = ledger.ensure_session(conn, "claude", "chief-1", turns=3)
             ghost, _ = ledger.ensure_session(conn, "claude", "ghost", turns=0)

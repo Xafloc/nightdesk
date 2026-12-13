@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-13 by Claude Code (pull down to reload).
+Last worked on: 2026-12-13 by Claude Code (background shell status).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -100,6 +100,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   executes directly. `tmuxctl.new_session` relies on the second form.
 - Under systemd, restarting a service kills everything in its control group. The unit sets
   `KillMode=process` so the tmux server and the agent sessions survive a Nightdesk restart.
+- Claude Code's `status` in `~/.claude/sessions/<pid>.json` gains words: 2.1.346 added `shell` (turn done, a
+  background shell running). `STATUS_TO_ACTIVITY` maps it to idle; an unlisted word is unknown and holds mail.
 - Transcript entries with model `<synthetic>` carry zero usage. They are not context readings.
 - Claude Code wraps pasted text (and mail typed as a paste) in `<pasted_content id="…">` tags in the
   transcript. They are the only sign that words were pasted, not typed by the owner, so storage keeps

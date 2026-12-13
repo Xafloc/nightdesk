@@ -28,7 +28,10 @@ WANTED = (b'"type":"user"', b'"type":"assistant"', b'"type":"ai-title"', b'"type
 # User entries that are machinery, not something the person typed.
 NOT_PROSE_PREFIXES = ("<command-", "<local-command", "<task-notification", "<system-reminder",
                       "<bash-", "Caveat: The messages below")
-STATUS_TO_ACTIVITY = {"busy": "working", "idle": "idle", "waiting": "waiting"}
+# Claude Code's own word for what a session is doing. "shell" (seen in 2.1.346) is a finished turn with a
+# background shell still running ("1 shell still running" on screen): the prompt is free, so it is idle.
+# Anything not listed stays unknown, and mail waits for it.
+STATUS_TO_ACTIVITY = {"busy": "working", "idle": "idle", "waiting": "waiting", "shell": "idle"}
 
 
 # A recycled pid starts after the session it once belonged to. On macOS, allow this much
