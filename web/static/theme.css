@@ -37,8 +37,32 @@
   --board: #121615;       /* the whiteboard's chalkboard */
   --paper: #ebe3c9;       /* sticky notes */
   --paper-ink: #24211b;
+  /* What light themes change beyond the palette. */
+  --on-accent: #0b0b0d;   /* text on an accent-filled button */
+  --ink-strong: #fff;     /* bold words in rendered text */
+  --code-bg: #000;        /* code blocks in conversations (the terminal stays black in every theme) */
+  --empty: #2a2a2d;       /* an empty heat-map day, an empty bar */
+  --grain: rgba(255,255,255,.035);   /* the whiteboard's texture */
+  --well: rgba(0,0,0,.6); /* the whiteboard's inner shadow */
+  --deep: #000;           /* what a whiteboard panel is mixed toward */
+  --shadow: rgba(0,0,0,.6);          /* modals, menus, sticky notes */
+  --veil: rgba(0,0,0,.78);           /* behind a modal */
+  --term-ink: var(--ink); /* the in-page terminal's text, always on black */
   --body: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
 
   --radius: 8px;
   --radius-small: 3px;
 }
+
+/* Light themes keep the night: the masthead's sky and the Night Office building stay dark, framed in
+   the page (theme.js sets data-light). The accent stays the theme's own. */
+:root[data-light] :is(.masthead, .tower) {
+  --bg: #050505; --band: #0e0e0f; --panel: #161617; --panel-2: #1e1e20; --line: #2c2c30; --line-strong: #e9e6df;
+  --ink: #f4f1ea; --dim: #a09d96; --faint: #6a6862; --ok: #7fd18b; --wait: #ffc53d; --bad: #ff4d5e;
+  --empty: #2a2a2d; --shadow: rgba(0,0,0,.6); color: var(--ink); }
+:root[data-light] .masthead { background: var(--bg); }
+:root[data-light] { color-scheme: light; --term-ink: #f4f1ea; }
+:root[data-light] .wstag:not(.none) { color: color-mix(in srgb, var(--ws) 62%, #000); border-color: color-mix(in srgb, var(--ws) 70%, #000); }
+/* A working row's glow is gentler on a light page. */
+:root[data-light] .tr.busy { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 15%, transparent), color-mix(in srgb, var(--accent) 4%, transparent)); }
+:root[data-light] .tr.busy:hover { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 22%, transparent), color-mix(in srgb, var(--accent) 7%, transparent)); }

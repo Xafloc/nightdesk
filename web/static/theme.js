@@ -3,12 +3,19 @@ window.NIGHTDESK_THEME = {
   wordmark: ["Night", "Desk"],          // the second word is drawn in the accent colour
   tagline: "The desk that never closes",
   // Colour themes. Noir is theme.css itself; each other is one file in themes/ that sets the
-  // same variables under :root[data-theme="<id>"]. To add one, add a file and a line here.
+  // same variables under :root[data-theme="<id>"]. To add one, add a file and a line here; a light
+  // theme says light: true (the masthead and the Night Office then keep their night colours).
+  // "auto" is not a theme: it follows the device, between the chosen day and night themes.
   themes: [
     { id: "noir", label: "Noir", swatch: "#ff5a1f" },
     { id: "amber", label: "Amber", swatch: "#ffb000" },
     { id: "ice", label: "Ice", swatch: "#2fd5ff" },
     { id: "violet", label: "Violet", swatch: "#b46bff" },
+    { id: "phosphor", label: "Phosphor", swatch: "#3cff7a" },
+    { id: "contrast", label: "High contrast", swatch: "#ffd400" },
+    { id: "paper", label: "Paper", swatch: "#c2410c", light: true },
+    { id: "daylight", label: "Daylight", swatch: "#1f5fd1", light: true },
+    { id: "ledger", label: "Ledger", swatch: "#1f6b45", light: true },
   ],
 };
 
@@ -17,8 +24,9 @@ window.NIGHTDESK_THEME = {
 (function applyLook() {
   const T = window.NIGHTDESK_THEME, root = document.documentElement, get = (k, d) => localStorage.getItem("nightdesk." + k) || d;
   T.apply = function () {
-    const theme = get("theme", "noir"), known = T.themes.some((t) => t.id === theme) ? theme : "noir";
+    const known = T.current();
     root.dataset.theme = known;
+    if (T.themes.find((t) => t.id === known).light) root.dataset.light = "1"; else delete root.dataset.light;
     let link = document.getElementById("theme-file");
     if (known === "noir") { if (link) link.remove(); }
     else { if (!link) { link = document.createElement("link"); link.rel = "stylesheet"; link.id = "theme-file"; document.head.appendChild(link); }
@@ -32,6 +40,15 @@ window.NIGHTDESK_THEME = {
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) requestAnimationFrame(() => meta.content = getComputedStyle(root).getPropertyValue("--bg").trim() || "#050505");
   };
+  // The theme in force: the chosen one, or under "auto" the day or night pick for the device's setting.
+  const valid = (id, d, light) => T.themes.some((t) => t.id === id && !!t.light === light) ? id : d;
+  T.current = function () {
+    const theme = get("theme", "noir");
+    if (theme === "auto") return T.prefersDark() ? valid(get("theme_dark", "noir"), "noir", false) : valid(get("theme_light", "paper"), "paper", true);
+    return T.themes.some((t) => t.id === theme) ? theme : "noir";
+  };
+  T.prefersDark = () => !(window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches);
+  if (window.matchMedia) matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => { if (get("theme", "noir") === "auto") T.apply(); });
   // Seasons, drawn by season.js in the masthead sky and on the street in front of the building.
   // Every day of the year has one.
   T.season = function (d) {

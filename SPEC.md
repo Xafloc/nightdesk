@@ -345,8 +345,10 @@ in. The owner edits the installed file to make the role their own.
   iPhone, from the Home Screen app. ntfy as a second channel. A notification is sent for each
   new decision, rule proposal or sticky note, batched per clock tick; a workspace marked
   private shows only its name. Quiet hours (22:00 to 07:00) hold every channel and send one
-  notice when they end, leaving out lines answered meanwhile. Themes Noir, Amber, Ice and
-  Violet; motion off, subtle or lively; seasonal touches in the masthead; a celebration when
+  notice when they end, leaving out lines answered meanwhile. Dark themes Noir, Amber, Ice,
+  Violet, Phosphor and High contrast; light themes Paper, Daylight and Ledger (the masthead sky
+  and the Night Office stay dark in them); Auto follows the device between a chosen day and
+  night theme; motion off, subtle or lively; seasonal touches in the masthead; a celebration when
   the waiting count is seen to reach zero. Quick chat (the round chat button, and Talk on the
   whiteboard, which can also send the draft to the chief).
 - **Notification channels** sit behind one small interface (`send(title, body, link)`), so a

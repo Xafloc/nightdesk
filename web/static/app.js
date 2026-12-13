@@ -734,7 +734,7 @@ async function terminal(s) {
   try { await loadXterm(); } catch (e) { holder.textContent = e.message; return; }
   const css = getComputedStyle(document.documentElement);
   const t = new Terminal({ fontFamily: css.getPropertyValue("--mono"), fontSize: innerWidth < 820 ? 11 : 13, cursorBlink: true, scrollback: 5000,
-    theme: { background: "#000000", foreground: css.getPropertyValue("--ink").trim(), cursor: css.getPropertyValue("--accent").trim() } });
+    theme: { background: "#000000", foreground: css.getPropertyValue("--term-ink").trim(), cursor: css.getPropertyValue("--accent").trim() } });
   const fit = new FitAddon.FitAddon(); t.loadAddon(fit); t.open(holder); fit.fit();
   const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/term/" + s.session_id);
   ws.binaryType = "arraybuffer";
@@ -1727,9 +1727,21 @@ function lookAdmin(body) {
   const set = (k, v) => { localStorage.setItem("nightdesk." + k, v); T.apply(); drawSeason(); lookAdmin(body); };
   body.appendChild(el("p", "ftext", "Kept in this browser only, so a phone and a desktop can differ. A theme is one CSS file in web/static/themes/."));
   const row = (title, node) => { const r = el("div", "wsrow"); r.appendChild(el("span", "ftitle cl", title)); r.appendChild(node); body.appendChild(r); };
-  const themes = el("div", "swatches"); T.themes.forEach((t) => { const b = el("button", "btn tiny swatch" + (document.documentElement.dataset.theme === t.id ? " primary" : ""));
-    const i = el("i"); i.style.setProperty("--sw", t.swatch); b.appendChild(i); b.appendChild(document.createTextNode(t.label)); b.addEventListener("click", () => set("theme", t.id)); themes.appendChild(b); });
-  row("Theme", themes);
+  // Dark and light themes, and Auto: the device's light or dark setting picks between a day and a night theme.
+  const chosen = get("theme", "noir"), auto = chosen === "auto";
+  const swatches = (light, key, on) => { const box = el("div", "swatches"); T.themes.filter((t) => !!t.light === light).forEach((t) => {
+    const b = el("button", "btn tiny swatch" + (on === t.id ? " primary" : "")); const i = el("i"); i.style.setProperty("--sw", t.swatch);
+    b.appendChild(i); b.appendChild(document.createTextNode(t.label)); b.addEventListener("click", () => set(key, t.id)); box.appendChild(b); }); return box; };
+  const mode = el("div", "swatches");
+  mode.appendChild(btn("One theme", "tiny" + (auto ? "" : " primary"), () => { if (auto) set("theme", T.current()); }));
+  const ab = btn("Auto", "tiny" + (auto ? " primary" : ""), () => { if (!auto) set("theme", "auto"); });
+  ab.title = "Follow this device: the day theme when it is set to light, the night theme when it is set to dark."; mode.appendChild(ab);
+  row("Theme", mode);
+  if (auto) {
+    row("By day", swatches(true, "theme_light", get("theme_light", "paper")));
+    row("At night", swatches(false, "theme_dark", get("theme_dark", "noir")));
+    body.appendChild(el("p", "ftext", "Showing " + T.themes.find((t) => t.id === T.current()).label + " now: this device is set to " + (T.prefersDark() ? "dark." : "light.")));
+  } else { row("Dark", swatches(false, "theme", chosen)); row("Light", swatches(true, "theme", chosen)); }
   const motion = el("div", "swatches"); [["off", "Off"], ["subtle", "Subtle"], ["lively", "Lively"]].forEach(([k, t]) =>
     motion.appendChild(btn(t, "tiny" + (document.documentElement.dataset.motion === k ? " primary" : ""), () => set("motion", k))));
   row("Motion", motion);

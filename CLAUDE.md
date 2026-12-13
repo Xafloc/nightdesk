@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-13 by Claude Code (Chief page rows).
+Last worked on: 2026-12-13 by Claude Code (themes).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -275,7 +275,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - The morning brief is the only print-mode run with tools, and only `WebSearch,WebFetch`. Its
   topics live in kv `news_topics` (runtime data); repository defaults stay generic.
 - Print mode writes `~/.claude/sessions/<pid>.json` too; liveness skips `entrypoint: sdk-cli`.
-- Theme colours live in `theme.css` and `themes/*.css` only. Components use `var(--accent)` and
+- Theme colours live in `theme.css` and `themes/*.css` only. A light theme (`light: true` in `theme.js`) must also set
+  the light-page variables (`--on-accent`, `--shadow`, `--grain` and the rest; a test lists them); the masthead and
+  the Night Office keep Noir's palette under `data-light`. Auto is a mode (`theme_light`, `theme_dark`), not a theme. Components use `var(--accent)` and
   `color-mix()`, never a literal accent colour (a test checks).
 - The celebration fires on a seen transition to zero, never on a page that loads at zero.
 

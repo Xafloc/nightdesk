@@ -1,0 +1,8 @@
+/* Phosphor: a green-screen terminal. Black, green accent; Amber's partner. */
+:root[data-theme="phosphor"] {
+  --bg: #020603; --band: #07100a; --panel: #0c1710; --panel-2: #122017; --line: #1f3326; --line-strong: #d8f5dd;
+  --ink: #d9f7de; --dim: #8fb497; --faint: #5a7562;
+  --accent: #3cff7a; --accent-soft: rgba(60, 255, 122, .12); --accent-glow: rgba(60, 255, 122, .45);
+  --time: #d9f7de; --ok: #c6f56b; --wait: #ffd75e; --bad: #ff5f5f; --board: #0a120d;
+  --on-accent: #04140a;
+}

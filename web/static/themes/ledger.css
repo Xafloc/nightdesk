@@ -1,0 +1,10 @@
+/* Ledger: cream paper, dark green ink, like an account book. Soft for long reading. Light. */
+:root[data-theme="ledger"] {
+  --bg: #f3eedf; --band: #e9e2cf; --panel: #faf7ee; --panel-2: #ece5d2; --line: #d6cdb5; --line-strong: #22281f;
+  --ink: #22281f; --dim: #5c604d; --faint: #9d9882;
+  --accent: #1f6b45; --accent-soft: rgba(31, 107, 69, .11); --accent-glow: rgba(31, 107, 69, .28);
+  --time: #22281f; --ok: #3c7a1e; --wait: #946010; --bad: #b3261e;
+  --board: #f8f4e8; --paper: #fbefb8; --paper-ink: #2a2618;
+  --on-accent: #fff; --ink-strong: #000; --code-bg: #ece5d2; --empty: #e2dac4;
+  --grain: rgba(60, 50, 20, .03); --well: rgba(60, 50, 20, .10); --deep: #ebe4d0; --shadow: rgba(50, 40, 10, .18); --veil: rgba(30, 28, 15, .45);
+}

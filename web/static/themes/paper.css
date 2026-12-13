@@ -1,0 +1,10 @@
+/* Paper: warm off-white, near-black ink, Noir's orange. The whiteboard is a real whiteboard. Light. */
+:root[data-theme="paper"] {
+  --bg: #f4f1ea; --band: #ebe6db; --panel: #fbf9f4; --panel-2: #efeadf; --line: #d9d2c3; --line-strong: #1d1b17;
+  --ink: #1d1b17; --dim: #625d53; --faint: #9c9586;
+  --accent: #c2410c; --accent-soft: rgba(194, 65, 12, .10); --accent-glow: rgba(194, 65, 12, .28);
+  --time: #1d1b17; --ok: #2b7a37; --wait: #9a6412; --bad: #c4283c;
+  --board: #fdfcf8; --paper: #f7e9a8; --paper-ink: #2a2618;
+  --on-accent: #fff; --ink-strong: #000; --code-bg: #efeadf; --empty: #e4ded1;
+  --grain: rgba(60, 45, 20, .03); --well: rgba(60, 45, 20, .10); --deep: #ece6d9; --shadow: rgba(40, 30, 10, .18); --veil: rgba(30, 25, 15, .45);
+}
