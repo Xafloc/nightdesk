@@ -150,6 +150,10 @@ class ControlTest(TempCase):
         mid = mail.send(self.db, sid, "hello $(touch pwned) `id`\nsecond line")
         self.assertEqual(mail.deliver(self.db, self.tmux, {"claude": self.a}), 0)
         self.assertIn("busy", mail.pending(self.db, sid)[0]["note"])
+        with self.db as conn:   # a state Nightdesk does not know: still held, and the note says so
+            conn.execute("UPDATE sessions SET activity=NULL WHERE session_id=?", (sid,))
+        self.assertEqual(mail.deliver(self.db, self.tmux, {"claude": self.a}), 0)
+        self.assertIn("cannot tell", mail.pending(self.db, sid)[0]["note"])
         with self.db as conn:
             ledger.set_activity(conn, sid, "idle", "t")
         self.assertEqual(mail.deliver(self.db, self.tmux, {"claude": self.a}), 1)

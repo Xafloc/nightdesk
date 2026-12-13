@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.35
+
+- **A session with a background shell counts as idle.** Claude Code 2.1.346 reports a finished turn with a
+  background command still running (an EAS build watcher, say) as `shell`. Nightdesk did not know the word,
+  showed the session as unknown and held its mail. It is now idle, so mail is typed in. A state Nightdesk
+  does not know still holds mail, and the note now says that instead of "busy".
+
 ## 0.1.34
 
 - **Pull down to reload in the installed app.** Installed on a phone's home screen, the page has no

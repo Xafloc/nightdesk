@@ -907,3 +907,13 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - Checked on the demo at 390 with synthetic touches (forced on): a partial pull shows the button, a full
   one turns it to the accent, a draft stops it with a toast, a short pull, an open dialog and a scrolled
   page never arm it; page width unchanged. Not tried: a real phone.
+
+## 2026-12-13 · Background shell read as unknown · Claude Code
+
+- The chief found MJMobile shown as unknown in `nd live` and two mails stuck queued, though its pane was
+  idle at an empty prompt with "1 shell still running" (an EAS build watcher). Its session file said
+  `"status": "shell"`, a word Claude Code 2.1.346 uses for a finished turn with a background shell.
+  `STATUS_TO_ACTIVITY` knew only busy, idle and waiting, so activity became NULL and `mail.deliver` held.
+- `shell` now maps to idle (the prompt is free; delivery still checks the screen for a dialog, and the
+  nightly update still refuses a session with a background shell by its screen). A NULL activity gets its
+  own hold note instead of "busy or waiting". Tests cover every status word and the note.

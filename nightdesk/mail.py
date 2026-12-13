@@ -158,6 +158,10 @@ def _deliver(db: DB, tmux: tmuxctl.Tmux, adapters: dict) -> int:
         if m["status"] != "live":
             _hold(db, m["id"], "The session is not running. It will be delivered when it is resumed.")
             continue
+        if m["activity"] is None:
+            _hold(db, m["id"], "Nightdesk cannot tell whether the session is idle (its agent reported a state Nightdesk"
+                               " does not know). It will be delivered when it reports idle.")
+            continue
         if m["activity"] != "idle":
             _hold(db, m["id"], "The session is busy or waiting on a prompt. It will be delivered when it is idle.")
             continue
