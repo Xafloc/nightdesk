@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.29
+
+- **Tidier rows on the Chief page.** Every panel's lines share one layout: the number in its own
+  column, the words with a clean hanging indent, one quiet line under them for the project, history
+  ("follows 32 · you said yes") and "more", and the buttons always in the same place on the right.
+  Rows are divided by a faint line. History reads as text instead of loud boxed chips, the Done today
+  filters are quiet text toggles, and registers with nothing open share one closing line. On a phone
+  the buttons sit under each line.
+
 ## 0.1.28
 
 - **Sprint is now called Now.** The first tab shows what is running (In process) and what comes next:

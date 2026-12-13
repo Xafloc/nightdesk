@@ -823,3 +823,20 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - Found on the way: the sub-heading first used the class `sub`, which a page-wide rule hides; it is
   `again` now. The demo seeds two queued cards; all five README screenshots retaken from it
   (`sprint.png` is now `now.png`). Page width checked at 1600 and 390.
+
+## 2026-12-13 · Chief page rows tidied · Claude Code
+
+- The owner liked the panels but found what is inside them jumbled. A usability review (a separate
+  agent, read-only, from the owner's screenshot and the code) found the cause: each line was one
+  wrapping flex row of text, chips and buttons, so every row broke differently and buttons landed in a
+  new place each time; the bullet floated on multi-line rows; history chips were the loudest thing on
+  the line; rows had no separation; the registers panel had its own anatomy.
+- Now: `boardRow` / `itemRow` in `app.js` build every board line (all panels, the search page, the
+  night-shift panel) as a grid of lead (number, tick or id badge), text, one meta line, and actions.
+  A container query lines the buttons up beside the words in the wide Waiting panel; on a phone they
+  sit under the meta line. Empty registers fold into one "Nothing open:" line.
+- Fixed on the way: "more" on an In process line did nothing (the row was not in the page yet when
+  its details were inserted); every line now has its holder first.
+- Checked on the demo at 1600 and 390 (`scrollWidth` equals the width), with long wrapped lines, an
+  open "more" and an open Chat box. 270 tests pass. `chief.png` retaken from the demo.
+

@@ -1151,12 +1151,11 @@ function drawBoardSearch(r) {
   main.appendChild(head);
   const box = el("div", "chalk searchres"); const col = el("div", "ccol"); box.appendChild(col); main.appendChild(box);
   if (!r.results.length) col.appendChild(el("div", "cempty", "No line on the board, on any day, has those words."));
-  r.results.forEach((it) => { const wrap = el("div", "sres"); const li = el("div", "cline2"); wrap.appendChild(li);
+  r.results.forEach((it) => { const wrap = el("div", "sres");
     const st = it.answer && it.state !== "open" ? it.answer : (STATE_WORDS[it.state] || it.state);
-    li.appendChild(el("span", "ans " + (it.answer || "") + " sstate", st)); li.appendChild(lineText(it));
-    li.appendChild(el("span", "cmeta", (it.kind === "task" ? (it.yours ? "your to-do" : "in process") : it.kind) + " · " + new Date(it.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })));
-    const c = sessionChip(it); if (c) li.appendChild(c);
-    if (it.state === "open" && (it.kind === "decision" || it.kind === "rule")) { const bb = el("span", "cbtns"); bb.appendChild(btn("Go to it", "tiny", () => { $("q").value = ""; state.q = ""; loadBoard().then(() => goItem(it.id)); })); li.appendChild(bb); }
+    const go = it.state === "open" && (it.kind === "decision" || it.kind === "rule") ? btn("Go to it", "tiny", () => { $("q").value = ""; state.q = ""; loadBoard().then(() => goItem(it.id)); }) : null;
+    wrap.appendChild(boardRow({ num: it.id, text: lineText(it), meta: [el("span", "ans " + (it.answer || "") + " sstate", st),
+      el("span", "cmeta", (it.kind === "task" ? (it.yours ? "your to-do" : "in process") : it.kind) + " · " + new Date(it.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })), sessionChip(it)], acts: [go] }));
     const more = []; if (it.detail) more.push(it.detail); if (it.recommendation) more.push("Recommends: " + it.recommendation);
     (it.chats || []).forEach((p) => more.push("You (" + p.action.toUpperCase() + "): " + p.text));
     if (more.length) wrap.appendChild(el("div", "cmeta sdetail", more.join("\n")));
@@ -1178,7 +1177,7 @@ function chalkSection(title, count, open, build, extraHead) {
 }
 function lineMore(it, li) {
   const has = it.detail || it.recommendation || it.reasoning; if (!has) return null;
-  const b = el("button", "more", boardState.open.has(it.id) ? "less" : "more");
+  const b = el("button", "more", boardState.open.has(it.id) ? "\u25BE less" : "\u25B8 more");
   b.addEventListener("click", () => { boardState.open.has(it.id) ? boardState.open.delete(it.id) : boardState.open.add(it.id); boardState.key = ""; refreshBoard(); });
   if (boardState.open.has(it.id)) {
     const m = el("div", "cmore");
@@ -1203,8 +1202,28 @@ function goItem(id) {
   t.scrollIntoView({ block: "center", behavior: "smooth" }); t.classList.add("flash"); setTimeout(() => t.classList.remove("flash"), 1600);
 }
 // Every line shows its permanent number, so "follows 41" and the chief's "item 41" can be found.
-function lineText(it) {
-  const s = el("span", "ctext2"); s.appendChild(el("span", "cnum", String(it.id))); s.appendChild(document.createTextNode(it.summary)); return s;
+function lineText(it) { return el("span", "ctext2", it.summary); }
+// One row anatomy for every board panel (app.css .cline2): a lead column (the number, a tick or an id
+// badge), the words, one quiet meta line (badges, project, history, "more"), and the buttons on the right.
+function boardRow(o) {
+  const li = el(o.tag || "div", "cline2" + (o.cls ? " " + o.cls : ""));
+  const lead = o.lead || el("span", "cnum", o.num != null ? String(o.num) : ""); lead.classList.add("clead"); li.appendChild(lead);
+  const t = typeof o.text === "string" ? el("span", "ctext2", o.text) : o.text; t.classList.add("ctext2"); li.appendChild(t);
+  (o.meta || []).forEach((p) => { if (p) metaOf(li).appendChild(p); });
+  const acts = (o.acts || []).filter(Boolean);
+  if (acts.length) { const a = el("span", "cbtns"); acts.forEach((b) => a.appendChild(b)); li.appendChild(a); }
+  return li;
+}
+function metaOf(li) {
+  let m = li.querySelector(":scope > .cmeta2"); if (m) return m;
+  m = el("div", "cmeta2"); li.insertBefore(m, li.querySelector(":scope > .cbtns")); return m;
+}
+// A board line in its own holder (data-item, so "follows N" can find it); "more" opens below the row.
+function itemRow(it, o) {
+  const wrap = el("div", "citem"); wrap.dataset.item = it.id;
+  const li = boardRow(Object.assign({ num: it.id, text: lineText(it) }, o)); wrap.appendChild(li);
+  const more = lineMore(it, li); if (more) metaOf(li).appendChild(more);
+  return wrap;
 }
 const FATE = { open: "waiting", parked: "parked", answered: "answered", done: "done", withdrawn: "replaced", dismissed: "dismissed" };
 function afterLine(it) {
@@ -1241,18 +1260,12 @@ function screenBtn(it, cls) {
 // follow-up replaces it (board.signing_in): the sign-in is under way and the owner can watch it.
 function screenOpen(it) { return (boardState.signing || []).includes(it.id); }
 function waitingLine(it) {
-  const wrap = el("div"); const li = el("div", "cline2"); wrap.appendChild(li); wrap.dataset.item = it.id;
-  if (it.kind === "rule") li.appendChild(el("span", "rulechip", "rule"));
-  li.appendChild(lineText(it));
-  const aft = afterLine(it); if (aft) li.appendChild(aft);
-  const chip = sessionChip(it); if (chip) li.appendChild(chip);
-  const more = lineMore(it, li); if (more) li.appendChild(more);
-  const btns = el("span", "cbtns");
-  const sb = screenBtn(it, "primary"); if (sb) btns.appendChild(sb);
+  let wrap = null;
   const yes = btn("Yes", "yes", () => pressItem(it.id, "yes")); yes.title = it.kind === "rule" ? "Agree the rule" : "Yes";
-  btns.appendChild(yes); btns.appendChild(btn("No", "", () => pressItem(it.id, "no")));
-  btns.appendChild(btn("Later", "", () => laterMenu(it, wrap))); btns.appendChild(btn("Chat", "", () => chatBox(it, wrap, "chat")));
-  li.appendChild(btns); return wrap;
+  wrap = itemRow(it, { meta: [it.kind === "rule" ? el("span", "rulechip", "rule") : null, sessionChip(it), afterLine(it)],
+    acts: [screenBtn(it, "primary"), yes, btn("No", "", () => pressItem(it.id, "no")),
+      btn("Later", "", () => laterMenu(it, wrap)), btn("Chat", "", () => chatBox(it, wrap, "chat"))] });
+  return wrap;
 }
 function laterMenu(it, wrap) {
   if (wrap.querySelector(".inline")) return wrap.querySelector(".inline").remove();
@@ -1306,45 +1319,37 @@ function drawBoard(v) {
   }));
   // Work a YES handed to the owner, or a to-do the chief gave them: theirs until they press Done.
   if (v.day === v.today && (v.yours || []).length) col.appendChild(chalkSection("You said you'd do", v.yours.length, true, (b) => {
-    v.yours.forEach((it) => { const wrap = el("div"); wrap.dataset.item = it.id; const li = el("div", "cline2"); wrap.appendChild(li);
-      if (it.kind !== "task") li.appendChild(el("span", "ans yes", "yes")); li.appendChild(lineText(it));
-      const aft = afterLine(it); if (aft) li.appendChild(aft); const c = sessionChip(it); if (c) li.appendChild(c);
-      const m = lineMore(it, li); if (m) li.appendChild(m);
-      const bb = el("span", "cbtns"); const sb = screenBtn(it, ""); if (sb) bb.appendChild(sb);
-      const d = btn("Done", "yes", () => pressItem(it.id, "done")); d.title = "Tell the chief you have done it"; bb.appendChild(d);
-      bb.appendChild(btn("Chat", "", () => chatBox(it, wrap, "chat"))); li.appendChild(bb); b.appendChild(wrap); });
+    v.yours.forEach((it) => { let wrap = null;
+      const d = btn("Done", "yes", () => pressItem(it.id, "done")); d.title = "Tell the chief you have done it";
+      wrap = itemRow(it, { meta: [it.kind !== "task" ? el("span", "ans yes", "yes") : null, sessionChip(it), afterLine(it)],
+        acts: [screenBtn(it, ""), d, btn("Chat", "", () => chatBox(it, wrap, "chat"))] });
+      b.appendChild(wrap); });
   }));
   const rg = boardState.regs;
   if (rg && v.day === v.today && rg.registers.length) col.appendChild(registerSection(rg));
   if (v.parked.length && v.day === v.today) col.appendChild(chalkSection("Parked", v.parked.length, false, (b) => v.parked.forEach((it) => {
-    const li = el("div", "cline2"); li.appendChild(lineText(it));
-    li.appendChild(el("span", "cmeta", "back " + new Date(it.parked_until * 1000).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })));
-    const bb = el("span", "cbtns"); bb.appendChild(btn("Bring back now", "", () => pressItem(it.id, "reopen"))); li.appendChild(bb); b.appendChild(li); })));
+    b.appendChild(itemRow(it, { meta: [el("span", "cmeta", "back " + new Date(it.parked_until * 1000).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" }))],
+      acts: [btn("Bring back now", "", () => pressItem(it.id, "reopen"))] })); })));
   // An answer stays in process until what it started has come back.
   boardState.signing = v.signing_in || [];
   const following = v.answered.filter((it) => afterPending(it) || screenOpen(it));
   if (v.day === v.today) col.appendChild(chalkSection("In process", v.in_process.length + following.length, true, (b) => {
     // A sign-in under way first, its button right after its words where it cannot be missed.
     following.sort((a, c) => Number(screenOpen(c)) - Number(screenOpen(a)));
-    following.forEach((it) => { const li = el("div", "cline2" + (screenOpen(it) ? " signing" : "")); li.dataset.item = it.id; li.appendChild(el("span", "ans " + it.answer, it.answer));
-      li.appendChild(lineText(it));
-      if (screenOpen(it)) { const sb = screenBtn(it, "primary"); if (sb) { sb.textContent = "Open host screen"; li.appendChild(sb); }
-        li.appendChild(el("span", "ctrail live", "signing in · watch it there")); }
-      const aft = afterLine(it); if (aft) li.appendChild(aft);
-      b.appendChild(li); });
-    v.in_process.forEach((it) => { const li = el("div", "cline2"); li.dataset.item = it.id; li.appendChild(lineText(it)); const aft = afterLine(it); if (aft) li.appendChild(aft);
-      const sb = screenBtn(it, "tiny"); if (sb) li.appendChild(sb); const c = sessionChip(it); if (c) li.appendChild(c); const m = lineMore(it, li); if (m) li.appendChild(m); b.appendChild(li); });
+    following.forEach((it) => { const on = screenOpen(it);
+      b.appendChild(itemRow(it, { cls: on ? "signing" : "", meta: [el("span", "ans " + it.answer, it.answer), on ? el("span", "ctrail live", "signing in · watch it there") : null, afterLine(it)],
+        acts: [on ? screenBtn(it, "primary") : null] })); });
+    v.in_process.forEach((it) => b.appendChild(itemRow(it, { meta: [sessionChip(it), afterLine(it)], acts: [screenBtn(it, "tiny")] })));
     if (!v.in_process.length && !following.length) b.appendChild(el("div", "cempty", "Nothing is in process."));
   }));
   // Work finished in a project but not released: its working branch is ahead of its release branch.
   if (v.day === v.today && (v.unreleased || []).length) col.appendChild(chalkSection("Not released yet", v.unreleased.length, true, (b) => {
-    v.unreleased.forEach((r) => { const li = el("div", "cline2");
-      li.appendChild(el("span", "ctext2", r.project + ": " + r.count + (r.count === 1 ? " change" : " changes") + " on " + r.working + ", not in " + r.release));
+    v.unreleased.forEach((r) => {
       const age = r.oldest_at ? ago(new Date(r.oldest_at * 1000).toISOString()) : ""; const meta = el("span", "ctrail" + (r.oldest_at && Date.now() / 1000 - r.oldest_at > 86400 ? " warn" : ""), "waiting " + age);
-      meta.title = "Newest: " + (r.latest || []).join(" · ") + (r.unpushed ? " · " + r.unpushed + " not pushed yet" : ""); li.appendChild(meta);
-      if (r.unpushed) li.appendChild(el("span", "ctrail", r.unpushed + " not pushed"));
-      if (r.session_id) { const bb = el("span", "cbtns"); bb.appendChild(btn("Open its session", "tiny", () => interact(r.session_id))); li.appendChild(bb); }
-      b.appendChild(li); });
+      meta.title = "Newest: " + (r.latest || []).join(" · ") + (r.unpushed ? " · " + r.unpushed + " not pushed yet" : "");
+      b.appendChild(boardRow({ text: r.project + ": " + r.count + (r.count === 1 ? " change" : " changes") + " on " + r.working + ", not in " + r.release,
+        meta: [meta, r.unpushed ? el("span", "ctrail", r.unpushed + " not pushed") : null],
+        acts: [r.session_id ? btn("Open its session", "tiny", () => interact(r.session_id)) : null] })); });
     b.appendChild(el("div", "cmeta", "Read from each project's own git (govkit.json names its branches). Release is the project's merge into its release branch."));
   }));
   col.appendChild(chalkSection(v.day === v.today ? "Done today" : "Done", v.done.length, true, (b) => {
@@ -1355,15 +1360,17 @@ function drawBoard(v) {
     pills.appendChild(p1); pills.appendChild(p2); pills.appendChild(p3); b.appendChild(pills);
     if (boardState.earlier) { const days = el("div", "cpills"); v.days.forEach((d) => { const x = btn(d === v.today ? "today" : d, "cpill", () => { boardState.day = d === v.today ? null : d; loadBoard(); }); x.setAttribute("aria-pressed", String(d === v.day)); days.appendChild(x); });
       if (!v.days.length) days.appendChild(el("span", "cmeta", "No earlier days yet.")); b.appendChild(days); }
-    if (boardState.answered) v.answered.forEach((it) => { const li = el("div", "cline2 dim"); li.dataset.item = it.id; li.appendChild(el("span", "ans " + it.answer, it.answer));
-      li.appendChild(lineText(it)); const aft = afterLine(it); if (aft) li.appendChild(aft); const bb = el("span", "cbtns"); bb.appendChild(btn("Bring back", "", () => pressItem(it.id, "reopen"))); li.appendChild(bb); b.appendChild(li); });
-    v.done.filter((it) => !(boardState.hide && it.read)).forEach((it) => { const li = el("label", "cline2 done"); li.dataset.item = it.id; const cb = el("input"); cb.type = "checkbox"; cb.checked = !!it.read; cb.title = "Mark as read";
+    if (boardState.answered) v.answered.forEach((it) => b.appendChild(itemRow(it, { cls: "dim", meta: [el("span", "ans " + it.answer, it.answer), afterLine(it)],
+      acts: [btn("Bring back", "", () => pressItem(it.id, "reopen"))] })));
+    // A finished line: its tick takes the number's place, and the number follows its words.
+    v.done.filter((it) => !(boardState.hide && it.read)).forEach((it) => { const cb = el("input"); cb.type = "checkbox"; cb.checked = !!it.read; cb.title = "Mark as read";
       cb.addEventListener("change", async () => { try { await post("/api/items/" + it.id + "/read", { read: cb.checked }); boardState.key = ""; refreshBoard(); } catch (e) { toast(e.message, true); } });
-      li.appendChild(cb); li.appendChild(lineText(it)); b.appendChild(li); });
+      const t = lineText(it); t.appendChild(el("span", "cnum tail", String(it.id)));
+      const li = boardRow({ tag: "label", cls: "done", lead: cb, text: t }); li.dataset.item = it.id; b.appendChild(li); });
     if (!v.done.length) b.appendChild(el("div", "cempty", "Nothing finished yet."));
   }));
   if (v.draft) col.appendChild(chalkSection("Draft of the day", "·", true, (b) => b.appendChild(md(v.draft.text))));
-  if (v.rules.length) col.appendChild(chalkSection("Rules agreed", v.rules.length, false, (b) => v.rules.forEach((r) => b.appendChild(el("div", "cline2", r.text)))));
+  if (v.rules.length) col.appendChild(chalkSection("Rules agreed", v.rules.length, false, (b) => v.rules.forEach((r) => b.appendChild(boardRow({ text: r.text })))));
   // sticky notes: answers, never decisions
   const stack = el("div", "notes"); v.notes.forEach((it, i) => { const n = el("div", "sticky"); n.style.setProperty("--tilt", (i % 2 ? 1.2 : -1.6) + "deg");
     n.appendChild(md(it.summary + (it.detail ? "\n\n" + it.detail : "")));
@@ -1386,20 +1393,27 @@ function registerSection(rg) {
   const refresh = btn("refresh", "more", async (e) => { e.preventDefault(); try { boardState.regs = await api("/api/registers?fresh=1&ws=" + wsVal()); boardState.key = ""; refreshBoard(); } catch (x) { toast(x.message, true); } });
   refresh.title = "Read the registers from GitHub again (they are read every ten minutes)";
   return chalkSection("In your projects' registers", n, n > 0, (b) => {
+    const quiet = [];
     rg.registers.forEach((r) => {
+      // A register with nothing open is one name in the closing line, not a block of its own.
+      if (!r.decisions.length && !r.actions.length && !r.error) return quiet.push(r);
       const head = el("div", "rghead"); head.appendChild(el("span", "rgname", r.project));
-      const a = el("a", "rglink", r.repo + " #" + r.issue); if (r.url) { a.href = r.url; a.target = "_blank"; a.rel = "noopener noreferrer"; } head.appendChild(a);
+      const a = el("a", "rglink", r.repo + " #" + r.issue); a.title = r.repo + " #" + r.issue; if (r.url) { a.href = r.url; a.target = "_blank"; a.rel = "noopener noreferrer"; } head.appendChild(a);
       if (r.workspace_id) head.appendChild(wsTag(r.workspace_id)); b.appendChild(head);
       if (r.error) b.appendChild(el("div", "cmeta", r.error));
-      r.decisions.forEach((d) => { const wrap = el("div"); const li = el("div", "cline2"); li.appendChild(el("span", "rgid", d.id));
-        const qt = el("span", "ctext2"); mdInline(d.question, qt); li.appendChild(qt); if (d.decide_by) li.appendChild(el("span", "cmeta", "by " + d.decide_by));
-        const bb = el("span", "cbtns"); bb.appendChild(btn("Chat", "", () => registerBox(r, d.id, "chat", wrap))); bb.appendChild(btn("Decide", "", () => registerBox(r, d.id, "decision", wrap, d.recommendation))); li.appendChild(bb);
-        wrap.appendChild(li); if (d.recommendation) { const rc = el("div", "rgrec"); mdInline("Recommended: " + d.recommendation, rc); wrap.appendChild(rc); } b.appendChild(wrap); });
-      r.actions.forEach((x) => { const wrap = el("div"); const li = el("div", "cline2"); li.appendChild(el("span", "rgid", "you · " + x.num));
-        const at = el("span", "ctext2"); mdInline(x.action, at); li.appendChild(at); if (x.blocks) li.appendChild(el("span", "cmeta", "blocks: " + x.blocks));
-        const bb = el("span", "cbtns"); bb.appendChild(btn("Chat", "", () => registerBox(r, x.num, "chat", wrap))); bb.appendChild(btn("Done", "", () => registerBox(r, x.num, "action", wrap))); li.appendChild(bb); wrap.appendChild(li); b.appendChild(wrap); });
-      if (!r.decisions.length && !r.actions.length && !r.error) b.appendChild(el("div", "cempty", "Nothing open."));
+      r.decisions.forEach((d) => { const wrap = el("div", "citem"); const qt = el("span"); mdInline(d.question, qt);
+        let rc = null; if (d.recommendation) { rc = el("div", "rgrec"); mdInline("Recommended: " + d.recommendation, rc); }
+        wrap.appendChild(boardRow({ cls: "rg", lead: el("span", "rgid", d.id), text: qt, meta: [d.decide_by ? el("span", "cmeta", "by " + d.decide_by) : null, rc],
+          acts: [btn("Chat", "", () => registerBox(r, d.id, "chat", wrap)), btn("Decide", "", () => registerBox(r, d.id, "decision", wrap, d.recommendation))] }));
+        b.appendChild(wrap); });
+      r.actions.forEach((x) => { const wrap = el("div", "citem"); const at = el("span"); mdInline(x.action, at);
+        wrap.appendChild(boardRow({ cls: "rg", lead: el("span", "rgid", "you · " + x.num), text: at, meta: [x.blocks ? el("span", "cmeta", "blocks: " + x.blocks) : null],
+          acts: [btn("Chat", "", () => registerBox(r, x.num, "chat", wrap)), btn("Done", "", () => registerBox(r, x.num, "action", wrap))] }));
+        b.appendChild(wrap); });
     });
+    if (quiet.length) { const q = el("div", "cempty rgquiet", "Nothing open: ");
+      quiet.forEach((r, i) => { const a = el("a", "", r.project); if (r.url) { a.href = r.url; a.target = "_blank"; a.rel = "noopener noreferrer"; } a.title = r.repo + " #" + r.issue; q.appendChild(a); if (i < quiet.length - 1) q.appendChild(document.createTextNode(", ")); });
+      b.appendChild(q); }
     b.appendChild(el("div", "cmeta", "Read from GitHub " + (rg.read_at ? ago(new Date(rg.read_at * 1000).toISOString()) : "not yet") + ". Chat, Decide and Done go to the project's session: it answers on your whiteboard and records changes in the register."));
   }, refresh);
 }
@@ -1461,18 +1475,18 @@ async function drawRoutines(holder) {
   const sw = o.switches; col.appendChild(el("div", "cmeta", (sw.night ? "NIGHT is on now. " : "NIGHT is off now. ") + (sw.night_mode === "auto" ? "It runs from " + sw.night_start + " to " + sw.night_end + "." : "Set by hand.")
     + " Budget: " + o.settings.night_budget + "% of the weekly limit a night. One task at a time; pushing, deploying and sending are blocked."));
   const every = o.routines.filter((r) => r.night_ok && r.enabled);
-  col.appendChild(chalkSection("Every night", every.length, true, (b) => { every.forEach((r) => { const li = el("div", "cline2"); li.appendChild(el("span", "ctext2", r.name + " · " + r.schedule)); b.appendChild(li); });
+  col.appendChild(chalkSection("Every night", every.length, true, (b) => { every.forEach((r) => b.appendChild(boardRow({ text: r.name, meta: [el("span", "cmeta", r.schedule)] })));
     if (!every.length) b.appendChild(el("div", "cempty", "Nothing runs every night.")); }));
   const queued = o.night.filter((r) => r.health === "queued");
   col.appendChild(chalkSection("Lined up for coming nights", queued.length, true, (b) => {
-    queued.forEach((r) => { const li = el("div", "cline2"); li.appendChild(el("span", "ctext2", r.name)); li.appendChild(el("span", "cmeta", (r.target || "").split("/").pop() + " · from " + r.created_by));
-      const bb = el("span", "cbtns"); bb.appendChild(btn("Remove", "", () => act(() => post("/api/jobs/" + r.id, { action: "delete" }), "Removed from the night queue."))); li.appendChild(bb); b.appendChild(li); });
+    queued.forEach((r) => b.appendChild(boardRow({ text: r.name, meta: [el("span", "cmeta", (r.target || "").split("/").pop() + " · from " + r.created_by)],
+      acts: [btn("Remove", "", () => act(() => post("/api/jobs/" + r.id, { action: "delete" }), "Removed from the night queue."))] })));
     if (!queued.length) b.appendChild(el("div", "cempty", "Nothing queued."));
     b.appendChild(btn("Add a night task", "tiny", () => newRoutine("night")));
   }));
   const done = o.night.filter((r) => r.health !== "queued");
-  if (done.length) col.appendChild(chalkSection("Last nights", done.length, false, (b) => done.forEach((r) => { const li = el("div", "cline2"); li.appendChild(el("span", "pill " + (HEALTH_CLASS[r.health] || ""), r.health));
-    li.appendChild(el("span", "ctext2", r.name + ": " + r.result)); if (r.session_id) li.appendChild(btn("open", "more", () => interact(r.session_id))); b.appendChild(li); })));
+  if (done.length) col.appendChild(chalkSection("Last nights", done.length, false, (b) => done.forEach((r) => b.appendChild(boardRow({ text: r.name + ": " + r.result, meta: [el("span", "pill " + (HEALTH_CLASS[r.health] || ""), r.health)],
+    acts: [r.session_id ? btn("Open", "tiny", () => interact(r.session_id)) : null] })))));
   if (o.night_note) col.appendChild(el("div", "bnote", o.night_note));
   holder.appendChild(night);
   const banner = el("div", "rbanner" + (o.bad.length ? " bad" : "")); banner.appendChild(el("span", "", o.healthy + " of " + o.total + " routines healthy"));

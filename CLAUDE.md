@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-12 by Claude Code (platform layer).
+Last worked on: 2026-12-13 by Claude Code (Chief page rows).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -242,6 +242,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - A press is mailed to the chief; the mail is a notice, not proof. The chief template tells it
   to run `nd press verify N`. Keep that sentence in the template.
 - The board page never redraws while an inline LATER or CHAT box is open.
+- Every board line is built by `boardRow` (or `itemRow` for an item): lead, text, one meta line, actions.
+  Never append chips or buttons to a `.cline2` directly; they go in `meta` or `acts`.
 - The board is panels in CSS columns (`.cgrid`): `chalkSection` gives each a class from its title (`s-<slug>`),
   and `RANK` in `drawBoard` orders them; a new section needs a place in `RANK` (a test checks). Panels scroll inside.
 
