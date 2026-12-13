@@ -54,15 +54,20 @@
   --radius-small: 3px;
 }
 
-/* Light themes keep the night: the masthead's sky and the Night Office building stay dark, framed in
-   the page (theme.js sets data-light). The accent stays the theme's own. */
-:root[data-light] :is(.masthead, .tower) {
+/* Light themes keep the night sky: the masthead stays dark (its seasons are drawn for a night sky), framed
+   in the page (theme.js sets data-light). The Night Office building takes the light theme by day; its
+   windows stay dark glass, so a lit one still glows. */
+:root[data-light] .masthead {
   --bg: #050505; --band: #0e0e0f; --panel: #161617; --panel-2: #1e1e20; --line: #2c2c30; --line-strong: #e9e6df;
   --ink: #f4f1ea; --dim: #a09d96; --faint: #6a6862; --ok: #7fd18b; --wait: #ffc53d; --bad: #ff4d5e;
   --empty: #2a2a2d; --shadow: rgba(0,0,0,.6); color: var(--ink); }
 :root[data-light] .masthead { background: var(--bg); }
+:root[data-light] .win .dot { background: #f4f1ea; }   /* the unread dot sits on dark glass */
 :root[data-light] { color-scheme: light; --term-ink: #f4f1ea; }
 :root[data-light] .wstag:not(.none) { color: color-mix(in srgb, var(--ws) 62%, #000); border-color: color-mix(in srgb, var(--ws) 70%, #000); }
 /* A working row's glow is gentler on a light page. */
 :root[data-light] .tr.busy { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 15%, transparent), color-mix(in srgb, var(--accent) 4%, transparent)); }
 :root[data-light] .tr.busy:hover { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 22%, transparent), color-mix(in srgb, var(--accent) 7%, transparent)); }
+/* The building by day: a pale street, and a roof the snow can sit on. */
+:root[data-light] .street { background: color-mix(in srgb, var(--ink) 9%, var(--bg)); }
+:root[data-light] .tower .roof { background-color: color-mix(in srgb, var(--ink) 14%, var(--bg)); }

@@ -860,3 +860,11 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   paper with a bright accent; High contrast's grey workspace tags were faint. 274 tests pass.
 - Not tried: a real phone switching from light to dark while the page is open.
 
+## 2026-12-13 · The Night Office by day · Claude Code
+
+- The owner saw the dark building on a light theme as a part the theme missed. Now only the masthead
+  keeps Noir's palette under `data-light`; the building takes the light theme. Window panes were
+  already fixed dark glass; the unread dot (drawn in `--ink`) is fixed light so it shows on the glass,
+  the street is a pale tint of the ink, and the roof gets a tint so the white snow shows.
+- Checked on the demo: Paper and Daylight on Sessions; Noir unchanged. 274 tests pass.
+
