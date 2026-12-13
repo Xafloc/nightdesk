@@ -888,3 +888,10 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   saved choice in; a server with no choice yet takes the first browser's own.
 - Checked on the demo: Daylight saved through the API; a fresh browser with nothing local opened in
   Daylight. 276 tests pass. Not tried: the owner's phone.
+
+## 2026-12-13 · Helper access: design only · Claude Code
+
+- The owner asked how a helper could use Nightdesk, perhaps per project or workspace. Wrote
+  `docs/HELPERS.md`: three levels (viewer, operator, own desk), what stays the owner's alone, identity
+  through Tailscale's serve headers instead of OAuth, and the trap that a local process can forge those
+  headers on 127.0.0.1. Nothing built; the go/no-go is on the owner's board.
