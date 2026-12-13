@@ -1722,10 +1722,25 @@ function celebrate() {
       + "deg;--t:" + (1.1 + Math.random() * 1.3).toFixed(2) + "s;--c:" + colours[i % colours.length]; c.appendChild(sp); }
   document.body.appendChild(c); setTimeout(() => c.remove(), 3600);
 }
+// The theme is saved on the server so every tab and device starts with it; localStorage is the copy that
+// draws the page before this answers. A server that has no choice yet takes this browser's, if it made one.
+const LOOK_KEYS = ["theme", "theme_light", "theme_dark"];
+async function syncLook() {
+  let saved; try { saved = await api("/api/look"); } catch (_) { return; }
+  const mine = {}; let changed = false;
+  LOOK_KEYS.forEach((k) => { const here = localStorage.getItem("nightdesk." + k);
+    if (saved[k]) { if (saved[k] !== here) { localStorage.setItem("nightdesk." + k, saved[k]); changed = true; } }
+    else if (here) mine[k] = here; });
+  if (Object.keys(mine).length) post("/api/look", mine).catch(() => {});
+  if (changed) { T.apply(); drawSeason(); const box = document.querySelector("[data-look-admin]"); if (box) lookAdmin(box); }
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("app").hidden) syncLook(); });
 function lookAdmin(body) {
+  body.dataset.lookAdmin = "1";
   body.textContent = ""; const get = (k, d) => localStorage.getItem("nightdesk." + k) || d;
-  const set = (k, v) => { localStorage.setItem("nightdesk." + k, v); T.apply(); drawSeason(); lookAdmin(body); };
-  body.appendChild(el("p", "ftext", "Kept in this browser only, so a phone and a desktop can differ. A theme is one CSS file in web/static/themes/."));
+  const set = (k, v) => { localStorage.setItem("nightdesk." + k, v); T.apply(); drawSeason(); lookAdmin(body);
+    if (LOOK_KEYS.includes(k)) post("/api/look", { [k]: v }).catch(() => toast("The theme is set here, but could not be saved for your other devices.", true)); };
+  body.appendChild(el("p", "ftext", "The theme follows you to every browser you sign in on. Motion and seasons are kept in this browser only. A theme is one CSS file in web/static/themes/."));
   const row = (title, node) => { const r = el("div", "wsrow"); r.appendChild(el("span", "ftitle cl", title)); r.appendChild(node); body.appendChild(r); };
   // Dark and light themes, and Auto: the device's light or dark setting picks between a day and a night theme.
   const chosen = get("theme", "noir"), auto = chosen === "auto";
@@ -1887,7 +1902,7 @@ function notifyAdmin(body) {
 
 // ---- sign in -------------------------------------------------------------
 function showLogin(msg) { $("app").hidden = true; $("login").hidden = false; $("login-err").textContent = msg || ""; $("pass").focus(); }
-async function showApp() { $("login").hidden = true; $("app").hidden = false; drawFrame(); await poll(); await load(); }   // poll first: views need the workspaces and switches
+async function showApp() { $("login").hidden = true; $("app").hidden = false; syncLook(); drawFrame(); await poll(); await load(); }   // poll first: views need the workspaces and switches
 $("login-form").addEventListener("submit", async (e) => {
   e.preventDefault(); $("login-err").textContent = "";
   try {
