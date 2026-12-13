@@ -1,0 +1,12 @@
+/* High contrast: pure black, white text, yellow accent, brighter status colours and thicker outlines.
+   For tired eyes or reading from across the room. */
+:root[data-theme="contrast"] {
+  --bg: #000; --band: #000; --panel: #0b0b0b; --panel-2: #181818; --line: #8a8a8a; --line-strong: #fff;
+  --ink: #fff; --dim: #dedede; --faint: #b4b4b4;
+  --accent: #ffd400; --accent-soft: rgba(255, 212, 0, .16); --accent-glow: rgba(255, 212, 0, .5);
+  --time: #fff; --ok: #4dff88; --wait: #ff9f1a; --bad: #ff4d6a; --board: #000;
+  --on-accent: #000; --grain: transparent; --empty: #333;
+}
+:root[data-theme="contrast"] .btn, :root[data-theme="contrast"] .wstag, :root[data-theme="contrast"] .cgrid > .csec { border-width: 2px; }
+:root[data-theme="contrast"] :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+:root[data-theme="contrast"] .wstag:not(.none) { color: color-mix(in srgb, var(--ws) 50%, #fff); border-color: color-mix(in srgb, var(--ws) 60%, #fff); }

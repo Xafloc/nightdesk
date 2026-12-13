@@ -840,3 +840,23 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - Checked on the demo at 1600 and 390 (`scrollWidth` equals the width), with long wrapped lines, an
   open "more" and an open Chat box. 270 tests pass. `chief.png` retaken from the demo.
 
+## 2026-12-13 · Light themes, two dark themes, Auto · Claude Code
+
+- The owner asked for every theme I suggested: Paper, Daylight, Ledger (light), Phosphor, High
+  contrast (dark), and Auto.
+- First, about twenty fixed colours in `app.css` became theme variables (`--on-accent`, `--ink-strong`,
+  `--code-bg`, `--empty`, `--grain`, `--well`, `--deep`, `--shadow`, `--veil`, `--term-ink`), with
+  Noir's old values as defaults, so the dark themes are unchanged. The terminal stays black in every
+  theme; its text colour is `--term-ink`.
+- A light theme is `light: true` in `theme.js`; `T.apply` sets `data-light`, and `theme.css` gives
+  `.masthead` and `.tower` Noir's palette back under it (seasons and window sprites are drawn for a
+  night sky). Workspace tags darken on light pages; a working session row's tint is gentler.
+- Auto is a mode, not a theme: `theme = "auto"` picks `theme_light` or `theme_dark` from
+  `prefers-color-scheme` and re-applies when the device changes. Admin, Look shows One theme / Auto, then
+  the dark and light swatches, or By day / At night.
+- Checked on the demo: every new theme on the Chief page at 1600 (page width unchanged), Paper on Now,
+  Sessions, Heatmap and Projects, Daylight at 390, the Look panel under Auto (headless Chrome reports
+  light, so Ledger showed). Found and fixed: sticky-note links in the accent colour were unreadable on
+  paper with a bright accent; High contrast's grey workspace tags were faint. 274 tests pass.
+- Not tried: a real phone switching from light to dark while the page is open.
+

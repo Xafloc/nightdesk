@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.30
+
+- **Light themes.** Paper (warm white, the orange accent; the Chief page is a real whiteboard),
+  Daylight (cool white, deep blue) and Ledger (cream, dark green). The masthead's sky and the Night
+  Office building stay dark in them, framed in the page, so the seasons and the lit windows still read.
+- **Two more dark themes.** Phosphor (a green-screen terminal) and High contrast (pure black, white
+  text, a yellow accent, thicker outlines and a strong focus ring).
+- **Auto.** Admin, Look, Theme: Auto follows your device's light or dark setting, with a day theme and a
+  night theme you choose, and switches the moment the device does. Kept per browser, like the rest.
+- The page's remaining fixed colours (shadows, the whiteboard's texture, code blocks, text on accent
+  buttons) now come from the theme, so the dark themes look the same as before.
+
 ## 0.1.29
 
 - **Tidier rows on the Chief page.** Every panel's lines share one layout: the number in its own

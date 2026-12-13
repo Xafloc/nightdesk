@@ -1,0 +1,10 @@
+/* Daylight: cool grey-white, deep blue accent. The easiest to read in bright light. Light. */
+:root[data-theme="daylight"] {
+  --bg: #eef1f5; --band: #e3e8ee; --panel: #f9fbfd; --panel-2: #e8edf3; --line: #cfd7e1; --line-strong: #121a24;
+  --ink: #121a24; --dim: #535f6f; --faint: #929dab;
+  --accent: #1f5fd1; --accent-soft: rgba(31, 95, 209, .10); --accent-glow: rgba(31, 95, 209, .28);
+  --time: #121a24; --ok: #1e7a44; --wait: #946010; --bad: #c4283c;
+  --board: #fcfdff; --paper: #fbeea6; --paper-ink: #24211b;
+  --on-accent: #fff; --ink-strong: #000; --code-bg: #e8edf3; --empty: #dde3ea;
+  --grain: rgba(20, 40, 70, .025); --well: rgba(20, 40, 70, .08); --deep: #e6ebf2; --shadow: rgba(15, 30, 50, .18); --veil: rgba(15, 25, 40, .45);
+}

@@ -236,6 +236,31 @@ class ThemeTest(unittest.TestCase):
     def test_no_hard_coded_accent_left_in_the_components(self):
         self.assertNotIn("255, 90, 31", (REPO / "web/static/app.css").read_text())
 
+    def test_light_themes_set_what_a_light_page_needs(self):
+        js = (REPO / "web/static/theme.js").read_text()
+        light = re.findall(r'\{ id: "(\w+)", label: "[^"]+", swatch: "[^"]+", light: true \}', js)
+        self.assertGreaterEqual(len(light), 3)
+        for t in light:
+            css = (REPO / f"web/static/themes/{t}.css").read_text()
+            for var in ("--on-accent", "--ink-strong", "--code-bg", "--empty", "--grain", "--well", "--deep", "--shadow", "--veil", "--board"):
+                self.assertIn(var + ":", css, (t, var))
+
+    def test_auto_follows_the_device_between_a_day_and_a_night_theme(self):
+        js = (REPO / "web/static/theme.js").read_text()
+        self.assertIn('prefers-color-scheme: light', js)
+        self.assertIn('"theme_light"', js)
+        self.assertIn('"theme_dark"', js)
+        self.assertNotIn('id: "auto"', js)   # auto is a mode, not a theme file
+
+    def test_light_themes_keep_the_night_scenes_dark(self):
+        css = (REPO / "web/static/theme.css").read_text()
+        self.assertIn(":root[data-light] :is(.masthead, .tower)", css)
+
+    def test_components_take_shadows_and_code_blocks_from_the_theme(self):
+        app = (REPO / "web/static/app.css").read_text()
+        for gone in ("rgba(0, 0, 0, .78)", "rgba(255,255,255,.035)", ".md pre { background: #000", ".md strong { color: #fff"):
+            self.assertNotIn(gone, app)
+
 
 if __name__ == "__main__":
     unittest.main()
