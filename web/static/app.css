@@ -647,8 +647,8 @@ main { --hcell: 15px; }
 .looktile:hover .pane { border-color: var(--line-strong); } .looktile.current .pane { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 .looktile.current .nm { color: var(--accent); }
 .win .pane { position: relative; display: block; width: 100%; height: 48px; border: 2px solid var(--line); border-radius: 2px; overflow: hidden;
-  background: linear-gradient(180deg, #09090b, #121216); box-shadow: inset 0 0 0 3px #050506; }
-.win .pane::before { content: ""; position: absolute; left: 50%; top: 3px; bottom: 3px; width: 2px; background: #050506; opacity: .8; }   /* the mullion */
+  background: linear-gradient(180deg, var(--glass, #09090b), var(--glass-2, #121216)); box-shadow: inset 0 0 0 3px var(--glass-edge, #050506); }
+.win .pane::before { content: ""; position: absolute; left: 50%; top: 3px; bottom: 3px; width: 2px; background: var(--glass-edge, #050506); opacity: .8; }   /* the mullion */
 .win .sil { position: absolute; left: 50%; bottom: 3px; transform: translateX(-50%); background-repeat: no-repeat; image-rendering: pixelated; opacity: .0; }
 .win .q { position: absolute; right: 8px; top: 4px; font: 800 18px/1 var(--display); color: #1a1400; opacity: 0; }
 .win .dot { position: absolute; right: 5px; top: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); opacity: 0; }
@@ -658,17 +658,17 @@ main { --hcell: 15px; }
 /* Working: a warm lamp that flickers at the session's own pace, and someone typing. */
 .win.working .pane { border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
   background: radial-gradient(120% 90% at 50% 100%, color-mix(in srgb, var(--accent) 70%, #fff3) 0%, color-mix(in srgb, var(--accent) 45%, #000) 60%, #1a0d06 100%);
-  box-shadow: inset 0 0 0 3px #050506, 0 0 18px -4px var(--accent-glow); animation: lamp var(--beat) ease-in-out infinite; }
+  box-shadow: inset 0 0 0 3px var(--glass-edge, #050506), 0 0 18px -4px var(--accent-glow); animation: lamp var(--beat) ease-in-out infinite; }
 .win.working .sil, .win.starting .sil { opacity: 1; animation: sheet var(--ft) steps(var(--n)) infinite; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .55)); }
 .win.working .nm { color: var(--accent); }
 .win.working .now { color: var(--ink); }
 @keyframes lamp { 0%, 100% { filter: brightness(1); } 45% { filter: brightness(1.18); } 50% { filter: brightness(.82); } 55% { filter: brightness(1.12); } }
 /* Waiting on you: amber, pulsing, with a question mark. */
 .win.waiting .pane { border-color: var(--wait); background: radial-gradient(120% 100% at 50% 100%, var(--wait), color-mix(in srgb, var(--wait) 45%, #000));
-  box-shadow: inset 0 0 0 3px #050506, 0 0 22px -2px color-mix(in srgb, var(--wait) 70%, transparent); animation: ask 1.2s ease-in-out infinite; }
+  box-shadow: inset 0 0 0 3px var(--glass-edge, #050506), 0 0 22px -2px color-mix(in srgb, var(--wait) 70%, transparent); animation: ask 1.2s ease-in-out infinite; }
 .win.waiting .sil { opacity: .9; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .45)); } .win.waiting .q { opacity: 1; animation: qbob 1.2s ease-in-out infinite; }
 .win.waiting .nm, .win.waiting .now { color: var(--wait); }
-@keyframes ask { 50% { filter: brightness(1.25); box-shadow: inset 0 0 0 3px #050506, 0 0 30px 2px color-mix(in srgb, var(--wait) 70%, transparent); } }
+@keyframes ask { 50% { filter: brightness(1.25); box-shadow: inset 0 0 0 3px var(--glass-edge, #050506), 0 0 30px 2px color-mix(in srgb, var(--wait) 70%, transparent); } }
 @keyframes qbob { 50% { transform: translateY(-3px); } }
 /* Idle: dark. A dot until its reply has been read. */
 .win.idle .sil { opacity: .22; filter: grayscale(1); }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.32
+
+- **Softer light themes.** In Paper, Daylight and Ledger the masthead is a dusk grey mixed from the
+  theme's own colours instead of black, and the Night Office windows are grey glass instead of black
+  boxes. A working window still glows and a waiting one is still amber. Dark themes are unchanged.
+
 ## 0.1.31
 
 - **The Night Office follows a light theme.** In Paper, Daylight and Ledger the building is drawn by day:
