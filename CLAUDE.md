@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-13 by Claude Code (theme saved on the server).
+Last worked on: 2026-12-13 by Claude Code (pull down to reload).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.

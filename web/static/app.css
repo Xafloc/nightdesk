@@ -778,3 +778,14 @@ main { --hcell: 15px; }
 .rgrec { font: 12px/1.45 var(--body); color: var(--dim); }
 @media (max-width: 820px) { .streettext { letter-spacing: .05em; font-size: 10px; } }
 .tower[data-size="compact"] .winedit { display: none; }
+
+/* Pull down to reload (installed app only): a round button that comes down with the finger. */
+.ptr { position: fixed; z-index: 70; left: 50%; top: env(safe-area-inset-top, 0px); width: 38px; height: 38px; margin-left: -19px;
+  display: grid; place-items: center; border-radius: 50%; background: var(--panel-2); border: 1px solid var(--line-strong);
+  color: var(--dim); box-shadow: 0 4px 14px var(--shadow); pointer-events: none; opacity: 0;
+  transform: translateY(calc(var(--pull, 0px) - 46px)); transition: opacity .15s; }
+.ptr svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transform: rotate(var(--turn, 0deg)); }
+.ptr.on { opacity: 1; }
+.ptr.ready { color: var(--accent); border-color: var(--accent); }
+.ptr.busy svg { animation: ptrspin .8s linear infinite; }
+@keyframes ptrspin { to { transform: rotate(360deg); } }

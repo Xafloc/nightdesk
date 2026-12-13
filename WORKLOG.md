@@ -896,3 +896,14 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   owner, with their Claude login, keys and files, so anyone who can reply to a session or open its
   terminal has the owner's shell; only a read-only view can be limited by the server. A helper today
   gets repository access and their own Claude Code, and their work arrives as pull requests.
+
+## 2026-12-13 · Pull down to reload · Claude Code
+
+- The owner installed the page on their phone's home screen: standalone mode has no reload, and the
+  Refresh button only fetches data, so a deploy never arrived. `pullToReload()` in `app.js` runs only under
+  `display-mode: standalone` (or iOS `navigator.standalone`): a pull of 80 px from the top reloads the page.
+  It does not start inside a dialog, a panel scrolled down, or below the top of the page, and refuses
+  with a toast while any textarea holds text. Listeners are passive.
+- Checked on the demo at 390 with synthetic touches (forced on): a partial pull shows the button, a full
+  one turns it to the accent, a draft stops it with a toast, a short pull, an open dialog and a scrolled
+  page never arm it; page width unchanged. Not tried: a real phone.

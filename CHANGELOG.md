@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.34
+
+- **Pull down to reload in the installed app.** Installed on a phone's home screen, the page has no
+  browser reload; pulling down from the top now reloads it, so a new release arrives too. It never starts
+  inside a dialog or a scrolled panel, and refuses while you are typing something.
+
 ## 0.1.33
 
 - **Your theme follows you.** The theme you pick (or Auto with its day and night picks) is saved on the
