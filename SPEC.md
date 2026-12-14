@@ -349,7 +349,8 @@ in. The owner edits the installed file to make the role their own.
   Violet, Phosphor and High contrast; light themes Paper, Daylight and Ledger (the masthead is a dusk
   grey and the Night Office is drawn by day, with grey window glass); Auto follows the device between a chosen day and
   night theme; the theme choice is saved with the install, so every tab and device starts with it;
-  in the installed app, pulling down from the top reloads the page; motion off, subtle or lively; seasonal touches in the masthead; a celebration when
+  in the installed app, pulling down from the top reloads the page; motion off, subtle or lively; seasonal touches in the masthead, or one of 25 scene packs, picked or
+  shuffled on a timer, where the incoming scene fights the old one for the sky; a celebration when
   the waiting count is seen to reach zero. Quick chat (the round chat button, and Talk on the
   whiteboard, which can also send the draft to the chief).
 - **Notification channels** sit behind one small interface (`send(title, body, link)`), so a

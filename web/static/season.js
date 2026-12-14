@@ -9,6 +9,7 @@ const Pixel = {
     r: "#e0262e", R: "#8e1418", p: "#ff7fb3", P: "#c2185b", o: "#ff8a1e", O: "#c4560f",
     y: "#ffd23f", Y: "#c99a00", g: "#35b04f", G: "#1d6b2e", u: "#3d7bff", c: "#7fd6ff",
     b: "#8a5428", B: "#4e2e14", s: "#f2c29b", e: "#efe3cf", v: "#9b5cff", d: "#c08850", a: "#efe3cf",
+    t: "#22b8a6", l: "#9be83a", i: "#24345e", z: "#e3c48a", h: "#ff3cac",
   },
   // frames: an array of frames, each an array of strings of equal-ish width ('.' is clear).
   sheet(frames, recolour) {
@@ -149,12 +150,107 @@ const SEASONS = {
     street: [{ s: "turkey", scale: 2, dur: 32 }] },
 };
 window.NIGHTDESK_SEASONS = SEASONS;
+// Scene packs (packs.js, loaded first): picked in Admin, or shuffled. Their sprites join S.
+const PACKS = (window.NIGHTDESK_PACKS && window.NIGHTDESK_PACKS.scenes) || {};
+Object.assign(S, (window.NIGHTDESK_PACKS && window.NIGHTDESK_PACKS.sprites) || {});
+window.NIGHTDESK_SCENES = PACKS;
+const sceneOf = (id) => SEASONS[id] || PACKS[id];
 window.Pixel = Pixel;   // floor.js draws its people with it
 
 const Season = {
-  timer: null,
-  draw() {
-    const root = document.documentElement, id = root.dataset.season, def = SEASONS[id];
+  timer: null, shown: "", hold: null, fighting: false,
+  // Shuffle: one pack per slot of `shuffle_every` minutes, chosen from the time alone, so every tab and
+  // device shows the same one, and never the same pack twice in a row.
+  every() { const m = parseInt(localStorage.getItem("nightdesk.shuffle_every") || "60", 10); return [15, 60, 240, 1440].includes(m) ? m : 60; },
+  slot(now) { const ms = Season.every() * 60000, off = new Date(now).getTimezoneOffset() * 60000; return Math.floor((now - off) / ms); },
+  // A fixed shuffled order of every pack, walked one slot at a time: each pack in turn, never twice in a row.
+  pickFor(slot) {
+    const ids = Object.keys(PACKS); if (!ids.length) return "";
+    let seed = 20261214; const rnd = () => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return seed / 4294967296; };
+    for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+    return ids[((slot % ids.length) + ids.length) % ids.length];
+  },
+  resolve(now) {
+    const id = document.documentElement.dataset.season; if (id !== "shuffle") return id;
+    const slot = Season.slot(now || Date.now());
+    return Season.hold && Season.hold.slot === slot ? Season.hold.id : Season.pickFor(slot);
+  },
+  // Called every 20 s: when the slot turns over, the incoming pack fights the sky away from the old one.
+  tick() {
+    if (Season.fighting || document.hidden) return;
+    const next = Season.resolve();
+    if (next === Season.shown) return;
+    if (document.documentElement.dataset.season === "shuffle" && Season.shown && document.documentElement.dataset.motion !== "off") Season.battle(Season.shown, next);
+    else Season.draw();
+  },
+  // Admin's preview: a takeover now, by a pack other than the one showing; it holds until the slot turns.
+  preview() {
+    if (Season.fighting) return;
+    const ids = Object.keys(PACKS).filter((k) => k !== Season.shown); const to = ids[Math.floor(Math.random() * ids.length)];
+    Season.hold = { id: to, slot: Season.slot(Date.now()) };
+    if (Season.shown && document.documentElement.dataset.motion !== "off") Season.battle(Season.shown, to, true); else Season.draw(to);
+  },
+  champOf(def) {
+    if (def.champ) return def.champ;
+    const first = (def.sky || [])[0] || (def.street || [])[0] || (def.deco || [])[0] || def.fall || def.rise;
+    return first ? first.s : "confetti";
+  },
+  // The handover: three of the old pack's champions hold the left of the sky, three of the new one's fly in
+  // from the right, fire is exchanged, the old ones are hit and burst, the winners hop, and the new scene
+  // is drawn. About seven seconds; never with motion off. Only the sky: the building is not touched.
+  battle(fromId, toId, force) {
+    const from = sceneOf(fromId), to = sceneOf(toId), sky = document.querySelector(".masthead");
+    if (!from || !to || !sky) { Season.draw(); return; }
+    Season.fighting = true;
+    const lively = document.documentElement.dataset.motion === "lively", R = Math.random;
+    const layer = document.createElement("div"); layer.className = "season battle"; layer.setAttribute("aria-hidden", "true");
+    sky.querySelectorAll(".season:not(.battle)").forEach((n) => n.classList.add("losing"));
+    sky.prepend(layer);
+    const W = sky.clientWidth, H = sky.clientHeight, big = innerWidth > 820 ? 1 : 0;
+    const make = (def, side, i) => {
+      const sh = Pixel.sheet(S[Season.champOf(def)] || S.confetti); const e = Pixel.el(sh, 2 + big, "fighter " + side);
+      const w = sh.w * (2 + big), h = sh.h * (2 + big), y = Math.max(2, Math.min(H - h - 2, H * (0.12 + i * 0.28) + (R() - 0.5) * 8));
+      const x = side === "old" ? W * (0.05 + i * 0.09) : W * (0.62 + i * 0.1);
+      e.style.top = y + "px"; e.style.left = x + "px"; layer.appendChild(e);
+      return { e, x, y, w, h, alive: true };
+    };
+    const olds = [0, 1, 2].map((i) => make(from, "old", i)), news = [0, 1, 2].map((i) => make(to, "new", i));
+    news.forEach((n, i) => n.e.animate([{ transform: "scaleX(-1) translateX(" + (-(W - n.x + 40)) + "px)" }, { transform: "scaleX(-1)" }],
+      { duration: 900 + i * 150, easing: "cubic-bezier(.2,.8,.3,1)" }));
+    const banner = document.createElement("div"); banner.className = "battlecall"; banner.textContent = to.label + " attacks";
+    layer.appendChild(banner);
+    const colour = (def) => Pixel.PAL[def.shot] || Pixel.PAL.y;
+    const fire = (a, b, col, miss) => {
+      if (!a.alive) return;
+      const bolt = document.createElement("i"); bolt.className = "bolt"; bolt.style.background = col; bolt.style.boxShadow = "0 0 6px " + col;
+      layer.appendChild(bolt);
+      const x0 = a.x + (a === b ? 0 : a.w / 2), y0 = a.y + a.h / 2, x1 = b.x + b.w / 2, y1 = b.y + b.h / 2 + (miss ? (R() < 0.5 ? -1 : 1) * (b.h + 8) : 0);
+      bolt.animate([{ left: x0 + "px", top: y0 + "px" }, { left: x1 + "px", top: y1 + "px" }], { duration: 320, easing: "linear" }).onfinish = () => bolt.remove();
+    };
+    const burst = (t) => {
+      t.alive = false; t.e.classList.add("hit");
+      setTimeout(() => {
+        const f = document.createElement("div"); f.className = "fw"; f.style.left = (t.x + t.w / 2) + "px"; f.style.top = (t.y + t.h / 2) + "px";
+        [colour(from), Pixel.PAL.w, Pixel.PAL.o].forEach((c, k) => { for (let i = 0; i < 6; i++) { const a = ((i + k / 3) / 6) * Math.PI * 2, d = 10 + R() * 16, sp = document.createElement("i");
+          sp.style.cssText = "--dx:" + (Math.cos(a) * d).toFixed(0) + "px;--dy:" + (Math.sin(a) * d).toFixed(0) + "px;background:" + c; f.appendChild(sp); } });
+        layer.appendChild(f); t.e.remove(); setTimeout(() => f.remove(), 1400);
+      }, 380);
+    };
+    const pick = (list) => { const l = list.filter((x) => x.alive); return l[Math.floor(R() * l.length)]; };
+    const timers = [];
+    const every = (ms, fn) => timers.push(setInterval(fn, ms));
+    setTimeout(() => {
+      every(lively ? 120 : 200, () => { const a = pick(news), b = pick(olds); if (a && b) fire(a, b, colour(to), R() < 0.35); });
+      every(lively ? 260 : 420, () => { const a = pick(olds), b = pick(news); if (a && b) fire(a, b, colour(from), true); });
+    }, 1000);
+    [2300, 3300, 4300].forEach((ms, i) => setTimeout(() => burst(olds[i]), ms));
+    setTimeout(() => { timers.forEach(clearInterval); banner.textContent = to.label + " takes the sky";
+      news.forEach((n, i) => setTimeout(() => n.e.classList.add("win"), i * 120)); }, 4900);
+    setTimeout(() => { Season.fighting = false; Season.draw(force ? toId : undefined); }, 6800);
+  },
+  draw(forceId) {
+    const root = document.documentElement, id = forceId || Season.resolve(), def = sceneOf(id);
+    Season.shown = def ? id : "";
     const sky = document.querySelector(".masthead"), street = document.getElementById("street");
     document.querySelectorAll(".season, .walkers, .lights").forEach((n) => n.remove());
     const tower = document.getElementById("tower"); if (tower) tower.dataset.roof = def && def.roof ? def.roof : "";
@@ -168,7 +264,7 @@ const Season = {
     if (!still) {
       const big = innerWidth > 820 ? 1 : 0;   // whole pixels only: one size up on a wide screen
       (def.sky || []).forEach((a) => { for (let i = 0; i < (a.n || 1); i++) {
-        const e = Pixel.el(sheet(a.s), a.scale + big, "fly" + (a.wobble ? " wobble" : "") + (a.float ? " floaty" : ""), a.s === "team" ? 0.22 : 0.18);
+        const e = Pixel.el(sheet(a.s, a.re), a.scale + big, "fly" + (a.wobble ? " wobble" : "") + (a.float ? " floaty" : ""), a.s === "team" ? 0.22 : 0.18);
         e.style.setProperty("--y", (a.y + i * 14 + R() * 10).toFixed(0) + "%"); e.style.setProperty("--d", (a.dur * (0.85 + R() * 0.3)).toFixed(1) + "s");
         e.style.setProperty("--delay", "-" + (R() * a.dur).toFixed(1) + "s"); box.appendChild(e); } });
       const drift = def.fall || def.rise;
@@ -178,7 +274,7 @@ const Season = {
           const re = multi ? multi[i % multi.length] : null;
           const e = Pixel.el(sheet(drift.s, re), drift.scale, def.rise ? "rise" : "fall");
           e.style.cssText += ";--x:" + (R() * 100).toFixed(1) + "%;--d:" + (7 + R() * 9).toFixed(1) + "s;--delay:-" + (R() * 16).toFixed(1)
-            + "s;--drift:" + ((R() - 0.5) * 60).toFixed(0) + "px;--spin:" + ((R() - 0.5) * 540).toFixed(0) + "deg;--o:" + (0.55 + R() * 0.4).toFixed(2);
+            + "s;--drift:" + ((R() - 0.5) * (drift.straight ? 8 : 60)).toFixed(0) + "px;--spin:" + (drift.straight ? 0 : (R() - 0.5) * 540).toFixed(0) + "deg;--o:" + (0.55 + R() * 0.4).toFixed(2);
           box.appendChild(e); } }
       if (def.fireworks && !document.hidden) {
         const burst = () => { if (document.hidden || !box.isConnected) return;
@@ -195,7 +291,7 @@ const Season = {
       sky.appendChild(l); }
     sky.prepend(box);
     if (street && def.street) { const w = document.createElement("div"); w.className = "walkers"; w.setAttribute("aria-hidden", "true");
-      def.street.forEach((a) => { const e = Pixel.el(sheet(a.s), a.scale, a.still !== undefined ? "stand" : "walk" + (a.hop ? " hop" : "") + (a.side ? " side" : ""), a.hop ? 0.3 : 0.25);
+      def.street.forEach((a) => { const e = Pixel.el(sheet(a.s, a.re), a.scale, a.still !== undefined ? "stand" : "walk" + (a.hop ? " hop" : "") + (a.side ? " side" : ""), a.hop ? 0.3 : 0.25);
         if (a.still !== undefined) e.style.left = (a.still * 100).toFixed(0) + "%";
         else { e.style.setProperty("--d", a.dur + "s"); e.style.setProperty("--delay", "-" + (R() * a.dur).toFixed(1) + "s"); }
         if (still && a.still === undefined) e.style.left = (20 + R() * 60).toFixed(0) + "%";
@@ -205,3 +301,5 @@ const Season = {
 };
 window.Season = Season;
 Season.draw();
+setInterval(Season.tick, 20000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !Season.fighting && Season.resolve() !== Season.shown) Season.draw(); });

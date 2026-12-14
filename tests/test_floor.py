@@ -69,3 +69,48 @@ class SpriteTest(TempCase):
         self.assertEqual(bad, set())
         for sid in re.findall(r"^  (\w+): \{ label:", src, re.M):           # every season has a label and a calendar day
             self.assertIn(f'"{sid}"', (REPO / "web/static/theme.js").read_text(), sid)
+
+
+class ScenePackTest(TempCase):
+    """Scene packs (web/static/packs.js): every sprite in the palette, every scene drawable and able to fight."""
+
+    def test_every_pack_is_drawable_and_can_fight(self):
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        script = r"""
+        const fs = require("fs"); global.window = {}; global.document = { createElement: () => ({}) };
+        eval(fs.readFileSync("web/static/packs.js", "utf8"));
+        const season = fs.readFileSync("web/static/season.js", "utf8");
+        const pal = new Set([...season.slice(season.indexOf("PAL: {"), season.indexOf("},", season.indexOf("PAL: {"))).matchAll(/\b([a-zA-Z]): "#[0-9a-f]{6}"/g)].map((m) => m[1]));
+        const seasonSprites = new Set([...season.matchAll(/^S\.(\w+) =/gm)].map((m) => m[1]));
+        const { sprites, scenes } = window.NIGHTDESK_PACKS, out = { bad: [], missing: [], packs: Object.keys(scenes).length };
+        for (const [k, frames] of Object.entries(sprites))
+          frames.forEach((f) => f.forEach((r) => [...r].forEach((c) => { if (c !== "." && !pal.has(c)) out.bad.push(k + ":" + c); })));
+        const has = (s) => s in sprites || seasonSprites.has(s);
+        for (const [id, d] of Object.entries(scenes)) {
+          if (!d.label || !has(d.champ) || !pal.has(d.shot)) out.missing.push(id + " label/champ/shot");
+          [].concat(d.sky || [], d.street || [], d.deco || [], d.fall ? [d.fall] : [], d.rise ? [d.rise] : [])
+            .forEach((a) => { if (!has(a.s)) out.missing.push(id + ":" + a.s); });
+        }
+        console.log(JSON.stringify(out));
+        """
+        r = subprocess.run([node, "-e", script], cwd=REPO, capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = json.loads(r.stdout)
+        self.assertEqual(out["bad"], [])
+        self.assertEqual(out["missing"], [])
+        self.assertGreaterEqual(out["packs"], 25)
+
+    def test_shuffle_is_the_same_everywhere_and_the_battle_respects_motion_off(self):
+        src = (REPO / "web/static/season.js").read_text()
+        pick = src[src.index("  pickFor(slot)"):src.index("  resolve(now)")]
+        self.assertNotIn("Math.random", pick)                    # from the time alone: every device agrees
+        self.assertIn("[15, 60, 240, 1440]", src)
+        tick = src[src.index("  tick()"):src.index("  preview()")]
+        self.assertIn('dataset.motion !== "off"', tick)          # Motion off: the scene simply changes
+        self.assertIn("document.hidden", tick)                    # no battle nobody can see
+        self.assertIn('<script src="/static/packs.js"></script>\n<script src="/static/season.js"></script>',
+                      (REPO / "web/index.html").read_text())      # packs load first

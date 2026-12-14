@@ -1724,7 +1724,7 @@ function celebrate() {
 }
 // The theme is saved on the server so every tab and device starts with it; localStorage is the copy that
 // draws the page before this answers. A server that has no choice yet takes this browser's, if it made one.
-const LOOK_KEYS = ["theme", "theme_light", "theme_dark"];
+const LOOK_KEYS = ["theme", "theme_light", "theme_dark", "seasonal", "shuffle_every"];
 async function syncLook() {
   let saved; try { saved = await api("/api/look"); } catch (_) { return; }
   const mine = {}; let changed = false;
@@ -1740,7 +1740,7 @@ function lookAdmin(body) {
   body.textContent = ""; const get = (k, d) => localStorage.getItem("nightdesk." + k) || d;
   const set = (k, v) => { localStorage.setItem("nightdesk." + k, v); T.apply(); drawSeason(); lookAdmin(body);
     if (LOOK_KEYS.includes(k)) post("/api/look", { [k]: v }).catch(() => toast("The theme is set here, but could not be saved for your other devices.", true)); };
-  body.appendChild(el("p", "ftext", "The theme follows you to every browser you sign in on. Motion and seasons are kept in this browser only. A theme is one CSS file in web/static/themes/."));
+  body.appendChild(el("p", "ftext", "The theme and the seasons follow you to every browser you sign in on. Motion is kept in this browser only. A theme is one CSS file in web/static/themes/."));
   const row = (title, node) => { const r = el("div", "wsrow"); r.appendChild(el("span", "ftitle cl", title)); r.appendChild(node); body.appendChild(r); };
   // Dark and light themes, and Auto: the device's light or dark setting picks between a day and a night theme.
   const chosen = get("theme", "noir"), auto = chosen === "auto";
@@ -1761,12 +1761,27 @@ function lookAdmin(body) {
     motion.appendChild(btn(t, "tiny" + (document.documentElement.dataset.motion === k ? " primary" : ""), () => set("motion", k))));
   row("Motion", motion);
   const today = window.NIGHTDESK_SEASONS[T.season(new Date())];
-  const seas = el("div", "swatches"); [["on", "Follow the calendar" + (today ? " (" + today.label + ")" : "")], ["off", "Off"]].forEach(([k, t]) =>
-    seas.appendChild(btn(t, "tiny" + (get("seasonal", "on") === k ? " primary" : ""), () => set("seasonal", k))));
+  const seasonal = get("seasonal", "on"), scenes = window.NIGHTDESK_SCENES || {};
+  const seas = el("div", "swatches"); [["on", "Follow the calendar" + (today ? " (" + today.label + ")" : "")], ["shuffle", "Shuffle scenes"], ["off", "Off"]].forEach(([k, t]) =>
+    seas.appendChild(btn(t, "tiny" + (seasonal === k ? " primary" : ""), () => set("seasonal", k))));
   row("Seasons", seas);
+  if (seasonal === "shuffle") {
+    // A new scene every so often, the same on every device; the newcomer fights the old one for the sky.
+    const ev = el("div", "swatches"), every = window.Season ? window.Season.every() : 60;
+    [[15, "15 minutes"], [60, "Hourly"], [240, "4 hours"], [1440, "Daily"]].forEach(([m, t]) =>
+      ev.appendChild(btn(t, "tiny" + (every === m ? " primary" : ""), () => set("shuffle_every", String(m)))));
+    row("New scene every", ev);
+    const now = window.Season && scenes[window.Season.shown];
+    body.appendChild(el("p", "ftext", (now ? "Showing " + now.label + " now. " : "") + "When the time comes, the next scene attacks and takes the sky"
+      + (document.documentElement.dataset.motion === "off" ? " (with Motion off it simply changes)." : ".")));
+    body.appendChild(btn("Preview a takeover", "tiny", () => { if (window.Season) window.Season.preview(); setTimeout(() => lookAdmin(body), 7200); }));
+  }
   const all = el("div", "swatches"); Object.entries(window.NIGHTDESK_SEASONS).forEach(([k, s]) =>
-    all.appendChild(btn(s.label, "tiny" + (get("seasonal", "on") === k ? " primary" : ""), () => set("seasonal", k))));
+    all.appendChild(btn(s.label, "tiny" + (seasonal === k ? " primary" : ""), () => set("seasonal", k))));
   row("Show one now", all);
+  const packs = el("div", "swatches"); Object.entries(scenes).forEach(([k, s]) =>
+    packs.appendChild(btn(s.label, "tiny" + (seasonal === k ? " primary" : ""), () => set("seasonal", k))));
+  row("Scenes", packs);
   body.appendChild(el("p", "ftext", "Clearing the whiteboard's Waiting on you is celebrated, more with Lively motion and not at all with Off."));
   body.appendChild(btn("Preview the celebration", "tiny", () => celebrate()));
 }

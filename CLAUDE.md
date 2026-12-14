@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-13 by Claude Code (background shell status).
+Last worked on: 2026-12-14 by Claude Code (scene packs and shuffle).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -65,7 +65,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/screen.py`, `web/static/screen.js` | the host screen: x11vnc per viewer on a unix socket; a small RFB client in the page. |
 | `nightdesk/floor.py`, `web/static/floor.js` | the Night Office: each live session's heartbeat and last action; the lit building. |
 | `nightdesk/looks.py`, `web/static/looks.js` | each project's 8-bit window animation: assigned at random, changed with the pencil. |
-| `web/static/season.js` | seasons: a pixel renderer, every sprite as rows of letters, one scene per season. |
+| `web/static/season.js` | seasons: a pixel renderer, every sprite as rows of letters, one scene per season; shuffle and its battle. |
+| `web/static/packs.js` | scene packs: 25 pixel scenes to pick or shuffle, each with a champion and a shot colour for the battle. |
 | `nightdesk/updates.py` | Claude Code updated once a night; sessions behind moved by end + resume, only when safe. |
 | `nightdesk/releases.py` | Not released yet: each project's working branch ahead of its release branch, from local git. |
 | `nightdesk/asks.py` | a question a session asked only in its own window, unanswered 3 min: the chief is told, once. |
@@ -212,6 +213,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - Sprites are drawn here as rows of palette letters; never copy art from elsewhere. A season has
   a calendar day in `theme.js` (`T.season`) and a scene in `season.js`; a test checks both, and
   that every sprite uses only palette letters. Sprites scale by whole pixels only.
+- Scene packs live in `packs.js` (loaded before `season.js`), drawn the same way and never copied from a show,
+  film or game: original scenes in a genre, not its characters. Shuffle (`seasonal = shuffle`) walks a fixed shuffled
+  order by time slot (`Season.pickFor`), so every device agrees; the handover battle runs only when visible and
+  never with Motion off. A test runs `node` over every pack: palette, sprites, champion, shot.
 - A look belongs to a project folder (`looks.key_of`), so every session there shares it. A role desk is
   keyed `role:<role>` instead, so the chief and support have their own windows; the chief keeps the look
   its folder had. New keys get

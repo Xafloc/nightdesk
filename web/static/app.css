@@ -595,6 +595,18 @@ main { --hcell: 15px; }
 @keyframes bob { 0%, 100% { margin-top: 0; } 50% { margin-top: 10px; } }
 .season .fall, .season .rise { left: var(--x); top: -14px; opacity: 0; animation: fall var(--d) linear var(--delay) infinite; }
 .season .rise { top: auto; bottom: -14px; animation-name: rise; }
+/* Shuffle's handover (season.js, Season.battle): the old scene fades while champions trade fire. */
+.season.losing { opacity: .3; transition: opacity .6s; }
+.season.battle .fighter { z-index: 1; }
+.season.battle .fighter.new { transform: scaleX(-1); }
+.season.battle .fighter.hit { animation: hitblink .12s steps(1) 3, sheet var(--ft) steps(var(--n)) infinite; }
+.season.battle .fighter.win { animation: winhop .5s ease-out 3, sheet var(--ft) steps(var(--n)) infinite; }
+.season.battle .bolt { position: absolute; width: 8px; height: 2px; margin-top: -1px; }
+.season.battle .battlecall { position: absolute; left: 0; right: 0; bottom: 3px; text-align: center; font: 700 10px/1 var(--mono);
+  letter-spacing: .2em; text-transform: uppercase; color: var(--ink); text-shadow: 0 1px 0 #000; animation: callin .4s ease-out both; }
+@keyframes hitblink { 50% { opacity: 0; } }
+@keyframes winhop { 40% { margin-top: -8px; } }
+@keyframes callin { from { opacity: 0; transform: translateY(6px); } }
 @keyframes fall { 0% { transform: translate(0, 0) rotate(0); opacity: 0; } 12%, 85% { opacity: var(--o); }
   100% { transform: translate(var(--drift), 104px) rotate(var(--spin)); opacity: 0; } }
 @keyframes rise { 0% { transform: translate(0, 0); opacity: 0; } 15%, 80% { opacity: var(--o); } 100% { transform: translate(var(--drift), -104px); opacity: 0; } }
