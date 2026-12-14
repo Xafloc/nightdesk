@@ -917,3 +917,23 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - `shell` now maps to idle (the prompt is free; delivery still checks the screen for a dialog, and the
   nightly update still refuses a session with a background shell by its screen). A NULL activity gets its
   own hold note instead of "busy or waiting". Tests cover every status word and the note.
+
+## 2026-12-14 · Scene packs, shuffle and the takeover battle · Claude Code
+
+- The owner asked for pixel scenes beyond the seasons, shuffled, with the newcomer battling the old one
+  for the sky. 25 packs in `packs.js`, 101 sprites, each drawn here as original genre scenes (starfighters,
+  explorers, a fleet, robots, a couch and TV, a diner, dinosaurs, pirates, cats and so on); no character,
+  ship or logo from any show, film or game. A walker template (`person`) and a 3x5 letter set for signs.
+  Five palette colours added (teal, lime, navy, sand, neon pink).
+- `season.js`: packs merge into `S`; sky and street sprites take a recolour (`re`); straight rain.
+  `seasonal = shuffle` walks a fixed shuffled order of the packs, one per slot of 15/60/240/1440 minutes
+  counted in local time, so every device agrees and no pack repeats back to back. `Season.tick` (20 s)
+  sees the slot turn and runs `Season.battle`: three champions a side, fire exchanged, the old ones hit
+  and burst, the winners hop, the new scene drawn (about 7 s). Not when hidden; not with Motion off.
+  "Preview a takeover" holds its winner until the slot turns.
+- `seasonal` and `shuffle_every` now sync through `/api/look` like the theme (`prefs.KEYS`).
+- Checked on the demo: a contact sheet of every sprite (all in the palette; a black cat and buzzard
+  recoloured to show on the dark street and sky), four scenes, a battle mid-fight and after it (the new
+  scene showing, nothing left over), slot turnover starts a battle and Motion off does not, 400 slots
+  with no repeat and all 25 packs, the Look panel at 1600 and 390 (width unchanged). 279 tests pass.
+- Not tried: a real phone through a whole battle; a 15-minute slot turning over in real time.

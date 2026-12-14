@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.36
+
+- **25 scene packs.** Pixel scenes to show instead of the season, all drawn for Nightdesk: Space Opera,
+  Star Explorers, Fleet in Exile, Alien Invasion, Mission Control, Robots, Couch Night, City Sitcom,
+  Saturday Morning, Laugh Track, Arcade, Dungeon Crawl, Neon City, Pixel Racer, Deep Sea, Jurassic Dawn,
+  Wild West, Pirate Cove, Haunted Manor, Medieval Faire, Cat Office, Coffee Shop, Synthwave, Kaiju and
+  Pixel Garden. Pick one in Admin, Look, Scenes.
+- **Shuffle scenes.** A new scene every 15 minutes, hour, 4 hours or day, the same on every device. When
+  the time comes, the next scene attacks: its champions fly in, trade fire with the old scene's, shoot
+  them down and take the sky. "Preview a takeover" shows one now. With Motion off the scene simply changes.
+- The seasons setting now follows you to every device, like the theme.
+
 ## 0.1.35
 
 - **A session with a background shell counts as idle.** Claude Code 2.1.346 reports a finished turn with a

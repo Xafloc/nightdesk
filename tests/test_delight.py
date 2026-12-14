@@ -233,6 +233,9 @@ class RoutesTest(TempCase):
         for bad in ({"motion": "off"}, {"theme": "../x"}, {"theme": "<b>"}, {"theme": 3}, {"theme_dark": "noir", "evil": "x"}):
             self.assertEqual(self.client.post("/api/look", json=bad, headers=ORIGIN).status_code, 409, bad)
         self.assertEqual(self.client.get("/api/look").json(), {"theme": "auto", "theme_light": "ledger"})
+        r = self.client.post("/api/look", json={"seasonal": "shuffle", "shuffle_every": "240"}, headers=ORIGIN)
+        self.assertEqual(r.json()["look"]["seasonal"], "shuffle")
+        self.assertEqual(r.json()["look"]["shuffle_every"], "240")
 
     def test_pull_to_reload_only_in_the_installed_app_and_never_over_a_draft(self):
         js = (REPO / "web/static/app.js").read_text()
@@ -247,7 +250,7 @@ class RoutesTest(TempCase):
 
     def test_the_page_follows_the_saved_theme_and_keeps_a_local_copy(self):
         js = (REPO / "web/static/app.js").read_text()
-        self.assertIn('const LOOK_KEYS = ["theme", "theme_light", "theme_dark"]', js)
+        self.assertIn('const LOOK_KEYS = ["theme", "theme_light", "theme_dark", "seasonal", "shuffle_every"]', js)
         self.assertIn('api("/api/look")', js)
         self.assertIn("syncLook(); drawFrame()", js)                 # on every sign-in and page load
         self.assertIn('localStorage.getItem("nightdesk." + k)', (REPO / "web/static/theme.js").read_text())   # drawn before the answer
