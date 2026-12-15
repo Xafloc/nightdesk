@@ -526,19 +526,28 @@ def cmd_night(args):
 
 @_refusal
 def cmd_projects(args):
-    """Every project in one line each, or one project's card. Read only: the owner writes the note on the page."""
+    """Every project in one line each, or one project's card. Sessions may suggest a note (--suggest); only the
+    owner, on the page, makes it the note."""
     from . import cards
     db = _db()
+    if args.suggest is not None:
+        if not args.name:
+            sys.exit('Name the project: nd projects NAME --suggest "what it is, who it is for, what a new session should know"')
+        r = cards.suggest(db, paths.data_dir(), " ".join(args.name), args.suggest, _me())
+        print(f"Suggested a note for {r['project']}. The owner sees it in the project's card and decides; it is not "
+              "the note until they save it.")
+        return
     if args.name:
         print("\n".join(cards.lines(cards.card(db, " ".join(args.name)))))
         return
     ws = {r["id"]: r["name"] for r in db.query("SELECT id, name FROM workspaces")}
     notes = {r["cwd"] for r in db.query("SELECT cwd FROM projects WHERE note IS NOT NULL AND note != ''")}
+    drafts = {r["cwd"] for r in db.query("SELECT cwd FROM projects WHERE suggested IS NOT NULL")}
     ps = sorted(queries.projects(db), key=lambda p: p["last_worked"] or p["started"] or "", reverse=True)
     for p in ps:
         print(f"{p['project'][:26]:26} {ws.get(p['workspace_id'], 'Unassigned')[:14]:14} "
               f"{(p['last_worked'] or '')[:10] or 'not yet':10} {p['sessions']:>4} sess"
-              f"{' ' + str(p['live']) + ' live' if p['live'] else '':8} {'note' if p['cwd'] in notes else '    '} {p['cwd']}")
+              f"{' ' + str(p['live']) + ' live' if p['live'] else '':8} {'note' if p['cwd'] in notes else 'drft' if p['cwd'] in drafts else '    '} {p['cwd']}")
     print(f"{len(ps)} projects. `nd projects NAME` shows one project's card.")
 
 
@@ -749,6 +758,7 @@ def main(argv=None):
 
     s = sub.add_parser("projects", help="every project in a line, or one project's card (nd projects NAME)")
     s.add_argument("name", nargs="*")
+    s.add_argument("--suggest", metavar="TEXT", help="draft the owner's note for this project; they decide on the page")
     s.set_defaults(fn=cmd_projects)
     sub.add_parser("registers", help="open decisions in the projects' govkit decision registers").set_defaults(fn=cmd_registers)
     sub.add_parser("doctor", help="check the installation").set_defaults(fn=cmd_doctor)
