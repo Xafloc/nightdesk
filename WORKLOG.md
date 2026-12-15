@@ -957,3 +957,20 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - Verified: 5 new tests; a live run on a scratch tmux socket with a generated fake token: the session received
   it (checked by hash), and it was on no command line and in neither tmux environment.
 - Known: commands a session runs inherit the variable, like any environment variable.
+
+## 2026-12-15 · A pasted key is refused · Claude Code
+
+- The owner pasted a new long-lived Claude token into a board CHAT (item 271) instead of the setup window. The
+  chat was stored as a press, mailed to the chief, typed into its conversation, imported into `turns` and
+  recorded in a hook event. At the chief's word the token was masked in place, found and checked by hash, never
+  printed: presses 114, messages 740, turns 6242 (search index rebuilt), events 2333, then WAL checkpoint, fts
+  optimize and VACUUM with `secure_delete`; one processed event file and the chief's transcript masked at the same
+  length. It stayed on the chief's visible screen and in what had already been sent with that turn; the owner is
+  revoking it.
+- `leaks.py`: the published prefixes of common keys. `board._clean` and `_opt` (every board line, chat, reply and
+  draft), `mail.send` (every message: replies, board mail, `nd mail`, register chats) and quick chat refuse a match
+  with a sentence naming the kind, never the text. Tests build every key-shaped value at run time.
+- Verified: 6 new tests (each shape found, ordinary text including the bare prefix, hashes and ids passes, the
+  refusal never repeats the value, a refused chat leaves no press and no mail, lines, mail and quick chat refuse).
+- Not covered: text typed straight into a session's own window (Claude Code's transcript and the hook's prompt
+  copy), and transcripts imported into the database.

@@ -100,6 +100,8 @@ def send(db: DB, to_sid: str, text: str, *, sender: str = "owner", kind: str = "
         raise control.Refused("There is nothing to send.")
     if len(text) > MAX_CHARS:
         raise control.Refused(f"That message is over {MAX_CHARS:,} characters.")
+    from .leaks import refuse_secrets
+    refuse_secrets(text, "the message")            # never typed into a session, never stored
     if not db.query("SELECT 1 FROM sessions WHERE session_id=?", (to_sid,)):
         raise control.Refused("There is no such session.")
     if kind not in KINDS:

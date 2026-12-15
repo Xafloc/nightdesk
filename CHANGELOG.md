@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.40
+
+- **A pasted key is refused.** Board chats and lines, your replies to sessions, all mail and quick chat now
+  refuse text that looks like a secret (Anthropic, OpenAI, GitHub, AWS, Slack, Google and Stripe keys, and
+  private-key blocks). Nothing is sent or saved, and the message says what it looked like and to revoke it if
+  it was real. The word "sk-ant-" on its own, hashes and ids still go through.
+
 ## 0.1.38
 
 - **One sign-in for every session.** Put the long-lived token from `claude setup-token` in

@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-15 by Claude Code (the long-lived Claude token).
+Last worked on: 2026-12-15 by Claude Code (a pasted key is refused).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -76,6 +76,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/news.py` | the morning brief: web-only `claude -p`, posted as a note. |
 | `nightdesk/quick.py` | quick chat: `claude -p`, small model, no tools, no settings, nothing saved. |
 | `nightdesk/claude_token.py`, `with_token.py` | the owner's long-lived Claude token (`<config>/claude-token`, 600): read inside each new session's own process, never passed on a command line. |
+| `nightdesk/leaks.py` | key-shaped text (Anthropic, OpenAI, GitHub, AWS, Slack, Google, Stripe, private keys): refused by the board, mail and quick chat. |
 | `nightdesk/prefs.py` | the owner's theme choice, saved on the server (`/api/look`) so every tab and device starts with it. |
 | `web/sw.js`, `web/static/themes/` | the service worker (push only, caches nothing); one CSS file per theme. |
 | `scripts/demo.py` | a demo copy with made-up data and no background loops; README screenshots come from it. |
@@ -362,6 +363,14 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - `CLAUDE_CODE_*` is a scrubbed marker, so the token never reaches the tmux server or a nested launch.
 - A session's own commands do inherit it, as with any environment variable: an agent printing its environment
   would show it.
+
+## Leak rules
+
+- `leaks.refuse_secrets` runs on every board line, chat, reply and draft (`board._clean`, `_opt`), every message
+  (`mail.send`) and quick chat. A key-shaped text is refused with the kind it looked like, never the text, so it is
+  never stored, mailed or typed into a session. Tests assemble key-shaped values at run time: never commit one.
+- Cleaning up a leak: find it by hash, never print it; mask in place; then checkpoint the WAL, `optimize` the fts
+  index and VACUUM (`secure_delete` is on). Text in a live screen or already sent to the API cannot be taken back.
 
 ## Register rules
 
