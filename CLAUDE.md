@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-15 by Claude Code (nd board show lists sign-ins under way).
+Last worked on: 2026-12-15 by Claude Code (project cards: readable, and drafts).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -386,7 +386,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
 
 - A project card is built when read (`cards.card`), never stored, so it cannot go stale. The one stored part is
   the owner's note, `projects.note`, written only by `/api/projects/card` and New project (signed in, same origin);
-  no CLI or mail path writes it, so a session cannot put words in the owner's mouth. `nd projects` only reads.
+  no CLI or mail path writes it, so a session cannot put words in the owner's mouth. A session may draft it
+  (`nd projects NAME --suggest`, `projects.suggested`); the page offers the draft, and only the owner's Save makes
+  it the note (and clears the draft). The hook never reads drafts.
 - The hook hands a new conversation (`startup`, `clear`) its project's note from `<data>/cards/<key>.txt`, nearest
   parent folder first. `cards.key_of` and the hook's `card_key` must agree (a test checks); `cards.sync_files`
   rewrites the copies on every start. A remote URL is shown without any user name or token in it.

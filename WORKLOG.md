@@ -1040,3 +1040,17 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   line. 256 stayed because its follow-ups named it only in their text ("from 256"), not with `--follows`.
 - Verified: 2 new tests and an updated one (a sign-in answered on an earlier day is in `following` and in the CLI
   output with its closing hint; the page uses `v.following`); the demo board's In process count is unchanged (6).
+
+## 2026-12-15 · Project cards: readable, and drafts · Claude Code
+
+- The owner found the Nightdesk card hard to read and asked why it was not filled in from what we know.
+- Readability: `.pabout` scrolled inside the dialog's own scrolling grid, so the grid squeezed it to a sliver
+  (the README line was cut through). It now takes its full height in larger text; the dialog scrolls as a whole.
+- Drafts: `projects.suggested` (+ `_by`, `_at`, additive migration). `cards.suggest` (sessions, through
+  `nd projects NAME --suggest`; refuses empty text and anything key-shaped) stores a draft, never the note;
+  `save_note` clears it, whatever the owner decided. The page prefills an empty note box with the draft and says
+  who suggested it; with a note saved, it shows the draft beside it. The hook reads only notes. The chief template
+  says how to draft.
+- Verified: a new test (a draft is not the note and never reaches the hook, saving settles it, empty, key-shaped
+  and unknown-project drafts are refused), page checks; demo shots at 1600 and 390 with a made-up project
+  (both openings in full: their scroll and client heights are equal, width unchanged).

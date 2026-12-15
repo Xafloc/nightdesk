@@ -102,6 +102,23 @@ class CardTest(Sql, TempCase):
         self.assertEqual(sorted(p.name for p in (self.data / "cards").iterdir()), [f.name])
         self.assertEqual(f.read_text(), "Restored.")
 
+    def test_a_session_may_draft_the_note_but_only_the_owner_saves_it(self):
+        out = cards.suggest(self.db, self.data, "orchard", "A farm planner for a made-up orchard.", by="owner")
+        self.assertEqual(out["project"], "orchard")
+        c = cards.card(self.db, "orchard")
+        self.assertEqual((c["note"], c["suggested"]["text"]), ("", "A farm planner for a made-up orchard."))
+        self.assertFalse((self.data / "cards").exists())                      # a draft never reaches the hook
+        self.assertIn("Suggested note, from owner (the owner has not saved it):", cards.lines(c))
+        cards.save_note(self.db, self.data, str(self.proj), "A farm planner, as I put it.")
+        c = cards.card(self.db, "orchard")
+        self.assertEqual((c["note"], c["suggested"]), ("A farm planner, as I put it.", None))   # decided: draft gone
+        with self.assertRaisesRegex(Refused, "Write the suggested note"):
+            cards.suggest(self.db, self.data, "orchard", "  ", by="owner")
+        with self.assertRaisesRegex(Refused, "Anthropic key"):
+            cards.suggest(self.db, self.data, "orchard", "token " + "sk-" + "ant-" + "Q" * 30, by="owner")
+        with self.assertRaisesRegex(Refused, "No project matches"):
+            cards.suggest(self.db, self.data, "pear", "A pear thing.", by="owner")
+
     def run_hook(self, source, cwd):
         r = subprocess.run([sys.executable, "-I", str(HOOK)], capture_output=True, text=True, timeout=20,
                            input=json.dumps({"session_id": "s-1", "hook_event_name": "SessionStart", "source": source, "cwd": cwd}),
@@ -164,3 +181,6 @@ class CardRoutesTest(Sql, TempCase):
         fn = cli[cli.index("def cmd_projects"):cli.index("def cmd_registers")]
         self.assertNotIn("save_note", fn)
         self.assertIn("ND projects [NAME]", (REPO / "templates" / "agents" / "chief.md").read_text())
+        self.assertNotIn("SET note", (REPO / "nightdesk" / "cards.py").read_text().split("def suggest")[1].split("def card")[0])
+        js = (REPO / "web/static/app.js").read_text()
+        self.assertIn("It is not your note until you press Save note", js)

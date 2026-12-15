@@ -125,7 +125,10 @@ CREATE TABLE IF NOT EXISTS projects(
   name         TEXT,
   workspace_id INTEGER REFERENCES workspaces(id),
   created_at   TEXT NOT NULL,
-  note         TEXT              -- the owner's words on what the project is (cards.py)
+  note         TEXT,             -- the owner's words on what the project is (cards.py)
+  suggested    TEXT,             -- a session's draft of that note; never the note until the owner saves it
+  suggested_by TEXT,
+  suggested_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS token_days(
@@ -396,6 +399,9 @@ class DB:
         prcols = {r[1] for r in self.conn.execute("PRAGMA table_info(projects)")}
         if "note" not in prcols:               # the owner's note on a project's card
             self.conn.execute("ALTER TABLE projects ADD COLUMN note TEXT")
+        for col in ("suggested", "suggested_by", "suggested_at"):    # a session's draft of the note
+            if col not in prcols:
+                self.conn.execute(f"ALTER TABLE projects ADD COLUMN {col} TEXT")
         pcols = {r[1] for r in self.conn.execute("PRAGMA table_info(prompts)")}
         if pcols and "form" not in pcols:
             self.conn.execute("ALTER TABLE prompts ADD COLUMN form TEXT")

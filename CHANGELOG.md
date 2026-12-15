@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.45
+
+- **Project cards are easier to read.** The README and CLAUDE.md openings show in full instead of in a squeezed
+  strip, in larger, brighter text.
+- **Cards can come pre-filled.** The chief or a project's session can draft your note
+  (`nd projects NAME --suggest "..."`). The card shows the draft in the note box, saying who suggested it; it is
+  not your note until you press Save note, and the hook never hands a draft to a session. With a note already
+  saved, a draft shows beside it with Use this suggestion.
+
 ## 0.1.44
 
 - **`nd board show` lists a sign-in under way** under In process, as the page does, with how it closes

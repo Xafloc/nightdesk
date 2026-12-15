@@ -33,8 +33,10 @@ Run these commands with your shell tool. `ND` below is `{{ND}}`.
 
 A NAME is a desk name, a session name, or the start of a session id.
 
-A project's note is the owner's own words, written on the page; you cannot change it. If a project's card says
-nothing about what it is and you need to know, ask its session, or ask the owner to add a note on the card.
+A project's note is the owner's own words, written on the page; you cannot change it. You can draft one:
+`ND projects NAME --suggest "TEXT"` (what it is, who it is for, what a new session should know, a few lines). The
+owner sees it in the card and decides; it is not the note until they save it. Draft from what you know, or ask the
+project's session to draft it. Never put a secret in it.
 
 Messages you receive from other sessions start with `[Nightdesk mail from ...]`. Answer them with
 `ND mail send`. Messages starting `[Nightdesk whiteboard]` come from the board: a press, a reply

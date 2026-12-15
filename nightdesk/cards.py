@@ -5,7 +5,9 @@ A card is built when it is read, from what the project already has: the opening 
 register), and Nightdesk's own session counts. Nothing is copied or kept, so it cannot go stale.
 
 The one stored part is the owner's note (`projects.note`), written only from the signed-in page:
-what the project is for, for a folder that has nothing to read yet. A session that starts in that
+what the project is for, for a folder that has nothing to read yet. A session may draft it
+(`suggest`, `projects.suggested`): the page offers the draft in the note box, marked as a suggestion,
+and it becomes the note only when the owner saves. The hook never hands a draft to a session. A session that starts in that
 folder is handed the note by the hook, from `<data>/cards/<key>.txt`, which `save_note` keeps in step.
 """
 from __future__ import annotations
@@ -148,13 +150,42 @@ def _note(db: DB, cwd: str) -> str:
     return (rows[0]["note"] or "") if rows else ""
 
 
+def _suggestion(db: DB, cwd: str) -> dict | None:
+    rows = db.query("SELECT suggested, suggested_by, suggested_at FROM projects WHERE cwd=?", (cwd,))
+    if not rows or not rows[0]["suggested"]:
+        return None
+    by = rows[0]["suggested_by"]
+    try:
+        from . import mail
+        who = mail.label(db, by) if by and by != "owner" else by
+    except Exception:
+        who = by
+    return {"text": rows[0]["suggested"], "by": who, "at": rows[0]["suggested_at"]}
+
+
+def suggest(db: DB, data: Path, name: str, text, by: str) -> dict:
+    """A session's draft of the owner's note. It is shown to the owner, never used as the note."""
+    draft = _clean_note(text)
+    if not draft:
+        raise Refused("Write the suggested note.")
+    from .leaks import refuse_secrets
+    refuse_secrets(draft, "the suggestion")
+    p = _find(db, name)
+    with db as conn:
+        conn.execute("INSERT INTO projects(cwd, suggested, suggested_by, suggested_at, created_at) VALUES (?,?,?,?,?)"
+                     " ON CONFLICT(cwd) DO UPDATE SET suggested=excluded.suggested, suggested_by=excluded.suggested_by,"
+                     " suggested_at=excluded.suggested_at", (p["cwd"], draft, by, ledger.now_iso(), ledger.now_iso()))
+    control.log_action(data, f"project {p['cwd']!r} note suggested by {by} ({len(draft)} chars)")
+    return {"cwd": p["cwd"], "project": p["project"]}
+
+
 def card(db: DB, name: str | None = None, *, cwd: str | None = None) -> dict:
     p = _find(db, cwd or name or "")
     root = repo_root(p["cwd"]) if p["exists"] else None
     ws = db.query("SELECT name FROM workspaces WHERE id=?", (p["workspace_id"],)) if p["workspace_id"] else []
     return {"project": p["project"], "cwd": p["cwd"], "exists": p["exists"],
             "workspace": ws[0]["name"] if ws else None, "workspace_id": p["workspace_id"],
-            "note": _note(db, p["cwd"]), "about": about(root),
+            "note": _note(db, p["cwd"]), "suggested": _suggestion(db, p["cwd"]), "about": about(root),
             "repo": str(root) if root and root != Path(p["cwd"]) else None,
             "git": _git_facts(root) if root else None,
             "sessions": p["sessions"], "live": p["live"], "started": p["started"], "last_worked": p["last_worked"]}
@@ -163,12 +194,16 @@ def card(db: DB, name: str | None = None, *, cwd: str | None = None) -> dict:
 def save_note(db: DB, data: Path, cwd: str, text) -> dict:
     """The owner's note on a project. Signed-in page only: no CLI or mail path writes it."""
     note = _clean_note(text)
+    from .leaks import refuse_secrets
+    refuse_secrets(note, "the note")
     if not cwd or not (db.query("SELECT 1 FROM projects WHERE cwd=?", (cwd,))
                        or db.query("SELECT 1 FROM sessions WHERE cwd=? LIMIT 1", (cwd,))):
         raise Refused("Nightdesk does not know that project.")
     with db as conn:
         conn.execute("INSERT INTO projects(cwd, note, created_at) VALUES (?,?,?)"
                      " ON CONFLICT(cwd) DO UPDATE SET note=excluded.note", (cwd, note or None, ledger.now_iso()))
+        # The owner has decided: a draft they saw is settled, whether they kept it, changed it or cleared it.
+        conn.execute("UPDATE projects SET suggested=NULL, suggested_by=NULL, suggested_at=NULL WHERE cwd=?", (cwd,))
     write_file(data, cwd, note)
     control.log_action(data, f"project {cwd!r} note {'saved' if note else 'cleared'} ({len(note)} chars)")
     return {"cwd": cwd, "note": note}
@@ -212,6 +247,10 @@ def lines(c: dict) -> list[str]:
         out += ["", "Owner's note:", *("  " + ln for ln in c["note"].splitlines())]
     for a in c["about"]:
         out += ["", f"From {a['from']}:", *("  " + ln for ln in a["text"].splitlines())]
+    if c.get("suggested"):
+        sg = c["suggested"]
+        out += ["", f"Suggested note, from {sg['by'] or 'a session'} (the owner has not saved it):",
+                *("  " + ln for ln in sg["text"].splitlines())]
     if not c["note"] and not c["about"]:
         out += ["", "No note and no CLAUDE.md or README.md yet: nothing says what this project is."]
     g = c["git"]
