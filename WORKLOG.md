@@ -1100,3 +1100,12 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   markers outside it ("0." for 10).
 - Verified: a test; demo with a 60-item made-up document at 1600 (690px view, 1369px content) and 390 (673 of
   3720), all three buttons on screen at both, two-digit numbers whole, width unchanged.
+
+## 2026-12-15 · CI stops queueing superseded macOS jobs · Claude Code
+
+- 30 runs (each with three macOS jobs) sat queued for hours: a free account runs 5 macOS jobs at a time, and every
+  commit on a feature branch with a PR ran twice (push and pull_request). At the chief's word the backlog was
+  cancelled (87 unfinished runs) except the newest push to main.
+- `tests` now runs on push only for main and dev (feature branches through their PR), and a `concurrency` group per
+  event and branch cancels the run a newer push replaces; pushes to main are never cancelled, so every release is
+  tested to the end.

@@ -1,8 +1,16 @@
 name: tests
 
 on:
+  # Feature branches are tested through their pull request; pushing them as well ran every job twice.
   push:
+    branches: [main, dev]
   pull_request:
+
+# A newer push to the same branch or PR cancels the run it replaces, so superseded commits stop queueing
+# macOS jobs (a free account gets 5 at a time). Every push to main still runs to the end.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
