@@ -659,6 +659,13 @@ async function interact(sid) {
       catch (e) { toast(e.message, true); } });
     sub.appendChild(wb);
     const r = el("span", "iright"); r.appendChild(ctx(sess)); r.appendChild(pill(sess));
+    const nfiles = pics.length + docs.length;
+    if (nfiles) { const fb = btn("Files · " + nfiles, "tiny", () => {
+        const fm = modal("Shared by " + titleOf(sess), "narrow");
+        fm.body.appendChild(filesList(pics.map((p) => Object.assign({ type: "picture" }, p)).concat(docs.map((x) => Object.assign({ type: "doc" }, x)))
+          .sort((a, b) => (a.ts < b.ts ? 1 : -1)), false));
+        fm.foot.appendChild(btn("Close", "", () => fm.close())); });
+      fb.title = "Every picture and document this session showed you"; r.appendChild(fb); }
     if (d.earlier) r.appendChild(btn("Show earlier", "tiny", () => { limit += 40; refresh(true); })); sub.appendChild(r);
     const atBottom = convo.scrollHeight - convo.scrollTop - convo.clientHeight < 60;
     convo.textContent = "";
@@ -874,6 +881,8 @@ async function projectCard(cwd) {
   m.body.appendChild(el("div", "cmeta", "The chief reads this card (nd projects). Each new session in this folder is handed your note when it starts."));
   (c.about || []).forEach((a) => { m.body.appendChild(el("div", "label flabel", "From " + a.from)); m.body.appendChild(el("div", "pabout", a.text)); });
   if (!(c.about || []).length) m.body.appendChild(el("div", "cmeta", "No README.md or CLAUDE.md yet, so your note is all that says what this project is."));
+  if ((c.files || []).length) { m.body.appendChild(el("div", "label flabel", "Shared by its sessions · " + c.files.length));
+    m.body.appendChild(filesList(c.files, true)); }
   const g = c.git;
   if (g) { m.body.appendChild(el("div", "label flabel", "Git"));
     m.body.appendChild(el("div", "pabout", [g.branch && "on " + g.branch, g.last_tag ? "last tag " + g.last_tag : "no tags",
@@ -1057,6 +1066,26 @@ function mdInline(text, into) {
     last = m.index + tok.length;
   }
   if (last < text.length) into.appendChild(document.createTextNode(text.slice(last)));
+}
+// Everything sessions showed the owner (pictures and documents), as a list: newest first, each with Open and
+// Download. Used by the Interact window's Files button and by a project's card.
+function filesList(files, withSession) {
+  const box = el("div", "flist");
+  if (!files.length) { box.appendChild(el("div", "cmeta", "Nothing shared yet. Sessions share pictures and documents with nd show.")); return box; }
+  files.forEach((f) => {
+    const row = el("div", "frow"); const pic = f.type === "picture";
+    const name = pic ? (f.caption || "Picture " + f.id) : f.name;
+    const what = el("div", "fwhat"); what.appendChild(el("span", "fname", name));
+    what.appendChild(el("span", "cmeta", (pic ? "picture" : f.kind.toUpperCase()) + " · " + ago(f.ts) + (withSession && f.session_name ? " · " + f.session_name : "")
+      + (!pic && f.caption ? " · " + f.caption : "")));
+    row.appendChild(what);
+    const acts = el("div", "facts");
+    if (pic) { const a = el("a", "btn tiny", "Open"); a.href = "/api/shown/" + f.id; a.target = "_blank"; a.rel = "noopener noreferrer"; acts.appendChild(a); }
+    else if (f.kind !== "pdf") acts.appendChild(btn("Open", "tiny", () => { const m = modal(f.name, "wide"); m.body.appendChild(sharedDoc(f)); m.foot.appendChild(btn("Close", "", () => m.close())); }));
+    const dl = el("a", "btn tiny", "Download"); dl.href = pic ? "/api/shown/" + f.id : "/api/shared/" + f.id + "?download=1";
+    dl.setAttribute("download", pic ? "picture-" + f.id + (f.kind === "png" ? ".png" : ".jpg") : f.name); dl.rel = "noopener"; acts.appendChild(dl);
+    row.appendChild(acts); box.appendChild(row); });
+  return box;
 }
 // A document a session handed the owner (nd show FILE.md|.txt|.pdf). Text is fetched once and drawn with
 // textContent (markdown through md()); a PDF is offered as a download only.
