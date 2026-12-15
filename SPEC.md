@@ -112,6 +112,8 @@ and `backups/`. It must not be inside a synced folder; the installer checks and 
   table, `shared`: UTF-8 text by name (.md, .markdown, .txt, no NUL bytes) or a PDF by its bytes,
   nothing key-shaped, 10 MB, 30 days. The page draws text in the conversation with Copy and Download
   (markdown through the page's own renderer, never as HTML from the file); a PDF is a download only.
+  Everything a session shared is also listed behind the Interact window's Files button, and every
+  session's shares for a project on that project's card, each with Open and Download.
 - **Transcripts** are copied into the database (prose turns, timestamps, usage figures), since
   Claude Code deletes old transcript files. The format is undocumented and unstable, so the
   importer ignores entry types it does not know and records what it skipped.

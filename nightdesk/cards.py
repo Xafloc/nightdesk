@@ -18,7 +18,7 @@ import os
 import re
 from pathlib import Path
 
-from . import control, ledger, queries, releases
+from . import control, ledger, queries, releases, shown
 from .db import DB
 from .plugins import repo_root
 
@@ -188,7 +188,8 @@ def card(db: DB, name: str | None = None, *, cwd: str | None = None) -> dict:
             "note": _note(db, p["cwd"]), "suggested": _suggestion(db, p["cwd"]), "about": about(root),
             "repo": str(root) if root and root != Path(p["cwd"]) else None,
             "git": _git_facts(root) if root else None,
-            "sessions": p["sessions"], "live": p["live"], "started": p["started"], "last_worked": p["last_worked"]}
+            "sessions": p["sessions"], "live": p["live"], "started": p["started"], "last_worked": p["last_worked"],
+            "files": shown.files_for_project(db, p["cwd"])}
 
 
 def save_note(db: DB, data: Path, cwd: str, text) -> dict:
@@ -253,6 +254,11 @@ def lines(c: dict) -> list[str]:
                 *("  " + ln for ln in sg["text"].splitlines())]
     if not c["note"] and not c["about"]:
         out += ["", "No note and no CLAUDE.md or README.md yet: nothing says what this project is."]
+    if c.get("files"):
+        out += ["", f"Shared by its sessions ({len(c['files'])}, newest first):"]
+        for f in c["files"][:10]:
+            what = f["name"] or (f"picture {f['id']}" + (f": {f['caption']}" if f["caption"] else ""))
+            out.append(f"  {f['ts'][:10]}  {what}  (from {f['session_name']})")
     g = c["git"]
     if g:
         bits = [f"on {g['branch']}" if g.get("branch") else None,

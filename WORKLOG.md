@@ -1078,3 +1078,14 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   because my release command ran on without stopping on a failed check. The code was correct and healthy; the
   docs lagged. Fixed forward in this change: SPEC.md, SECURITY.md and README.md describe documents. From now on
   a release stops unless every Linux check and the gate pass.
+
+## 2026-12-15 · Shared files have a home · Claude Code
+
+- The owner asked for something better than scrolling the conversation to find what a session shared.
+  `shown.files_for_project` lists pictures and documents from every session in a folder, newest first, with the
+  session's name; the card carries it (`files`) and `nd projects NAME` prints the ten newest. The page has one list
+  (`filesList`: Open and Download per row; text documents open in a viewer, pictures in a new tab, a PDF only
+  downloads) behind the Interact window's Files button and on the card.
+- Verified: 2 new tests (a project's files across its sessions, newest first, none from other folders; the card and
+  the page wire it); the real Nightdesk card lists its 14 items; demo shots of the Files list and the card at 1600
+  and 390, long names wrapping, width unchanged.

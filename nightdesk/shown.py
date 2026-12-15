@@ -167,6 +167,24 @@ def load_doc(db: DB, data_dir: Path, did: int) -> tuple[bytes, str, str, str] | 
     return data, DOC_TYPES[row[0]["kind"]], row[0]["kind"], row[0]["name"]
 
 
+def files_for_project(db: DB, cwd: str, limit: int = 60) -> list[dict]:
+    """Every picture and document the sessions in one project folder showed the owner, newest first."""
+    pics = db.query("SELECT 'picture' AS type, h.id, h.kind, NULL AS name, NULL AS size, h.caption, h.ts, h.session_id"
+                    " FROM shown h JOIN sessions s ON s.session_id = h.session_id WHERE s.cwd = ?"
+                    " ORDER BY h.id DESC LIMIT ?", (cwd, limit))
+    docs = db.query("SELECT 'doc' AS type, d.id, d.kind, d.name, d.size, d.caption, d.ts, d.session_id"
+                    " FROM shared d JOIN sessions s ON s.session_id = d.session_id WHERE s.cwd = ?"
+                    " ORDER BY d.id DESC LIMIT ?", (cwd, limit))
+    from . import mail
+    out = sorted((dict(r) for r in [*pics, *docs]), key=lambda r: r["ts"], reverse=True)[:limit]
+    names: dict = {}
+    for r in out:
+        if r["session_id"] not in names:
+            names[r["session_id"]] = mail.label(db, r["session_id"])
+        r["session_name"] = names[r["session_id"]]
+    return out
+
+
 def for_session(db: DB, session_id: str, limit: int = 40) -> list[dict]:
     rows = db.query("SELECT id, caption, ts FROM shown WHERE session_id=? ORDER BY id DESC LIMIT ?",
                     (session_id, limit))
