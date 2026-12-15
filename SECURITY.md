@@ -34,7 +34,9 @@ your machine. Treat access to it like SSH access.
   Support desk, framed as a script's findings. Anything running as your user can write there, as it
   can type into your sessions anyway; Nightdesk refuses the folder if anyone else can write it.
 - Pictures a session shows you (`nd show`) are PNG or JPEG only, checked by their bytes, and
-  served only to the signed-in page, by row number, with their exact type and `nosniff`. Files
+  served only to the signed-in page, by row number, with their exact type and `nosniff`. Documents
+  (`nd show` of .md, .txt or .pdf) are served the same way: text as `text/plain` and drawn by the
+  page as text, a PDF only as a download, and one with anything key-shaped in it is refused. Files
   you attach are never served back.
 
 ## What it does not protect against
