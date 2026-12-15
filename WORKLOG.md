@@ -938,6 +938,14 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   with no repeat and all 25 packs, the Look panel at 1600 and 390 (width unchanged). 279 tests pass.
 - Not tried: a real phone through a whole battle; a 15-minute slot turning over in real time.
 
+## 2026-12-15 · uvicorn 0.57 and idna 3.22 · Claude Code
+
+- The owner said yes on board item 254. The repository has no lockfile and pins neither package: uvicorn
+  had a floor of 0.30, and idna is not a direct dependency (it comes in through anyio). The floor is now
+  `uvicorn>=0.57`. idna is left out of `pyproject.toml`: pinning someone else's dependency would only go stale.
+  The live install's venv is upgraded to both at deploy.
+- Verified: a fresh venv with uvicorn 0.57.0, idna 3.22 and starlette 1.10.0 passes all 279 tests (1 skipped, as before).
+
 ## 2026-12-15 · The long-lived Claude token · Claude Code
 
 - The owner said YES on board item 256: sessions should use a long-lived token instead of each needing /login.
