@@ -303,3 +303,18 @@ class FilesListTest(TempCase):
         fn = js[js.index("function filesList("):js.index("function sharedDoc(")]
         self.assertNotIn("innerHTML", fn)
         self.assertIn('"/api/shared/" + f.id + "?download=1"', fn)
+
+
+class DocViewerTest(TempCase):
+    def test_the_viewer_fills_its_window_and_keeps_its_buttons_in_the_footer(self):
+        root = Path(__file__).resolve().parent.parent
+        js = (root / "web" / "static" / "app.js").read_text()
+        css = (root / "web" / "static" / "app.css").read_text()
+        fn = js[js.index("function docViewer("):js.index("function sharedDoc(")]
+        self.assertIn('modal(f.name, "wide docwin")', fn)
+        for b in ('m.foot.appendChild(btn("Copy"', "m.foot.appendChild(dl)", 'm.foot.appendChild(btn("Close"'):
+            self.assertIn(b, fn)                                          # beside Close, never scrolled away
+        self.assertNotIn("innerHTML", fn)
+        self.assertIn(".modal.wide.docwin .mbody > .docview { flex: 1 1 auto;", css)
+        self.assertIn("max-height: none; overflow: auto;", css)          # not the 9-line cap on turns
+        self.assertIn('btn("Open", "tiny", () => docViewer(f))', js)
