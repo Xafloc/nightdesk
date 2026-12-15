@@ -108,6 +108,10 @@ and `backups/`. It must not be inside a synced folder; the installer checks and 
 - **Pictures a session shows** (`nd show FILE`) go the other way: PNG or JPEG only, decided by
   the bytes, 10 MB at most, stored under `shown/` by their SHA-256 for 30 days, and drawn in that
   session's Interact conversation. The SessionStart hint tells every session the command exists.
+- **Documents a session hands over** (`nd show FILE.md|.txt|.pdf`) follow the same path in their own
+  table, `shared`: UTF-8 text by name (.md, .markdown, .txt, no NUL bytes) or a PDF by its bytes,
+  nothing key-shaped, 10 MB, 30 days. The page draws text in the conversation with Copy and Download
+  (markdown through the page's own renderer, never as HTML from the file); a PDF is a download only.
 - **Transcripts** are copied into the database (prose turns, timestamps, usage figures), since
   Claude Code deletes old transcript files. The format is undocumented and unstable, so the
   importer ignores entry types it does not know and records what it skipped.
@@ -174,10 +178,12 @@ and `backups/`. It must not be inside a synced folder; the installer checks and 
   `<data>/monitor/outbox/`: Nightdesk's own 0700 folder, read only while nobody else can write it.
   Plain `*.txt` files, no symlinks, 4 KB and 5 files a drain, mailed as one message from `monitor`
   to the Support desk (by role) and to no one else, framed as a script's findings, never the owner.
-- **Shown pictures** are the only files the page serves from the data folder. `/api/shown/{id}`
+- **Shown pictures and documents** are the only files the page serves from the data folder. `/api/shown/{id}`
   takes a row number only; the file name comes from that row's own hash and kind, and the bytes
   are re-hashed before they are sent. Signed in only, exact image type, `nosniff`, a
-  `default-src 'none'; sandbox` policy, private caching.
+  `default-src 'none'; sandbox` policy, private caching. `/api/shared/{id}` works the same way for
+  documents: text inline as `text/plain`, an attachment with `?download=1`, and a PDF only ever as an
+  attachment, named from the stored plain-character name.
 
 ## 6. Coexistence with Claude's own apps
 
