@@ -1109,3 +1109,17 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - `tests` now runs on push only for main and dev (feature branches through their PR), and a `concurrency` group per
   event and branch cancels the run a newer push replaces; pushes to main are never cancelled, so every release is
   tested to the end.
+
+## 2026-12-15 · Waiting on others on the whiteboard · Claude Code
+
+- Owner YES on 313 (via the chief). `nd board waiting "WHAT" --on WHO [--session] [--follows] [--chase DAYS]` posts
+  a task line with `items.waiting_on`, `chase_days`, `chase_from`, `chased_at` (four additive columns; no rebuild).
+  It is listed under its own section (`view()["waiting_others"]`), never In process, on the page and in
+  `nd board show`.
+- Clock part `chase`: a line past its days is claimed (`chased_at`, compare-and-set) and the chief gets one message
+  listing every newly due line. `nd board waiting N --chase DAYS` re-arms it. Closes on `nd board done N`, any
+  line `--follows N`, or the owner's Done.
+- Press rights: `board.press` now accepts `done` on a Waiting on others line as well as the owner's to-dos (the
+  chief's message and `nd press verify` say so). That widens what a press can close, so it goes to the owner.
+- Tests: `tests/test_waiting_others.py` (sections, chase once and re-arm, closing three ways, press and verify,
+  the CLI and `nd board show`).

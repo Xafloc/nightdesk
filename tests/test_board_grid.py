@@ -28,7 +28,7 @@ class BoardGridTest(unittest.TestCase):
 
     def test_every_section_title_has_a_place(self):
         rank = re.search(r"const RANK = \[([^\]]*)\]", self.js).group(1)
-        titles = ["Waiting on you", "You said you'd do", "In process", "Not released yet",
+        titles = ["Waiting on you", "You said you'd do", "Waiting on others", "In process", "Not released yet",
                   "In your projects' registers", "Done today", "Done", "Parked", "Draft of the day", "Rules agreed"]
         for t in titles:
             key = re.sub(r"^-|-$", "", re.sub(r"[^a-z]+", "-", t.lower()))
