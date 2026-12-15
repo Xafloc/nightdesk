@@ -268,3 +268,38 @@ class DocumentPageTest(TempCase):
         self.assertIn("navigator.clipboard.writeText", fn)
         self.assertIn('"/api/shared/" + x.id + "?download=1"', fn)
         self.assertIn('x.kind === "pdf"', fn)
+
+
+class FilesListTest(TempCase):
+    def test_a_projects_files_from_every_session_newest_first(self):
+        proj, other = str(self.tmp / "orchard"), str(self.tmp / "pears")
+        with self.db as conn:
+            a, _ = ledger.ensure_session(conn, "claude", "a", cwd=proj, name="Orchard", name_source="user", turns=1)
+            b, _ = ledger.ensure_session(conn, "claude", "b", cwd=proj, name="Orchard 2", name_source="user", turns=1)
+            c, _ = ledger.ensure_session(conn, "claude", "c", cwd=other, name="Pears", name_source="user", turns=1)
+        shown.save(self.db, self.data, a, png(), "the board")
+        shown.save_doc(self.db, self.data, b, b"# Plan\n", "/w/plan.md", "the plan")
+        shown.save_doc(self.db, self.data, c, b"not ours", "/w/pears.txt")
+        with self.db as conn:                                                # the plan came later
+            conn.execute("UPDATE shared SET ts='2999-01-01T00:00:00.000Z' WHERE name='plan.md'")
+        files = shown.files_for_project(self.db, proj)
+        self.assertEqual([(f["type"], f["name"] or f["caption"], f["session_name"]) for f in files],
+                         [("doc", "plan.md", "Orchard 2"), ("picture", "the board", "Orchard")])
+        self.assertEqual(shown.files_for_project(self.db, str(self.tmp / "nowhere")), [])
+
+    def test_the_card_and_the_interact_window_list_them(self):
+        from nightdesk import cards
+        proj = self.tmp / "orchard"
+        proj.mkdir()
+        with self.db as conn:
+            a, _ = ledger.ensure_session(conn, "claude", "a", cwd=str(proj), name="Orchard", name_source="user", turns=1)
+        shown.save_doc(self.db, self.data, a, b"notes", "/w/notes.txt")
+        c = cards.card(self.db, "orchard")
+        self.assertEqual([f["name"] for f in c["files"]], ["notes.txt"])
+        self.assertIn("Shared by its sessions (1, newest first):", cards.lines(c))
+        js = (Path(__file__).resolve().parent.parent / "web" / "static" / "app.js").read_text()
+        self.assertIn('btn("Files · " + nfiles', js)                      # the Interact header
+        self.assertIn("filesList(c.files, true)", js)                      # the project card
+        fn = js[js.index("function filesList("):js.index("function sharedDoc(")]
+        self.assertNotIn("innerHTML", fn)
+        self.assertIn('"/api/shared/" + f.id + "?download=1"', fn)

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.47
+
+- **Shared files have a home.** The Interact window has a **Files** button (with a count) listing every picture and
+  document that session showed you, newest first, each with Open and Download. A project's Card lists the same
+  for all its sessions under "Shared by its sessions", so a document is easy to find after the session has ended.
+
 ## 0.1.46
 
 - **Sessions can hand you documents.** `nd show FILE` now takes .md, .txt and .pdf as well as pictures. The

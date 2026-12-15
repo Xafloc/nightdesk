@@ -808,3 +808,10 @@ main { --hcell: 15px; }
 .sharedoc .doctext { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font: 13px/1.5 var(--mono); }
 .sharedoc .docacts { align-items: center; gap: 8px; }
 .sharedoc a.btn { text-decoration: none; display: inline-flex; align-items: center; color: var(--ink); }
+.flist { display: grid; gap: 2px; min-width: 0; }
+.frow { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); min-width: 0; }
+.frow .fwhat { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.frow .fname { overflow-wrap: anywhere; min-width: 0; }
+.frow .facts { display: flex; gap: 6px; flex: none; }
+.frow a.btn { text-decoration: none; display: inline-flex; align-items: center; color: var(--ink); }
+

@@ -64,7 +64,8 @@ Nightdesk is down.
   Replies are typed only into an idle session, never into a permission prompt. Anything pasted
   (including mail between sessions) is marked as pasted, so it never reads as something you typed.
   A session can show you a picture (`nd show shot.png`) or hand you a document (`nd show plan.md`,
-  `.txt` or `.pdf`): it appears in that conversation, with Copy and Download for documents.
+  `.txt` or `.pdf`): it appears in that conversation, with Copy and Download for documents, and is
+  listed under the conversation's Files button and on the project's card.
 - **Questions come to you.** When a session stops at a permission prompt or a multiple-choice
   question, the question appears on its card and in its conversation view with a button per
   option, and your phone is told if it stays unanswered for 20 seconds. Auto mode's "Blocked"
