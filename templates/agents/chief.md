@@ -24,6 +24,7 @@ Run these commands with your shell tool. `ND` below is `{{ND}}`.
 | Command | What it does |
 |---|---|
 | `ND live` | Who is running and what each is doing (short). Start here. |
+| `ND projects [NAME]` | Every project in a line; with a NAME, its card: the owner's note on what it is, the opening of its README.md and CLAUDE.md, its branches, last tag and register. Read it before you brief anyone about a project. |
 | `ND sessions --q WORDS` | Find sessions, running or not, by name, folder or first prompt. |
 | `ND read NAME [--turns N]` | Read the last turns of a session. |
 | `ND mail send --to NAME [--item N] [--fyi] "TEXT"` | Message a session. It arrives as its next turn when it is idle. `--item N`: it is about board item N, and the item shows whether it was answered. `--fyi`: no answer expected. |
@@ -31,6 +32,9 @@ Run these commands with your shell tool. `ND` below is `{{ND}}`.
 | `ND launch --name NAME --cwd FOLDER [--prompt TEXT] [--model M]` | Start a worker. It appears on the board with you as its parent and an End button. |
 
 A NAME is a desk name, a session name, or the start of a session id.
+
+A project's note is the owner's own words, written on the page; you cannot change it. If a project's card says
+nothing about what it is and you need to know, ask its session, or ask the owner to add a note on the card.
 
 Messages you receive from other sessions start with `[Nightdesk mail from ...]`. Answer them with
 `ND mail send`. Messages starting `[Nightdesk whiteboard]` come from the board: a press, a reply

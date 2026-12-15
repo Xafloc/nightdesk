@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-15 by Claude Code (uvicorn 0.57, idna 3.22).
+Last worked on: 2026-12-15 by Claude Code (project cards).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -75,6 +75,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/prompts.py` | the question a waiting session has on screen; one notification; answering by key. |
 | `nightdesk/news.py` | the morning brief: web-only `claude -p`, posted as a note. |
 | `nightdesk/quick.py` | quick chat: `claude -p`, small model, no tools, no settings, nothing saved. |
+| `nightdesk/cards.py` | project cards: the owner's note (`projects.note`, page only) plus README/CLAUDE.md openings, git and govkit, read when asked (`nd projects NAME`). |
 | `nightdesk/prefs.py` | the owner's theme choice, saved on the server (`/api/look`) so every tab and device starts with it. |
 | `web/sw.js`, `web/static/themes/` | the service worker (push only, caches nothing); one CSS file per theme. |
 | `scripts/demo.py` | a demo copy with made-up data and no background loops; README screenshots come from it. |
@@ -350,6 +351,15 @@ Restart the real server only through systemd. Never kill by matching a name or c
   in the chief's own words. An answered item with an open loop, or with an open follow-up
   (`items.follows`), is drawn under In process until it settles.
 
+## Card rules
+
+- A project card is built when read (`cards.card`), never stored, so it cannot go stale. The one stored part is
+  the owner's note, `projects.note`, written only by `/api/projects/card` and New project (signed in, same origin);
+  no CLI or mail path writes it, so a session cannot put words in the owner's mouth. `nd projects` only reads.
+- The hook hands a new conversation (`startup`, `clear`) its project's note from `<data>/cards/<key>.txt`, nearest
+  parent folder first. `cards.key_of` and the hook's `card_key` must agree (a test checks); `cards.sync_files`
+  rewrites the copies on every start. A remote URL is shown without any user name or token in it.
+
 ## Register rules
 
 - A project's decision register is the GitHub issue its `govkit.json` names
@@ -403,7 +413,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 
 Sessions use the `nd` command, not the HTTP API: `nd live` (who is running, a few lines),
 `nd sessions --q WORDS`, `nd read NAME --turns N`, `nd mail send --to NAME "TEXT"`,
-`nd mail log`, `nd launch`, `nd board ...`, `nd press verify N`, `nd rules`, `nd registers`, `nd show FILE`. The templates
+`nd mail log`, `nd launch`, `nd board ...`, `nd press verify N`, `nd rules`, `nd registers`, `nd projects [NAME]`, `nd show FILE`. The templates
 name these; keep them in step.
 
 <!-- govkit:start -->

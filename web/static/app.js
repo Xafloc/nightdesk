@@ -816,7 +816,8 @@ async function loadProjects() {
     const copy = btn("Path", "tiny", async (e) => { e.stopPropagation(); try { await navigator.clipboard.writeText(p.cwd); toast("Path copied."); } catch (_) { toast(p.cwd); } }); copy.title = p.cwd;
     const start = btn("+", "tiny primary", (e) => { e.stopPropagation(); newSession(p.cwd); }); start.title = "New session in this folder";
     if (!p.exists) { start.disabled = true; start.title = "This folder no longer exists."; }
-    top.appendChild(copy); top.appendChild(start); t.appendChild(top);
+    const cardB = btn("Card", "tiny", (e) => { e.stopPropagation(); projectCard(p.cwd); }); cardB.title = "What this project is: your note, and what the chief reads";
+    top.appendChild(cardB); top.appendChild(copy); top.appendChild(start); t.appendChild(top);
     const row = (k, v) => { const d = el("div", "prow2"); d.appendChild(el("span", "k", k)); d.appendChild(el("span", "", v)); t.appendChild(d); };
     row("Started", stamp(p.started)); row("Last worked", p.last_worked ? stamp(p.last_worked) : "not yet");
     const foot = el("div", "pfoot");
@@ -847,6 +848,30 @@ async function loadProjects() {
     : "No projects in " + wsLabel(state.ws) + " yet. Use New project, or move one here from All."));
   filterCards();
 }
+// A project's card: the owner's note (saved here only) and what Nightdesk reads from the folder.
+const CARD_NOTE_MAX = 2000;
+async function projectCard(cwd) {
+  let c; try { c = (await api("/api/projects/card?cwd=" + encodeURIComponent(cwd))).card; } catch (e) { toast(e.message, true); return; }
+  const m = modal(c.project + " · card", "narrow");
+  m.body.appendChild(el("div", "cmeta", c.cwd + (c.exists ? "" : " (folder gone)")));
+  m.body.appendChild(el("div", "label flabel", "Your note"));
+  const note = el("textarea", "finput pnote"); note.rows = 6; note.maxLength = CARD_NOTE_MAX; note.value = c.note || "";
+  note.placeholder = "What this project is for, who it is for, anything a new session should know.";
+  m.body.appendChild(note);
+  m.body.appendChild(el("div", "cmeta", "The chief reads this card (nd projects). Each new session in this folder is handed your note when it starts."));
+  (c.about || []).forEach((a) => { m.body.appendChild(el("div", "label flabel", "From " + a.from)); m.body.appendChild(el("div", "pabout", a.text)); });
+  if (!(c.about || []).length) m.body.appendChild(el("div", "cmeta", "No README.md or CLAUDE.md yet, so your note is all that says what this project is."));
+  const g = c.git;
+  if (g) { m.body.appendChild(el("div", "label flabel", "Git"));
+    m.body.appendChild(el("div", "pabout", [g.branch && "on " + g.branch, g.last_tag ? "last tag " + g.last_tag : "no tags",
+      g.working && g.release && "flow " + g.working + " → " + g.release, g.unreleased ? g.unreleased + " unreleased" : null,
+      g.register && "decision register #" + g.register].filter(Boolean).join(" · "))); }
+  m.foot.appendChild(btn("Close", "", () => m.close()));
+  m.foot.appendChild(btn("Save note", "primary", async () => {
+    try { await post("/api/projects/card", { cwd: c.cwd, note: note.value }); m.close(); toast(note.value.trim() ? "Note saved." : "Note cleared."); }
+    catch (e) { if (e.message !== "signed out") toast(e.message, true); } }));
+  note.focus();
+}
 async function newProject(known) {
   const m = modal("New project", "narrow"); let wsPick = typeof state.ws === "number" ? state.ws : null, mode = "new";
   const label = (t) => m.body.appendChild(el("div", "label flabel", t));
@@ -869,13 +894,16 @@ async function newProject(known) {
   oldBox.appendChild(el("div", "cmeta", "Path of a folder that already exists"));
   const path = el("input", "finput"); path.placeholder = parentGuess ? parentGuess + "/…" : "/path/to/folder"; path.spellcheck = false; oldBox.appendChild(path);
   label("Display name (optional)"); const name = el("input", "finput"); name.placeholder = "defaults to the folder name"; name.maxLength = 80; m.body.appendChild(name);
+  label("What is it? (optional)"); const note = el("textarea", "finput pnote"); note.rows = 4; note.maxLength = CARD_NOTE_MAX;
+  note.placeholder = "A few lines: what it is for, who it is for, anything a new session should know. The chief reads it, and every new session in the folder is handed it.";
+  m.body.appendChild(note);
   const drawM = () => { mrow.textContent = ""; [["new", "Create a new folder"], ["old", "Use an existing folder"]].forEach(([k, t]) => {
     const c = el("button", "pchip", t); c.setAttribute("aria-pressed", String(mode === k)); c.addEventListener("click", () => { mode = k; drawM(); }); mrow.appendChild(c); });
     newBox.hidden = mode !== "new"; oldBox.hidden = mode !== "old"; };
   drawM();
   const go = async (thenSession) => {
-    const body = mode === "new" ? { workspace_id: wsPick, parent: parent.value.trim(), folder: folder.value.trim(), name: name.value }
-      : { workspace_id: wsPick, path: path.value.trim(), name: name.value };
+    const body = mode === "new" ? { workspace_id: wsPick, parent: parent.value.trim(), folder: folder.value.trim(), name: name.value, note: note.value }
+      : { workspace_id: wsPick, path: path.value.trim(), name: name.value, note: note.value };
     try { const r = await post("/api/projects", body); m.close(); toast("Project ready: " + r.cwd); await poll(); await load(); if (thenSession) newSession(r.cwd); }
     catch (e) { if (e.message !== "signed out") toast(e.message, true); }
   };

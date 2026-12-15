@@ -20,7 +20,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from . import auth, control, importer, inbox, liveness, mail, prefs, queries, readings, registry, standing, term, tmuxctl, uploads
-from . import agents, board, clock, floor, looks, news, releases, updates, notify, plugins, prompts, quick, registers, screen, shown, monitor, workspaces
+from . import agents, board, cards, clock, floor, looks, news, releases, updates, notify, plugins, prompts, quick, registers, screen, shown, monitor, workspaces
 from .channels import ntfy as ntfy_channel, webpush
 from .config import Settings
 from .ledger import now_iso as ledger_now
@@ -106,6 +106,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         shown.prune(db, data)
         monitor.ensure(data)
         monitor.prune(data)
+        cards.sync_files(db, data)
 
     @contextlib.asynccontextmanager
     async def lifespan(app):
@@ -535,8 +536,22 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         if request.method == "GET":
             return JSONResponse({"projects": await asyncio.to_thread(queries.projects, db, ws_param(request))})
         b = await body_of(request)
-        return await act(workspaces.create_project, db, data, settings, b.get("workspace_id"),
-                         path=b.get("path"), parent=b.get("parent"), folder=b.get("folder"), name=b.get("name"))
+
+        def create():
+            note = cards._clean_note(b.get("note"))       # refused before any folder is made
+            r = workspaces.create_project(db, data, settings, b.get("workspace_id"), path=b.get("path"),
+                                          parent=b.get("parent"), folder=b.get("folder"), name=b.get("name"))
+            if note:
+                cards.save_note(db, data, r["cwd"], note)
+            return r
+        return await act(create)
+
+    async def api_project_card(request: Request):
+        cwd = request.query_params.get("cwd", "") if request.method == "GET" else None
+        if request.method == "GET":
+            return await act(lambda: {"card": cards.card(db, cwd=cwd)})
+        b = await body_of(request)
+        return await act(cards.save_note, db, data, str(b.get("cwd") or ""), b.get("note"))
 
     async def api_project_move(request: Request):
         b = await body_of(request)
@@ -945,6 +960,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/shell", api_shell),
         Route("/api/projects", api_projects, methods=["GET", "POST"]),
         Route("/api/projects/move", api_project_move, methods=["POST"]),
+        Route("/api/projects/card", api_project_card, methods=["GET", "POST"]),
         Route("/api/workspaces", api_workspaces, methods=["GET", "POST"]),
         Route("/api/messages", api_messages),
         Route("/api/board", api_board),
