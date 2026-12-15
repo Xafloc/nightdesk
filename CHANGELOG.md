@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.48
+
+- **Opening a document from Files shows all of it.** It used to stop after a few lines with no way to scroll and no
+  Copy or Download. It now fills its window and scrolls inside it, and Copy, Download and Close stay at the bottom.
+  Numbered lists past 9 no longer lose their first digit.
+
 ## 0.1.47
 
 - **Shared files have a home.** The Interact window has a **Files** button (with a count) listing every picture and

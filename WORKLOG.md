@@ -1089,3 +1089,14 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - Verified: 2 new tests (a project's files across its sessions, newest first, none from other folders; the card and
   the page wire it); the real Nightdesk card lists its 14 items; demo shots of the Files list and the card at 1600
   and 390, long names wrapping, width unchanged.
+
+## 2026-12-15 · The document viewer shows all of a document · Claude Code
+
+- Owner bug (through the chief, with a screenshot): opening a document from Files showed about four lines in a
+  short box, the rest of the window empty, no scroll and no Copy or Download. The viewer reused the conversation's
+  document block, a `.turn`, and every `.turn` outside a conversation is capped at 9em with overflow hidden.
+- `docViewer` is now its own window: the document is the window body's flexible, scrolling part (`.docwin`), and
+  Copy, Download and Close sit in the footer. List markers got room (`.docbody ol, ul`), since a scrolling box clips
+  markers outside it ("0." for 10).
+- Verified: a test; demo with a 60-item made-up document at 1600 (690px view, 1369px content) and 390 (673 of
+  3720), all three buttons on screen at both, two-digit numbers whole, width unchanged.

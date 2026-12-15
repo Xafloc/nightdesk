@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-15 by Claude Code (shared files have a home).
+Last worked on: 2026-12-15 by Claude Code (the document viewer shows all of a document).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.

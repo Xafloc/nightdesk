@@ -1081,11 +1081,27 @@ function filesList(files, withSession) {
     row.appendChild(what);
     const acts = el("div", "facts");
     if (pic) { const a = el("a", "btn tiny", "Open"); a.href = "/api/shown/" + f.id; a.target = "_blank"; a.rel = "noopener noreferrer"; acts.appendChild(a); }
-    else if (f.kind !== "pdf") acts.appendChild(btn("Open", "tiny", () => { const m = modal(f.name, "wide"); m.body.appendChild(sharedDoc(f)); m.foot.appendChild(btn("Close", "", () => m.close())); }));
+    else if (f.kind !== "pdf") acts.appendChild(btn("Open", "tiny", () => docViewer(f)));
     const dl = el("a", "btn tiny", "Download"); dl.href = pic ? "/api/shown/" + f.id : "/api/shared/" + f.id + "?download=1";
     dl.setAttribute("download", pic ? "picture-" + f.id + (f.kind === "png" ? ".png" : ".jpg") : f.name); dl.rel = "noopener"; acts.appendChild(dl);
     row.appendChild(acts); box.appendChild(row); });
   return box;
+}
+// A text document in its own window: it fills the window and scrolls inside it; Copy and Download stay beside
+// Close at the bottom, whatever its length.
+function docViewer(f) {
+  const m = modal(f.name, "wide docwin");
+  m.body.appendChild(el("div", "cmeta", "Shared " + ago(f.ts) + (f.session_name ? " by " + f.session_name : "") + (f.caption ? " · " + f.caption : "")));
+  const body = el("div", "docbody docview"); body.appendChild(el("div", "cmeta", "Loading…")); m.body.appendChild(body);
+  const draw = (t) => { body.textContent = ""; body.appendChild(f.kind === "md" ? md(t) : el("pre", "doctext", t)); };
+  if (docText.has(f.id)) draw(docText.get(f.id));
+  else fetch("/api/shared/" + f.id, { credentials: "same-origin" }).then((r) => r.ok ? r.text() : Promise.reject(new Error("Could not load it.")))
+    .then((t) => { docText.set(f.id, t); draw(t); }).catch((e) => { body.textContent = e.message; });
+  m.foot.appendChild(btn("Copy", "", async () => { const t = docText.get(f.id); if (t === undefined) return;
+    try { await navigator.clipboard.writeText(t); toast("Copied " + f.name + "."); } catch (_) { toast("This browser would not copy it. Use Download.", true); } }));
+  const dl = el("a", "btn", "Download"); dl.href = "/api/shared/" + f.id + "?download=1"; dl.setAttribute("download", f.name); dl.rel = "noopener";
+  m.foot.appendChild(dl); m.foot.appendChild(btn("Close", "primary", () => m.close()));
+  return m;
 }
 // A document a session handed the owner (nd show FILE.md|.txt|.pdf). Text is fetched once and drawn with
 // textContent (markdown through md()); a PDF is offered as a download only.
