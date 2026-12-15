@@ -1,0 +1,228 @@
+"""Project cards: what a project is, in a few lines, for the chief and for new sessions.
+
+A card is built when it is read, from what the project already has: the opening of its CLAUDE.md
+(or README.md), its git (branch, last tag, unreleased work), its govkit.json (branches and decision
+register), and Nightdesk's own session counts. Nothing is copied or kept, so it cannot go stale.
+
+The one stored part is the owner's note (`projects.note`), written only from the signed-in page:
+what the project is for, for a folder that has nothing to read yet. A session that starts in that
+folder is handed the note by the hook, from `<data>/cards/<key>.txt`, which `save_note` keeps in step.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+from pathlib import Path
+
+from . import control, ledger, queries, releases
+from .db import DB
+from .plugins import repo_root
+
+Refused = control.Refused
+NOTE_MAX = 2000
+ABOUT_MAX = 600
+
+
+def key_of(cwd: str) -> str:
+    """The file name for a folder's note. The hook computes the same (a test checks)."""
+    return hashlib.sha256(cwd.encode("utf-8", "surrogateescape")).hexdigest()[:16]
+
+
+def _clean_note(text) -> str:
+    lines = [ln.rstrip() for ln in str(text or "").replace("\r\n", "\n").split("\n")]
+    note = "\n".join(lines).strip()
+    if len(note) > NOTE_MAX:
+        raise Refused(f"Keep the note under {NOTE_MAX} characters; the detail belongs in the project's own CLAUDE.md.")
+    return note
+
+
+_IMPORT = re.compile(r"^@[A-Za-z0-9][A-Za-z0-9._/-]*\.md$")
+_LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
+_USERINFO = re.compile(r"^([a-z][a-z0-9+.-]*://)[^/@]*@", re.I)
+
+
+def _read(root: Path, name: str) -> str | None:
+    """A text file at the top of the repository, never one a link points outside it."""
+    try:
+        f = (root / name).resolve()
+        if root.resolve() not in f.parents:
+            return None
+        return f.read_text(errors="replace")[:20000]
+    except OSError:
+        return None
+
+
+def remote_url(url: str | None) -> str | None:
+    """The origin URL without any user name or token in it."""
+    return _USERINFO.sub(r"\1", url) if url else url
+
+
+def about(root: Path | None) -> list[dict]:
+    """The opening prose of README.md (what the project is) and CLAUDE.md (how to work there), each
+    as {"from", "text"}. Headings, comments, badges, tables, code and 'Last worked on' lines are
+    skipped; the opening section's first paragraphs are kept, short."""
+    found = []
+    if not root:
+        return found
+    for name in ("README.md", "CLAUDE.md"):
+        raw = _read(root, name)
+        if raw is None:
+            continue
+        raw = re.sub(r"<!--.*?-->", "", raw, flags=re.S)
+        paras, cur, fence = [], [], False
+        for ln in raw.splitlines():
+            s = ln.strip()
+            if s.startswith("```"):
+                fence = not fence
+                continue
+            if fence:
+                continue
+            if (not s or s.startswith(("#", "|", "![", "[![", ">")) or _IMPORT.match(s)      # "@AGENTS.md": an import
+                    or s.lower().startswith("last worked on")):
+                if cur:
+                    paras.append(" ".join(cur))
+                    cur = []
+                if s.startswith("#") and paras:
+                    break                        # the opening section only
+                continue
+            cur.append(_LINK.sub(r"\1", s))
+        if cur:
+            paras.append(" ".join(cur))
+        text = ""
+        for p in paras:
+            if len(text) + len(p) > ABOUT_MAX and text:
+                break
+            text = (text + "\n\n" + p).strip()
+        if text:
+            found.append({"from": name, "text": text[:ABOUT_MAX].rstrip() + ("…" if len(text) > ABOUT_MAX else "")})
+    return found
+
+
+def _git_facts(root: Path) -> dict | None:
+    if not (root / ".git").exists():
+        return None
+    g = releases._git
+    out = {"branch": g(root, "rev-parse", "--abbrev-ref", "HEAD"),
+           "last_tag": g(root, "describe", "--tags", "--abbrev=0"),
+           "remote": remote_url(g(root, "remote", "get-url", "origin"))}
+    try:
+        gk = json.loads((root / "govkit.json").read_text())
+    except (OSError, ValueError):
+        gk = None
+    if isinstance(gk, dict):
+        b = gk.get("branches") or {}
+        out["working"], out["release"] = b.get("working"), b.get("release")
+        t = (gk.get("guardrails") or {}).get("tracker") or {}
+        reg = (t.get("issues") or {}).get("register")
+        out["register"] = reg if t.get("enabled") and isinstance(reg, int) else None
+        u = releases.check(root)
+        out["unreleased"] = u["count"] if u else 0
+    return out
+
+
+def _find(db: DB, name: str) -> dict:
+    """A project by its name, folder name or path. Ambiguous or unknown: a refusal that says so."""
+    want = (name or "").strip()
+    if not want:
+        raise Refused("Name a project.")
+    ps = queries.projects(db)
+    exact = [p for p in ps if want in (p["cwd"], p["cwd"].rstrip("/"))]
+    if exact:
+        return exact[0]
+    low = want.lower()
+    hits = [p for p in ps if low in (p["project"].lower(), os.path.basename(p["cwd"].rstrip("/")).lower())]
+    if not hits:
+        hits = [p for p in ps if low in p["project"].lower() or low in p["cwd"].lower()]
+    if len(hits) == 1:
+        return hits[0]
+    if not hits:
+        raise Refused(f"No project matches {want!r}. `nd projects` lists them.")
+    raise Refused(f"{want!r} matches {len(hits)} projects: " + ", ".join(sorted(p['project'] for p in hits)[:8])
+                  + ". Use more of the name or the full path.")
+
+
+def _note(db: DB, cwd: str) -> str:
+    rows = db.query("SELECT note FROM projects WHERE cwd=?", (cwd,))
+    return (rows[0]["note"] or "") if rows else ""
+
+
+def card(db: DB, name: str | None = None, *, cwd: str | None = None) -> dict:
+    p = _find(db, cwd or name or "")
+    root = repo_root(p["cwd"]) if p["exists"] else None
+    ws = db.query("SELECT name FROM workspaces WHERE id=?", (p["workspace_id"],)) if p["workspace_id"] else []
+    return {"project": p["project"], "cwd": p["cwd"], "exists": p["exists"],
+            "workspace": ws[0]["name"] if ws else None, "workspace_id": p["workspace_id"],
+            "note": _note(db, p["cwd"]), "about": about(root),
+            "repo": str(root) if root and root != Path(p["cwd"]) else None,
+            "git": _git_facts(root) if root else None,
+            "sessions": p["sessions"], "live": p["live"], "started": p["started"], "last_worked": p["last_worked"]}
+
+
+def save_note(db: DB, data: Path, cwd: str, text) -> dict:
+    """The owner's note on a project. Signed-in page only: no CLI or mail path writes it."""
+    note = _clean_note(text)
+    if not cwd or not (db.query("SELECT 1 FROM projects WHERE cwd=?", (cwd,))
+                       or db.query("SELECT 1 FROM sessions WHERE cwd=? LIMIT 1", (cwd,))):
+        raise Refused("Nightdesk does not know that project.")
+    with db as conn:
+        conn.execute("INSERT INTO projects(cwd, note, created_at) VALUES (?,?,?)"
+                     " ON CONFLICT(cwd) DO UPDATE SET note=excluded.note", (cwd, note or None, ledger.now_iso()))
+    write_file(data, cwd, note)
+    control.log_action(data, f"project {cwd!r} note {'saved' if note else 'cleared'} ({len(note)} chars)")
+    return {"cwd": cwd, "note": note}
+
+
+def write_file(data: Path, cwd: str, note: str) -> None:
+    """The copy the hook reads. Written whole and renamed into place; removed when the note is."""
+    d = Path(data) / "cards"
+    f = d / (key_of(cwd) + ".txt")
+    if not note:
+        try:
+            f.unlink()
+        except FileNotFoundError:
+            pass
+        return
+    d.mkdir(mode=0o700, exist_ok=True)
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(note)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, f)
+
+
+def sync_files(db: DB, data: Path) -> None:
+    """On start: the hook's copies match the database (a restore or a hand edit cannot leave one stale)."""
+    want = {key_of(r["cwd"]): r["note"] for r in db.query("SELECT cwd, note FROM projects WHERE note IS NOT NULL AND note != ''")}
+    d = Path(data) / "cards"
+    if d.is_dir():
+        for f in d.glob("*.txt"):
+            if f.stem not in want:
+                f.unlink()
+    for r in db.query("SELECT cwd, note FROM projects WHERE note IS NOT NULL AND note != ''"):
+        write_file(data, r["cwd"], r["note"])
+
+
+def lines(c: dict) -> list[str]:
+    """A card as text, for `nd projects NAME`."""
+    out = [f"{c['project']}  ({c['cwd']})" + ("" if c["exists"] else "  [folder gone]")]
+    out.append(f"Workspace: {c['workspace'] or 'Unassigned'}. Sessions: {c['sessions']}"
+               + (f", {c['live']} live" if c["live"] else "") + (f". Last worked {c['last_worked'][:10]}" if c["last_worked"] else ". Not worked in yet") + ".")
+    if c["note"]:
+        out += ["", "Owner's note:", *("  " + ln for ln in c["note"].splitlines())]
+    for a in c["about"]:
+        out += ["", f"From {a['from']}:", *("  " + ln for ln in a["text"].splitlines())]
+    if not c["note"] and not c["about"]:
+        out += ["", "No note and no CLAUDE.md or README.md yet: nothing says what this project is."]
+    g = c["git"]
+    if g:
+        bits = [f"on {g['branch']}" if g.get("branch") else None,
+                f"last tag {g['last_tag']}" if g.get("last_tag") else "no tags",
+                f"flow {g['working']} -> {g['release']}" if g.get("working") and g.get("release") else None,
+                f"{g['unreleased']} unreleased commit(s)" if g.get("unreleased") else None,
+                f"decision register #{g['register']}" if g.get("register") else None,
+                g.get("remote")]
+        out += ["", "Git: " + "; ".join(b for b in bits if b) + "."]
+    elif c["exists"]:
+        out += ["", "Git: not a repository."]
+    return out

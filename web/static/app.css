@@ -109,6 +109,8 @@ main > .wshead:first-of-type { margin-top: 4px; }
 .pfoot { display: flex; align-items: center; gap: 8px; justify-content: space-between; margin-top: 3px; }
 .pfoot .pcount { margin-top: 0; }
 .pnew { display: grid; gap: 6px; }
+.pnote { resize: vertical; min-height: 5.5em; font: inherit; line-height: 1.45; }
+.pabout { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; font-size: 13px; line-height: 1.5; color: var(--dim); max-height: 14em; overflow: auto; }
 .wsrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .wsrow .finput { width: 260px; padding: 7px 9px; }
 .wsrow input[type=color] { width: 34px; height: 30px; border: 1px solid var(--line); background: none; padding: 2px; border-radius: 3px; }

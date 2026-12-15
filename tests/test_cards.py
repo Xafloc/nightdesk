@@ -1,0 +1,166 @@
+"""Project cards: built when read, the owner's note behind the sign-in, and the hook's copy."""
+import json
+import os
+import re
+import subprocess
+import sys
+
+from starlette.testclient import TestClient
+
+from nightdesk import auth, cards, ledger
+from nightdesk.config import Settings
+from nightdesk.control import Refused
+from nightdesk.paths import REPO
+from nightdesk.server import create_app
+from tests.util import TempCase
+
+ORIGIN = {"origin": "http://localhost"}
+HOOK = REPO / "hooks" / "nightdesk_hook.py"
+
+
+def git(root, *args):
+    subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True,
+                   env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+                        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"})
+
+
+class Sql:
+    def sql(self, q, args=()):
+        with self.db as conn:
+            conn.execute(q, args)
+
+
+class CardTest(Sql, TempCase):
+    def setUp(self):
+        super().setUp()
+        self.proj = self.tmp / "orchard"
+        self.proj.mkdir()
+        self.sql("INSERT INTO projects(cwd, name, created_at) VALUES (?,?,?)", (str(self.proj), None, ledger.now_iso()))
+
+    def test_a_card_reads_the_opening_of_readme_and_claude_md(self):
+        (self.proj / "README.md").write_text(
+            "# Orchard\n\n[![ci](https://x.invalid/b.svg)](https://x.invalid)\n\nA planner for a made-up "
+            "[fruit farm](https://example.invalid).\nIt tracks trees.\n\n## Install\n\nnpm i\n")
+        (self.proj / "CLAUDE.md").write_text(
+            "@AGENTS.md\n\n# Orchard runbook\n\nLast worked on: 2026-01-01.\n\n<!-- hidden -->\n```sh\nrm -rf /\n```\n"
+            "Work on dev; main via PR.\n\n## Tests\n\nrun them\n")
+        c = cards.card(self.db, "orchard")
+        self.assertEqual(c["about"], [{"from": "README.md", "text": "A planner for a made-up fruit farm. It tracks trees."},
+                                      {"from": "CLAUDE.md", "text": "Work on dev; main via PR."}])
+        self.assertIsNone(c["git"])
+        self.assertIn("Git: not a repository.", cards.lines(c))
+
+    def test_nothing_to_read_says_so_and_the_note_comes_first(self):
+        c = cards.card(self.db, cwd=str(self.proj))
+        self.assertEqual(c["about"], [])
+        self.assertIn("nothing says what this project is", "\n".join(cards.lines(c)))
+        cards.save_note(self.db, self.data, str(self.proj), "  A farm planner.\r\nFor the made-up Orchard Co.  \n")
+        text = cards.lines(cards.card(self.db, "orchard"))
+        self.assertEqual(text[3:6], ["Owner's note:", "  A farm planner.", "  For the made-up Orchard Co."])
+
+    def test_git_facts_and_a_remote_without_its_credentials(self):
+        git(self.proj, "init", "-q", "-b", "dev")
+        (self.proj / "a.txt").write_text("a")
+        git(self.proj, "add", "a.txt")
+        git(self.proj, "commit", "-q", "-m", "one")
+        git(self.proj, "tag", "v1.2.3")
+        git(self.proj, "remote", "add", "origin", "https://someone:ghp_secret@github.com/example/orchard.git")
+        (self.proj / "govkit.json").write_text(json.dumps({"branches": {"working": "dev", "release": "main"},
+                                                         "guardrails": {"tracker": {"enabled": True, "issues": {"register": 4}}}}))
+        g = cards.card(self.db, "orchard")["git"]
+        self.assertEqual((g["branch"], g["last_tag"], g["working"], g["release"], g["register"]), ("dev", "v1.2.3", "dev", "main", 4))
+        self.assertEqual(g["remote"], "https://github.com/example/orchard.git")
+        self.assertNotIn("secret", "\n".join(cards.lines(cards.card(self.db, "orchard"))))
+        self.assertEqual(cards.remote_url("git@github.com:example/o.git"), "git@github.com:example/o.git")
+
+    def test_finding_a_project_by_name_refuses_unknown_and_ambiguous(self):
+        other = self.tmp / "orchard-two"
+        other.mkdir()
+        self.sql("INSERT INTO projects(cwd, created_at) VALUES (?,?)", (str(other), ledger.now_iso()))
+        self.assertEqual(cards.card(self.db, "orchard")["cwd"], str(self.proj))       # an exact folder name wins
+        with self.assertRaisesRegex(Refused, "matches 2 projects"):
+            cards.card(self.db, "orch")
+        with self.assertRaisesRegex(Refused, "No project matches"):
+            cards.card(self.db, "pear")
+
+    def test_the_note_is_bounded_and_the_hook_copy_follows_it(self):
+        with self.assertRaisesRegex(Refused, "under 2000"):
+            cards.save_note(self.db, self.data, str(self.proj), "x" * 2001)
+        with self.assertRaisesRegex(Refused, "does not know"):
+            cards.save_note(self.db, self.data, str(self.tmp / "nowhere"), "hi")
+        f = self.data / "cards" / (cards.key_of(str(self.proj)) + ".txt")
+        cards.save_note(self.db, self.data, str(self.proj), "A farm planner.")
+        self.assertEqual(f.read_text(), "A farm planner.")
+        self.assertEqual(f.stat().st_mode & 0o777, 0o600)
+        cards.save_note(self.db, self.data, str(self.proj), "   ")
+        self.assertFalse(f.exists())
+        self.assertIsNone(self.db.query("SELECT note FROM projects WHERE cwd=?", (str(self.proj),))[0][0])
+        # On start the copies are rebuilt from the database: a stray file goes, a missing one comes back.
+        self.sql("UPDATE projects SET note='Restored.' WHERE cwd=?", (str(self.proj),))
+        (self.data / "cards" / "0123456789abcdef.txt").write_text("stale")
+        cards.sync_files(self.db, self.data)
+        self.assertEqual(sorted(p.name for p in (self.data / "cards").iterdir()), [f.name])
+        self.assertEqual(f.read_text(), "Restored.")
+
+    def run_hook(self, source, cwd):
+        r = subprocess.run([sys.executable, "-I", str(HOOK)], capture_output=True, text=True, timeout=20,
+                           input=json.dumps({"session_id": "s-1", "hook_event_name": "SessionStart", "source": source, "cwd": cwd}),
+                           env={**os.environ, "NIGHTDESK_DATA": str(self.data)})
+        self.assertEqual(r.returncode, 0)
+        return json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"] if r.stdout.strip() else ""
+
+    def test_a_new_conversation_in_the_folder_is_handed_the_note(self):
+        hook = HOOK.read_text()
+        fn = re.search(r"def card_key\(cwd\):\n(?:    .*\n)+", hook).group(0)
+        ns = {}
+        exec("import hashlib\n" + fn, ns)
+        for cwd in ("/a/b", "/srv/projects/Ünïcode folder", str(self.proj)):
+            self.assertEqual(ns["card_key"](cwd), cards.key_of(cwd))
+        cards.save_note(self.db, self.data, str(self.proj), "A farm planner for a made-up orchard.")
+        sub = self.proj / "web"
+        sub.mkdir()
+        for source, cwd in (("startup", str(self.proj)), ("clear", str(sub))):
+            ctx = self.run_hook(source, cwd)
+            self.assertIn("the owner's note on this project", ctx)
+            self.assertIn("A farm planner for a made-up orchard.", ctx)
+        self.assertNotIn("farm planner", self.run_hook("resume", str(self.proj)))   # it already had it
+        self.assertNotIn("farm planner", self.run_hook("startup", str(self.tmp)))   # a parent is not the project
+        self.assertNotIn("farm planner", self.run_hook("startup", "relative/path"))
+
+
+class CardRoutesTest(Sql, TempCase):
+    def setUp(self):
+        super().setUp()
+        self.client = TestClient(create_app(self.db, data=self.data, config=self.config, adapters={},
+                                            settings=Settings(launch_roots=(str(self.tmp),)), background=False),
+                                 base_url="http://localhost")
+        self.proj = self.tmp / "orchard"
+        self.proj.mkdir()
+        self.sql("INSERT INTO projects(cwd, created_at) VALUES (?,?)", (str(self.proj), ledger.now_iso()))
+
+    def test_the_note_is_written_only_signed_in_and_from_this_origin(self):
+        q = {"cwd": str(self.proj), "note": "A farm planner."}
+        self.assertEqual(self.client.get("/api/projects/card", params={"cwd": str(self.proj)}).status_code, 401)
+        self.assertEqual(self.client.post("/api/projects/card", json=q, headers=ORIGIN).status_code, 401)
+        auth.set_passphrase(self.config, "correct horse battery")
+        self.client.post("/api/login", json={"passphrase": "correct horse battery"}, headers=ORIGIN)
+        self.assertEqual(self.client.post("/api/projects/card", json=q).status_code, 403)          # another origin
+        self.assertEqual(self.client.post("/api/projects/card", json=q, headers=ORIGIN).json()["note"], "A farm planner.")
+        self.assertEqual(self.client.get("/api/projects/card", params={"cwd": str(self.proj)}).json()["card"]["note"], "A farm planner.")
+        self.assertEqual(self.client.get("/api/projects/card", params={"cwd": "/nope"}).status_code, 409)
+        # New project takes a note; a note too long is refused before any folder is made.
+        r = self.client.post("/api/projects", json={"parent": str(self.tmp), "folder": "pear", "note": "x" * 2001}, headers=ORIGIN)
+        self.assertEqual(r.status_code, 409)
+        self.assertFalse((self.tmp / "pear").exists())
+        r = self.client.post("/api/projects", json={"parent": str(self.tmp), "folder": "pear", "note": "Pears, made up."}, headers=ORIGIN)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(cards.card(self.db, "pear")["note"], "Pears, made up.")
+
+    def test_only_the_page_writes_a_note(self):
+        callers = [p.relative_to(REPO).as_posix() for p in (REPO / "nightdesk").rglob("*.py")
+                   if "save_note(" in p.read_text() or "SET note" in p.read_text() and "projects" in p.read_text()]
+        self.assertEqual(sorted(callers), ["nightdesk/cards.py", "nightdesk/server.py"])
+        cli = (REPO / "nightdesk" / "cli.py").read_text()
+        fn = cli[cli.index("def cmd_projects"):cli.index("def cmd_registers")]
+        self.assertNotIn("save_note", fn)
+        self.assertIn("ND projects [NAME]", (REPO / "templates" / "agents" / "chief.md").read_text())

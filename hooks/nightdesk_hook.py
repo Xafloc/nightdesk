@@ -8,6 +8,7 @@ Rules this script must keep:
     prints nothing on stdout;
   * anything it cannot work out is null, never guessed.
 """
+import hashlib
 import json
 import os
 import sys
@@ -152,10 +153,34 @@ def log(root, line):
         pass
 
 
-def say_once(root, event, asid, source):
+def card_key(cwd):
+    """Must match nightdesk.cards.key_of (a test checks)."""
+    return hashlib.sha256(cwd.encode("utf-8", "surrogateescape")).hexdigest()[:16]
+
+
+def card_note(root, cwd):
+    """The owner's note on the project this folder belongs to (the nearest folder with one), or None."""
+    if not cwd or not os.path.isabs(cwd):
+        return None
+    d = os.path.normpath(cwd)
+    for _ in range(12):
+        try:
+            with open(os.path.join(root, "cards", card_key(d) + ".txt")) as f:
+                return f.read(4000).strip() or None
+        except Exception:
+            pass
+        up = os.path.dirname(d)
+        if up == d:
+            return None
+        d = up
+    return None
+
+
+def say_once(root, event, asid, source, cwd=None):
     """At the start of a session or a prompt, tell the session once about a change to the AFK or
-    NIGHT switches, and after a checkpoint's compact, hand back its handoff note. Prints at most
-    one JSON object (Claude Code reads only the first)."""
+    NIGHT switches; at the start of a new conversation, hand it the owner's note on its project; after
+    a checkpoint's compact, hand back its handoff note. Prints at most one JSON object (Claude Code
+    reads only the first)."""
     if event not in ("SessionStart", "UserPromptSubmit"):
         return
     lines = []
@@ -195,6 +220,11 @@ def say_once(root, event, asid, source):
                      'QUESTION THEY CAN ANSWER YES OR NO" --recommend "..." --why "..."`. Their answer comes '
                      'back to you through the chief. To show them a picture (a screenshot), run `%s show FILE '
                      '--caption "..."`: it appears in your Interact window on their page.' % (sw["nd"], sw["nd"]))
+    if event == "SessionStart" and source in ("startup", "clear"):
+        note = card_note(root, cwd)
+        if note:
+            lines.append("Nightdesk: the owner's note on this project, from its project card (their own words, "
+                         "written on the Nightdesk page):\n" + note)
     if event == "SessionStart" and source == "compact":
         handoff = os.path.join((sw or {}).get("handoffs") or os.path.join(root, "handoffs"), safe + ".md")
         if os.path.exists(handoff):
@@ -257,7 +287,7 @@ def main():
         json.dump(ev, f)
     os.rename(tmp, os.path.join(inbox, event_id + ".json"))
     log(root, "%s %s pid=%s %sms" % (event, asid, pid, ev["hook_ms"]))
-    say_once(root, event, asid, ev["source"])
+    say_once(root, event, asid, ev["source"], payload.get("cwd"))
 
 
 if __name__ == "__main__":
