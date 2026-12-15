@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-15 by Claude Code (the long-lived Claude token).
+Last worked on: 2026-12-15 by Claude Code (chat on In process lines).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -251,6 +251,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - A press is mailed to the chief; the mail is a notice, not proof. The chief template tells it
   to run `nd press verify N`. Keep that sentence in the template.
 - The board page never redraws while an inline LATER or CHAT box is open.
+- In process and You said you'd do lines have CHAT: "Ask the chief" is the `chat` press; "Ask <session>" is the
+  owner's own reply with `item` (`api_reply`), which names the line and asks for the answer as a `--follows` note.
 - Every board line is built by `boardRow` (or `itemRow` for an item): lead, text, one meta line, actions.
   Never append chips or buttons to a `.cline2` directly; they go in `meta` or `acts`.
 - The board is panels in CSS columns (`.cgrid`): `chalkSection` gives each a class from its title (`s-<slug>`),

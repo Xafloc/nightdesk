@@ -369,8 +369,20 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         sid = request.path_params["sid"]
 
         def do():
-            mid = mail.send(db, sid, str(b.get("text") or ""))
-            control.log_action(data, f"reply session={sid} message={mid}")
+            text, item = str(b.get("text") or ""), None
+            if b.get("item") is not None:
+                # Asked from a whiteboard line: say which, and where the answer belongs.
+                try:
+                    it = board.get(db, int(b["item"]))
+                except (TypeError, ValueError):
+                    raise control.Refused("That is not a whiteboard item.")
+                if not text.strip():
+                    raise control.Refused("There is nothing to send.")
+                item = it["id"]
+                text = (f"About whiteboard item {item} ({it['summary']}):\n\n{text.strip()}\n\n"
+                        f"Please answer on my whiteboard: {agents.nd_command()} board note \"...\" --follows {item}")
+            mid = mail.send(db, sid, text, item_id=item)
+            control.log_action(data, f"reply session={sid} message={mid}" + (f" item={item}" if item else ""))
             mail.deliver(db, tmux, adapters)
             row = db.query("SELECT state, note FROM messages WHERE id=?", (mid,))[0]
             return {"message_id": mid, "state": row["state"], "note": row["note"]}

@@ -1274,14 +1274,25 @@ function laterMenu(it, wrap) {
     box.appendChild(btn(t, "", () => pressItem(it.id, "later", { later: k }))));
   box.appendChild(btn("Cancel", "", () => box.remove())); wrap.appendChild(box);
 }
-function chatBox(it, wrap, action) {
+// askSession: an In process line can also go straight to the session doing the work (when it names one).
+function chatBox(it, wrap, action, askSession) {
   if (wrap.querySelector(".inline")) return wrap.querySelector(".inline").remove();
-  const box = el("div", "inline col"); const t = el("textarea", "msg"); t.placeholder = action === "reply" ? "your reply to this note" : "what you want to tell the chief about this";
+  const toSession = askSession && it.session_id;
+  const box = el("div", "inline col"); const t = el("textarea", "msg");
+  t.placeholder = action === "reply" ? "your reply to this note" : toSession ? "a question or a change: ask " + (it.session_name || "the session") + " directly, or the chief" : "what you want to tell the chief about this";
   t.maxLength = 20000; box.appendChild(t); const row = el("div", "crow");
   const send = async () => { if (!t.value.trim()) return; if (await pressItem(it.id, action, { text: t.value })) box.remove(); };
-  t.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
-  row.appendChild(btn("Cancel", "", () => box.remove())); row.appendChild(btn("Send", "primary", send)); box.appendChild(row);
-  wrap.appendChild(box); t.focus();
+  const ask = async () => { if (!t.value.trim()) return;
+    try { const r = await post("/api/sessions/" + it.session_id + "/reply", { text: t.value, item: it.id }); box.remove();
+      toast(r.state === "delivered" ? "Sent to " + (it.session_name || "the session") + ". Its answer comes to your whiteboard."
+        : "Queued for " + (it.session_name || "the session") + (r.note ? ": " + r.note : ".") + " Its answer comes to your whiteboard.");
+      boardState.key = ""; refreshBoard(); }
+    catch (e) { if (e.message !== "signed out") toast(e.message, true); } };
+  t.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); (toSession ? ask : send)(); } });
+  row.appendChild(btn("Cancel", "", () => box.remove()));
+  if (toSession) { row.appendChild(btn("Ask the chief", "", send)); row.appendChild(btn("Ask " + (it.session_name || "the session"), "primary", ask)); }
+  else row.appendChild(btn("Send", "primary", send));
+  box.appendChild(row); wrap.appendChild(box); t.focus();
 }
 function drawBoard(v) {
   const main = $("content"); main.textContent = "";
@@ -1322,7 +1333,7 @@ function drawBoard(v) {
     v.yours.forEach((it) => { let wrap = null;
       const d = btn("Done", "yes", () => pressItem(it.id, "done")); d.title = "Tell the chief you have done it";
       wrap = itemRow(it, { meta: [it.kind !== "task" ? el("span", "ans yes", "yes") : null, sessionChip(it), afterLine(it)],
-        acts: [screenBtn(it, ""), d, btn("Chat", "", () => chatBox(it, wrap, "chat"))] });
+        acts: [screenBtn(it, ""), d, btn("Chat", "", () => chatBox(it, wrap, "chat", true))] });
       b.appendChild(wrap); });
   }));
   const rg = boardState.regs;
@@ -1336,10 +1347,11 @@ function drawBoard(v) {
   if (v.day === v.today) col.appendChild(chalkSection("In process", v.in_process.length + following.length, true, (b) => {
     // A sign-in under way first, its button right after its words where it cannot be missed.
     following.sort((a, c) => Number(screenOpen(c)) - Number(screenOpen(a)));
-    following.forEach((it) => { const on = screenOpen(it);
-      b.appendChild(itemRow(it, { cls: on ? "signing" : "", meta: [el("span", "ans " + it.answer, it.answer), on ? el("span", "ctrail live", "signing in · watch it there") : null, afterLine(it)],
-        acts: [on ? screenBtn(it, "primary") : null] })); });
-    v.in_process.forEach((it) => b.appendChild(itemRow(it, { meta: [sessionChip(it), afterLine(it)], acts: [screenBtn(it, "tiny")] })));
+    following.forEach((it) => { const on = screenOpen(it); let wrap = null;
+      wrap = itemRow(it, { cls: on ? "signing" : "", meta: [el("span", "ans " + it.answer, it.answer), on ? el("span", "ctrail live", "signing in · watch it there") : null, sessionChip(it), afterLine(it)],
+        acts: [on ? screenBtn(it, "primary") : null, btn("Chat", "", () => chatBox(it, wrap, "chat", true))] }); b.appendChild(wrap); });
+    v.in_process.forEach((it) => { let wrap = null;
+      wrap = itemRow(it, { meta: [sessionChip(it), afterLine(it)], acts: [screenBtn(it, "tiny"), btn("Chat", "", () => chatBox(it, wrap, "chat", true))] }); b.appendChild(wrap); });
     if (!v.in_process.length && !following.length) b.appendChild(el("div", "cempty", "Nothing is in process."));
   }));
   // Work finished in a project but not released: its working branch is ahead of its release branch.
