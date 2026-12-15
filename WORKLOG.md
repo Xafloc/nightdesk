@@ -946,6 +946,46 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   The live install's venv is upgraded to both at deploy.
 - Verified: a fresh venv with uvicorn 0.57.0, idna 3.22 and starlette 1.10.0 passes all 279 tests (1 skipped, as before).
 
+## 2026-12-15 · The long-lived Claude token · Claude Code
+
+- The owner said YES on board item 256: sessions should use a long-lived token instead of each needing /login.
+- The obvious path would leak: `tmux new-session -e VAR=value` puts the value on a command line, which `ps`
+  shows to every user. Instead `claude_token.wrap` prefixes the command with `with_token.py FILE --`; the
+  wrapper reads the file in the new process, sets `CLAUDE_CODE_OAUTH_TOKEN` and execs Claude Code. It refuses a
+  link, another user's file, a file others can read, or anything not shaped like one token, and then starts
+  the session without it, with a one-line reason.
+- Verified: 5 new tests; a live run on a scratch tmux socket with a generated fake token: the session received
+  it (checked by hash), and it was on no command line and in neither tmux environment.
+- Known: commands a session runs inherit the variable, like any environment variable.
+
+## 2026-12-15 · Chat on In process lines · Claude Code
+
+- Owner feedback through the chief: an In process line could not be talked to. In process lines (open tasks
+  and answered lines still following up) now have Chat; You said you'd do lines already did.
+- Chat offers "Ask the chief" (the existing `chat` press, which tasks and decisions already allowed: press
+  rights unchanged) and, when the line names a session, "Ask <session>": the page's own reply
+  (`/api/sessions/{sid}/reply`) with `item`, which prefixes "About whiteboard item N (summary)" and asks for
+  the answer as `nd board note ... --follows N`, and records `messages.item_id` so the loop shows on the line.
+- Verified: 5 new tests (item named and answer hint, bad item or empty text refused with nothing sent, plain
+  replies unchanged, the chat press leaves the line open, both In process renderers and You said you'd do).
+
+## 2026-12-15 · A pasted key is refused · Claude Code
+
+- The owner pasted a new long-lived Claude token into a board CHAT (item 271) instead of the setup window. The
+  chat was stored as a press, mailed to the chief, typed into its conversation, imported into `turns` and
+  recorded in a hook event. At the chief's word the token was masked in place, found and checked by hash, never
+  printed: presses 114, messages 740, turns 6242 (search index rebuilt), events 2333, then WAL checkpoint, fts
+  optimize and VACUUM with `secure_delete`; one processed event file and the chief's transcript masked at the same
+  length. It stayed on the chief's visible screen and in what had already been sent with that turn; the owner is
+  revoking it.
+- `leaks.py`: the published prefixes of common keys. `board._clean` and `_opt` (every board line, chat, reply and
+  draft), `mail.send` (every message: replies, board mail, `nd mail`, register chats) and quick chat refuse a match
+  with a sentence naming the kind, never the text. Tests build every key-shaped value at run time.
+- Verified: 6 new tests (each shape found, ordinary text including the bare prefix, hashes and ids passes, the
+  refusal never repeats the value, a refused chat leaves no press and no mail, lines, mail and quick chat refuse).
+- Not covered: text typed straight into a session's own window (Claude Code's transcript and the hook's prompt
+  copy), and transcripts imported into the database.
+
 ## 2026-12-15 · Project cards · Claude Code
 
 - The owner asked how the chief knows about projects. It knew only what it could ask for (`nd live`,

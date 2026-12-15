@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.38
+## 0.1.42
 
 - **Project cards.** Each project tile has a Card: a few lines on what the project is. You write the note
   (New project now asks "What is it?", and any card can be edited); Nightdesk adds the opening of the
@@ -10,6 +10,27 @@
 - **New sessions get your note.** A conversation that starts in a project's folder is handed your note
   as its first context, so a brand-new project knows what it is for before it has a CLAUDE.md.
 - Only you write the note, from the signed-in page; sessions and the chief can read it, never change it.
+
+## 0.1.40
+
+- **A pasted key is refused.** Board chats and lines, your replies to sessions, all mail and quick chat now
+  refuse text that looks like a secret (Anthropic, OpenAI, GitHub, AWS, Slack, Google and Stripe keys, and
+  private-key blocks). Nothing is sent or saved, and the message says what it looked like and to revoke it if
+  it was real. The word "sk-ant-" on its own, hashes and ids still go through.
+
+## 0.1.39
+
+- **Chat on In process lines.** Every line under In process (and You said you'd do) has Chat. Ask the
+  chief, or, when the line names a session, ask that session directly: the question says which line it is
+  about, and the session answers on your whiteboard.
+
+## 0.1.38
+
+- **One sign-in for every session.** Put the long-lived token from `claude setup-token` in
+  `~/.config/nightdesk/claude-token` (mode 600) and every session Nightdesk starts or resumes uses it, so a
+  session no longer stops at /login. Nightdesk only reads the file. The token is read inside each session's
+  own process, so it never appears in a process list or in tmux. `nd doctor` says whether the file is usable.
+  Without the file, nothing changes.
 
 ## 0.1.37
 

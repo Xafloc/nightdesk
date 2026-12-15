@@ -15,7 +15,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import ledger, procs, tmuxctl
+from . import claude_token, ledger, procs, tmuxctl
 from .config import Settings
 from .db import DB
 
@@ -114,7 +114,7 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
                                agent_name=agent_name, remote_control=settings.remote_control,
                                **({"disallowed": disallowed} if disallowed else {}))
     try:
-        tmux.new_session(tname, cwd, argv, env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name,
+        tmux.new_session(tname, cwd, claude_token.wrap(argv), env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name,
                                                 **_session_env(db)})
     except Exception as e:
         with db as conn:
@@ -155,7 +155,8 @@ def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
                       ledger.now_iso(), time.time()))
     try:
         tmux.new_session(tname, s["cwd"],
-                         adapter.resume_argv(s["agent_session_id"], name=name, remote_control=settings.remote_control),
+                         claude_token.wrap(adapter.resume_argv(s["agent_session_id"], name=name,
+                                                               remote_control=settings.remote_control)),
                          env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name, **_session_env(db)})
     except Exception as e:
         with db as conn:
