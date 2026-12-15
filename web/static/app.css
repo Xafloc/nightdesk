@@ -814,4 +814,7 @@ main { --hcell: 15px; }
 .frow .fname { overflow-wrap: anywhere; min-width: 0; }
 .frow .facts { display: flex; gap: 6px; flex: none; }
 .frow a.btn { text-decoration: none; display: inline-flex; align-items: center; color: var(--ink); }
+.modal.wide.docwin .mbody > .docview { flex: 1 1 auto; min-height: 120px; max-height: none; overflow: auto; margin: 0; white-space: normal; }
+.modal.docwin .mfoot a.btn { text-decoration: none; display: inline-flex; align-items: center; color: var(--ink); }
 
+.docbody ol, .docbody ul { padding-left: 2.6em; }
