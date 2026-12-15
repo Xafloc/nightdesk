@@ -958,6 +958,17 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   it (checked by hash), and it was on no command line and in neither tmux environment.
 - Known: commands a session runs inherit the variable, like any environment variable.
 
+## 2026-12-15 · Chat on In process lines · Claude Code
+
+- Owner feedback through the chief: an In process line could not be talked to. In process lines (open tasks
+  and answered lines still following up) now have Chat; You said you'd do lines already did.
+- Chat offers "Ask the chief" (the existing `chat` press, which tasks and decisions already allowed: press
+  rights unchanged) and, when the line names a session, "Ask <session>": the page's own reply
+  (`/api/sessions/{sid}/reply`) with `item`, which prefixes "About whiteboard item N (summary)" and asks for
+  the answer as `nd board note ... --follows N`, and records `messages.item_id` so the loop shows on the line.
+- Verified: 5 new tests (item named and answer hint, bad item or empty text refused with nothing sent, plain
+  replies unchanged, the chat press leaves the line open, both In process renderers and You said you'd do).
+
 ## 2026-12-15 · A pasted key is refused · Claude Code
 
 - The owner pasted a new long-lived Claude token into a board CHAT (item 271) instead of the setup window. The

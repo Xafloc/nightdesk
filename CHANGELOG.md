@@ -7,6 +7,12 @@
   private-key blocks). Nothing is sent or saved, and the message says what it looked like and to revoke it if
   it was real. The word "sk-ant-" on its own, hashes and ids still go through.
 
+## 0.1.39
+
+- **Chat on In process lines.** Every line under In process (and You said you'd do) has Chat. Ask the
+  chief, or, when the line names a session, ask that session directly: the question says which line it is
+  about, and the session answers on your whiteboard.
+
 ## 0.1.38
 
 - **One sign-in for every session.** Put the long-lived token from `claude setup-token` in
