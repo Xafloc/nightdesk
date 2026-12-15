@@ -1221,10 +1221,6 @@ function sessionChip(it) {
   if (!it.session_id) return null;
   const c = el("button", "wstag cses", it.session_name || "session"); c.title = "Open this session"; c.addEventListener("click", () => interact(it.session_id)); return c;
 }
-// What happened after a line: mail about it waiting for an answer, and the lines that follow it up.
-function afterPending(it) {
-  return (it.trail || []).some((t) => t.state === "open") || (it.followed_by || []).some((f) => f.state === "open" || f.state === "parked");
-}
 function goItem(id) {
   const t = document.querySelector('[data-item="' + id + '"]'); if (!t) return toast("Item " + id + " is not on this view.");
   t.scrollIntoView({ block: "center", behavior: "smooth" }); t.classList.add("flash"); setTimeout(() => t.classList.remove("flash"), 1600);
@@ -1371,7 +1367,7 @@ function drawBoard(v) {
       acts: [btn("Bring back now", "", () => pressItem(it.id, "reopen"))] })); })));
   // An answer stays in process until what it started has come back.
   boardState.signing = v.signing_in || [];
-  const following = v.answered.filter((it) => afterPending(it) || screenOpen(it));
+  const following = v.following || [];          // board.view decides, so nd board show lists the same
   if (v.day === v.today) col.appendChild(chalkSection("In process", v.in_process.length + following.length, true, (b) => {
     // A sign-in under way first, its button right after its words where it cannot be missed.
     following.sort((a, c) => Number(screenOpen(c)) - Number(screenOpen(a)));

@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-15 by Claude Code (a signed-out session fixes itself).
+Last worked on: 2026-12-15 by Claude Code (nd board show lists sign-ins under way).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -253,6 +253,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   origin) is its only caller. A test greps for this. Never add a CLI or mail path that presses.
 - A press is mailed to the chief; the mail is a notice, not proof. The chief template tells it
   to run `nd press verify N`. Keep that sentence in the template.
+- In process is `board.view`'s `following` (answered lines still going on) plus open tasks; the page and `nd board show`
+  both read it, so they always agree.
 - The board page never redraws while an inline LATER or CHAT box is open.
 - In process and You said you'd do lines have CHAT: "Ask the chief" is the `chat` press; "Ask <session>" is the
   owner's own reply with `item` (`api_reply`), which names the line and asks for the answer as a `--follows` note.
