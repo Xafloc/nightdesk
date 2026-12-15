@@ -279,7 +279,12 @@ in. The owner edits the installed file to make the role their own.
 - The chief keeps the whiteboard through `nd` commands; it does not write a file the board
   parses. Items get a permanent number from the board.
 - Sections: **Waiting on you**, **In process**, **You said you'd do**, **Waiting on others**,
-  **Done today**, **Parked**, and a draft of the day.
+  **Done**, **Parked**, and a draft of the day.
+- **Done** shows today's finished lines by default; Yesterday, Last 7 days, Last 30 days or a picked day show more
+  (92 days at most), grouped by day, each tagged with its project (the folder of the session it names or that
+  posted it; the chief's and Nightdesk's own lines are the Office's). A project filter narrows it.
+- Any section but Waiting on you can be folded by clicking its header. Folds are saved on the server (kv
+  `board_folds`), so every tab and device shows the same.
 - **Waiting on others** (`nd board waiting "WHAT" --on WHO [--session NAME] [--follows N] [--chase DAYS]`): what the
   work needs from someone outside the office, with who and since when. After its chase days (default 3) it is
   marked "chase?" and the chief gets one clock message to ask the owner whether to nudge; `nd board waiting N

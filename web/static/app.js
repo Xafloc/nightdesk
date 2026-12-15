@@ -1235,7 +1235,7 @@ function markChiefTab(n) {   // the tab glows while anything waits on the owner
   const t = document.querySelector('.tab[data-tab="chief"]'); if (!t) return;
   t.classList.toggle("glow", n > 0); t.textContent = n > 0 ? "Chief · " + n : "Chief";
 }
-const boardState = { day: null, open: new Set(), hide: false, answered: false, earlier: false, key: "", editing: false };
+const boardState = { day: null, done: null, doneProject: "", folds: null, open: new Set(), answered: false, key: "", editing: false };
 async function refreshBoard() {
   if (boardState.editing || document.querySelector(".chalk .inline")) return;   // never redraw under the owner's typing
   if (state.q.trim()) {          // the search box on the Chief tab searches every line the board ever had
@@ -1243,7 +1243,8 @@ async function refreshBoard() {
       const key = JSON.stringify(["search", r]); if (key !== boardState.key) { boardState.key = key; drawBoardSearch(r); } } catch (_) {}
     return;
   }
-  try { const [v, rg] = await Promise.all([api("/api/board?ws=" + wsVal() + (boardState.day ? "&day=" + boardState.day : "")),
+  try { const [v, rg] = await Promise.all([api("/api/board?ws=" + wsVal() + (boardState.day ? "&day=" + boardState.day : "")
+      + (boardState.done ? "&done_from=" + boardState.done.from + "&done_to=" + boardState.done.to : "")),
       api("/api/registers?ws=" + wsVal()).catch(() => null)]);
     boardState.regs = rg;
     const sh = state.shell || {}; const key = JSON.stringify([v, sh.switches, sh.routines, rg]); if (key !== boardState.key) { boardState.key = key; drawBoard(v); } } catch (_) {}
@@ -1272,14 +1273,30 @@ async function pressItem(id, action, extra) {
   try { const r = await post("/api/items/" + id + "/press", Object.assign({ action }, extra || {})); toast(r.chief); boardState.key = ""; await refreshBoard(); await poll(); return true; }
   catch (e) { if (e.message !== "signed out") toast(e.message, true); return false; }
 }
+// Days as YYYY-MM-DD, moved by whole days without the time zone getting in the way.
+function dayShift(day, n) { const d = new Date(day + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function dayLabel(day, today) {
+  if (day === today) return "Today"; if (day === dayShift(today, -1)) return "Yesterday";
+  return new Date(day + "T12:00:00Z").toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+}
+// A folded section stays folded on every tab and device (prefs.save_fold); Waiting on you is never folded.
+const NEVER_FOLDED = ["waiting-on-you"];
 function chalkSection(title, count, open, build, extraHead) {
   // Each section is a framed panel on the board grid: its key places it (app.css), "hot" lights a non-empty one.
   const key = title.toLowerCase().replace(/[^a-z]+/g, "-").replace(/^-|-$/g, "");
   const d = el("details", "csec s-" + key + (typeof count === "number" && count > 0 ? " hot" : "")); d.open = open; const sm = el("summary"); sm.appendChild(el("span", "chead", title));
   sm.appendChild(el("span", "ccount", String(count))); if (extraHead) sm.appendChild(extraHead); d.appendChild(sm);
   const body = el("div", "cbody"); build(body); d.appendChild(body);
-  d.addEventListener("toggle", () => { boardState["sec_" + title] = d.open; });
-  if (boardState["sec_" + title] !== undefined) d.open = boardState["sec_" + title];
+  const folds = boardState.folds || {};
+  if (NEVER_FOLDED.includes(key)) { d.open = true; sm.addEventListener("click", (e) => e.preventDefault()); sm.classList.add("fixed"); return d; }
+  if (folds[key] !== undefined) d.open = !folds[key];
+  sm.title = "Click to fold or open this section. It stays that way on every device.";
+  sm.addEventListener("click", (e) => {
+    if (e.target.closest("button, a, input, select")) return;
+    const folded = d.open;             // the click is about to flip it
+    boardState.folds = Object.assign({}, boardState.folds, { [key]: folded });
+    post("/api/board/fold", { section: key, folded }).then((r) => { if (r && r.folds) boardState.folds = r.folds; })
+      .catch((err) => { if (err.message !== "signed out") toast("Folded here, but it could not be saved for your other devices.", true); }); });
   return d;
 }
 function lineMore(it, li) {
@@ -1399,6 +1416,7 @@ function chatBox(it, wrap, action, askSession) {
 }
 function drawBoard(v) {
   const main = $("content"); main.textContent = "";
+  boardState.folds = v.folds || boardState.folds || {};
   const head = el("div", "bhead"); head.appendChild(el("span", "section-name", "Chief's whiteboard"));
   const rl = (state.shell && state.shell.routines) || { healthy: 0, total: 0, bad: [] };
   const routines = btn("routines " + rl.healthy + "/" + rl.total, "pill rlight " + (rl.bad.length ? "bad" : "ok"), () => { boardState.routines = !boardState.routines; boardState.key = ""; refreshBoard(); });
@@ -1479,22 +1497,32 @@ function drawBoard(v) {
         acts: [r.session_id ? btn("Open its session", "tiny", () => interact(r.session_id)) : null] })); });
     b.appendChild(el("div", "cmeta", "Read from each project's own git (govkit.json names its branches). Release is the project's merge into its release branch."));
   }));
-  col.appendChild(chalkSection(v.day === v.today ? "Done today" : "Done", v.done.length, true, (b) => {
+  // Done: every project's finished lines over a day or a span of days (board.done_lines), filtered by project.
+  const dr = v.done_range || { lines: v.done, projects: [], from: v.today, to: v.today };
+  const proj = dr.projects.includes(boardState.doneProject) ? boardState.doneProject : "";
+  const doneLines = dr.lines.filter((it) => !proj || it.project === proj);
+  col.appendChild(chalkSection("Done", doneLines.length, true, (b) => {
     const pills = el("div", "cpills");
-    const p1 = btn("earlier days", "cpill", () => { boardState.earlier = !boardState.earlier; boardState.key = ""; refreshBoard(); }); p1.setAttribute("aria-pressed", String(boardState.earlier));
-    const p2 = btn("answered " + (v.day === v.today ? "today" : "") + " · " + v.answered.length, "cpill", () => { boardState.answered = !boardState.answered; boardState.key = ""; refreshBoard(); }); p2.setAttribute("aria-pressed", String(boardState.answered));
-    const p3 = btn("hide completed", "cpill", () => { boardState.hide = !boardState.hide; boardState.key = ""; refreshBoard(); }); p3.setAttribute("aria-pressed", String(boardState.hide));
-    pills.appendChild(p1); pills.appendChild(p2); pills.appendChild(p3); b.appendChild(pills);
-    if (boardState.earlier) { const days = el("div", "cpills"); v.days.forEach((d) => { const x = btn(d === v.today ? "today" : d, "cpill", () => { boardState.day = d === v.today ? null : d; loadBoard(); }); x.setAttribute("aria-pressed", String(d === v.day)); days.appendChild(x); });
-      if (!v.days.length) days.appendChild(el("span", "cmeta", "No earlier days yet.")); b.appendChild(days); }
+    const span = (from, to) => { boardState.done = from === v.today && to === v.today ? null : { from, to }; loadBoard(); };
+    const isSpan = (from, to) => dr.from === from && dr.to === to;
+    [["today", 0, 0], ["yesterday", 1, 1], ["last 7 days", 6, 0], ["last 30 days", 29, 0]].forEach(([label, a, z]) => {
+      const from = dayShift(v.today, -a), to = dayShift(v.today, -z);
+      const x = btn(label, "cpill", () => span(from, to)); x.setAttribute("aria-pressed", String(isSpan(from, to))); pills.appendChild(x); });
+    const pick = el("input", "cdate"); pick.type = "date"; pick.max = v.today; pick.title = "Pick a day";
+    if (dr.from === dr.to && dr.from !== v.today && dr.from !== dayShift(v.today, -1)) pick.value = dr.from;
+    pick.addEventListener("change", () => { if (pick.value) span(pick.value, pick.value); }); pills.appendChild(pick);
+    const sel = el("select", "cproj"); sel.title = "Only one project's lines";
+    [["", "all projects"]].concat(dr.projects.map((p) => [p, p])).forEach(([val, label]) => { const o = el("option", "", label); o.value = val; o.selected = val === proj; sel.appendChild(o); });
+    sel.addEventListener("change", () => { boardState.doneProject = sel.value; boardState.key = ""; refreshBoard(); }); pills.appendChild(sel);
+    const p2 = btn("answered today · " + v.answered.length, "cpill", () => { boardState.answered = !boardState.answered; boardState.key = ""; refreshBoard(); }); p2.setAttribute("aria-pressed", String(boardState.answered));
+    pills.appendChild(p2); b.appendChild(pills);
     if (boardState.answered) v.answered.forEach((it) => b.appendChild(itemRow(it, { cls: "dim", meta: [el("span", "ans " + it.answer, it.answer), afterLine(it)],
       acts: [btn("Bring back", "", () => pressItem(it.id, "reopen"))] })));
-    // A finished line: its tick takes the number's place, and the number follows its words.
-    v.done.filter((it) => !(boardState.hide && it.read)).forEach((it) => { const cb = el("input"); cb.type = "checkbox"; cb.checked = !!it.read; cb.title = "Mark as read";
-      cb.addEventListener("change", async () => { try { await post("/api/items/" + it.id + "/read", { read: cb.checked }); boardState.key = ""; refreshBoard(); } catch (e) { toast(e.message, true); } });
-      const t = lineText(it); t.appendChild(el("span", "cnum tail", String(it.id)));
-      const li = boardRow({ tag: "label", cls: "done", lead: cb, text: t }); li.dataset.item = it.id; b.appendChild(li); });
-    if (!v.done.length) b.appendChild(el("div", "cempty", "Nothing finished yet."));
+    let lastDay = null; const several = dr.from !== dr.to;
+    doneLines.forEach((it) => {
+      if (several && it.day !== lastDay) { lastDay = it.day; b.appendChild(el("div", "cday", dayLabel(it.day, v.today))); }
+      b.appendChild(itemRow(it, { cls: "done", meta: [el("span", "wstag cproject", it.project), afterLine(it)] })); });
+    if (!doneLines.length) b.appendChild(el("div", "cempty", "Nothing finished " + (several ? "in these days" : dr.from === v.today ? "yet today" : "on " + dayLabel(dr.from, v.today)) + (proj ? " in " + proj : "") + "."));
   }));
   if (v.draft) col.appendChild(chalkSection("Draft of the day", "·", true, (b) => b.appendChild(md(v.draft.text))));
   if (v.rules.length) col.appendChild(chalkSection("Rules agreed", v.rules.length, false, (b) => v.rules.forEach((r) => b.appendChild(boardRow({ text: r.text })))));
