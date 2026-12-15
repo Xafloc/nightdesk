@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.38
+
+- **One sign-in for every session.** Put the long-lived token from `claude setup-token` in
+  `~/.config/nightdesk/claude-token` (mode 600) and every session Nightdesk starts or resumes uses it, so a
+  session no longer stops at /login. Nightdesk only reads the file. The token is read inside each session's
+  own process, so it never appears in a process list or in tmux. `nd doctor` says whether the file is usable.
+  Without the file, nothing changes.
+
 ## 0.1.37
 
 - **Dependency updates.** The web server, uvicorn, moves to 0.57 (the minimum is now 0.57), and idna, which
