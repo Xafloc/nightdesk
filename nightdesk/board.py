@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 
 from . import control, ledger, mail, standing
 from .db import DB
+from .leaks import refuse_secrets
 
 Refused = control.Refused
 MAX_SUMMARY = 300
@@ -26,6 +27,7 @@ def _clean(text, limit, what) -> str:
         raise Refused(f"Write the {what}.")
     if len(text) > limit:
         raise Refused(f"The {what} is over {limit:,} characters.")
+    refuse_secrets(text, "the " + what)
     return text
 
 
@@ -33,6 +35,7 @@ def _opt(text) -> str | None:
     text = str(text or "").strip()
     if len(text) > MAX_TEXT:
         raise Refused(f"That text is over {MAX_TEXT:,} characters.")
+    refuse_secrets(text, "the text")
     return text or None
 
 
