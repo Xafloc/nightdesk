@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-15 by Claude Code (project cards: readable, and drafts).
+Last worked on: 2026-12-15 by Claude Code (documents through nd show).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -52,7 +52,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/workspaces.py` | workspaces, filing projects and sessions, creating project folders. |
 | `nightdesk/uploads.py` | attachments, stored by the hash of their bytes. Never executed, never served back. |
 | `nightdesk/monitor.py` | the health monitor's outbox: files a timer writes, mailed to the Support desk only. |
-| `nightdesk/shown.py` | `nd show`: pictures a session shows the owner in its Interact window. PNG/JPEG only, signed in only. |
+| `nightdesk/shown.py` | `nd show`: pictures (PNG/JPEG) and documents (.md, .txt, .pdf; table `shared`) a session shows the owner in its Interact window. Signed in only. |
 | `nightdesk/term.py` | the in-page terminal: a pty running `tmux attach`, over a WebSocket. |
 | `nightdesk/auth.py`, `server.py`, `queries.py` | login, API, read queries. |
 | `nightdesk/readings.py` | context and usage figures from the status line, never estimated. |
@@ -416,6 +416,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
   findings, not the owner, with no reply hint, and opens no loop (`fyi`).
 
 ## Picture rules
+
+- Documents (`nd show FILE.md|.txt|.pdf`) follow the same rules in their own table, `shared`: text is UTF-8 by name,
+  a PDF by its bytes, key-shaped text refused. `/api/shared/{id}` serves text inline as text/plain and a PDF only as
+  an attachment; the page draws text with textContent (markdown through `md()`), never as HTML from the file.
 
 - `nd show FILE` is the one way a session puts a picture in front of the owner (the Claude app's file
   tool does not reach the page). Only PNG and JPEG, by their bytes (`shown.kind_of`), 10 MB at most,

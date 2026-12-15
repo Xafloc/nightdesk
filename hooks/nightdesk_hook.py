@@ -218,8 +218,9 @@ def say_once(root, event, asid, source, cwd=None):
         lines.append('Nightdesk: when you need the owner to decide or do something (a merge, a sign-in, a '
                      'choice), put it on their whiteboard as well as in your reply: `%s board ask "ONE '
                      'QUESTION THEY CAN ANSWER YES OR NO" --recommend "..." --why "..."`. Their answer comes '
-                     'back to you through the chief. To show them a picture (a screenshot), run `%s show FILE '
-                     '--caption "..."`: it appears in your Interact window on their page.' % (sw["nd"], sw["nd"]))
+                     'back to you through the chief. To show them a picture (a screenshot) or hand them a document '
+                     '(.md, .txt, .pdf), run `%s show FILE --caption "..."`: it appears in your Interact window on '
+                     'their page, with Copy and Download for documents.' % (sw["nd"], sw["nd"]))
     if event == "SessionStart" and source in ("startup", "clear"):
         note = card_note(root, cwd)
         if note:

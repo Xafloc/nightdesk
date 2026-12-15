@@ -1054,3 +1054,19 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - Verified: a new test (a draft is not the note and never reaches the hook, saving settles it, empty, key-shaped
   and unknown-project drafts are refused), page checks; demo shots at 1600 and 390 with a made-up project
   (both openings in full: their scroll and client heights are equal, width unchanged).
+
+## 2026-12-15 · Documents through nd show · Claude Code
+
+- The chief asked for a way to hand the owner a document: `nd show` took pictures only, and the Claude app's file
+  sending never reaches Nightdesk. `nd show FILE` now also takes .md/.markdown and .txt (UTF-8, no NUL bytes, kind by
+  name) and .pdf (by its bytes); anything else is refused, and so is a document with key-shaped text (`leaks.find`).
+- A new table `shared` (additive: the `shown` table's CHECK on png/jpeg would need a rebuild to widen). Stored as
+  `<data>/shown/<sha256>.<md|txt|pdf>`, 10 MB cap, pruned with pictures after 30 days. Download names are made of
+  plain characters with the right extension.
+- `/api/shared/{id}` takes a row number only, behind the sign-in gate, nosniff and `sandbox`: text inline as
+  text/plain (the page fetches it and draws it with textContent, markdown through `md()`), `?download=1` as an
+  attachment; a PDF is always an attachment (its viewer cannot run sandboxed). The hook's start note and the chief
+  template say documents can be shown.
+- Verified: 10 new tests (kinds, names, cap, key refusal, prune, headers, 404s, the turns list, the CLI, the page
+  draws safely). Demo: a markdown plan (list and table) and a PDF in an Interact window at 1600 and 390, width
+  unchanged; both downloads came back with their names and types; signed out is 401.
