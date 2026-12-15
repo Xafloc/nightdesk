@@ -1009,3 +1009,22 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   The hook ran by hand with a scratch note: handed it at startup and in a subfolder, not on resume.
 - Note: running `nd projects` against the live database added the nullable `note` column before release
   (the usual additive migration); nothing else was written.
+
+## 2026-12-15 · A signed-out session fixes itself (257) · Claude Code
+
+- The owner's YES on 257 asked for a board line and the sign-in opened on the host screen when a session shows
+  "Please run /login". With the long-lived token in place (0.1.38), the chief and owner agreed a simpler design:
+  `/login` in a tmux session would wait for a code pasted back into that session, so nothing is typed there.
+- `logins.py`, run by the clock: a live session inside Nightdesk whose last 15 screen lines hold Claude Code's
+  sign-in error. If its process started before the token file was saved (`procs.started_at`, new: Linux btime +
+  ticks, macOS microseconds), it is ended and resumed when safe, at most once per token (kv
+  `login_restarted:<sid>`), with a Done line; while unsafe, one note says why. Otherwise (no usable token, or a
+  session that already had this token still asks) one task line with `screen=1`, which `_settle_alert` finishes when
+  a new usable token file appears.
+- A first read-only scan of the real sessions flagged the chief: its own replies quoted "Please run /login". The
+  pattern now needs Claude Code's error shape, an error phrase then "·" then "run /login" at the start of a line.
+  The three real wordings found in past transcripts (Invalid API key, API Error 401 authentication_error, Login
+  reached its time limit) match; the chief's prose does not. The rescan found no session asking.
+- Verified: 9 new tests (the real lines match, prose and scrolled-up errors do not, restart once per token, a draft
+  waits with one note, no token gives one host-screen line that settles and then restarts, a refused token alerts,
+  nothing happens when no session asks, the clock runs it).

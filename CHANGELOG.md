@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.43
+
+- **A signed-out session fixes itself.** When a session's screen shows Claude Code's sign-in error ("Invalid
+  API key · Please run /login", "Login reached its time limit · Please run /login" and the like) and it was
+  started before your token file was saved, Nightdesk ends and resumes it, conversation kept, so it comes back
+  with the token. It waits until that is safe (no question or dialog, no background command, nothing typed in
+  its input box) and says so on the board meanwhile; each session is restarted at most once per token.
+- If the token itself is missing or refused, one line with Open host screen asks you to make a new one. It closes
+  itself when a new token is saved, and the stuck sessions are then restarted. Nothing is ever typed into a
+  sign-in prompt, and no sign-in code passes through Nightdesk.
+
 ## 0.1.42
 
 - **Project cards.** Each project tile has a Card: a few lines on what the project is. You write the note
