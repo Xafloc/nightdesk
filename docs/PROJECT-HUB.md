@@ -1,6 +1,6 @@
 # Nightdesk — Project Hub
 
-last checked 2026-12-12
+last checked 2026-12-15
 
 > The single source of truth for architecture decisions, current state, and session-to-session context. `/govkit-session status` reads this file. Keep it current — a stale hub poisons the next session's context.
 >
@@ -10,9 +10,9 @@ last checked 2026-12-12
 
 ## Current Status
 
-- **Stage:** live. v0.1.25 released, 0.1.26 (platform layer) in review. Public at github.com/Xafloc/nightdesk; used daily on one machine.
+- **Stage:** live. v0.1.36 released and deployed, 0.1.37 (uvicorn 0.57, idna 3.22) in review. Public at github.com/Xafloc/nightdesk; used daily on one machine.
 - **Health:** tests 260 passing (`unittest`), privacy check clean, CI (`test.yml`, Python 3.11 and 3.13) and doc-sync green on main.
-- **Now:** every platform (item 178): step 1, the platform layer, in 0.1.26. Plan in `docs/PLATFORMS.md`.
+- **Now:** small owner requests as they come (themes, scene packs, dependency updates). Every platform: Linux and macOS done (macOS proven by the `smoke-macos` CI job); WSL2 waits for someone with a real Windows PC. Plan in `docs/PLATFORMS.md`.
 
 ## Key Decisions Log
 
@@ -33,6 +33,12 @@ last checked 2026-12-12
 ## Session Handoff
 
 > One entry per working session (most recent first): what shipped, test/build state, and the next step. Keeps continuity across sessions.
+
+### Session 4 — 2026-12-13 to 2026-12-15 — 0.1.27 to 0.1.37
+- Shipped: macOS support, light themes with a grey masthead and window glass, the theme saved on the server, pull to reload in the installed app, the `shell` status read as idle, 25 original scene packs with shuffle and a takeover battle, and uvicorn 0.57 / idna 3.22 (0.1.37, in review). Details in WORKLOG.md and CHANGELOG.md.
+- Decided against, at the owner's word: OAuth sign-in, and helper or team access (security cost too high for now).
+- State: 279 tests pass; v0.1.36 tagged and deployed.
+- Next: merge 0.1.37; WSL2 needs a real Windows PC; the weekly autonomy retro around 2026-12-18.
 
 ### Session 3 — 2026-12-12 — 0.1.3 to 0.1.26
 - Shipped: the whiteboard as panels, `nd show`, host-screen lines that settle, role-desk looks, the health monitor outbox, and the platform layer (0.1.26, in review). Details in WORKLOG.md and CHANGELOG.md.

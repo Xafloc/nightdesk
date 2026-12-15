@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-14 by Claude Code (scene packs and shuffle).
+Last worked on: 2026-12-15 by Claude Code (uvicorn 0.57, idna 3.22).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.

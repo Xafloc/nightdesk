@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.37
+
+- **Dependency updates.** The web server, uvicorn, moves to 0.57 (the minimum is now 0.57), and idna, which
+  it uses through anyio, to 3.22. Nothing you see changes.
+
 ## 0.1.36
 
 - **25 scene packs.** Pixel scenes to show instead of the season, all drawn for Nightdesk: Space Opera,
