@@ -647,8 +647,8 @@ async function interact(sid) {
   async function refresh(force) {
     let d; try { d = await api("/api/sessions/" + sid + "/turns?limit=" + limit); } catch (e) { convo.textContent = e.message; return; }
     sess = d.session; const live = sess.status === "live" || sess.status === "starting";
-    const pics = d.shown || [];
-    const key = JSON.stringify([d.turns.length && d.turns[d.turns.length - 1].id, d.turns.length, pics.map((p) => p.id), sess.status, sess.activity, sess.context_pct, d.pending.map((p) => [p.id, p.note]), sess.prompt && sess.prompt.hash]);
+    const pics = d.shown || [], docs = d.shared || [];
+    const key = JSON.stringify([d.turns.length && d.turns[d.turns.length - 1].id, d.turns.length, pics.map((p) => p.id), docs.map((x) => x.id), sess.status, sess.activity, sess.context_pct, d.pending.map((p) => [p.id, p.note]), sess.prompt && sess.prompt.hash]);
     if (key === lastKey && !force) return; lastKey = key;
     sub.textContent = ""; sub.appendChild(el("span", "tag", "#" + sess.agent)); sub.appendChild(el("span", "ititle", titleOf(sess)));
     const wb = el("button", "wsbtn"); wb.appendChild(wsTag(sess.workspace_id)); if (sess.workspace_override !== null) wb.appendChild(el("span", "cmeta", " moved on its own"));
@@ -665,9 +665,11 @@ async function interact(sid) {
     if (!d.turns.length) convo.appendChild(el("div", "empty", "Nothing has been said in this session yet."));
     // Pictures the session showed (nd show) sit among the turns by time; older than the shown turns, left out.
     const from = d.earlier && d.turns.length ? d.turns[0].ts || "" : "";
-    const items = d.turns.map((t) => ({ ts: t.ts || "", t })).concat(pics.filter((p) => p.ts >= from).map((p) => ({ ts: p.ts, p })));
+    const items = d.turns.map((t) => ({ ts: t.ts || "", t })).concat(pics.filter((p) => p.ts >= from).map((p) => ({ ts: p.ts, p })))
+      .concat(docs.filter((x) => x.ts >= from).map((x) => ({ ts: x.ts, doc: x })));
     items.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
-    items.forEach(({ t, p }) => {
+    items.forEach(({ t, p, doc }) => {
+      if (doc) { convo.appendChild(sharedDoc(doc)); return; }
       if (p) { const div = el("div", "turn assistant shown"); div.appendChild(el("span", "label", "The session showed you " + ago(p.ts)));
         const a = el("a"); a.href = "/api/shown/" + p.id; a.target = "_blank"; a.rel = "noopener noreferrer";
         const img = el("img", "shownimg"); img.src = "/api/shown/" + p.id; img.alt = p.caption || "A picture from the session";
@@ -1055,6 +1057,27 @@ function mdInline(text, into) {
     last = m.index + tok.length;
   }
   if (last < text.length) into.appendChild(document.createTextNode(text.slice(last)));
+}
+// A document a session handed the owner (nd show FILE.md|.txt|.pdf). Text is fetched once and drawn with
+// textContent (markdown through md()); a PDF is offered as a download only.
+const docText = new Map();
+function sharedDoc(x) {
+  const div = el("div", "turn assistant shown sharedoc");
+  div.appendChild(el("span", "label", "The session shared " + x.name + " " + ago(x.ts)));
+  if (x.caption) div.appendChild(el("div", "cmeta", x.caption));
+  const kb = x.size < 1024 ? x.size + " bytes" : x.size < 1048576 ? Math.round(x.size / 1024) + " KB" : (x.size / 1048576).toFixed(1) + " MB";
+  const acts = el("div", "crow docacts");
+  const dl = el("a", "btn tiny", "Download"); dl.href = "/api/shared/" + x.id + "?download=1"; dl.setAttribute("download", x.name); dl.rel = "noopener";
+  if (x.kind === "pdf") { div.appendChild(el("div", "cmeta", "PDF · " + kb + ". Download it to read it.")); acts.appendChild(dl); div.appendChild(acts); return div; }
+  const body = el("div", "docbody"); body.appendChild(el("div", "cmeta", "Loading…")); div.appendChild(body);
+  const copy = btn("Copy", "tiny", async () => { const t = docText.get(x.id); if (t === undefined) return;
+    try { await navigator.clipboard.writeText(t); toast("Copied " + x.name + "."); } catch (_) { toast("This browser would not copy it. Use Download.", true); } });
+  acts.appendChild(copy); acts.appendChild(dl); acts.appendChild(el("span", "cmeta", kb)); div.appendChild(acts);
+  const draw = (t) => { body.textContent = ""; if (x.kind === "md") body.appendChild(md(t)); else body.appendChild(el("pre", "doctext", t)); };
+  if (docText.has(x.id)) draw(docText.get(x.id));
+  else fetch("/api/shared/" + x.id, { credentials: "same-origin" }).then((r) => r.ok ? r.text() : Promise.reject(new Error("Could not load it.")))
+    .then((t) => { docText.set(x.id, t); draw(t); }).catch((e) => { body.textContent = e.message; });
+  return div;
 }
 function md(text) {
   const root = el("div", "md"); const lines = text.replace(/\r/g, "").split("\n"); let i = 0, para = [];

@@ -355,6 +355,19 @@ CREATE TABLE IF NOT EXISTS shown(
   ts         TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS shown_session ON shown(session_id, id);
+-- Documents a session hands the owner (nd show FILE.md|.txt|.pdf). Kept apart from pictures so that
+-- table's kinds never change.
+CREATE TABLE IF NOT EXISTS shared(
+  id         INTEGER PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  hash       TEXT NOT NULL,
+  kind       TEXT NOT NULL CHECK(kind IN ('md','txt','pdf')),
+  name       TEXT NOT NULL,
+  size       INTEGER NOT NULL,
+  caption    TEXT,
+  ts         TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS shared_session ON shared(session_id, id);
 
 CREATE TABLE IF NOT EXISTS web_sessions(
   token_hash TEXT PRIMARY KEY,

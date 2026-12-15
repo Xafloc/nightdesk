@@ -403,6 +403,18 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400",
             "Content-Disposition": "inline", "Content-Security-Policy": "default-src 'none'; sandbox"})
 
+    async def api_shared(request: Request):
+        # Behind the gate (signed in). The row number is the only input; the file and its name come from the row.
+        got = await asyncio.to_thread(shown.load_doc, db, data, int(request.path_params["did"]))
+        if got is None:
+            return JSONResponse({"error": "No such document."}, 404)
+        body, ctype, kind, name = got
+        download = kind == "pdf" or request.query_params.get("download") == "1"   # a PDF is never opened here
+        return Response(body, media_type=ctype if download else "text/plain; charset=utf-8", headers={
+            "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400",
+            "Content-Disposition": f'attachment; filename="{name}"' if download else "inline",
+            "Content-Security-Policy": "default-src 'none'; sandbox"})
+
     async def api_turns(request: Request):
         sid = request.path_params["sid"]
         def fresh():
@@ -417,6 +429,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             if d:
                 mark_managed([d["session"]])
                 d["shown"] = shown.for_session(db, sid)
+                d["shared"] = shown.docs_for_session(db, sid)
             return d
         d = await asyncio.to_thread(fresh)
         if d is None:
@@ -1000,6 +1013,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/sessions/{sid}/adopt", api_adopt, methods=["POST"]),
         Route("/api/uploads", api_upload, methods=["POST"]),
         Route("/api/shown/{pid:int}", api_shown),
+        Route("/api/shared/{did:int}", api_shared),
         Route("/api/sessions/{sid}/reply", api_reply, methods=["POST"]),
         Route("/api/sessions/{sid}/archive", api_archive, methods=["POST"]),
         Route("/api/sessions/{sid}/turns", api_turns),

@@ -462,21 +462,32 @@ def cmd_screen(args):
 
 
 def cmd_show(args):
-    """A session shows the owner a picture: it appears in its Interact conversation."""
+    """A session shows the owner a picture (PNG, JPEG) or a document (.md, .txt, .pdf): it appears in its
+    Interact conversation."""
     from . import shown
     me = _me()
     if me == "owner":
-        sys.exit("nd show is for sessions: the picture appears in that session's Interact window.")
+        sys.exit("nd show is for sessions: the picture or document appears in that session's Interact window.")
     try:
         with open(args.file, "rb") as f:
             data = f.read(shown.MAX_BYTES + 1)
     except OSError as e:
         sys.exit(f"Could not read {args.file}: {e.strerror or e}")
     try:
-        pid = shown.save(_db(), paths.data_dir(), me, data, args.caption or "")
+        shown.kind_of(data)
+        is_picture = True
+    except shown.NotAPicture:
+        is_picture = False
+    try:
+        if is_picture:
+            pid = shown.save(_db(), paths.data_dir(), me, data, args.caption or "")
+            print(f"Shown as picture {pid}: the owner sees it in your Interact window on the Nightdesk page.")
+        else:
+            did = shown.save_doc(_db(), paths.data_dir(), me, data, args.file, args.caption or "")
+            print(f"Shown as document {did}: the owner can read, copy and download it in your Interact window on the "
+                  "Nightdesk page.")
     except shown.NotAPicture as e:
         sys.exit(str(e))
-    print(f"Shown as picture {pid}: the owner sees it in your Interact window on the Nightdesk page.")
 
 
 @_refusal
@@ -730,7 +741,7 @@ def main(argv=None):
     s.set_defaults(fn=cmd_press)
 
     sub.add_parser("rules", help="the triage rules the owner has agreed").set_defaults(fn=cmd_rules)
-    s = sub.add_parser("show", help="show the owner a picture (PNG or JPEG) in your Interact window")
+    s = sub.add_parser("show", help="show the owner a picture (PNG, JPEG) or a document (.md, .txt, .pdf) in your Interact window")
     s.add_argument("file")
     s.add_argument("--caption", help="one line under the picture")
     s.set_defaults(fn=cmd_show)

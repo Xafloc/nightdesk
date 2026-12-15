@@ -167,3 +167,104 @@ class PageTest(TempCase):
         self.assertIn('"/api/shown/" + p.id', js)
         self.assertIn("show FILE", (root / "hooks" / "nightdesk_hook.py").read_text())
         self.assertIn("ND show FILE", (root / "templates" / "agents" / "chief.md").read_text())
+
+
+PDF_BYTES = b"%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n"
+
+
+class DocumentTest(TempCase):
+    def test_kinds_by_bytes_and_name(self):
+        self.assertEqual(shown.doc_kind(PDF_BYTES, "anything.bin"), "pdf")           # a PDF by its bytes
+        self.assertEqual(shown.doc_kind(b"# Plan\n", "plan.md"), "md")
+        self.assertEqual(shown.doc_kind(b"# Plan\n", "PLAN.Markdown"), "md")
+        self.assertEqual(shown.doc_kind("café notes".encode(), "notes.txt"), "txt")
+        for data, name, why in ((b"print(1)", "x.py", "Only PNG and JPEG"), (b"a\x00b", "x.txt", "not plain text"),
+                                (b"\xff\xfe\x00", "x.md", "not plain text"), (b"\xc3\x28", "x.txt", "not UTF-8")):
+            with self.assertRaisesRegex(shown.NotAPicture, why):
+                shown.doc_kind(data, name)
+
+    def test_names_are_plain_and_keep_the_right_extension(self):
+        self.assertEqual(shown.safe_name("/x/../../etc/passwd", "txt"), "passwd.txt")
+        self.assertEqual(shown.safe_name('/x/a"b;<c>.md', "md"), "a_b_c.md")
+        self.assertEqual(shown.safe_name("/x/!!!.md", "md"), "document.md")
+        self.assertEqual(shown.safe_name("/x/report.exe", "pdf"), "report.pdf")
+
+    def test_stored_by_hash_capped_and_a_key_is_refused(self):
+        did = shown.save_doc(self.db, self.data, "s", b"# Plan\nShip it.\n", "/w/plan.md", "the plan")
+        data, ctype, kind, name = shown.load_doc(self.db, self.data, did)
+        self.assertEqual((data, kind, name), (b"# Plan\nShip it.\n", "md", "plan.md"))
+        self.assertTrue((self.data / "shown" / (hashlib.sha256(data).hexdigest() + ".md")).exists())
+        with self.assertRaisesRegex(shown.NotAPicture, "empty"):
+            shown.save_doc(self.db, self.data, "s", b"", "e.txt")
+        with self.assertRaisesRegex(shown.NotAPicture, "over 10 MB"):
+            shown.save_doc(self.db, self.data, "s", b"a" * (shown.MAX_BYTES + 1), "big.txt")
+        key = ("sk-" + "ant-" + "Q" * 30).encode()
+        with self.assertRaisesRegex(shown.NotAPicture, "Anthropic key"):
+            shown.save_doc(self.db, self.data, "s", b"token: " + key, "leak.txt")
+        self.assertEqual(self.db.query("SELECT COUNT(*) FROM shared")[0][0], 1)
+
+    def test_prune_forgets_old_documents_and_their_files(self):
+        did = shown.save_doc(self.db, self.data, "s", PDF_BYTES, "/w/report.pdf")
+        f = self.data / "shown" / (hashlib.sha256(PDF_BYTES).hexdigest() + ".pdf")
+        self.assertTrue(f.exists())
+        with self.db as conn:
+            conn.execute("UPDATE shared SET ts='2000-01-01T00:00:00.000Z' WHERE id=?", (did,))
+        shown.prune(self.db, self.data)
+        self.assertFalse(f.exists())
+        self.assertIsNone(shown.load_doc(self.db, self.data, did))
+
+
+class DocumentServeTest(ServeTest):
+    def test_text_is_plain_inline_and_downloads_by_name_pdf_only_downloads(self):
+        t = shown.save_doc(self.db, self.data, "s", b"# Plan\n<script>alert(1)</script>\n", "/w/plan.md")
+        p = shown.save_doc(self.db, self.data, "s", PDF_BYTES, "/w/report.pdf")
+        self.assertEqual(self.client.get(f"/api/shared/{t}").status_code, 401)
+        self.sign_in()
+        r = self.client.get(f"/api/shared/{t}")
+        self.assertEqual((r.status_code, r.headers["content-type"], r.headers["content-disposition"]),
+                         (200, "text/plain; charset=utf-8", "inline"))
+        self.assertEqual(r.headers["x-content-type-options"], "nosniff")
+        self.assertIn("sandbox", r.headers["content-security-policy"])
+        r = self.client.get(f"/api/shared/{t}?download=1")
+        self.assertEqual(r.headers["content-disposition"], 'attachment; filename="plan.md"')
+        r = self.client.get(f"/api/shared/{p}")
+        self.assertEqual((r.headers["content-type"], r.headers["content-disposition"]),
+                         ("application/pdf", 'attachment; filename="report.pdf"'))
+        for path in ("/api/shared/999", "/api/shared/..%2Fnightdesk.sqlite", "/api/shared/abc"):
+            self.assertEqual(self.client.get(path).status_code, 404, path)
+
+    def test_the_conversation_lists_the_sessions_documents(self):
+        with self.db as conn:
+            sid, _ = ledger.ensure_session(conn, "claude", "abc", name="Demo", name_source="user", turns=1)
+        shown.save_doc(self.db, self.data, sid, b"notes", "/w/notes.txt", "my notes")
+        shown.save_doc(self.db, self.data, "someone-else", b"other", "/w/other.txt")
+        self.sign_in()
+        d = self.client.get(f"/api/sessions/{sid}/turns").json()
+        self.assertEqual([(x["name"], x["caption"], x["kind"]) for x in d["shared"]], [("notes.txt", "my notes", "txt")])
+
+
+class DocumentCliTest(CliTest):
+    def test_a_session_shares_a_document_and_odd_files_are_refused(self):
+        f = self.tmp / "plan.md"
+        f.write_text("# Plan\n\n- ship it\n")
+        p = self.nd("show", str(f), "--caption", "the plan")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("Shown as document", p.stdout)
+        rows = shown.docs_for_session(self.db, session_id("claude", "sess-1"))
+        self.assertEqual([(r["name"], r["caption"]) for r in rows], [("plan.md", "the plan")])
+        g = self.tmp / "tool.sh"
+        g.write_text("echo hi")
+        p = self.nd("show", str(g))
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn(".md, .txt or .pdf", p.stderr)
+
+
+class DocumentPageTest(TempCase):
+    def test_text_is_drawn_safely_with_copy_and_download(self):
+        js = (Path(__file__).resolve().parent.parent / "web" / "static" / "app.js").read_text()
+        fn = js[js.index("function sharedDoc("):js.index("function md(text)")]
+        self.assertIn('el("pre", "doctext", t)', fn)            # textContent, never innerHTML
+        self.assertNotIn("innerHTML", fn)
+        self.assertIn("navigator.clipboard.writeText", fn)
+        self.assertIn('"/api/shared/" + x.id + "?download=1"', fn)
+        self.assertIn('x.kind === "pdf"', fn)
