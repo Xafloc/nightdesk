@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-14 by Claude Code (scene packs and shuffle).
+Last worked on: 2026-12-15 by Claude Code (the long-lived Claude token).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -75,6 +75,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/prompts.py` | the question a waiting session has on screen; one notification; answering by key. |
 | `nightdesk/news.py` | the morning brief: web-only `claude -p`, posted as a note. |
 | `nightdesk/quick.py` | quick chat: `claude -p`, small model, no tools, no settings, nothing saved. |
+| `nightdesk/claude_token.py`, `with_token.py` | the owner's long-lived Claude token (`<config>/claude-token`, 600): read inside each new session's own process, never passed on a command line. |
 | `nightdesk/prefs.py` | the owner's theme choice, saved on the server (`/api/look`) so every tab and device starts with it. |
 | `web/sw.js`, `web/static/themes/` | the service worker (push only, caches nothing); one CSS file per theme. |
 | `scripts/demo.py` | a demo copy with made-up data and no background loops; README screenshots come from it. |
@@ -349,6 +350,18 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - A loop's board item is `messages.item_id` (`nd mail send --item N`), else the first "item N"
   in the chief's own words. An answered item with an open loop, or with an open follow-up
   (`items.follows`), is drawn under In process until it settles.
+
+## Token rules
+
+- The long-lived token from `claude setup-token` lives only in `<config>/claude-token` (regular file, ours, mode
+  600, one token). The owner puts it there; Nightdesk never writes, copies, logs, shows or refreshes it.
+- Anything handed to tmux is on a command line. So `claude_token.wrap` adds only the file's path: `with_token.py`
+  (stdlib, run with `-I`) reads it inside the session's own process, sets `CLAUDE_CODE_OAUTH_TOKEN` and execs
+  Claude Code (same pid and start time, so proof holds). Every `tmux.new_session` for an agent goes through it (a
+  test counts them). An unusable file starts the session without it and says why, never what the file holds.
+- `CLAUDE_CODE_*` is a scrubbed marker, so the token never reaches the tmux server or a nested launch.
+- A session's own commands do inherit it, as with any environment variable: an agent printing its environment
+  would show it.
 
 ## Register rules
 

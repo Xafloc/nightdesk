@@ -11,7 +11,7 @@ import re
 import secrets
 import time
 
-from . import ledger, tmuxctl
+from . import claude_token, ledger, tmuxctl
 from .db import DB
 
 MAX_ATTEMPTS = 3
@@ -75,7 +75,7 @@ def restore(db: DB, tmux: tmuxctl.Tmux, adapters: dict, log=print) -> list[dict]
             try:
                 tmux.new_session(
                     tname, row["cwd"],
-                    adapter.resume_argv(asid, name=name, remote_control=bool(row["remote_control"])),
+                    claude_token.wrap(adapter.resume_argv(asid, name=name, remote_control=bool(row["remote_control"]))),
                     env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name, **_session_env(db)})
                 res.update(action="started", reason=f"tmux session {tname}")
             except Exception as e:
