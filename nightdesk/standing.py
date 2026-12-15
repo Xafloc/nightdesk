@@ -119,7 +119,7 @@ def reconnect_remote(db: DB, tmux: tmuxctl.Tmux, adapters: dict, now: float | No
         if pane is None:
             continue
         screen = tmux.capture(pane.pane_id, 60)
-        if DISCONNECTED not in screen or control.DIALOG.search(screen) \
+        if DISCONNECTED not in screen or control.dialog_open(screen) \
                 or not tmuxctl.input_is_empty(tmux.capture_styled(pane.pane_id)):   # a grey suggestion is not a draft
             continue
         _last_reconnect[row["agent_session_id"]] = now

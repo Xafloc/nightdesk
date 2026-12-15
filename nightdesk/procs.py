@@ -149,3 +149,37 @@ def alive(pid: int | None, start: int | None, boot: str | None) -> bool | None:
     if now is None:
         return False
     return now == int(start)
+
+
+def children(pid: int) -> list[int]:
+    """Direct children of a process. Empty when they cannot be read."""
+    if MACOS:
+        import subprocess
+        try:
+            out = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True, timeout=5).stdout
+        except (OSError, subprocess.SubprocessError):
+            return []
+        return [int(a) for a, b in (l.split() for l in out.splitlines() if len(l.split()) == 2) if int(b) == int(pid)]
+    kids: list[int] = []
+    try:
+        tasks = os.listdir(f"/proc/{int(pid)}/task")
+    except (OSError, ValueError):
+        return []
+    for t in tasks:
+        try:
+            with open(f"/proc/{int(pid)}/task/{t}/children") as f:
+                kids += [int(x) for x in f.read().split()]
+        except (OSError, ValueError):
+            continue
+    return kids
+
+
+def cmdline(pid: int) -> str | None:
+    """The command line, arguments joined by spaces. None when it cannot be read (or on macOS)."""
+    if MACOS:
+        return None
+    try:
+        with open(f"/proc/{int(pid)}/cmdline", "rb") as f:
+            return f.read().replace(b"\0", b" ").decode("utf-8", "replace").strip() or None
+    except (OSError, ValueError):
+        return None

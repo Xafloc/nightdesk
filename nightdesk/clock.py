@@ -740,6 +740,11 @@ def _asks():
     return asks
 
 
+def _held():
+    from . import held
+    return held
+
+
 def _logins():
     from . import logins
     return logins
@@ -778,6 +783,7 @@ def tick(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
                      ("autopilot", lambda: autopilot(db, tmux, adapters, now)),
                      ("waiting", lambda: watch_waiting(db, now)),
                      ("chase", lambda: board.chase(db, now)),
+                     ("held", lambda: _held().scan(db, tmux, adapters, now)),
                      ("checkpoints", lambda: checkpoints(db, data, tmux, adapters, now)),
                      ("notify", lambda: _notify().scan(db, now))):
         try:

@@ -428,7 +428,7 @@ def cmd_board(args):
             print(f"Item {text}: the chase clock starts again, {days:g} days from now.")
             return
         if not text or not args.on:
-            sys.exit("Write the line and who it waits on, e.g. nd board waiting \"Tracy: where the steps belong\" --on Tracy"
+            sys.exit("Write the line and who it waits on, e.g. nd board waiting \"Sam: the signed contract\" --on Sam"
                      " [--session NAME] [--follows N] [--chase DAYS]. Re-arm one: nd board waiting N --chase DAYS.")
         n = board.add_waiting(db, text, args.on, by=me, session_id=sid, workspace_id=ws, follows=args.follows,
                               chase=args.chase, detail=args.detail)

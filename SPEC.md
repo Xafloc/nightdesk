@@ -206,7 +206,13 @@ conversation comes back.
   broadcasts, and mail between sessions. The Agent mail window is the read-only log of it.
 - **Delivery** types the message into the session's own input box, as one paste followed by
   Enter, only when the session is idle and no dialog is on screen. Otherwise it waits in the
-  queue with its reason, and the owner can cancel it.
+  queue with its reason, and the owner can cancel it. A dialog counts only at the bottom of the screen with no
+  input box drawn (`control.dialog_open`); a background shell still running does not hold mail.
+- **Held mail**: when a running session's oldest message has waited 30 minutes (not while it is in a working
+  turn), the clock puts one In process line on the board naming why and any background command it still runs,
+  with how long; the line finishes itself once the queue empties (`held.py`).
+- The SessionStart hint also tells sessions to wait on a PID in the background, not on `pgrep -f "text"`, which
+  matches its own loop and never ends.
 - The owner's replies go in as typed. A broadcast is marked as one. Mail from another session
   starts with `[Nightdesk mail from <name>]` and ends with the exact command to answer it.
 - Claude Code shows a delivered multi-line message to the model as pasted content, and acts on
