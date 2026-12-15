@@ -1028,3 +1028,15 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - Verified: 9 new tests (the real lines match, prose and scrolled-up errors do not, restart once per token, a draft
   waits with one note, no token gives one host-screen line that settles and then restarts, a refused token alerts,
   nothing happens when no session asks, the clock runs it).
+
+## 2026-12-15 · nd board show lists sign-ins under way · Claude Code
+
+- The chief could not see item 256 (a YES on a host-screen ask) in `nd board show`: the page drew answered lines
+  still going on (a sign-in under way, open mail, an open follow-up) under In process, computed in the page, and the
+  CLI listed only open tasks. `board.view` now returns `following` (today's answers with pending mail or an open
+  follow-up, and a sign-in under way from any day); the page and `nd board show` both use it, and the CLI says how a
+  sign-in line closes. The page's `afterPending` is gone.
+- Closing by itself already existed and is tested: a done line `--follows N` or `nd board done N` settles a sign-in
+  line. 256 stayed because its follow-ups named it only in their text ("from 256"), not with `--follows`.
+- Verified: 2 new tests and an updated one (a sign-in answered on an earlier day is in `following` and in the CLI
+  output with its closing hint; the page uses `v.following`); the demo board's In process count is unchanged (6).

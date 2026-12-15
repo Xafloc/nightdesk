@@ -405,7 +405,13 @@ def cmd_board(args):
             return f"  ({'; '.join(t)})" if t else ""
         block("You said you'd do", v["yours"], after)
         block("Answered today", v["answered"], lambda i: f"  -> {i['answer'].upper()}{after(i)}")
-        block("In process", v["in_process"], after)
+        signing = set(v["signing_in"])
+        def proc(i):
+            if i["id"] in signing:
+                return (f"  [signing in on the host screen; closes with nd board done {i['id']}, or a done line"
+                        f" --follows {i['id']}]")
+            return f"  -> {i['answer'].upper()}{after(i)}" if i["state"] == "answered" else after(i)
+        block("In process", v["following"] + v["in_process"], proc)
         block("Done today", v["done"])
         block("Notes", v["notes"])
         if v["draft"]:
