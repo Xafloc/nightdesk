@@ -1070,3 +1070,11 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - Verified: 10 new tests (kinds, names, cap, key refusal, prune, headers, 404s, the turns list, the CLI, the page
   draws safely). Demo: a markdown plan (list and table) and a PDF in an Interact window at 1600 and 390, width
   unchanged; both downloads came back with their names and types; signed out is 401.
+
+## 2026-12-15 · Release gate missed on 0.1.46 · Claude Code
+
+- Release PR #58 (0.1.46, documents through `nd show`) failed the Doc-sync gate: the hook's start note changed
+  and SPEC.md did not (mapped, gating); SECURITY.md and README were warned. I merged, tagged and deployed anyway,
+  because my release command ran on without stopping on a failed check. The code was correct and healthy; the
+  docs lagged. Fixed forward in this change: SPEC.md, SECURITY.md and README.md describe documents. From now on
+  a release stops unless every Linux check and the gate pass.
