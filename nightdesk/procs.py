@@ -112,6 +112,21 @@ def proc_start(pid: int) -> int | None:
         return None
 
 
+def started_at(pid: int) -> float | None:
+    """When the process started, as seconds since the epoch. None when it cannot be told."""
+    start = proc_start(pid)
+    if start is None:
+        return None
+    if MACOS:
+        return start / 1_000_000                      # microseconds since the epoch
+    try:
+        with open("/proc/stat") as f:
+            btime = next(int(l.split()[1]) for l in f if l.startswith("btime "))
+        return btime + start / os.sysconf("SC_CLK_TCK")   # clock ticks after boot
+    except (OSError, ValueError, StopIteration):
+        return None
+
+
 def exe(pid: int) -> str | None:
     if MACOS:
         try:

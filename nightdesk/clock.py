@@ -740,6 +740,11 @@ def _asks():
     return asks
 
 
+def _logins():
+    from . import logins
+    return logins
+
+
 def _monitor():
     from . import monitor
     return monitor
@@ -769,6 +774,7 @@ def tick(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
                      ("monitor", lambda: _monitor().drain(db, data)),
                      ("asks", lambda: _asks().scan(db, now)),
                      ("updates", lambda: _updates().tick(db, data, tmux, adapters, settings_, now)),
+                     ("logins", lambda: _logins().tick(db, data, tmux, adapters, settings_, now)),
                      ("autopilot", lambda: autopilot(db, tmux, adapters, now)),
                      ("waiting", lambda: watch_waiting(db, now)),
                      ("checkpoints", lambda: checkpoints(db, data, tmux, adapters, now)),
