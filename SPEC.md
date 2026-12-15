@@ -241,6 +241,10 @@ answers are compared with Claude Code's own summary before it is submitted.
   Projects, Heatmap, token usage and the office. The usage band stays account-wide, because
   the vendor's limits are per account.
 - Built ahead of phase 4. Per-workspace night-shift rules arrive with phase 6.
+- A **project card** says what a project is: the owner's note (written only on the signed-in page,
+  including in New project) and, read fresh each time, the opening of its README.md and CLAUDE.md and
+  its git and govkit facts. Agents read cards with `nd projects [NAME]`; a conversation that starts in
+  the project's folder is handed the owner's note.
 - A **desk** is a standing conversation shown in the office. Two kinds: **project desks** (one
   per project) and **role desks** (a named agent such as the chief or support).
 - Role agents are Claude Code agent files created from templates in `templates/agents/`. The

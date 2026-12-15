@@ -124,7 +124,8 @@ CREATE TABLE IF NOT EXISTS projects(
   cwd          TEXT PRIMARY KEY,
   name         TEXT,
   workspace_id INTEGER REFERENCES workspaces(id),
-  created_at   TEXT NOT NULL
+  created_at   TEXT NOT NULL,
+  note         TEXT              -- the owner's words on what the project is (cards.py)
 );
 
 CREATE TABLE IF NOT EXISTS token_days(
@@ -392,6 +393,9 @@ class DB:
         wcols = {r[1] for r in self.conn.execute("PRAGMA table_info(workspaces)")}
         if "allow_push" not in wcols:          # night work may push its own branch
             self.conn.execute("ALTER TABLE workspaces ADD COLUMN allow_push INTEGER NOT NULL DEFAULT 0")
+        prcols = {r[1] for r in self.conn.execute("PRAGMA table_info(projects)")}
+        if "note" not in prcols:               # the owner's note on a project's card
+            self.conn.execute("ALTER TABLE projects ADD COLUMN note TEXT")
         pcols = {r[1] for r in self.conn.execute("PRAGMA table_info(prompts)")}
         if pcols and "form" not in pcols:
             self.conn.execute("ALTER TABLE prompts ADD COLUMN form TEXT")

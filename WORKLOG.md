@@ -989,3 +989,23 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 ## 2026-12-15 · Refusal wording · Claude Code
 
 - The live check of 0.1.40 showed an Anthropic key also matched the OpenAI shape, so the refusal named both. The OpenAI shape now skips `sk-ant-`; a test checks each is named once.
+
+## 2026-12-15 · Project cards · Claude Code
+
+- The owner asked how the chief knows about projects. It knew only what it could ask for (`nd live`,
+  `nd read`, registers, unreleased work): nothing about a project with no session running. The owner said
+  "let's do it", and asked that a new project's context go on the card too.
+- `cards.py` builds a card when asked: the owner's note (`projects.note`, added by migration), the opening
+  prose of README.md and CLAUDE.md (headings, badges, code, `@` imports and "Last worked on" skipped, links
+  reduced to their text), and git (branch, last tag, govkit flow, unreleased count, register, origin with any
+  user name or token removed). `nd projects` lists; `nd projects NAME` shows one; the chief template names it.
+- The note is written only by `/api/projects/card` and New project (behind the sign-in, same origin), up to
+  2000 characters, checked before a new folder is made. A copy goes to `<data>/cards/<key>.txt`; the hook
+  hands it to a conversation that starts (`startup`, `clear`) in that folder or below. Copies are rebuilt
+  from the database on every start.
+- Verified: 287 tests pass (8 new: README/CLAUDE.md openings, git facts and a token-free remote, name
+  matching, note bounds and the hook copy, the hook's key matching the server's, routes behind the sign-in
+  and origin check, only the page writing a note). Every real project's card renders with `nd projects`.
+  The hook ran by hand with a scratch note: handed it at startup and in a subfolder, not on resume.
+- Note: running `nd projects` against the live database added the nullable `note` column before release
+  (the usual additive migration); nothing else was written.

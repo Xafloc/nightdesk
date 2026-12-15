@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.42
+
+- **Project cards.** Each project tile has a Card: a few lines on what the project is. You write the note
+  (New project now asks "What is it?", and any card can be edited); Nightdesk adds the opening of the
+  project's README.md and CLAUDE.md, its branch, last tag, release flow and decision register, read fresh
+  each time. The chief reads cards with `nd projects` and `nd projects NAME`, so it knows a project even
+  when no session is running there.
+- **New sessions get your note.** A conversation that starts in a project's folder is handed your note
+  as its first context, so a brand-new project knows what it is for before it has a CLAUDE.md.
+- Only you write the note, from the signed-in page; sessions and the chief can read it, never change it.
+
 ## 0.1.41
 
 - A refused Anthropic key is no longer also called an OpenAI key.

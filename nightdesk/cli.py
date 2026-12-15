@@ -518,6 +518,24 @@ def cmd_night(args):
             print("Note: " + rep["note"])
 
 
+@_refusal
+def cmd_projects(args):
+    """Every project in one line each, or one project's card. Read only: the owner writes the note on the page."""
+    from . import cards
+    db = _db()
+    if args.name:
+        print("\n".join(cards.lines(cards.card(db, " ".join(args.name)))))
+        return
+    ws = {r["id"]: r["name"] for r in db.query("SELECT id, name FROM workspaces")}
+    notes = {r["cwd"] for r in db.query("SELECT cwd FROM projects WHERE note IS NOT NULL AND note != ''")}
+    ps = sorted(queries.projects(db), key=lambda p: p["last_worked"] or p["started"] or "", reverse=True)
+    for p in ps:
+        print(f"{p['project'][:26]:26} {ws.get(p['workspace_id'], 'Unassigned')[:14]:14} "
+              f"{(p['last_worked'] or '')[:10] or 'not yet':10} {p['sessions']:>4} sess"
+              f"{' ' + str(p['live']) + ' live' if p['live'] else '':8} {'note' if p['cwd'] in notes else '    '} {p['cwd']}")
+    print(f"{len(ps)} projects. `nd projects NAME` shows one project's card.")
+
+
 def cmd_registers(args):
     """Open decisions and owner-only actions in the projects' govkit decision registers."""
     from . import registers
@@ -723,6 +741,9 @@ def main(argv=None):
     s.add_argument("action", choices=["capture", "show"])
     s.set_defaults(fn=cmd_env)
 
+    s = sub.add_parser("projects", help="every project in a line, or one project's card (nd projects NAME)")
+    s.add_argument("name", nargs="*")
+    s.set_defaults(fn=cmd_projects)
     sub.add_parser("registers", help="open decisions in the projects' govkit decision registers").set_defaults(fn=cmd_registers)
     sub.add_parser("doctor", help="check the installation").set_defaults(fn=cmd_doctor)
 
