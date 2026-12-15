@@ -657,12 +657,29 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         ws = ws_param(request)
 
         def build():
-            out = board.view(db, ws, request.query_params.get("day") or None)
+            q = request.query_params
+            out = board.view(db, ws, q.get("day") or None)
+            try:
+                out["done_range"] = board.done_lines(db, ws, q.get("done_from") or None, q.get("done_to") or None)
+            except control.Refused:          # a badly formed day: today's
+                out["done_range"] = board.done_lines(db, ws)
+            out["folds"] = prefs.folds(db)
             rows = releases.pending(db)
             out["unreleased"] = [r for r in rows if ws is None or (ws == "none" and r["workspace_id"] is None)
                                  or (ws not in (None, "none") and str(r["workspace_id"]) == str(ws))]
             return out
         return JSONResponse(await asyncio.to_thread(build))
+
+    async def api_board_fold(request: Request):
+        """The owner folds or opens a board section; remembered for every tab and device."""
+        b = await body_of(request)
+
+        def do():
+            try:
+                return {"folds": prefs.save_fold(db, b.get("section"), b.get("folded"))}
+            except ValueError as e:
+                raise control.Refused(f"That section cannot be folded ({e}).")
+        return await act(do)
 
     async def api_board_search(request: Request):
         return JSONResponse(await asyncio.to_thread(board.search, db, request.query_params.get("q", "")[:200], ws_param(request)))
@@ -990,6 +1007,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/messages", api_messages),
         Route("/api/board", api_board),
         Route("/api/board/search", api_board_search),
+        Route("/api/board/fold", api_board_fold, methods=["POST"]),
         Route("/api/clock", api_clock, methods=["GET", "POST"]),
         Route("/api/jobs", api_jobs, methods=["POST"]),
         Route("/api/jobs/{jid:int}", api_job, methods=["POST"]),

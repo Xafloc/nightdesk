@@ -405,7 +405,6 @@ main { --hcell: 15px; }
 .cline2 > .ctext2 { grid-area: text; }
 .cline2 > .cmeta2 { grid-area: meta; display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 12px; min-width: 0; font: 11.5px/1.5 var(--mono); color: var(--dim); }
 .cline2 > .cbtns { grid-area: acts; justify-self: end; align-self: start; flex-wrap: nowrap; }
-.cline2.done > input { accent-color: var(--accent); width: 15px; height: 15px; align-self: center; }
 .cline2.dim { color: var(--dim); }
 .ctext2 { min-width: 0; overflow-wrap: anywhere; }
 .cnum { font: 11px/1 var(--mono); color: var(--dim); letter-spacing: .04em; font-variant-numeric: tabular-nums; }
@@ -818,3 +817,16 @@ main { --hcell: 15px; }
 .modal.docwin .mfoot a.btn { text-decoration: none; display: inline-flex; align-items: center; color: var(--ink); }
 
 .docbody ol, .docbody ul { padding-left: 2.6em; }
+
+/* Done: a span of days and one project at a time; lines grouped under their day. */
+.cpills .cdate, .cpills .cproj { font: 11px/1.3 var(--mono); color: var(--dim); background: none; border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--dim) 40%, transparent); padding: 1px 2px; min-width: 0; max-width: 100%; }
+.cpills .cdate:focus, .cpills .cproj:focus { color: var(--ink); outline: none; border-bottom-color: var(--accent); }
+.cpills .cproj option { background: var(--bg); color: var(--ink); }
+.cday { font: 11px/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--accent); margin: 10px 0 2px; }
+.cday:first-of-type { margin-top: 4px; }
+.cline2.done .ctext2 { color: color-mix(in srgb, var(--ink) 82%, transparent); }
+.csec > summary.fixed { cursor: default; }
+
+.cpills .cdate { color-scheme: dark; }
+[data-light] .cpills .cdate { color-scheme: light; }

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.50
+
+- **Done, by date and project.** "Done today" is now **Done**: today by default, or Yesterday, Last 7 days, Last
+  30 days or any day you pick, grouped by day. Each line shows its project, and a project filter narrows the
+  list. The read checkboxes are gone: they only fed "hide completed".
+- **Fold the sections you don't need.** Click a section's header to fold it to one line with its count. It stays
+  folded on every tab and device. Waiting on you is never folded, so a decision can't hide.
+
 ## 0.1.49
 
 - **Waiting on others.** A new whiteboard section, after You said you'd do, for what the work needs from someone

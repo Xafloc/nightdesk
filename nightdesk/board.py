@@ -7,6 +7,7 @@ acting, because any session can send mail that claims to be a press.
 """
 from __future__ import annotations
 
+import os
 import time
 from datetime import date, datetime, timedelta
 
@@ -374,12 +375,7 @@ def _row(db: DB, r) -> dict:
 def view(db: DB, ws=None, day: str | None = None) -> dict:
     """Everything the board page shows. `day` picks which day's Done and answered lines to show."""
     day = day or today()
-    if ws is None:
-        clause, params = "1=1", []
-    elif ws == "none":
-        clause, params = "workspace_id IS NULL", []
-    else:   # a line not tied to any workspace shows in every workspace
-        clause, params = "(workspace_id = ? OR workspace_id IS NULL)", [int(ws)]
+    clause, params = _ws_clause(ws)
     rows = [_row(db, r) for r in db.query(f"SELECT * FROM items WHERE {clause} ORDER BY id", params)]
     _link(db, rows)
     on_day = lambda iso: _local_day(iso) == day   # noqa: E731
@@ -420,6 +416,59 @@ def view(db: DB, ws=None, day: str | None = None) -> dict:
     else:
         out["chief"] = None
     return out
+
+
+def _ws_clause(ws) -> tuple[str, list]:
+    if ws is None:
+        return "1=1", []
+    if ws == "none":
+        return "workspace_id IS NULL", []
+    return "(workspace_id = ? OR workspace_id IS NULL)", [int(ws)]   # a line tied to no workspace shows in every one
+
+
+MAX_DONE_DAYS = 92
+OFFICE = "Office"
+
+
+def _day_arg(s: str | None, default: str) -> date:
+    try:
+        return date.fromisoformat(str(s)) if s else date.fromisoformat(default)
+    except ValueError:
+        raise Refused("Give days as YYYY-MM-DD.") from None
+
+
+def done_lines(db: DB, ws=None, start: str | None = None, end: str | None = None) -> dict:
+    """Finished lines between two local days (inclusive), newest first, each with the project it came from: the
+    folder of the session it names or that posted it. Lines from the chief, another role desk or Nightdesk itself
+    are the Office's."""
+    e = _day_arg(end, today())
+    s = _day_arg(start, e.isoformat())
+    if s > e:
+        s, e = e, s
+    if (e - s).days >= MAX_DONE_DAYS:
+        s = e - timedelta(days=MAX_DONE_DAYS - 1)
+    clause, params = _ws_clause(ws)
+    floor = (s - timedelta(days=1)).isoformat()      # done_at is UTC; the local day is checked below
+    rows = [_row(db, r) for r in db.query(f"SELECT * FROM items WHERE state='done' AND done_at >= ? AND {clause}"
+                                          " ORDER BY done_at DESC, id DESC", [floor, *params])]
+    rows = [r for r in rows if s.isoformat() <= (_local_day(r["done_at"]) or "") <= e.isoformat()]
+    from .ids import session_id
+    desks = {session_id(r["agent"], r["agent_session_id"]) for r in standing.rows(db) if r["role"]}
+    sids = {x for r in rows for x in (r.get("session_id"), r["created_by"]) if x}
+    cwd = {}
+    if sids:
+        marks = ",".join("?" * len(sids))
+        cwd = {r["session_id"]: r["cwd"] for r in db.query(
+            f"SELECT session_id, cwd FROM sessions WHERE session_id IN ({marks})", list(sids))}
+    names = {r["cwd"]: r["name"] for r in db.query("SELECT cwd, name FROM projects WHERE name IS NOT NULL")}
+    for r in rows:
+        sid = r.get("session_id") or r["created_by"]
+        folder = cwd.get(sid) if sid not in desks else None
+        r["day"] = _local_day(r["done_at"])
+        r["project"] = (names.get(folder) or os.path.basename(folder.rstrip("/")) or folder) if folder else OFFICE
+    projects = sorted({r["project"] for r in rows} - {OFFICE}, key=str.lower) + \
+        ([OFFICE] if any(r["project"] == OFFICE for r in rows) else [])
+    return {"from": s.isoformat(), "to": e.isoformat(), "lines": rows, "projects": projects}
 
 
 def _link(db: DB, rows: list[dict]) -> None:
