@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.51
+
+- **Mail no longer sticks behind your own "Yes".** A message you sent that began with Yes or No ("Yes, and ...") stayed on the session's screen and looked like a dialog, so every later message to that session was held
+  (MJWeb for nearly 20 hours, the chief too). Nightdesk now counts a dialog only at the bottom of the screen with no
+  input box drawn. The same check guards Claude Code updates, sign-in restarts and plugin reloads.
+- **Held mail is no longer silent.** When a running session's mail has waited 30 minutes (and it is not in the
+  middle of a turn), one In process line says why and names any background command it is still running, with how
+  long. It finishes itself when the mail goes in.
+- **Sessions are told how to wait safely.** The start-of-session hint says to wait on a process ID, not on
+  `pgrep -f "text"` in a loop, which matches itself and never ends.
+
 ## 0.1.50
 
 - **Done, by date and project.** "Done today" is now **Done**: today by default, or Yesterday, Last 7 days, Last

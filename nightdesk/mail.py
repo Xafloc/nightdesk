@@ -176,7 +176,7 @@ def _deliver(db: DB, tmux: tmuxctl.Tmux, adapters: dict) -> int:
                        "Move it into Nightdesk and the message will be delivered.")
             _hold(db, m["id"], why)
             continue
-        if DIALOG.search(tmux.capture(pane.pane_id, 30)):
+        if control.dialog_open(tmux.capture(pane.pane_id, 30)):
             _hold(db, m["id"], "A dialog is open in the session. It will be delivered when the dialog is closed.")
             continue
         if not _claim(db, m["id"]):

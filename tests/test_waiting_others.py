@@ -19,7 +19,7 @@ class WaitingOthersTest(TempCase):
         self.db = DB(self.data / "nightdesk.sqlite")
         with self.db as conn:
             self.chief, _ = ledger.ensure_session(conn, "claude", "chief-conv-1", name="Chief", name_source="user", turns=1)
-            self.web, _ = ledger.ensure_session(conn, "claude", "web-conv-7", cwd=str(self.tmp), name="TPPWeb",
+            self.web, _ = ledger.ensure_session(conn, "claude", "shop-conv-7", cwd=str(self.tmp), name="ShopWeb",
                                                 name_source="user", turns=1)
         standing.add(self.db, "claude", "chief-conv-1", "Chief", str(self.tmp), role="chief")
 
@@ -27,28 +27,28 @@ class WaitingOthersTest(TempCase):
         return [r["text"] for r in self.db.query("SELECT text FROM messages WHERE to_session_id=? ORDER BY id", (self.chief,))]
 
     def test_a_waiting_line_has_its_own_section_not_in_process(self):
-        n = board.add_waiting(self.db, "Tracy: where Steps for Prior Authorization belongs", "Tracy", by=self.chief,
+        n = board.add_waiting(self.db, "Morgan: where the setup guide belongs", "Morgan", by=self.chief,
                               session_id=self.web)
-        t = board.add(self.db, "task", "TPPWeb: dark mode", by=self.chief)
+        t = board.add(self.db, "task", "ShopWeb: dark mode", by=self.chief)
         v = board.view(self.db)
         self.assertEqual([i["id"] for i in v["in_process"]], [t])
         [w] = v["waiting_others"]
         self.assertEqual((w["id"], w["waiting_on"], w["session_name"], w["chase_days"], w["chase"]),
-                         (n, "Tracy", "TPPWeb", 3.0, False))
+                         (n, "Morgan", "ShopWeb", 3.0, False))
         with self.assertRaises(control.Refused):
             board.add_waiting(self.db, "Something", "  ", by=self.chief)
         with self.assertRaises(control.Refused):
-            board.add_waiting(self.db, "Something", "Tracy", by=self.chief, chase=0)
+            board.add_waiting(self.db, "Something", "Morgan", by=self.chief, chase=0)
 
     def test_chase_once_then_rearm(self):
-        n = board.add_waiting(self.db, "Tracy: where the steps belong", "Tracy", by=self.chief, chase=2)
+        n = board.add_waiting(self.db, "Morgan: where the steps belong", "Morgan", by=self.chief, chase=2)
         now = time.time()
         self.assertEqual(board.chase(self.db, now + DAY), [])
         self.assertEqual(board.chase(self.db, now + 2 * DAY + 60), [n])
         self.assertEqual(board.chase(self.db, now + 3 * DAY), [])          # told once, never again
         told = [m for m in self.mails() if "due a chase" in m]
         self.assertEqual(len(told), 1)
-        self.assertIn(f"item {n}, on Tracy", told[0])
+        self.assertIn(f"item {n}, on Morgan", told[0])
         self.assertIn("Ask the owner whether to nudge", told[0])
         self.assertTrue(board.chase_due(board.get(self.db, n), now + 2 * DAY + 60))
         self.assertEqual(board.rearm(self.db, n, 5), 5)
@@ -58,7 +58,7 @@ class WaitingOthersTest(TempCase):
         self.assertEqual(board.chase(self.db, now + 6 * DAY), [n])          # re-armed: it can be told again
 
     def test_closes_by_done_or_follow_up(self):
-        a = board.add_waiting(self.db, "Tracy: the steps", "Tracy", by=self.chief)
+        a = board.add_waiting(self.db, "Morgan: the steps", "Morgan", by=self.chief)
         b = board.add_waiting(self.db, "Sam: the logo", "Sam", by=self.chief)
         board.finish(self.db, a, self.chief)
         self.assertEqual(board.get(self.db, a)["state"], "done")
@@ -69,10 +69,10 @@ class WaitingOthersTest(TempCase):
             board.rearm(self.db, a, 3)                                       # closed lines are not re-armed
 
     def test_the_owner_presses_done_and_the_chief_can_verify(self):
-        n = board.add_waiting(self.db, "Tracy: the steps", "Tracy", by=self.chief)
+        n = board.add_waiting(self.db, "Morgan: the steps", "Morgan", by=self.chief)
         board.press(self.db, n, "done")
         self.assertEqual(board.get(self.db, n)["state"], "done")
-        self.assertIn(f"closed Waiting on others item {n} (on Tracy)", self.mails()[-1])
+        self.assertIn(f"closed Waiting on others item {n} (on Morgan)", self.mails()[-1])
         self.assertIn("press verify", self.mails()[-1])
         self.assertIn("the owner marked it done", board.verify(self.db, n))
         t = board.add(self.db, "task", "Someone else's work", by=self.chief)
@@ -85,16 +85,16 @@ class WaitingOthersTest(TempCase):
         self.db.conn.commit()
         run = lambda *a: subprocess.run([sys.executable, "-m", "nightdesk", *a], capture_output=True, text=True, env=env,
                                         timeout=30)
-        p = run("board", "waiting", "Tracy: where the steps belong", "--on", "Tracy", "--session", "TPPWeb", "--chase", "4")
+        p = run("board", "waiting", "Morgan: where the steps belong", "--on", "Morgan", "--session", "ShopWeb", "--chase", "4")
         self.assertEqual(p.returncode, 0, p.stderr)
         n = int(re.search(r"Item (\d+)", p.stdout).group(1))
         it = board.get(self.db, n)
-        self.assertEqual((it["waiting_on"], it["session_id"], it["chase_days"]), ("Tracy", self.web, 4.0))
+        self.assertEqual((it["waiting_on"], it["session_id"], it["chase_days"]), ("Morgan", self.web, 4.0))
         p = run("board", "show")
         block = p.stdout.split("## Waiting on others (1)")[1].split("##")[0]
-        self.assertIn(f"{n}  Tracy: where the steps belong  [on Tracy, since ", block)
-        self.assertIn("TPPWeb]", block)
-        self.assertNotIn("Tracy", p.stdout.split("## In process")[1].split("##")[0])
+        self.assertIn(f"{n}  Morgan: where the steps belong  [on Morgan, since ", block)
+        self.assertIn("ShopWeb]", block)
+        self.assertNotIn("Morgan", p.stdout.split("## In process")[1].split("##")[0])
         p = run("board", "waiting", str(n), "--chase", "7")
         self.assertIn("7 days", p.stdout)
         self.assertEqual(board.get(self.db, n)["chase_days"], 7.0)

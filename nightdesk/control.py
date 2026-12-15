@@ -26,6 +26,33 @@ START_GRACE_SECONDS = 120
 
 # A numbered choice list on screen means a dialog has the keyboard, not the input box.
 DIALOG = re.compile(r"^\s*[❯>]\s*\d+\.\s|^\s*❯\s+(No|Yes)\b", re.M)
+# The input box: a rule line, the ❯ line (and any further lines of a draft), a rule line. Claude Code hides it while
+# a dialog is open. A rule may carry the session's name ("──── MJWeb ─").
+_BOX_RULE = re.compile(r"^\s*[─━]{3,}(?:[^─━]{1,80}[─━]+)?\s*$")
+_OPTION_LINE = re.compile(r"^\s*[❯>]\s*\d+\.\s")
+DIALOG_TAIL = 25     # a dialog is the last thing on screen; above that is scrollback
+
+
+def input_box_at_bottom(screen: str) -> bool:
+    lines = [l.rstrip() for l in (screen or "").splitlines()]
+    while lines and not lines[-1].strip():
+        lines.pop()
+    lo = max(1, len(lines) - 15)
+    for i in range(len(lines) - 1, lo - 1, -1):
+        if lines[i].lstrip().startswith("❯") and not _OPTION_LINE.match(lines[i]) and _BOX_RULE.match(lines[i - 1]) \
+                and any(_BOX_RULE.match(l) for l in lines[i + 1:i + 10]):
+            return True
+    return False
+
+
+def dialog_open(screen: str) -> bool:
+    """A numbered (or Yes/No) dialog is open: never when the input box is drawn at the bottom, and only from the
+    last lines on screen. The owner's own earlier words in the scrollback ("❯ Yes, and ...") once
+    matched DIALOG and held a session's mail for a day."""
+    if input_box_at_bottom(screen):
+        return False
+    lines = [l for l in (screen or "").rstrip().splitlines()]
+    return bool(DIALOG.search("\n".join(lines[-DIALOG_TAIL:])))
 
 
 class Refused(Exception):
@@ -182,7 +209,7 @@ def starting_note(tmux: tmuxctl.Tmux, pane: tmuxctl.Pane) -> str:
     screen = tmux.capture(pane.pane_id, 40)
     if "trust" in screen.lower() and "folder" in screen.lower():
         return "Claude Code is asking whether to trust this folder. Open its terminal to answer."
-    if DIALOG.search(screen):
+    if dialog_open(screen):
         return "Claude Code is asking a question. Open its terminal to answer."
     return "Starting. If this takes more than a few seconds, open its terminal to see why."
 

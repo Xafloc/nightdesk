@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-15 by Claude Code (Done by date and project; folded sections remembered).
+Last worked on: 2026-12-15 by Claude Code (mail no longer held by a "Yes" in the scrollback; held-mail line).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -49,6 +49,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/tmuxctl.py`, `standing.py` | tmux on the `nightdesk` socket; restore after boot. |
 | `nightdesk/control.py` | launch, resume, end. Folder checks, proof before ending, the actions log. |
 | `nightdesk/mail.py` | replies: typed into an idle session, queued otherwise. The `messages` table. |
+| `nightdesk/held.py` | mail held 30 minutes: one board line naming why and the background command still running. |
 | `nightdesk/workspaces.py` | workspaces, filing projects and sessions, creating project folders. |
 | `nightdesk/uploads.py` | attachments, stored by the hash of their bytes. Never executed, never served back. |
 | `nightdesk/monitor.py` | the health monitor's outbox: files a timer writes, mailed to the Support desk only. |
@@ -172,6 +173,13 @@ Restart the real server only through systemd. Never kill by matching a name or c
   all go through it.
 - A reply is typed only when the session is `idle` and no numbered dialog is on screen. Typing
   into a permission prompt could answer it. Anything else stays queued with its reason.
+- "A dialog is on screen" is `control.dialog_open(screen)`, never `DIALOG.search` on a whole capture: the owner's
+  own earlier messages sit in the scrollback as "❯ Yes, ..." and held MJWeb's and the chief's mail for a day. It is
+  False whenever the input box (rule, ❯ line, rule) is drawn at the bottom, and reads only the last `DIALOG_TAIL`
+  lines otherwise.
+- `held.py` (clock): one board line per session whose oldest mail waited `HELD_AFTER`, with its hold note and the
+  agent's background commands (`procs.children`, the command read out of Claude Code's `eval '...'` wrapper).
+  Never for a working turn; settles itself when the queue is empty.
 - The one way to answer a dialog from the page is `prompts.press`: one key from a fixed list,
   only if the screen still shows the exact question the owner saw (its hash). Option numbers
   differ between prompts (No may be 3 or 4), so the page shows each option's own label.
