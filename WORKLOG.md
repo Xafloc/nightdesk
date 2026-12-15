@@ -985,3 +985,7 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   refusal never repeats the value, a refused chat leaves no press and no mail, lines, mail and quick chat refuse).
 - Not covered: text typed straight into a session's own window (Claude Code's transcript and the hook's prompt
   copy), and transcripts imported into the database.
+
+## 2026-12-15 · Refusal wording · Claude Code
+
+- The live check of 0.1.40 showed an Anthropic key also matched the OpenAI shape, so the refusal named both. The OpenAI shape now skips `sk-ant-`; a test checks each is named once.
