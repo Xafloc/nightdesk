@@ -857,7 +857,18 @@ async function projectCard(cwd) {
   m.body.appendChild(el("div", "label flabel", "Your note"));
   const note = el("textarea", "finput pnote"); note.rows = 6; note.maxLength = CARD_NOTE_MAX; note.value = c.note || "";
   note.placeholder = "What this project is for, who it is for, anything a new session should know.";
+  const sg = c.suggested;
+  if (sg && !c.note) { note.value = sg.text;
+    m.body.appendChild(el("div", "cmeta psugnote", "Suggested by " + (sg.by || "a session") + ". It is not your note until you press Save note: edit it first if you like."));
+  }
   m.body.appendChild(note);
+  if (sg && c.note) {
+    const box = el("div", "psuggest"); box.appendChild(el("div", "label flabel", "Suggested change, from " + (sg.by || "a session")));
+    box.appendChild(el("div", "pabout", sg.text));
+    box.appendChild(btn("Use this suggestion", "tiny", () => { note.value = sg.text; note.focus(); }));
+    box.appendChild(el("div", "cmeta", "Save note keeps whatever is in the box and drops the suggestion."));
+    m.body.appendChild(box);
+  }
   m.body.appendChild(el("div", "cmeta", "The chief reads this card (nd projects). Each new session in this folder is handed your note when it starts."));
   (c.about || []).forEach((a) => { m.body.appendChild(el("div", "label flabel", "From " + a.from)); m.body.appendChild(el("div", "pabout", a.text)); });
   if (!(c.about || []).length) m.body.appendChild(el("div", "cmeta", "No README.md or CLAUDE.md yet, so your note is all that says what this project is."));
