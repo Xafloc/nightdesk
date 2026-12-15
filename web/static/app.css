@@ -804,3 +804,7 @@ main { --hcell: 15px; }
 .ptr.ready { color: var(--accent); border-color: var(--accent); }
 .ptr.busy svg { animation: ptrspin .8s linear infinite; }
 @keyframes ptrspin { to { transform: rotate(360deg); } }
+.sharedoc .docbody { max-height: 28em; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; margin: 6px 0; min-width: 0; }
+.sharedoc .doctext { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font: 13px/1.5 var(--mono); }
+.sharedoc .docacts { align-items: center; gap: 8px; }
+.sharedoc a.btn { text-decoration: none; display: inline-flex; align-items: center; color: var(--ink); }

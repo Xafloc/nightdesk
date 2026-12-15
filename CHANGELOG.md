@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.46
+
+- **Sessions can hand you documents.** `nd show FILE` now takes .md, .txt and .pdf as well as pictures. The
+  document appears in that session's Interact window: text is readable right there (markdown formatted) with
+  Copy and Download; a PDF is offered as a download. Same sign-in, 10 MB cap and 30-day keeping as pictures, and a
+  document with anything key-shaped in it is refused.
+
 ## 0.1.45
 
 - **Project cards are easier to read.** The README and CLAUDE.md openings show in full instead of in a squeezed
