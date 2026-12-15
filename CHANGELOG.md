@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.49
+
+- **Waiting on others.** A new whiteboard section, after You said you'd do, for what the work needs from someone
+  outside the office: who, what and since when. The chief or a session posts it with `nd board waiting "WHAT" --on
+  WHO [--session NAME] [--follows N] [--chase DAYS]`. After its chase days (3 unless set) it is marked "chase?" and
+  the chief is told once, so it can ask you whether to nudge; `nd board waiting N --chase DAYS` starts the clock
+  again. It closes with `nd board done N`, a follow-up line, or your Done; Chat asks the session or the chief.
+  `nd board show` lists the same lines.
+
 ## 0.1.48
 
 - **Opening a document from Files shows all of it.** It used to stop after a few lines with no way to scroll and no

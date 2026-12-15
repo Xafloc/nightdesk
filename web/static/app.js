@@ -1439,6 +1439,18 @@ function drawBoard(v) {
         acts: [screenBtn(it, ""), d, btn("Chat", "", () => chatBox(it, wrap, "chat", true))] });
       b.appendChild(wrap); });
   }));
+  // Waiting on others: what the work needs from someone outside the office. 'chase?' once its days pass.
+  const others = v.waiting_others || [];
+  if (v.day === v.today && others.length) col.appendChild(chalkSection("Waiting on others", others.length, true, (b) => {
+    others.forEach((it) => { let wrap = null;
+      const since = el("span", "ctrail", "on " + it.waiting_on + " · since " + new Date(it.created_at).toLocaleDateString(undefined, { day: "numeric", month: "short" }));
+      const chase = it.chase ? el("span", "ctrail warn", "chase?") : null;
+      if (chase) chase.title = "Waiting longer than " + it.chase_days + (it.chase_days === 1 ? " day" : " days") + ". The chief asks you whether to nudge.";
+      const d = btn("Done", "yes", () => pressItem(it.id, "done")); d.title = "The answer came: close this line and tell the chief";
+      wrap = itemRow(it, { meta: [since, chase, sessionChip(it), afterLine(it)],
+        acts: [d, btn("Chat", "", () => chatBox(it, wrap, "chat", true))] });
+      b.appendChild(wrap); });
+  }));
   const rg = boardState.regs;
   if (rg && v.day === v.today && rg.registers.length) col.appendChild(registerSection(rg));
   if (v.parked.length && v.day === v.today) col.appendChild(chalkSection("Parked", v.parked.length, false, (b) => v.parked.forEach((it) => {
@@ -1494,7 +1506,7 @@ function drawBoard(v) {
   if (v.notes.length) side.appendChild(stack);
   side.appendChild(el("div", "ncount", v.notes.length + (v.notes.length === 1 ? " note" : " notes")));
   // Panels in reading order; the CSS columns then stack each one directly under the one above it.
-  const RANK = ["waiting-on-you", "in-process", "you-said-you-d-do", "not-released-yet", "in-your-projects-registers", "done-today", "done", "parked", "draft-of-the-day", "rules-agreed"];
+  const RANK = ["waiting-on-you", "in-process", "you-said-you-d-do", "waiting-on-others", "not-released-yet", "in-your-projects-registers", "done-today", "done", "parked", "draft-of-the-day", "rules-agreed"];
   const rank = (n) => { const m = /\bs-([a-z-]+)/.exec(n.className || ""); const i = m ? RANK.indexOf(m[1]) : -1; return i < 0 ? RANK.length : i; };
   [...col.children].sort((a, b) => rank(a) - rank(b)).forEach((n) => col.appendChild(n));
   main.appendChild(chalk);

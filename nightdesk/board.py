@@ -19,6 +19,8 @@ MAX_SUMMARY = 300
 MAX_TEXT = 20_000
 LATER = {"hour": "in an hour", "tomorrow": "tomorrow morning", "week": "in a week"}
 MORNING_HOUR = 8
+CHASE_DAYS = 3          # Waiting on others: days before a line is marked 'chase?'
+MAX_WHO = 80
 
 
 def _clean(text, limit, what) -> str:
@@ -78,7 +80,93 @@ def add(db: DB, kind: str, summary, *, by: str, detail=None, recommendation=None
              session_id, ws, by, now, now, now if done else None, follows, int(bool(screen)), int(bool(yours))))
         if done:
             _settle_parent(conn, follows, now)
+        _settle_waiting(conn, follows, now)
         return cur.lastrowid
+
+
+def _settle_waiting(conn, parent: int | None, ts: str) -> None:
+    """A line that follows up a Waiting on others line means the answer came: it closes."""
+    if parent is None:
+        return
+    conn.execute("UPDATE items SET state='done', done_at=?, updated_at=? WHERE id=? AND kind='task'"
+                 " AND state='open' AND waiting_on IS NOT NULL", (ts, ts, parent))
+
+
+def _chase_days(days) -> float:
+    try:
+        d = float(CHASE_DAYS if days is None else days)
+    except (TypeError, ValueError):
+        raise Refused("Give the chase as a number of days, e.g. --chase 3.") from None
+    if not 0 < d <= 365:
+        raise Refused("The chase must be between a few hours and a year, in days (e.g. 0.5, 3, 14).")
+    return d
+
+
+def add_waiting(db: DB, what, on, *, by: str, session_id: str | None = None, workspace_id: int | None = None,
+                follows: int | None = None, chase: float | None = None, detail=None) -> int:
+    """A line under Waiting on others: something the work needs from someone outside the office."""
+    who = _clean(on, MAX_WHO, "name of who it waits on (--on)")
+    days = _chase_days(chase)
+    n = add(db, "task", what, by=by, detail=detail, session_id=session_id, workspace_id=workspace_id, follows=follows)
+    with db as conn:
+        conn.execute("UPDATE items SET waiting_on=?, chase_days=?, chase_from=created_at WHERE id=?", (who, days, n))
+    return n
+
+
+def rearm(db: DB, item_id: int, chase: float | None) -> float:
+    """Start the chase clock again on a Waiting on others line (after a nudge, say)."""
+    it = get(db, item_id)
+    if not is_waiting(it):
+        raise Refused(f"Item {item_id} is not an open Waiting on others line.")
+    days = _chase_days(chase if chase is not None else it["chase_days"])
+    with db as conn:
+        ts = ledger.now_iso()
+        conn.execute("UPDATE items SET chase_days=?, chase_from=?, chased_at=NULL, updated_at=? WHERE id=?",
+                     (days, ts, ts, item_id))
+    return days
+
+
+def is_waiting(it) -> bool:
+    """An open Waiting on others line."""
+    return it["kind"] == "task" and it["state"] == "open" and bool(it["waiting_on"])
+
+
+def _since(iso: str | None) -> float | None:
+    try:
+        return datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def chase_due(it, now: float | None = None) -> bool:
+    now = time.time() if now is None else now
+    start = _since(it["chase_from"] or it["created_at"])
+    return start is not None and now >= start + float(it["chase_days"] or CHASE_DAYS) * 86400
+
+
+def chase(db: DB, now: float | None = None) -> list[int]:
+    """Clock: a Waiting on others line past its chase days is marked 'chase?' and the chief told, once.
+    Claimed with a compare-and-set before the message, so two ticks never tell twice."""
+    now = time.time() if now is None else now
+    due = [r for r in db.query("SELECT * FROM items WHERE kind='task' AND state='open' AND waiting_on IS NOT NULL"
+                               " AND chased_at IS NULL ORDER BY id") if chase_due(r, now)]
+    told = []
+    for r in due:
+        with db as conn:
+            got = conn.execute("UPDATE items SET chased_at=? WHERE id=? AND chased_at IS NULL",
+                               (ledger.now_iso(), r["id"])).rowcount
+        if got:
+            told.append(r)
+    chief = chief_session(db)
+    if told and chief:
+        from .agents import nd_command
+        nd = nd_command()
+        lines = [f"Waiting on others, due a chase: item {r['id']}, on {r['waiting_on']}: {r['summary']}"
+                 f" (since {_local_day(r['created_at'])})" for r in told]
+        mail.send(db, chief, "\n".join(lines) + "\n\nAsk the owner whether to nudge. To wait longer: "
+                  f"{nd} board waiting N --chase DAYS. When the answer comes: {nd} board done N, or a line --follows N.",
+                  sender="board", kind="board")
+    return [r["id"] for r in told]
 
 
 def _settle_parent(conn, parent: int | None, ts: str) -> None:
@@ -168,8 +256,8 @@ def press(db: DB, item_id: int, action: str, *, text: str | None = None, later: 
     }[it["kind"]]
     if action not in allowed:
         raise Refused("That button does not apply to this line.")
-    if action == "done" and not is_todo(it):
-        raise Refused(f"Item {item_id} is not one of your to-dos.")
+    if action == "done" and not (is_todo(it) or is_waiting(it)):
+        raise Refused(f"Item {item_id} is not one of your to-dos or a Waiting on others line.")
     if action in ("yes", "no", "later") and it["state"] not in ("open", "parked"):
         raise Refused(f"Item {item_id} is already {it['state']}.")
     if action == "reopen" and it["state"] not in ("answered", "parked"):
@@ -221,6 +309,8 @@ def _tell_chief(db: DB, it, action: str, text: str | None, until: float | None) 
         line += f" (it comes back {datetime.fromtimestamp(until).strftime('%a %d %b %H:%M')})"
     if text:
         line += f"\n\nWhat they wrote:\n{text}"
+    if action == "done" and it["waiting_on"]:
+        line = f"The owner closed Waiting on others item {it['id']} (on {it['waiting_on']}): {it['summary']}"
     if action in ("yes", "no", "done"):
         line += f"\n\nBefore you act, check it on the board: {nd_command()} press verify {it['id']}"
     if action == "yes" and it["yours"]:
@@ -256,7 +346,7 @@ def verify(db: DB, item_id: int) -> str:
                      "Not answered.")
     elif it["state"] == "open":
         lines.append("State: waiting. The owner has not answered it.")
-    elif it["state"] == "done" and it["yours"]:
+    elif it["state"] == "done" and (it["yours"] or it["waiting_on"]):
         lines.append(f"State: done; the owner marked it done on the board at {it['done_at']}.")
     else:
         lines.append(f"State: {it['state']}.")
@@ -303,7 +393,9 @@ def view(db: DB, ws=None, day: str | None = None) -> dict:
         "signing_in": [r["id"] for r in rows if screen_running(r)
                        and not any(f["state"] not in ("withdrawn", "dismissed") for f in r.get("followed_by", []))],
         "yours": [r for r in rows if is_todo(r)],
-        "in_process": [r for r in rows if r["kind"] == "task" and r["state"] == "open" and not r["yours"]],
+        "in_process": [r for r in rows if r["kind"] == "task" and r["state"] == "open" and not r["yours"]
+                       and not r["waiting_on"]],
+        "waiting_others": [dict(r, chase=chase_due(r)) for r in rows if is_waiting(r)],
         "done": [r for r in rows if r["state"] == "done" and on_day(r["done_at"])],
         "notes": [r for r in rows if r["kind"] == "note" and r["state"] == "open"],
         "rules": rules(db),

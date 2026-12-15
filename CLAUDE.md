@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-15 by Claude Code (the document viewer shows all of a document).
+Last worked on: 2026-12-15 by Claude Code (Waiting on others on the whiteboard).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -256,6 +256,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - In process is `board.view`'s `following` (answered lines still going on) plus open tasks; the page and `nd board show`
   both read it, so they always agree.
 - The board page never redraws while an inline LATER or CHAT box is open.
+- Waiting on others is a `task` line with `items.waiting_on` set (`board.is_waiting`): never In process. `board.chase`
+  (clock) marks one past `chase_days` once (`chased_at`, compare-and-set) and mails the chief; `rearm` clears it. Any
+  line posted `--follows N` closes it (`_settle_waiting`). The owner's DONE on it is a `done` press, so
+  `press` accepts `done` for `is_todo` or `is_waiting` lines only.
 - In process and You said you'd do lines have CHAT: "Ask the chief" is the `chat` press; "Ask <session>" is the
   owner's own reply with `item` (`api_reply`), which names the line and asks for the answer as a `--follows` note.
 - Every board line is built by `boardRow` (or `itemRow` for an item): lead, text, one meta line, actions.

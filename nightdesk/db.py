@@ -233,7 +233,11 @@ CREATE TABLE IF NOT EXISTS items(
   read          INTEGER NOT NULL DEFAULT 0,  -- the owner ticked a Done line as read
   follows       INTEGER,             -- the item this one follows up
   screen        INTEGER NOT NULL DEFAULT 0,  -- the owner must act on the host screen (a sign-in)
-  yours         INTEGER NOT NULL DEFAULT 0   -- the work is the owner's: a to-do, or a YES that hands it to them
+  yours         INTEGER NOT NULL DEFAULT 0,  -- the work is the owner's: a to-do, or a YES that hands it to them
+  waiting_on    TEXT,                -- Waiting on others: who the line waits on (a task line)
+  chase_days    REAL,                -- days before it is marked 'chase?'
+  chase_from    TEXT,                -- when the chase clock started (posted, or re-armed)
+  chased_at     TEXT                 -- when the chief was told it is due a chase; NULL until then
 );
 CREATE INDEX IF NOT EXISTS items_state ON items(kind, state);
 
@@ -435,6 +439,9 @@ class DB:
             self.conn.execute("ALTER TABLE items ADD COLUMN screen INTEGER NOT NULL DEFAULT 0")
         if "yours" not in icols:               # the owner's own to-do
             self.conn.execute("ALTER TABLE items ADD COLUMN yours INTEGER NOT NULL DEFAULT 0")
+        for col, typ in (("waiting_on", "TEXT"), ("chase_days", "REAL"), ("chase_from", "TEXT"), ("chased_at", "TEXT")):
+            if col not in icols:               # Waiting on others: who, and when to chase
+                self.conn.execute(f"ALTER TABLE items ADD COLUMN {col} {typ}")
         # Presses gained 'done' (the owner's to-do). SQLite cannot change a CHECK, so the table is
         # copied into a new one, every row and id kept, in one transaction.
         psql = self.conn.execute("SELECT sql FROM sqlite_master WHERE name='presses'").fetchone()
