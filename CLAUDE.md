@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-15 by Claude Code (project cards).
+Last worked on: 2026-12-15 by Claude Code (a signed-out session fixes itself).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -76,6 +76,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/news.py` | the morning brief: web-only `claude -p`, posted as a note. |
 | `nightdesk/quick.py` | quick chat: `claude -p`, small model, no tools, no settings, nothing saved. |
 | `nightdesk/cards.py` | project cards: the owner's note (`projects.note`, page only) plus README/CLAUDE.md openings, git and govkit, read when asked (`nd projects NAME`). |
+| `nightdesk/logins.py` | a session asking for /login: restarted with the token when safe, or one host-screen line. |
 | `nightdesk/claude_token.py`, `with_token.py` | the owner's long-lived Claude token (`<config>/claude-token`, 600): read inside each new session's own process, never passed on a command line. |
 | `nightdesk/leaks.py` | key-shaped text (Anthropic, OpenAI, GitHub, AWS, Slack, Google, Stripe, private keys): refused by the board, mail and quick chat. |
 | `nightdesk/prefs.py` | the owner's theme choice, saved on the server (`/api/look`) so every tab and device starts with it. |
@@ -366,6 +367,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - `CLAUDE_CODE_*` is a scrubbed marker, so the token never reaches the tmux server or a nested launch.
 - A session's own commands do inherit it, as with any environment variable: an agent printing its environment
   would show it.
+- `logins.py` (clock): a session showing Claude Code's sign-in error is ended and resumed when it started before
+  the token file was saved, safely and once per token; otherwise one `screen` task line asks for a new token and
+  finishes itself when one is saved. Never type into a login prompt. The error is matched by its shape (an error
+  phrase, then `·`, then `run /login`, at a line start): sessions quote "Please run /login" in prose.
 
 ## Leak rules
 
