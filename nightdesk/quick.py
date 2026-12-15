@@ -31,6 +31,8 @@ def transcript(messages: list) -> str:
                 + "\n\n".join(("Owner: " if m["role"] == "user" else "You: ") + m["text"].strip() for m in msgs))
     if len(text) > MAX_CHARS:
         raise Refused("That conversation is too long for a quick chat. Start a new one.")
+    from .leaks import refuse_secrets
+    refuse_secrets(text, "the question")
     return text
 
 
