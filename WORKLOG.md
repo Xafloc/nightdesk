@@ -1123,3 +1123,17 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   chief's message and `nd press verify` say so). That widens what a press can close, so it goes to the owner.
 - Tests: `tests/test_waiting_others.py` (sections, chase once and re-arm, closing three ways, press and verify,
   the CLI and `nd board show`).
+
+## 2026-12-15 · Done by date and project; folded sections remembered · Claude Code
+
+- The owner asked what the Done checkboxes were for (only "hide completed") and for completed work across projects
+  filtered by date, plus sections minimised by default. `board.done_lines(ws, from, to)` returns finished lines over
+  up to 92 local days, newest first, each with `project` from its session's folder (named, or the poster's), role
+  desks and Nightdesk as Office. `/api/board?done_from=&done_to=` adds it as `done_range`; a bad day falls back to
+  today.
+- Page: Done panel with today / yesterday / 7 / 30 days, a date picker and a project select; day headings for a
+  span. Read ticks and "earlier days" (which moved the whole board to one day) removed.
+- Folds: `prefs.folds` / `save_fold` (kv `board_folds`), `POST /api/board/fold` (signed in, same origin); the page
+  applies them on draw and saves on a header click. `waiting-on-you` refused on both sides.
+- Checked on the demo at 1600 and 390 (In process folded and remembered, 7 days grouped, project filter 2 of 6,
+  page width unchanged). Tests: `tests/test_done_and_folds.py`.

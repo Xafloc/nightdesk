@@ -90,7 +90,8 @@ Nightdesk is down.
   sessions (`nd mail`).
 - **A chief of staff** that keeps the whiteboard: Waiting on you (YES, NO, LATER, CHAT), You said
   you'd do (your own to-dos, with DONE), Waiting on others (who, since when, "chase?" after a few days), In
-  process, Done today, sticky notes. Follow-ups name the
+  process, Done (today, or any span of days, filtered by project), sticky notes. Fold any section you don't need;
+  it stays folded on every device. Follow-ups name the
   line they follow. Presses are recorded by the page; the chief must verify them, so a session
   cannot forge your answer.
 - **Nothing gets lost.** Mail that expects an answer is an open loop until the session answers;
