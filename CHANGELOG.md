@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.41
+
+- A refused Anthropic key is no longer also called an OpenAI key.
+
 ## 0.1.40
 
 - **A pasted key is refused.** Board chats and lines, your replies to sessions, all mail and quick chat now

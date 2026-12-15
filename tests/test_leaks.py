@@ -34,6 +34,10 @@ class ShapesTest(TempCase):
                      "Nightdesk 0.1.38 deployed: uvicorn 0.57 and idna 3.22"):
             self.assertEqual(leaks.find(text), [], text)
 
+    def test_an_anthropic_key_is_named_once(self):
+        self.assertEqual(leaks.find(made_up()["an Anthropic key"]), ["an Anthropic key"])
+        self.assertEqual(leaks.find(made_up()["an OpenAI key"]), ["an OpenAI key"])
+
     def test_the_refusal_names_the_kind_never_the_text(self):
         value = made_up()["an Anthropic key"]
         with self.assertRaises(Refused) as cm:
