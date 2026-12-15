@@ -1137,3 +1137,19 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   applies them on draw and saves on a header click. `waiting-on-you` refused on both sides.
 - Checked on the demo at 1600 and 390 (In process folded and remembered, 7 days grouped, project filter 2 of 6,
   page width unchanged). Tests: `tests/test_done_and_folds.py`.
+
+## 2026-12-15 · Mail held by a "Yes" in the scrollback · Claude Code
+
+- Chief's report: MJWeb idle at its prompt Dec 14 22:46 to Dec 15 18:28 with mail queued; a background
+  `until ! pgrep -f "firebase login …"` loop matched itself. Read the queue: message 683's hold note was "A dialog
+  is open", not busy. `control.DIALOG` (`^\s*❯\s+(No|Yes)\b`) matched the owner's own earlier message
+  "❯ Yes, ..." in the scrollback, and only the oldest message per session is tried, so 790 and 875
+  waited behind it, still after the loop was stopped. The chief's own screen matched the same way. A background
+  shell alone never held mail: status `shell` is already idle.
+- `control.dialog_open`: False when the input box is drawn at the bottom; otherwise DIALOG over the last 25 lines.
+  Used by mail, updates, logins, standing (remote reconnect), plugins and starting notes. Checked on every live
+  session: old check flagged MJWeb and Chief, new flags none.
+- `held.py` (clock part `held`): one In process line after 30 minutes held (not during a working turn), with the
+  hold note and background commands read from the agent's children; settles itself. `procs.children`, `cmdline`.
+- Hook: SessionStart hint on waiting by PID, not a self-matching `pgrep -f`.
+- Tests: `tests/test_held_mail.py` (the real screen shape, a real dialog, delivery, the line once and settled).

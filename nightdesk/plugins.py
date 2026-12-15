@@ -140,7 +140,7 @@ def type_slash(db: DB, tmux, adapter, sid: str, command: str) -> dict:
     if s.get("activity") != "idle":
         raise control.Refused("It is busy. Try again when it is idle.")
     screen = tmux.capture(pane.pane_id, 60)
-    if control.DIALOG.search(screen) or not tmuxctl.input_is_empty(tmux.capture_styled(pane.pane_id)):
+    if control.dialog_open(screen) or not tmuxctl.input_is_empty(tmux.capture_styled(pane.pane_id)):
         raise control.Refused("Its screen has a question or a half-typed message. Run it from its terminal.")
     tmux.type_command(pane.pane_id, command)
     return {"message": f"Typed {command}."}

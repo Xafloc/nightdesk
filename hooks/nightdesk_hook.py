@@ -221,6 +221,11 @@ def say_once(root, event, asid, source, cwd=None):
                      'back to you through the chief. To show them a picture (a screenshot) or hand them a document '
                      '(.md, .txt, .pdf), run `%s show FILE --caption "..."`: it appears in your Interact window on '
                      'their page, with Copy and Download for documents.' % (sw["nd"], sw["nd"]))
+        # A background wait on `pgrep -f "text"` matches its own command line, never ends, and once kept a
+        # session's mail and its update waiting for a day.
+        lines.append('Nightdesk: to wait in the background for another process, wait on its PID '
+                     '(`while kill -0 PID 2>/dev/null; do sleep 10; done`). `pgrep -f "some text"` inside a loop '
+                     'matches the loop itself and never ends; if you must, use `pgrep -f "[s]ome text"`.')
     if event == "SessionStart" and source in ("startup", "clear"):
         note = card_note(root, cwd)
         if note:

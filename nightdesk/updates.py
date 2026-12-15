@@ -134,7 +134,7 @@ def why_not(db: DB, tmux: tmuxctl.Tmux, adapter, sid: str, now: float) -> str | 
     screen = tmux.capture(pane.pane_id, 12)
     if SHELLS.search(screen):
         return "a background command is running"
-    if control.DIALOG.search(screen):
+    if control.dialog_open(screen):
         return "a dialog is open"
     return None
 
