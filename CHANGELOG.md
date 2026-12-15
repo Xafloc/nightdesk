@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.44
+
+- **`nd board show` lists a sign-in under way** under In process, as the page does, with how it closes
+  (`nd board done N`, or a done line `--follows N`). The page and `nd board show` now take In process from one
+  place, and a sign-in answered on an earlier day no longer drops off the page while it is still open.
+
 ## 0.1.43
 
 - **A signed-out session fixes itself.** When a session's screen shows Claude Code's sign-in error ("Invalid

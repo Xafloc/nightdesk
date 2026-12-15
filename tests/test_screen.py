@@ -113,6 +113,33 @@ class ScreenTest(TempCase):
         board.finish(self.db, n, "owner")                                      # the session reports it worked
         self.assertEqual((board.view(self.db)["signing_in"], board.get(self.db, n)["state"]), ([], "done"))
 
+    def test_a_sign_in_under_way_is_in_process_on_any_day_and_in_nd_board_show(self):
+        import contextlib, io
+        from types import SimpleNamespace
+        from nightdesk import cli
+        n = board.add(self.db, "decision", "Sign in to the store console?", by="owner", screen=True)
+        board.press(self.db, n, "yes")
+        with self.db as conn:                                                  # answered yesterday
+            conn.execute("UPDATE items SET answered_at='2020-01-01T09:00:00.000Z' WHERE id=?", (n,))
+        v = board.view(self.db)
+        self.assertEqual([i["id"] for i in v["following"]], [n])
+        self.assertEqual(v["answered"], [])                                    # not one of today's answers
+        out = io.StringIO()
+        with mock.patch.object(cli, "_db", return_value=self.db), mock.patch.object(cli, "_me", return_value="owner"), \
+                contextlib.redirect_stdout(out):
+            cli.cmd_board(SimpleNamespace(action="show", text=[], session=None, workspace=None))
+        shown = out.getvalue()
+        proc = shown[shown.index("## In process"):shown.index("## Done today")]
+        self.assertIn(f"{n:>4}  Sign in to the store console?", proc)
+        self.assertIn(f"closes with nd board done {n}, or a done line --follows {n}", proc)
+        board.finish(self.db, n, "owner")
+        self.assertEqual(board.view(self.db)["following"], [])
+
+    def test_the_page_lists_what_the_board_view_decides(self):
+        from nightdesk.paths import REPO
+        js = (REPO / "web/static/app.js").read_text()
+        self.assertIn("const following = v.following || [];", js)
+
     def test_a_finished_follow_up_closes_the_sign_in_and_it_does_not_come_back(self):
         n = board.add(self.db, "decision", "Look at the new headers on the host screen. Happy?", by="owner", screen=True)
         board.press(self.db, n, "yes")
@@ -160,4 +187,5 @@ class ScreenTest(TempCase):
         board.press(self.db, n, "yes")                                      # YES before signing in
         self.assertEqual(board.view(self.db)["answered"][0]["screen"], 1)   # the page keeps the button
         js = (Path(__file__).resolve().parents[1] / "web/static/app.js").read_text()
-        self.assertIn("afterPending(it) || screenOpen(it)", js)
+        self.assertEqual([i["id"] for i in board.view(self.db)["following"]], [n])   # In process, with its button
+        self.assertIn("const following = v.following || [];", js)

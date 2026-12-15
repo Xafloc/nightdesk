@@ -308,6 +308,14 @@ def view(db: DB, ws=None, day: str | None = None) -> dict:
         "notes": [r for r in rows if r["kind"] == "note" and r["state"] == "open"],
         "rules": rules(db),
     }
+    # Answered lines still In process: today's answers whose mail awaits an answer or whose follow-up is
+    # open, and a sign-in under way from any day (it stays until it is closed). The page and
+    # `nd board show` both list exactly these.
+    signing = set(out["signing_in"])
+    pending = lambda r: (any(t.get("state") == "open" for t in r.get("trail", []))      # noqa: E731
+                         or any(f["state"] in ("open", "parked") for f in r.get("followed_by", [])))
+    out["following"] = [r for r in rows if r["state"] == "answered" and not is_todo(r)
+                        and (r["id"] in signing or (on_day(r["answered_at"]) and pending(r)))]
     d = db.query("SELECT text, updated_at FROM drafts WHERE day=?", (day,))
     out["draft"] = dict(d[0]) if d else None
     days = {_local_day(r["done_at"]) for r in rows if r["done_at"]} | {_local_day(r["answered_at"]) for r in rows if r["answered_at"]}
