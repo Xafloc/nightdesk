@@ -89,7 +89,8 @@ Nightdesk is down.
 - **An office.** Named agents with desks, grouped by workspace, and a message bus between
   sessions (`nd mail`).
 - **A chief of staff** that keeps the whiteboard: Waiting on you (YES, NO, LATER, CHAT), You said
-  you'd do (your own to-dos, with DONE), In process, Done today, sticky notes. Follow-ups name the
+  you'd do (your own to-dos, with DONE), Waiting on others (who, since when, "chase?" after a few days), In
+  process, Done today, sticky notes. Follow-ups name the
   line they follow. Presses are recorded by the page; the chief must verify them, so a session
   cannot forge your answer.
 - **Nothing gets lost.** Mail that expects an answer is an open loop until the session answers;
@@ -206,7 +207,7 @@ Nothing personal is stored in the repository.
 | `nd agents list`, `nd agents install chief` | named agents from the templates |
 | `nd desk chief` | call a named agent to its desk |
 | `nd screen env` | the host screen's display, so a sign-in a session starts opens where you can watch it |
-| `nd board show`, `nd board ask "..." --recommend ... --why ... [--follows N] [--screen] [--yours]`, `nd board todo\|note\|done "..."` | read and write the whiteboard (from a project session, `ask` names that session) |
+| `nd board show`, `nd board ask "..." --recommend ... --why ... [--follows N] [--screen] [--yours]`, `nd board todo\|note\|done "..."`, `nd board waiting "..." --on WHO [--chase DAYS]` | read and write the whiteboard (from a project session, `ask` names that session) |
 | `nd press verify N` | the board's record of what the owner pressed on item N |
 | `nd night add --cwd DIR "task"`, `nd night report` | queue work for tonight; read what ran |
 | `nd switch night auto\|on\|off`, `nd switch afk\|autopilot on\|off` | the NIGHT, AFK and autopilot switches |

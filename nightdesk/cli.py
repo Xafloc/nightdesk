@@ -382,7 +382,7 @@ def cmd_board(args):
     me = _me()
     text = " ".join(args.text).strip() if args.text else ""
     sid = mail.resolve(db, args.session) if args.session else None
-    if sid is None and me != "owner" and me != board.chief_session(db) and args.action in ("ask", "doing", "todo", "rule"):
+    if sid is None and me != "owner" and me != board.chief_session(db) and args.action in ("ask", "doing", "todo", "rule", "waiting"):
         sid = me          # a project session asking for itself: its line names it, and answers find it
     ws = None
     if args.workspace:
@@ -412,10 +412,27 @@ def cmd_board(args):
                         f" --follows {i['id']}]")
             return f"  -> {i['answer'].upper()}{after(i)}" if i["state"] == "answered" else after(i)
         block("In process", v["following"] + v["in_process"], proc)
+        def waits(i):
+            since = (i["created_at"] or "")[:10]
+            who = f"  [on {i['waiting_on']}, since {since}" + (f", {i['session_name']}" if i.get("session_name") else "")
+            return who + (", chase?]" if i["chase"] else "]") + after(i)
+        block("Waiting on others", v["waiting_others"], waits)
         block("Done today", v["done"])
         block("Notes", v["notes"])
         if v["draft"]:
             print("## Draft of the day\n" + v["draft"]["text"])
+        return
+    if a == "waiting":
+        if text.isdigit():
+            days = board.rearm(db, int(text), args.chase)
+            print(f"Item {text}: the chase clock starts again, {days:g} days from now.")
+            return
+        if not text or not args.on:
+            sys.exit("Write the line and who it waits on, e.g. nd board waiting \"Tracy: where the steps belong\" --on Tracy"
+                     " [--session NAME] [--follows N] [--chase DAYS]. Re-arm one: nd board waiting N --chase DAYS.")
+        n = board.add_waiting(db, text, args.on, by=me, session_id=sid, workspace_id=ws, follows=args.follows,
+                              chase=args.chase, detail=args.detail)
+        print(f"Item {n} is on the board under Waiting on others.")
         return
     if a in ("ask", "doing", "todo", "note", "rule") or (a == "done" and not text.isdigit()):
         kind = {"ask": "decision", "doing": "task", "todo": "task", "note": "note", "rule": "rule", "done": "task"}[a]
@@ -716,8 +733,8 @@ def main(argv=None):
     s.add_argument("role")
     s.set_defaults(fn=cmd_desk)
 
-    s = sub.add_parser("board", help="the whiteboard: show, ask, doing, todo, done, note, rule, withdraw, draft")
-    s.add_argument("action", choices=["show", "ask", "doing", "todo", "done", "note", "rule", "withdraw", "draft"])
+    s = sub.add_parser("board", help="the whiteboard: show, ask, doing, todo, waiting, done, note, rule, withdraw, draft")
+    s.add_argument("action", choices=["show", "ask", "doing", "todo", "waiting", "done", "note", "rule", "withdraw", "draft"])
     s.add_argument("text", nargs="*")
     s.add_argument("--detail", help="what sits behind the 'more' pill")
     s.add_argument("--recommend", help="your recommendation (a decision)")
@@ -725,6 +742,8 @@ def main(argv=None):
     s.add_argument("--session", help="the session the line is about")
     s.add_argument("--workspace", help="the workspace it belongs to (default: the session's)")
     s.add_argument("--follows", type=int, help="the item this line follows up")
+    s.add_argument("--on", help="waiting: who the line waits on")
+    s.add_argument("--chase", type=float, help="waiting: days before it is due a chase (default 3)")
     s.add_argument("--yours", action="store_true",
                    help="a YES hands the work to the owner: it goes on their to-do list (ask)")
     s.add_argument("--screen", action="store_true",

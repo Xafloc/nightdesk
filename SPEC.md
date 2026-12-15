@@ -278,8 +278,13 @@ in. The owner edits the installed file to make the role their own.
 
 - The chief keeps the whiteboard through `nd` commands; it does not write a file the board
   parses. Items get a permanent number from the board.
-- Sections: **Waiting on you**, **In process**, **Done today**, **Parked**, and a draft of the
-  day.
+- Sections: **Waiting on you**, **In process**, **You said you'd do**, **Waiting on others**,
+  **Done today**, **Parked**, and a draft of the day.
+- **Waiting on others** (`nd board waiting "WHAT" --on WHO [--session NAME] [--follows N] [--chase DAYS]`): what the
+  work needs from someone outside the office, with who and since when. After its chase days (default 3) it is
+  marked "chase?" and the chief gets one clock message to ask the owner whether to nudge; `nd board waiting N
+  --chase DAYS` re-arms it. It closes with `nd board done N`, any line posted `--follows N`, or the owner's DONE
+  (a press, verifiable like the others). CHAT asks the session it names or the chief.
 - Each waiting item: a one-line summary, a "more" expander, the chief's recommendation and
   reasoning, and **YES / NO / LATER / CHAT**. LATER asks how long and parks the item. CHAT
   sends a typed reply to the chief.
