@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.54
+
+- **Done on screen.** A line that needs you on the host screen now has a **Done on screen** button (in Waiting on
+  you and In process). It tells the session that asked that you have finished there, so it checks and carries on,
+  and lets the chief know. The line itself stays until the session reports back.
+- **See it pick the step up.** Those lines show the asking session and what it is doing now ("Storefront:
+  working"), so you can tell whether it noticed.
+
 ## 0.1.53
 
 - **Sessions moved off the token reconnect Remote Control by themselves.** A resumed conversation shows its old
