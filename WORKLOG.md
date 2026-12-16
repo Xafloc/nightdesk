@@ -1182,3 +1182,16 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   morning's "requires a full-scope login" line. `/remote-control` typed once by hand connected all four.
 - `reconnect_remote`: the refusal on screen counts only when `procs.env_has` is None (macOS); on Linux the
   variable decides. Test in `tests/test_tmux.py`.
+
+## 2026-12-16 · Done on screen · Claude Code
+
+- Owner's CHAT on 345 (via the chief): after a host-screen sign-in there was no way to say "I'm done", nor to see
+  whether the session had noticed. `board.screen_done(N)`: for an open or answered `--screen` line, the asking
+  session (`session_id`, else a session poster) gets the owner's own reply with `item_id` (opens a loop, like
+  CHAT's "Ask <session>"), the chief a board notice. Not a press: nothing in `presses`, the item unchanged.
+  `POST /api/items/N/screen-done` (signed in, same origin, `act`).
+- `_row` adds `asker_name` and `asker_activity` (`board.session_word`: working, idle, waiting, starting, ended) to
+  open host-screen lines; the page draws a "NAME: activity" chip that opens the session, and the button beside
+  Open host screen in Waiting on you and In process.
+- Checked on the demo at 1600 and 390 (two buttons, "Storefront: working", width unchanged). Tests:
+  `tests/test_screen_done.py`.
