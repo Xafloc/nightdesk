@@ -1376,14 +1376,31 @@ function screenBtn(it, cls) {
     hostScreen(); });
   b.title = "This needs you in the agents' browser on this machine. Do it there; press Yes before or after."; return b;
 }
+// The owner finished the step on the host screen: tell the session that asked (and the chief). Not a press:
+// the line is unchanged and closes when the session reports back (board.screen_done).
+function screenDoneBtn(it) {
+  if (!it.screen) return null;
+  const b = btn("Done on screen", "", async () => {
+    try { const r = await post("/api/items/" + it.id + "/screen-done", {});
+      toast("Told " + r.told.join(" and ") + "."); boardState.key = ""; await refreshBoard(); }
+    catch (e) { if (e.message !== "signed out") toast(e.message, true); } });
+  b.title = "You finished it on the host screen: tell " + (it.asker_name || "the session") + " to check and carry on"; return b;
+}
+// Who asked for the host screen and what it is doing now, so the owner can see it pick the step up.
+function askerChip(it) {
+  if (!it.screen || !it.asker_name) return null;
+  const a = it.asker_activity, c = el("button", "wstag cses ctrail" + (a === "working" ? " live" : a === "ended" ? " warn" : ""), it.asker_name + ": " + (a || "unknown"));
+  c.title = "What the session that asked is doing now. Open it";
+  const sid = it.session_id || it.created_by; c.addEventListener("click", () => interact(sid)); return c;
+}
 // A YES on a host-screen line stays in process, with its button, until a session closes it or a
 // follow-up replaces it (board.signing_in): the sign-in is under way and the owner can watch it.
 function screenOpen(it) { return (boardState.signing || []).includes(it.id); }
 function waitingLine(it) {
   let wrap = null;
   const yes = btn("Yes", "yes", () => pressItem(it.id, "yes")); yes.title = it.kind === "rule" ? "Agree the rule" : "Yes";
-  wrap = itemRow(it, { meta: [it.kind === "rule" ? el("span", "rulechip", "rule") : null, sessionChip(it), afterLine(it)],
-    acts: [screenBtn(it, "primary"), yes, btn("No", "", () => pressItem(it.id, "no")),
+  wrap = itemRow(it, { meta: [it.kind === "rule" ? el("span", "rulechip", "rule") : null, askerChip(it) || sessionChip(it), afterLine(it)],
+    acts: [screenBtn(it, "primary"), screenDoneBtn(it), yes, btn("No", "", () => pressItem(it.id, "no")),
       btn("Later", "", () => laterMenu(it, wrap)), btn("Chat", "", () => chatBox(it, wrap, "chat"))] });
   return wrap;
 }
@@ -1481,10 +1498,10 @@ function drawBoard(v) {
     // A sign-in under way first, its button right after its words where it cannot be missed.
     following.sort((a, c) => Number(screenOpen(c)) - Number(screenOpen(a)));
     following.forEach((it) => { const on = screenOpen(it); let wrap = null;
-      wrap = itemRow(it, { cls: on ? "signing" : "", meta: [el("span", "ans " + it.answer, it.answer), on ? el("span", "ctrail live", "signing in · watch it there") : null, sessionChip(it), afterLine(it)],
-        acts: [on ? screenBtn(it, "primary") : null, btn("Chat", "", () => chatBox(it, wrap, "chat", true))] }); b.appendChild(wrap); });
+      wrap = itemRow(it, { cls: on ? "signing" : "", meta: [el("span", "ans " + it.answer, it.answer), on ? el("span", "ctrail live", "signing in · watch it there") : null, (on && askerChip(it)) || sessionChip(it), afterLine(it)],
+        acts: [on ? screenBtn(it, "primary") : null, on ? screenDoneBtn(it) : null, btn("Chat", "", () => chatBox(it, wrap, "chat", true))] }); b.appendChild(wrap); });
     v.in_process.forEach((it) => { let wrap = null;
-      wrap = itemRow(it, { meta: [sessionChip(it), afterLine(it)], acts: [screenBtn(it, "tiny"), btn("Chat", "", () => chatBox(it, wrap, "chat", true))] }); b.appendChild(wrap); });
+      wrap = itemRow(it, { meta: [askerChip(it) || sessionChip(it), afterLine(it)], acts: [screenBtn(it, "tiny"), screenDoneBtn(it), btn("Chat", "", () => chatBox(it, wrap, "chat", true))] }); b.appendChild(wrap); });
     if (!v.in_process.length && !following.length) b.appendChild(el("div", "cempty", "Nothing is in process."));
   }));
   // Work finished in a project but not released: its working branch is ahead of its release branch.

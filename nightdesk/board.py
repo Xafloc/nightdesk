@@ -364,10 +364,62 @@ def rules(db: DB) -> list[dict]:
     return [dict(r) for r in db.query("SELECT id, text, item_id, created_at FROM rules WHERE retired_at IS NULL ORDER BY id")]
 
 
+def _asker(it) -> str | None:
+    """The session a line came from: the one it names, else its poster when that is a session."""
+    return it["session_id"] or (it["created_by"] if it["created_by"] not in (None, "board", "owner", "chief") else None)
+
+
+def session_word(db: DB, sid: str | None) -> str | None:
+    """What a session is doing, in the page's words: working, idle, waiting, starting, ended. None if unknown."""
+    if not sid:
+        return None
+    s = db.query("SELECT status, activity FROM sessions WHERE session_id=?", (sid,))
+    if not s:
+        return None
+    if s[0]["status"] in ("ended", "lost", "killed"):
+        return "ended"
+    if s[0]["status"] == "starting":
+        return "starting"
+    return s[0]["activity"] if s[0]["activity"] in ("working", "idle", "waiting") else None
+
+
+def screen_done(db: DB, item_id: int) -> dict:
+    """The owner says the host-screen step on a --screen line is finished. Not a press: no item changes
+    and nothing is recorded in `presses`. The asking session gets it as the owner's own reply about the
+    line (so it opens a loop, like CHAT's "Ask <session>"), and the chief a notice."""
+    from .agents import nd_command
+    it = get(db, item_id)
+    if not it["screen"] or it["state"] not in ("open", "answered"):
+        raise Refused("That line does not ask for the host screen.")
+    asker = _asker(it)
+    if asker and not db.query("SELECT 1 FROM sessions WHERE session_id=?", (asker,)):
+        asker = None
+    told = []
+    if asker:
+        mail.send(db, asker, f"The owner says the host-screen step for whiteboard item {it['id']} ({it['summary']}) is "
+                  "finished. Check it worked and carry on. Report on my whiteboard: "
+                  f"{nd_command()} board done \"...\" --follows {it['id']} (or board note ... --follows {it['id']} if "
+                  "something is still needed).", item_id=it["id"])
+        told.append(mail.label(db, asker))
+    chief = chief_session(db)
+    if chief and chief != asker:
+        mail.send(db, chief, f"The owner pressed Done on screen for item {it['id']}: {it['summary']}. "
+                  + (f"{told[0]} was told to check it and carry on." if told else "No session asked for it, so nobody else was told."),
+                  sender="board", kind="board")
+        told.append("the chief")
+    if not told:
+        raise Refused("No session or chief to tell.")
+    return {"told": told, "session": told[0] if asker else None}
+
+
 def _row(db: DB, r) -> dict:
     d = dict(r)
     if d.get("session_id"):
         d["session_name"] = mail.label(db, d["session_id"])
+    if d.get("screen") and d.get("state") in ("open", "answered"):
+        a = _asker(r)
+        d["asker_name"] = mail.label(db, a) if a else None
+        d["asker_activity"] = session_word(db, a)
     d["by_name"] = mail.label(db, d["created_by"])
     return d
 

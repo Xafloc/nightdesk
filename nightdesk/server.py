@@ -695,6 +695,17 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             return out
         return await act(do)
 
+    async def api_screen_done(request: Request):
+        # Not a press: the owner's own word to the asking session, like CHAT's "Ask <session>".
+        item = request.path_params["iid"]
+
+        def do():
+            out = board.screen_done(db, item)
+            control.log_action(data, f"screen done item={item} told={','.join(out['told'])}")
+            mail.deliver(db, tmux, adapters)
+            return out
+        return await act(do)
+
     async def api_read(request: Request):
         b = await body_of(request)
         return await act(board.set_read, db, request.path_params["iid"], bool(b.get("read")))
@@ -1014,6 +1025,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/board/poke", api_poke, methods=["POST"]),
         Route("/api/items/{iid:int}/press", api_press, methods=["POST"]),
         Route("/api/items/{iid:int}/read", api_read, methods=["POST"]),
+        Route("/api/items/{iid:int}/screen-done", api_screen_done, methods=["POST"]),
         Route("/api/broadcast", api_broadcast, methods=["POST"]),
         Route("/api/agents", api_agents, methods=["GET", "POST"]),
         Route("/api/desks/{role}/call", api_desk_call, methods=["POST"]),

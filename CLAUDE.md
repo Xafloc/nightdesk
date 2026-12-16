@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-16 by Claude Code (the Claude token is the fallback only, so Remote Control works; the RC box closed).
+Last worked on: 2026-12-16 by Claude Code (Done on screen on host-screen lines, with the asking session's status).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -341,6 +341,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
   `board._settle_parent` moves the host-screen line to Done; only a withdrawn or dismissed follow-up
   hands the button back. Sessions start the sign-in on the owner's
   display with `eval "$(nd screen env)"`, so the browser opens where the owner can watch.
+- Done on screen (`board.screen_done`, `/api/items/N/screen-done`) is not a press: it mails the asking session the
+  owner's own reply about the line (a loop) and the chief a notice, and changes nothing on the item. The line still
+  closes only as above. Its chip is `asker_name`/`asker_activity` from `_row`.
 - One viewer at a time, `-once`; Nightdesk stops x11vnc by its own process group, never by name.
 - Check input on a throwaway display (`Xvfb :77` with an xterm, `screen.find_display` patched),
   never on the owner's real desktop. Screenshots of the real one are blurred and deleted.
