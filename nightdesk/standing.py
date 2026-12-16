@@ -178,10 +178,14 @@ def reconnect_remote(db: DB, tmux: tmuxctl.Tmux, adapters: dict, now: float | No
         pane = tmux.pane_for_pid(info.pid)
         if pane is None:
             continue
-        if procs.env_has(info.pid, claude_token.VAR):
+        on_token = procs.env_has(info.pid, claude_token.VAR)
+        if on_token:
             continue
         screen = tmux.capture(pane.pane_id, 60)
-        if DISCONNECTED not in screen or FULL_SCOPE in screen or rc_dialog(screen) or control.dialog_open(screen) \
+        # A resumed conversation redraws its history, refusals included, so the refusal on screen counts only
+        # where the environment cannot be read (macOS); there the variable itself is the answer.
+        if DISCONNECTED not in screen or (on_token is None and FULL_SCOPE in screen) or rc_dialog(screen) \
+                or control.dialog_open(screen) \
                 or not tmuxctl.input_is_empty(tmux.capture_styled(pane.pane_id)):   # a grey suggestion is not a draft
             continue
         _last_reconnect[row["agent_session_id"]] = now
