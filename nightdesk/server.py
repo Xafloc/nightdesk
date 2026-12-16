@@ -415,6 +415,22 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             "Content-Disposition": f'attachment; filename="{name}"' if download else "inline",
             "Content-Security-Policy": "default-src 'none'; sandbox"})
 
+    async def api_media(request: Request):
+        # Behind the gate (signed in). The row number is the only input; the file, its type and name come from the
+        # row, and its bytes are proven before they are served. Ranges are honoured, so video can seek.
+        got = await asyncio.to_thread(shown.media_path, db, data, int(request.path_params["mid"]))
+        if got is None:
+            return JSONResponse({"error": "No such file."}, 404)
+        path, ctype, kind, name = got
+        download = kind == "file" or request.query_params.get("download") == "1"
+        return FileResponse(path, media_type=ctype, filename=name if download else None,
+                            content_disposition_type="attachment" if download else "inline", headers={
+                                "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400",
+                                "Content-Security-Policy": "default-src 'none'; sandbox"})
+
+    async def api_files(request: Request):
+        return JSONResponse({"files": await asyncio.to_thread(shown.all_files, db, ws_param(request))})
+
     async def api_turns(request: Request):
         sid = request.path_params["sid"]
         def fresh():
@@ -430,6 +446,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                 mark_managed([d["session"]])
                 d["shown"] = shown.for_session(db, sid)
                 d["shared"] = shown.docs_for_session(db, sid)
+                d["media"] = shown.media_for_session(db, sid)
             return d
         d = await asyncio.to_thread(fresh)
         if d is None:
@@ -1044,6 +1061,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/uploads", api_upload, methods=["POST"]),
         Route("/api/shown/{pid:int}", api_shown),
         Route("/api/shared/{did:int}", api_shared),
+        Route("/api/media/{mid:int}", api_media),
+        Route("/api/files", api_files),
         Route("/api/sessions/{sid}/reply", api_reply, methods=["POST"]),
         Route("/api/sessions/{sid}/archive", api_archive, methods=["POST"]),
         Route("/api/sessions/{sid}/turns", api_turns),

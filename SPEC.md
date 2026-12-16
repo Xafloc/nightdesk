@@ -112,6 +112,11 @@ and `backups/`. It must not be inside a synced folder; the installer checks and 
   table, `shared`: UTF-8 text by name (.md, .markdown, .txt, no NUL bytes) or a PDF by its bytes,
   nothing key-shaped, 10 MB, 30 days. The page draws text in the conversation with Copy and Download
   (markdown through the page's own renderer, never as HTML from the file); a PDF is a download only.
+- **Audio, video and other files** (`nd show FILE` for anything that is not a picture or document under 10 MB)
+  go to their own table, `media`: the kind from the bytes (m4a, mp3, wav, ogg, flac; mp4, mov, webm), else `file`.
+  Streamed into `shown/` by SHA-256 while hashed, up to 500 MB, never leaving less than 2 GB free, 30 days. A
+  `file` is read for key-shaped text first. Audio and video play in the conversation; a `file` is a download only.
+  The Chief page's Files button lists every session's pictures, documents and files (`/api/files`).
   Everything a session shared is also listed behind the Interact window's Files button, and every
   session's shares for a project on that project's card, each with Open and Download.
 - **Transcripts** are copied into the database (prose turns, timestamps, usage figures), since
@@ -180,7 +185,9 @@ and `backups/`. It must not be inside a synced folder; the installer checks and 
   `<data>/monitor/outbox/`: Nightdesk's own 0700 folder, read only while nobody else can write it.
   Plain `*.txt` files, no symlinks, 4 KB and 5 files a drain, mailed as one message from `monitor`
   to the Support desk (by role) and to no one else, framed as a script's findings, never the owner.
-- **Shown pictures and documents** are the only files the page serves from the data folder. `/api/shown/{id}`
+- **Shown pictures, documents and files** are the only files the page serves from the data folder.
+  `/api/media/{id}` serves the `media` table the same way, with byte ranges (video seeks) and the hash checked again
+  whenever the file's size or time changes. `/api/shown/{id}`
   takes a row number only; the file name comes from that row's own hash and kind, and the bytes
   are re-hashed before they are sent. Signed in only, exact image type, `nosniff`, a
   `default-src 'none'; sandbox` policy, private caching. `/api/shared/{id}` works the same way for

@@ -372,6 +372,19 @@ CREATE TABLE IF NOT EXISTS shared(
   ts         TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS shared_session ON shared(session_id, id);
+-- Audio, video and other files a session hands the owner (nd show), up to shown.MAX_MEDIA. Their own table, so
+-- neither of the two above changes. kind: a media kind (played in the page) or 'file' (download only).
+CREATE TABLE IF NOT EXISTS media(
+  id         INTEGER PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  hash       TEXT NOT NULL,
+  kind       TEXT NOT NULL,
+  name       TEXT NOT NULL,
+  size       INTEGER NOT NULL,
+  caption    TEXT,
+  ts         TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS media_session ON media(session_id, id);
 
 CREATE TABLE IF NOT EXISTS web_sessions(
   token_hash TEXT PRIMARY KEY,
