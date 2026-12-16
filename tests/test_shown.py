@@ -151,13 +151,14 @@ class CliTest(TempCase):
         rows = shown.for_session(self.db, session_id("claude", "sess-1"))
         self.assertEqual([r["caption"] for r in rows], ["the board"])
 
-    def test_a_file_named_png_that_is_not_one_is_refused(self):
+    def test_a_file_named_png_that_is_not_one_is_never_a_picture(self):
         f = self.tmp / "evil.png"
         f.write_text("<svg onload=alert(1)>")
         p = self.nd("show", str(f))
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn("Only PNG and JPEG", p.stderr)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("(file)", p.stdout)                                       # a download only, never drawn
         self.assertEqual(self.db.query("SELECT COUNT(*) FROM shown")[0][0], 0)
+        self.assertEqual([tuple(r) for r in self.db.query("SELECT kind, name FROM media")], [("file", "evil.png")])
 
 
 class PageTest(TempCase):
@@ -244,7 +245,7 @@ class DocumentServeTest(ServeTest):
 
 
 class DocumentCliTest(CliTest):
-    def test_a_session_shares_a_document_and_odd_files_are_refused(self):
+    def test_a_session_shares_a_document_and_other_files_are_downloads(self):
         f = self.tmp / "plan.md"
         f.write_text("# Plan\n\n- ship it\n")
         p = self.nd("show", str(f), "--caption", "the plan")
@@ -255,8 +256,8 @@ class DocumentCliTest(CliTest):
         g = self.tmp / "tool.sh"
         g.write_text("echo hi")
         p = self.nd("show", str(g))
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn(".md, .txt or .pdf", p.stderr)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(self.db.query("SELECT kind FROM media")[0][0], "file")
 
 
 class DocumentPageTest(TempCase):
