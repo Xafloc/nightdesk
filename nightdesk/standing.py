@@ -92,8 +92,66 @@ def restore(db: DB, tmux: tmuxctl.Tmux, adapters: dict, log=print) -> list[dict]
 
 
 DISCONNECTED = "Remote Control disconnected"
+FULL_SCOPE = "Remote Control requires a full-scope login"     # a session on the long-lived token
 RECONNECT_EVERY = 600
 _last_reconnect: dict[str, float] = {}
+
+# Claude Code's own "Remote Control isn't connected" box (Continue / Disconnect this session). It asks
+# nothing that matters: Esc closes it ("esc to close") and changes nothing. Read from the bottom only.
+RC_DIALOG_AFTER = 60     # seconds on screen before Nightdesk closes it, so the owner can read one they opened
+_rc_seen: dict[str, float] = {}
+
+
+def rc_dialog(screen: str) -> bool:
+    """True only for the exact shape of that box as the last thing on screen."""
+    lines = [l.strip() for l in screen.splitlines() if l.strip()][-8:]
+    if not lines or "esc to close" not in lines[-1]:
+        return False
+    text = "\n".join(lines)
+    return ("Remote Control isn't connected" in text and "Disconnect this session" in text
+            and any(l.startswith("\u276f") and l[1:].strip() == "Continue" for l in lines)
+            and not any(w in text for w in ("Yes", "No,", "Allow", "allow")))
+
+
+def _live(adapters: dict):
+    """(agent_session_id, info) for every live session the adapters report."""
+    for adapter in adapters.values():
+        yield from adapter.live().items()
+
+
+def close_rc_dialogs(tmux: tmuxctl.Tmux, adapters: dict, now: float | None = None) -> list[str]:
+    """Press Esc in a Remote Control box that has stayed on screen RC_DIALOG_AFTER seconds. Nothing else."""
+    from . import control
+    now = time.time() if now is None else now
+    closed, seen = [], set()
+    for asid, info in _live(adapters):
+        pane = tmux.pane_for_pid(info.pid)
+        if pane is None or not rc_dialog(tmux.capture(pane.pane_id, 30)):
+            continue
+        seen.add(asid)
+        first = _rc_seen.setdefault(asid, now)
+        if now - first < RC_DIALOG_AFTER:
+            continue
+        if not rc_dialog(tmux.capture(pane.pane_id, 30)):       # read again just before the key
+            continue
+        tmux.send_key(pane.pane_id, "Escape")
+        _rc_seen.pop(asid, None)
+        control.log_action(_data_dir(), f"remote-control dialog closed session={asid}")
+        closed.append(asid)
+    for k in [k for k in _rc_seen if k not in seen]:
+        _rc_seen.pop(k, None)
+    return closed
+
+
+def remote_tick(db: DB, tmux: tmuxctl.Tmux, adapters: dict, now: float | None = None) -> dict:
+    out = {}
+    for name, fn in (("dialogs", lambda: close_rc_dialogs(tmux, adapters, now)),
+                     ("reconnect", lambda: reconnect_remote(db, tmux, adapters, now))):
+        try:
+            out[name] = fn()
+        except Exception as e:      # one failing never stops the other
+            out[name] = f"error: {e!r}"
+    return out
 
 
 def reconnect_remote(db: DB, tmux: tmuxctl.Tmux, adapters: dict, now: float | None = None) -> list[str]:
@@ -102,8 +160,10 @@ def reconnect_remote(db: DB, tmux: tmuxctl.Tmux, adapters: dict, now: float | No
     A resumed session can only reattach to its old Remote Control link for a few hours; after
     that its screen says to run /remote-control. Nightdesk types that slash command for it,
     only when the session is idle, its input box is empty and no dialog is open, and at most
-    once every ten minutes per session. It runs inside Claude Code and costs no tokens."""
-    from . import control
+    once every ten minutes per session. It runs inside Claude Code and costs no tokens.
+    Never for a session running on the long-lived token: Claude Code refuses it Remote Control
+    (and, in a session that had a link, opens a dialog instead)."""
+    from . import claude_token, control, procs
     now = time.time() if now is None else now
     done = []
     for row in rows(db):
@@ -118,8 +178,10 @@ def reconnect_remote(db: DB, tmux: tmuxctl.Tmux, adapters: dict, now: float | No
         pane = tmux.pane_for_pid(info.pid)
         if pane is None:
             continue
+        if procs.env_has(info.pid, claude_token.VAR):
+            continue
         screen = tmux.capture(pane.pane_id, 60)
-        if DISCONNECTED not in screen or control.dialog_open(screen) \
+        if DISCONNECTED not in screen or FULL_SCOPE in screen or rc_dialog(screen) or control.dialog_open(screen) \
                 or not tmuxctl.input_is_empty(tmux.capture_styled(pane.pane_id)):   # a grey suggestion is not a draft
             continue
         _last_reconnect[row["agent_session_id"]] = now

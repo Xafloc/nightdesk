@@ -647,7 +647,7 @@ def cmd_doctor(args):
         checks.append(("hooks installed", f"could not read settings: {e}", False))
     from . import claude_token
     t = claude_token.state()          # never the token: only whether the file is there and usable
-    checks.append(("claude token", (t["problem"] or t["path"]) if t["set"] or t["problem"] else "not set (optional)",
+    checks.append(("claude token", (t["problem"] or f"{t['path']} (used {t['used']})") if t["set"] or t["problem"] else "not set (optional)",
                    not t["problem"]))
     for name, detail, ok in checks:
         print(f"{'ok ' if ok else 'NO '} {name:18} {detail}")

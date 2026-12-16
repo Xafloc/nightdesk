@@ -647,9 +647,26 @@ def autopilot(db: DB, tmux, adapters, now=None) -> str | None:
     return text
 
 
-def watch_waiting(db: DB, now=None) -> list[int]:
+def _rc_box(db: DB, tmux, adapters, sid: str) -> bool:
+    """True when what the session waits on is Claude Code's Remote Control box, not a prompt."""
+    from . import control, standing
+    if tmux is None or not adapters:
+        return False
+    row = db.query("SELECT agent FROM sessions WHERE session_id=?", (sid,))
+    adapter = adapters.get(row[0]["agent"]) if row else None
+    if adapter is None:
+        return False
+    try:
+        _, pane = control.prove(db, tmux, adapter, sid)
+        return standing.rc_dialog(tmux.capture(pane.pane_id, 30))
+    except Exception:
+        return False
+
+
+def watch_waiting(db: DB, now=None, tmux=None, adapters=None) -> list[int]:
     """While the owner is away or it is night, a session stuck at a permission prompt gets a
-    note on the whiteboard, once."""
+    note on the whiteboard, once. Claude Code's Remote Control box also reads as waiting; it is no
+    prompt, and Nightdesk closes it itself (`standing.close_rc_dialogs`), so it gets no note."""
     now = time.time() if now is None else now
     if not (get(db, "afk") == "1" or night_on(db, now)):
         return []
@@ -660,6 +677,8 @@ def watch_waiting(db: DB, now=None) -> list[int]:
             continue
         if db.query("SELECT 1 FROM items WHERE kind='note' AND state='open' AND session_id=? AND created_by='board'",
                     (s["session_id"],)):
+            continue
+        if _rc_box(db, tmux, adapters, s["session_id"]):
             continue
         added.append(board.add(db, "note", f"{mail.label(db, s['session_id'])} is waiting on a permission prompt.",
                                by="board", session_id=s["session_id"],
@@ -781,7 +800,7 @@ def tick(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
                      ("updates", lambda: _updates().tick(db, data, tmux, adapters, settings_, now)),
                      ("logins", lambda: _logins().tick(db, data, tmux, adapters, settings_, now)),
                      ("autopilot", lambda: autopilot(db, tmux, adapters, now)),
-                     ("waiting", lambda: watch_waiting(db, now)),
+                     ("waiting", lambda: watch_waiting(db, now, tmux, adapters)),
                      ("chase", lambda: board.chase(db, now)),
                      ("held", lambda: _held().scan(db, tmux, adapters, now)),
                      ("checkpoints", lambda: checkpoints(db, data, tmux, adapters, now)),

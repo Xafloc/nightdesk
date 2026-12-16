@@ -151,7 +151,10 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
     return {"session_id": sid, "agent_session_id": asid, "tmux_session": tname}
 
 
-def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, sid: str) -> dict:
+def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, sid: str,
+           with_token: bool = False) -> dict:
+    """Start the conversation again. `with_token`: on the long-lived token even while the stored
+    login is usable (the /login fallback, `logins.py`)."""
     rows = db.query("SELECT * FROM sessions WHERE session_id=?", (sid,))
     if not rows:
         raise Refused("There is no such session.")
@@ -183,7 +186,8 @@ def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
     try:
         tmux.new_session(tname, s["cwd"],
                          claude_token.wrap(adapter.resume_argv(s["agent_session_id"], name=name,
-                                                               remote_control=settings.remote_control)),
+                                                               remote_control=settings.remote_control),
+                                           force=with_token),
                          env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name, **_session_env(db)})
     except Exception as e:
         with db as conn:
