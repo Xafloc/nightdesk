@@ -1195,3 +1195,14 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   Open host screen in Waiting on you and In process.
 - Checked on the demo at 1600 and 390 (two buttons, "Storefront: working", width unchanged). Tests:
   `tests/test_screen_done.py`.
+
+## 2026-12-16 · Answered asks leave In process when their work is reported · Claude Code
+
+- Chief's report: item 358 (answered YES, work done by 363) stayed in In process; `board done 358` refused it and
+  withdraw too. The old rule kept an answered line in process while any follow-up was open: here the owner's
+  to-do 362 and Icarus's note 368, plus an open mail loop.
+- `board.follow_pending`: held by open or parked follow-up work only (`_work`: task, decision or rule, not the
+  owner's, not Waiting on others; notes never), or by an open loop until a done task by the office follows it.
+  `_link` now carries `yours` and `waiting_on`. Checked on the live board: only 358 changes.
+- `board.finish` accepts an answered decision (the answer and its press stay; the line moves to Done).
+- Tests: `tests/test_answered_settles.py`.

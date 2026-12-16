@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.55
+
+- **Finished asks leave In process.** An ask you said YES to stayed in In process while anything followed it,
+  even your own to-do or a note, after the work was done. Now it leaves once a session reports the work done and no
+  other work on it is open. Your to-do stays in You said you'd do.
+- **The chief can close an answered ask.** `nd board done N` now works on an ask you've answered, moving it to
+  Done. Your answer is kept.
+
 ## 0.1.54
 
 - **Done on screen.** A line that needs you on the host screen now has a **Done on screen** button (in Waiting on

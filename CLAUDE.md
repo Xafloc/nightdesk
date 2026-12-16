@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-16 by Claude Code (Done on screen on host-screen lines, with the asking session's status).
+Last worked on: 2026-12-16 by Claude Code (answered asks leave In process when their work is reported; board done closes them).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -266,7 +266,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - A press is mailed to the chief; the mail is a notice, not proof. The chief template tells it
   to run `nd press verify N`. Keep that sentence in the template.
 - In process is `board.view`'s `following` (answered lines still going on) plus open tasks; the page and `nd board show`
-  both read it, so they always agree.
+  both read it, so they always agree. "Still going on" is `board.follow_pending`: open follow-up work (not the owner's
+  to-do, not Waiting on others, never a note), or an open loop until a done office task reports the work. `nd board
+  done N` (`finish`) also closes an answered decision; its answer and press are kept.
 - The board page never redraws while an inline LATER or CHAT box is open.
 - Done is `board.done_lines` (a span of local days, at most `MAX_DONE_DAYS`), not `view()["done"]`: each line's
   `project` is the folder of its session (or its poster), never guessed from its words; role desks and Nightdesk
