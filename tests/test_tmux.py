@@ -149,7 +149,11 @@ class ReconnectTest(TempCase):
         standing._last_reconnect.clear()
         refused = ("Remote Control disconnected\\n❯ /remote-control\\n  ⎿  Remote Control requires a full-scope "
                    "login token. Long-lived tokens are limited\\n❯ \\n")
-        self.assertEqual(self.run_case(refused), ([], ""))
+        with mock.patch("nightdesk.procs.env_has", return_value=None):              # macOS: the screen decides
+            self.assertEqual(self.run_case(refused), ([], ""))
+        standing._last_reconnect.clear()
+        with mock.patch("nightdesk.procs.env_has", return_value=False):             # Linux, off the token: an old
+            self.assertEqual(self.run_case(refused)[0], ["Desk"])                    # refusal in the history is not it
 
     def test_type_command_refuses_anything_but_a_slash_command(self):
         for bad in ("hello", "/x\nrm -rf /"):

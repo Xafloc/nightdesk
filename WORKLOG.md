@@ -1173,3 +1173,12 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   `remote_tick` runs both in the server's `remote` loop. `clock.watch_waiting` posts no note for the box.
 - Tests: `tests/test_claude_token.py`, `tests/test_logins.py`, `tests/test_tmux.py`, `tests/test_rc_dialog.py`.
   `tests/util.TempCase` sets `CLAUDE_CONFIG_DIR` to a scratch folder so no test reads the real sign-in.
+
+## 2026-12-16 · Off the token: 11 sessions moved, a reconnect fix · Claude Code
+
+- After 0.1.52, the 11 other sessions were moved off the token (end + resume when `updates.why_not` allowed and the
+  input box was empty). 7 reattached Remote Control; Platform, Pulpit, Support and Optimize showed "Couldn't
+  reconnect", and `reconnect_remote` skipped them: the resumed conversation redraws its history, including the
+  morning's "requires a full-scope login" line. `/remote-control` typed once by hand connected all four.
+- `reconnect_remote`: the refusal on screen counts only when `procs.env_has` is None (macOS); on Linux the
+  variable decides. Test in `tests/test_tmux.py`.

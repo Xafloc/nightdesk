@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.53
+
+- **Sessions moved off the token reconnect Remote Control by themselves.** A resumed conversation shows its old
+  "requires a full-scope login" line again, and 0.1.52 took that as a reason not to retry. On Linux Nightdesk now
+  goes by whether the session actually runs on the token; the screen decides only on macOS.
+
 ## 0.1.52
 
 - **Remote Control works again.** Sessions started with the long-lived Claude token (0.1.38) could not use Remote
