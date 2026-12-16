@@ -108,6 +108,17 @@ class FallbackTest(TempCase):
         end.assert_not_called()
         self.assertIn("it was refused", board.get(self.db, out["alert"])["summary"])
 
+    def test_a_session_on_the_stored_login_that_asks_falls_back_to_the_token(self):
+        self.save_token(at=time.time() - 7200)                      # token older than the process
+        with mock.patch.object(logins.procs, "env_has", return_value=False):   # started on the stored login
+            out, end, resume = self.tick()
+        self.assertEqual(out["restarted"], ["Orchard"])
+        self.assertTrue(resume.call_args.kwargs.get("with_token"))   # forced onto the token
+        with mock.patch.object(logins.procs, "env_has", return_value=True):    # back with the token, still asking
+            out, end, _ = self.tick()
+        end.assert_not_called()
+        self.assertIn("it was refused", board.get(self.db, out["alert"])["summary"])
+
     def test_nothing_happens_when_no_session_asks(self):
         self.screens["%a"] = CALM
         self.save_token()

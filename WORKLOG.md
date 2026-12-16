@@ -1153,3 +1153,23 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   hold note and background commands read from the agent's children; settles itself. `procs.children`, `cmdline`.
 - Hook: SessionStart hint on waiting by PID, not a self-matching `pgrep -f`.
 - Tests: `tests/test_held_mail.py` (the real screen shape, a real dialog, delivery, the line once and settled).
+
+## 2026-12-16 · Remote Control down: the token became the default · Claude Code
+
+- Chief's report: Icarus, MJMobile and BidClear showed Claude Code's "Remote Control isn't connected. Claude.ai login
+  expired" box; the board called them permission prompts (notes 327-329); `/remote-control` showed "requires a
+  full-scope login token" in every desk. Cause: the 04:31 update move resumed all 12 sessions through
+  `claude_token.wrap`, so every session ran with `CLAUDE_CODE_OAUTH_TOKEN` (inference only). The stored claude.ai
+  login was fine (`claude auth status`: valid to 2027-01-12). The repeated `/remote-control` was Nightdesk's own
+  `standing.reconnect_remote` (109 typings 09:31-11:31 UTC); in the three desks that had a link it opened the box.
+- `claude_token.wrap(argv, force=False)`: the wrapper only when there is no usable stored login
+  (`stored_login_until`: `claudeAiOauth` with a refresh token, `refreshTokenExpiresAt` or `expiresAt` more than a day
+  ahead; only those fields are kept) or when forced. macOS keeps the login in the Keychain, so there it is unknown
+  and the token is used as before. `control.resume(..., with_token=True)` is the /login fallback in `logins.tick`,
+  which now also restarts a session running without the token variable (`procs.env_has`, Linux `/proc/PID/environ`,
+  the answer only).
+- `standing.reconnect_remote` skips a session with the token variable or a full-scope refusal on screen.
+  `standing.rc_dialog` / `close_rc_dialogs`: Esc after 60 s on that exact box, re-read before the key;
+  `remote_tick` runs both in the server's `remote` loop. `clock.watch_waiting` posts no note for the box.
+- Tests: `tests/test_claude_token.py`, `tests/test_logins.py`, `tests/test_tmux.py`, `tests/test_rc_dialog.py`.
+  `tests/util.TempCase` sets `CLAUDE_CONFIG_DIR` to a scratch folder so no test reads the real sign-in.

@@ -3,7 +3,9 @@
 Nothing is ever typed into a login prompt and no sign-in code passes through Nightdesk. With the token
 file in place (`claude_token`), a session shows "Please run /login" for one of two reasons:
 
-- Its process started before the token file was saved, so it never had the token (or has an old one).
+- Its process runs without the token: it started before the token file was saved, or it started on the
+  owner's stored claude.ai login (the default while that login is usable, so Remote Control works) and
+  that login has stopped working.
   It is ended and resumed (the conversation is kept) and comes back with the token, but only when that
   is safe: live, idle for a moment, no question or dialog on screen, no background command, and an
   empty input box, so nothing the owner typed is lost. Until then the owner sees one note saying why.
@@ -95,7 +97,7 @@ def signed_out(db: DB, tmux: tmuxctl.Tmux, adapter) -> list[dict]:
         except control.Refused:
             continue
         if shows_login(tmux.capture(pane.pane_id, 40)):
-            out.append({"sid": r["session_id"], "pane": pane, "started": procs.started_at(pane.pid),
+            out.append({"sid": r["session_id"], "pane": pane, "pid": pane.pid, "started": procs.started_at(pane.pid),
                         "name": mail.label(db, r["session_id"])})
     return out
 
@@ -144,7 +146,8 @@ def tick(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_, now:
     for s in stuck:
         restarted_for = _kv_get(db, f"login_restarted:{s['sid']}")
         older = saved is not None and s["started"] is not None and s["started"] < saved
-        if saved is None or not older or restarted_for == saved:
+        without = procs.env_has(s["pid"], claude_token.VAR) is False      # on the stored login, not the token
+        if saved is None or not (older or without) or restarted_for == saved:
             broken.append(s["name"])           # no token, or it had this token and still asks
             continue
         why = why_not(db, tmux, adapter, s["sid"], s["pane"], now)
@@ -158,7 +161,7 @@ def tick(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_, now:
         _kv_put(db, f"login_restarted:{s['sid']}", saved)     # claimed before acting: never twice per token
         try:
             control.end(db, data, tmux, adapter, s["sid"])
-            control.resume(db, data, tmux, adapter, settings_, s["sid"])
+            control.resume(db, data, tmux, adapter, settings_, s["sid"], with_token=True)
         except control.Refused as e:
             out["waiting"].append({"name": s["name"], "why": str(e)})
             continue

@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-15 by Claude Code (mail no longer held by a "Yes" in the scrollback; held-mail line).
+Last worked on: 2026-12-16 by Claude Code (the Claude token is the fallback only, so Remote Control works; the RC box closed).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -132,7 +132,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
   `resume()` refuses while one exists, or a second copy of the conversation would start.
 - A resumed session can reattach to its old Remote Control link only for a few hours. After
   that it starts with Remote Control off and its screen says to run /remote-control.
-  `standing.reconnect_remote()` does that for idle standing sessions with an empty input box.
+  `standing.reconnect_remote()` does that for idle standing sessions with an empty input box, never for one on the
+  long-lived token (it would get "requires a full-scope login" or, with an old link, Claude Code's "Remote Control
+  isn't connected" box). `standing.close_rc_dialogs` presses Esc on that exact box after a minute; it reads as
+  `waiting`, so `clock.watch_waiting` must not call it a permission prompt.
 - `pane_current_command` reads `tmux` for a moment after a pane starts.
 - macOS: the kernel's process start is microseconds since the epoch (`procs._mac_start`, kinfo_proc's
   first field), Claude Code writes `procStart` as `ps -o lstart` text ("Sat Dec 12 22:42:30 2026",
@@ -386,8 +389,11 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - `CLAUDE_CODE_*` is a scrubbed marker, so the token never reaches the tmux server or a nested launch.
 - A session's own commands do inherit it, as with any environment variable: an agent printing its environment
   would show it.
-- `logins.py` (clock): a session showing Claude Code's sign-in error is ended and resumed when it started before
-  the token file was saved, safely and once per token; otherwise one `screen` task line asks for a new token and
+- The token is the fallback, never the default: Claude Code refuses Remote Control to a session on it. `wrap` uses
+  the wrapper only when the stored claude.ai login is missing, unreadable (macOS Keychain) or lapses within a day
+  (`stored_login_until`, expiry fields only, never a token), or when forced (`resume(..., with_token=True)`).
+- `logins.py` (clock): a session showing Claude Code's sign-in error is ended and resumed with the token when it
+  started before the token file was saved or runs without the token variable (`procs.env_has`), safely and once per token; otherwise one `screen` task line asks for a new token and
   finishes itself when one is saved. Never type into a login prompt. The error is matched by its shape (an error
   phrase, then `·`, then `run /login`, at a line start): sessions quote "Please run /login" in prose.
 

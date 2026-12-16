@@ -192,7 +192,9 @@ and `backups/`. It must not be inside a synced folder; the installer checks and 
 Sessions are launched as `claude --session-id <uuid> --remote-control <name>` and restored as
 `claude --resume <uuid> --remote-control <name>`, so they stay reachable from the Claude desktop
 and mobile apps. Verified on Claude Code 2.1.341: a session started inside tmux registers with
-Remote Control. Claude Code's background sessions and agent view (research preview) are not
+Remote Control. Remote Control needs the owner's full claude.ai sign-in: a session running on the long-lived
+token (`claude setup-token`) is refused it, so that token is only the fallback for a session that asks for /login
+or when no stored sign-in is usable. Claude Code's background sessions and agent view (research preview) are not
 used and not shown in the first version.
 
 **Standing sessions and reboot.** A systemd user service (a launchd agent on macOS) starts Nightdesk at boot. Nightdesk

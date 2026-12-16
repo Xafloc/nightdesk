@@ -125,7 +125,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                 asyncio.create_task(loop("prompts", 3, lambda: (prompts.refresh(db, tmux, adapters), notify.questions(db)))),
                 asyncio.create_task(loop("unpark", 60, lambda: board.unpark(db))),
                 asyncio.create_task(loop("clock", 30, lambda: clock.tick(db, data, tmux, adapters, settings))),
-                asyncio.create_task(loop("remote", 60, lambda: standing.reconnect_remote(db, tmux, adapters))),
+                asyncio.create_task(loop("remote", 60, lambda: standing.remote_tick(db, tmux, adapters))),
                 asyncio.create_task(loop("expire", 30, lambda: control.expire_unstarted(db, tmux=tmux, adapters=adapters))),
             ]
         yield
