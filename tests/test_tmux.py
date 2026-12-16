@@ -3,6 +3,7 @@ import os
 import shutil
 import time
 import unittest
+from unittest import mock
 
 from nightdesk import config, registry, standing, tmuxctl
 from tests.util import TempCase
@@ -140,6 +141,15 @@ class ReconnectTest(TempCase):
         self.assertEqual(self.run_case("Remote Control disconnected\\n❯ 1. Yes\\n  2. No\\n"), ([], ""))  # a dialog
         self.assertEqual(self.run_case(lost)[0], ["Desk"])
         self.assertEqual(self.run_case(lost)[0], [])                                  # not again within ten minutes
+
+    def test_never_for_a_session_on_the_long_lived_token(self):
+        lost = "Remote Control disconnected - run /remote-control\\n❯ \\n"
+        with mock.patch("nightdesk.procs.env_has", return_value=True):
+            self.assertEqual(self.run_case(lost), ([], ""))
+        standing._last_reconnect.clear()
+        refused = ("Remote Control disconnected\\n❯ /remote-control\\n  ⎿  Remote Control requires a full-scope "
+                   "login token. Long-lived tokens are limited\\n❯ \\n")
+        self.assertEqual(self.run_case(refused), ([], ""))
 
     def test_type_command_refuses_anything_but_a_slash_command(self):
         for bad in ("hello", "/x\nrm -rf /"):

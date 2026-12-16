@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.52
+
+- **Remote Control works again.** Sessions started with the long-lived Claude token (0.1.38) could not use Remote
+  Control: Claude Code allows it only on a full claude.ai sign-in. Sessions now start on your stored sign-in while
+  it is good, and use the token only as the fallback: when there is no stored sign-in, it is about to lapse, or a
+  session asks for /login. Nightdesk reads only the sign-in's expiry date, never its contents.
+- **No more `/remote-control` every ten minutes.** Nightdesk no longer types it into a session running on the
+  token, which only got an error or opened a dialog.
+- **The "Remote Control isn't connected" box closes itself.** After a minute on screen Nightdesk presses Esc on it
+  (that exact box only; Esc changes nothing). It is no longer called "waiting on a permission prompt" on the board.
+
 ## 0.1.51
 
 - **Mail no longer sticks behind your own "Yes".** A message you sent that began with Yes or No ("Yes, and ...") stayed on the session's screen and looked like a dialog, so every later message to that session was held

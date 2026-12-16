@@ -183,3 +183,17 @@ def cmdline(pid: int) -> str | None:
             return f.read().replace(b"\0", b" ").decode("utf-8", "replace").strip() or None
     except (OSError, ValueError):
         return None
+
+
+def env_has(pid: int, name: str) -> bool | None:
+    """Whether a process's environment has the variable `name` set. Only the answer leaves this
+    function, never a value. None when it cannot be read (another user's process, or macOS)."""
+    if MACOS:
+        return None
+    try:
+        with open(f"/proc/{int(pid)}/environ", "rb") as f:
+            raw = f.read()
+    except (OSError, ValueError):
+        return None
+    key = name.encode() + b"="
+    return any(e.startswith(key) for e in raw.split(b"\0"))
