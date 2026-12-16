@@ -221,6 +221,9 @@ button.th:hover { color: var(--accent); }
 .turn.user { border-color: var(--accent); color: var(--accent); }
 .turn .label { display: block; margin-bottom: 4px; }
 .turn.user .label { color: var(--accent); }
+.shownaudio { display: block; width: 100%; max-width: 520px; margin: 6px 0 4px; }
+.shownvideo { display: block; max-width: 100%; max-height: 420px; margin: 6px 0 4px; background: #000; border: 1px solid var(--line); border-radius: var(--radius-small); }
+.modal .shownvideo { max-height: 70vh; width: 100%; }
 .turn.shown .shownimg { display: block; max-width: 100%; max-height: 420px; margin: 6px 0 4px; border: 1px solid var(--line); border-radius: var(--radius-small); }
 .turn .pasted { color: var(--dim); border: 1px dashed var(--line); border-radius: 4px; padding: 6px 10px; margin: 4px 0; }
 .turn .pasted .plabel { display: block; font: 10px/1.4 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--faint); margin-bottom: 2px; }

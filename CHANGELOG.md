@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.56
+
+- **Sessions can hand you audio, video and any other file.** `nd show` now takes songs and videos (m4a, mp3, wav,
+  ogg, flac, mp4, mov, webm), which play right in the session's window, and any other file (a zip, an export) as a
+  download, up to 500 MB. Files with a key in them are still refused.
+- **One Files list for the whole office.** A **Files** button on the Chief page lists everything every session has
+  shared, newest first, with the session and project, to play, open or download.
+- **Sessions are told to use it.** The start-of-session note now says: when you produce something the owner should
+  see, hear or keep, `nd show` it.
+
 ## 0.1.55
 
 - **Finished asks leave In process.** An ask you said YES to stayed in In process while anything followed it,

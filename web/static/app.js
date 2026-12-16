@@ -647,7 +647,7 @@ async function interact(sid) {
   async function refresh(force) {
     let d; try { d = await api("/api/sessions/" + sid + "/turns?limit=" + limit); } catch (e) { convo.textContent = e.message; return; }
     sess = d.session; const live = sess.status === "live" || sess.status === "starting";
-    const pics = d.shown || [], docs = d.shared || [];
+    const pics = d.shown || [], docs = d.shared || [], media = d.media || [];
     const key = JSON.stringify([d.turns.length && d.turns[d.turns.length - 1].id, d.turns.length, pics.map((p) => p.id), docs.map((x) => x.id), sess.status, sess.activity, sess.context_pct, d.pending.map((p) => [p.id, p.note]), sess.prompt && sess.prompt.hash]);
     if (key === lastKey && !force) return; lastKey = key;
     sub.textContent = ""; sub.appendChild(el("span", "tag", "#" + sess.agent)); sub.appendChild(el("span", "ititle", titleOf(sess)));
@@ -659,11 +659,11 @@ async function interact(sid) {
       catch (e) { toast(e.message, true); } });
     sub.appendChild(wb);
     const r = el("span", "iright"); r.appendChild(ctx(sess)); r.appendChild(pill(sess));
-    const nfiles = pics.length + docs.length;
+    const nfiles = pics.length + docs.length + media.length;
     if (nfiles) { const fb = btn("Files · " + nfiles, "tiny", () => {
         const fm = modal("Shared by " + titleOf(sess), "narrow");
         fm.body.appendChild(filesList(pics.map((p) => Object.assign({ type: "picture" }, p)).concat(docs.map((x) => Object.assign({ type: "doc" }, x)))
-          .sort((a, b) => (a.ts < b.ts ? 1 : -1)), false));
+          .concat(media.map((x) => Object.assign({ type: "media" }, x))).sort((a, b) => (a.ts < b.ts ? 1 : -1)), false));
         fm.foot.appendChild(btn("Close", "", () => fm.close())); });
       fb.title = "Every picture and document this session showed you"; r.appendChild(fb); }
     if (d.earlier) r.appendChild(btn("Show earlier", "tiny", () => { limit += 40; refresh(true); })); sub.appendChild(r);
@@ -673,10 +673,12 @@ async function interact(sid) {
     // Pictures the session showed (nd show) sit among the turns by time; older than the shown turns, left out.
     const from = d.earlier && d.turns.length ? d.turns[0].ts || "" : "";
     const items = d.turns.map((t) => ({ ts: t.ts || "", t })).concat(pics.filter((p) => p.ts >= from).map((p) => ({ ts: p.ts, p })))
-      .concat(docs.filter((x) => x.ts >= from).map((x) => ({ ts: x.ts, doc: x })));
+      .concat(docs.filter((x) => x.ts >= from).map((x) => ({ ts: x.ts, doc: x })))
+      .concat(media.filter((x) => x.ts >= from).map((x) => ({ ts: x.ts, med: x })));
     items.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
-    items.forEach(({ t, p, doc }) => {
+    items.forEach(({ t, p, doc, med }) => {
       if (doc) { convo.appendChild(sharedDoc(doc)); return; }
+      if (med) { convo.appendChild(sharedMedia(med)); return; }
       if (p) { const div = el("div", "turn assistant shown"); div.appendChild(el("span", "label", "The session showed you " + ago(p.ts)));
         const a = el("a"); a.href = "/api/shown/" + p.id; a.target = "_blank"; a.rel = "noopener noreferrer";
         const img = el("img", "shownimg"); img.src = "/api/shown/" + p.id; img.alt = p.caption || "A picture from the session";
@@ -1071,9 +1073,16 @@ function mdInline(text, into) {
 // Download. Used by the Interact window's Files button and by a project's card.
 function filesList(files, withSession) {
   const box = el("div", "flist");
-  if (!files.length) { box.appendChild(el("div", "cmeta", "Nothing shared yet. Sessions share pictures and documents with nd show.")); return box; }
+  if (!files.length) { box.appendChild(el("div", "cmeta", "Nothing shared yet. Sessions share pictures, documents, audio, video and other files with nd show.")); return box; }
   files.forEach((f) => {
     const row = el("div", "frow"); const pic = f.type === "picture";
+    if (f.type === "media") { const what = el("div", "fwhat"); what.appendChild(el("span", "fname", f.name));
+      what.appendChild(el("span", "cmeta", mediaWhat(f) + " · " + sizeText(f.size) + " · " + ago(f.ts)
+        + (withSession && f.session_name ? " · " + f.session_name + (f.project && f.project !== f.session_name ? " (" + f.project + ")" : "") : "")
+        + (f.caption ? " · " + f.caption : "")));
+      row.appendChild(what); const acts = el("div", "facts");
+      if (f.kind !== "file") acts.appendChild(btn("Play", "tiny", () => mediaViewer(f)));
+      acts.appendChild(mediaDownload(f, "btn tiny")); row.appendChild(acts); box.appendChild(row); return; }
     const name = pic ? (f.caption || "Picture " + f.id) : f.name;
     const what = el("div", "fwhat"); what.appendChild(el("span", "fname", name));
     what.appendChild(el("span", "cmeta", (pic ? "picture" : f.kind.toUpperCase()) + " · " + ago(f.ts) + (withSession && f.session_name ? " · " + f.session_name : "")
@@ -1086,6 +1095,41 @@ function filesList(files, withSession) {
     dl.setAttribute("download", pic ? "picture-" + f.id + (f.kind === "png" ? ".png" : ".jpg") : f.name); dl.rel = "noopener"; acts.appendChild(dl);
     row.appendChild(acts); box.appendChild(row); });
   return box;
+}
+// Audio, video and other files a session shared (nd show; table media). Played from /api/media/N, which proves
+// the bytes and honours ranges; anything that is not audio or video is a download only.
+const AUDIO_KINDS = ["m4a", "mp3", "wav", "ogg", "flac"];
+function sizeText(n) { return n < 1024 ? n + " bytes" : n < 1048576 ? Math.round(n / 1024) + " KB" : n < 1073741824 ? (n / 1048576).toFixed(1) + " MB" : (n / 1073741824).toFixed(2) + " GB"; }
+function mediaWhat(f) { return f.kind === "file" ? "file" : (AUDIO_KINDS.includes(f.kind) ? "audio" : "video") + " · " + f.kind.toUpperCase(); }
+function mediaDownload(f, cls) { const a = el("a", cls, "Download"); a.href = "/api/media/" + f.id + "?download=1"; a.setAttribute("download", f.name); a.rel = "noopener"; return a; }
+function mediaPlayer(f) {
+  if (f.kind === "file") return null;
+  const audio = AUDIO_KINDS.includes(f.kind), p = el(audio ? "audio" : "video", audio ? "shownaudio" : "shownvideo");
+  p.controls = true; p.preload = "metadata"; if (!audio) p.playsInline = true; p.src = "/api/media/" + f.id; return p;
+}
+function mediaViewer(f) {
+  const m = modal(f.name, "wide");
+  m.body.appendChild(el("div", "cmeta", "Shared " + ago(f.ts) + (f.session_name ? " by " + f.session_name : "") + " · " + sizeText(f.size) + (f.caption ? " · " + f.caption : "")));
+  const p = mediaPlayer(f); if (p) m.body.appendChild(p);
+  m.foot.appendChild(mediaDownload(f, "btn")); m.foot.appendChild(btn("Close", "primary", () => { if (p) p.pause(); m.close(); }));
+  return m;
+}
+function sharedMedia(x) {
+  const div = el("div", "turn assistant shown sharedoc");
+  div.appendChild(el("span", "label", "The session shared " + x.name + " " + ago(x.ts)));
+  if (x.caption) div.appendChild(el("div", "cmeta", x.caption));
+  const p = mediaPlayer(x); if (p) div.appendChild(p);
+  const acts = el("div", "crow docacts"); acts.appendChild(mediaDownload(x, "btn tiny"));
+  acts.appendChild(el("span", "cmeta", mediaWhat(x) + " · " + sizeText(x.size))); div.appendChild(acts);
+  return div;
+}
+// Everything every session shared, newest first: the office's one Files list (Chief page, Files button).
+async function officeFiles() {
+  const m = modal("Files from every session", "narrow"); const holder = el("div"); holder.appendChild(el("div", "cmeta", "Loading…")); m.body.appendChild(holder);
+  m.foot.appendChild(btn("Close", "", () => m.close()));
+  try { const r = await api("/api/files" + (state.ws === null ? "" : "?ws=" + encodeURIComponent(wsVal())));
+    holder.textContent = ""; holder.appendChild(filesList(r.files || [], true)); }
+  catch (e) { holder.textContent = e.message; }
 }
 // A text document in its own window: it fills the window and scrolls inside it; Copy and Download stay beside
 // Close at the bottom, whatever its length.
@@ -1454,6 +1498,7 @@ function drawBoard(v) {
   }));
   const talk = btn("Talk", "", () => quickChat(chief)); talk.title = "A quick question to the small model, or a message to the chief."; right.appendChild(talk);
   if (ap.host_screen) { const sc = btn("Screen", "", () => hostScreen()); sc.title = "The host's desktop, where the agents' browser runs: for sign-ins only you can do."; right.appendChild(sc); }
+  const fl = btn("Files", "", () => officeFiles()); fl.title = "Everything sessions have shared with you: pictures, documents, audio, video and other files."; right.appendChild(fl);
   right.appendChild(btn("Poke", "", () => act(() => post("/api/board/poke"), "Poked. The chief will bring the board up to date.")));
   head.appendChild(right); main.appendChild(head);
   if (boardState.routines) { const holder = el("div"); main.appendChild(holder); drawRoutines(holder); }

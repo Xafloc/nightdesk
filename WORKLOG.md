@@ -1206,3 +1206,18 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   `_link` now carries `yours` and `waiting_on`. Checked on the live board: only 358 changes.
 - `board.finish` accepts an answered decision (the answer and its press stay; the line moves to Done).
 - Tests: `tests/test_answered_settles.py`.
+
+## 2026-12-16 · Audio, video and other files through nd show; one Files list · Claude Code
+
+- Owner asked how to get a session's outputs (Karaoke's videos) in front of them. Recommended the session hand them
+  over (`nd show`) rather than a folder watcher (noise, the chief polling, private files); owner agreed.
+- Table `media` (additive; `shared` has a CHECK on its kinds, so it is left alone). `shown.media_kind` from the
+  bytes (ftyp brands, ID3/frame sync, RIFF WAVE, OggS, fLaC, EBML), else `file`. `save_media` streams the copy
+  while hashing (no link, regular file, 500 MB, 2 GB left free), reads a `file` for key-shaped text in chunks with
+  overlap, and leaves nothing half-written. `media_path` re-hashes when size, time or inode change.
+- `/api/media/{id}` (FileResponse: ranges, inline for audio and video, attachment for `file`), `/api/files`
+  (`shown.all_files`, workspace-filtered, role desks everywhere), `media` in a session's turns and project cards.
+  Page: players in the conversation, Play in Files lists, the Chief page's Files button. `nd show` routes by kind.
+- Hook and chief template: sessions are told to `nd show` what the owner should see, hear or keep.
+- Checked on the demo at 1600 and 390 (Files list, two players, a 206 range reply, page width unchanged). Tests:
+  `tests/test_media.py`; two old refusal tests now expect a download-only `file`.

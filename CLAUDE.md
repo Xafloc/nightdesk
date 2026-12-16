@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-16 by Claude Code (answered asks leave In process when their work is reported; board done closes them).
+Last worked on: 2026-12-16 by Claude Code (nd show takes audio, video and any file; the office Files list).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -53,7 +53,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/workspaces.py` | workspaces, filing projects and sessions, creating project folders. |
 | `nightdesk/uploads.py` | attachments, stored by the hash of their bytes. Never executed, never served back. |
 | `nightdesk/monitor.py` | the health monitor's outbox: files a timer writes, mailed to the Support desk only. |
-| `nightdesk/shown.py` | `nd show`: pictures (PNG/JPEG) and documents (.md, .txt, .pdf; table `shared`) a session shows the owner in its Interact window. Signed in only. |
+| `nightdesk/shown.py` | `nd show`: pictures (PNG/JPEG), documents (.md, .txt, .pdf; table `shared`) and audio, video and other files (table `media`) a session shows the owner in its Interact window and the Files list. Signed in only. |
 | `nightdesk/term.py` | the in-page terminal: a pty running `tmux attach`, over a WebSocket. |
 | `nightdesk/auth.py`, `server.py`, `queries.py` | login, API, read queries. |
 | `nightdesk/readings.py` | context and usage figures from the status line, never estimated. |
@@ -445,6 +445,11 @@ Restart the real server only through systemd. Never kill by matching a name or c
   findings, not the owner, with no reply hint, and opens no loop (`fyi`).
 
 ## Picture rules
+
+- Audio, video and other files (`media`): kind from the bytes, never the name; anything unknown is `file`, served
+  only as an attachment. Copied by streaming (never read whole), `MAX_MEDIA`, `FREE_AFTER` left free; a `file` is
+  scanned for key-shaped text with chunk overlap. `/api/media/{id}` takes a row number, proves the hash (cached per
+  size, time and inode) and serves with ranges. `shared` and `shown` keep their CHECKed kinds: never rebuild them.
 
 - Documents (`nd show FILE.md|.txt|.pdf`) follow the same rules in their own table, `shared`: text is UTF-8 by name,
   a PDF by its bytes, key-shaped text refused. `/api/shared/{id}` serves text inline as text/plain and a PDF only as

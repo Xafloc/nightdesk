@@ -479,29 +479,42 @@ def cmd_screen(args):
 
 
 def cmd_show(args):
-    """A session shows the owner a picture (PNG, JPEG) or a document (.md, .txt, .pdf): it appears in its
-    Interact conversation."""
+    """A session shows the owner a file: a picture (PNG, JPEG) or document (.md, .txt, .pdf) as before; audio or
+    video (played in the page); anything else as a download. It appears in its Interact conversation and in Files."""
+    import os
     from . import shown
     me = _me()
     if me == "owner":
-        sys.exit("nd show is for sessions: the picture or document appears in that session's Interact window.")
+        sys.exit("nd show is for sessions: the file appears in that session's Interact window.")
     try:
+        size = os.stat(args.file).st_size
         with open(args.file, "rb") as f:
-            data = f.read(shown.MAX_BYTES + 1)
+            head = f.read(64)
     except OSError as e:
         sys.exit(f"Could not read {args.file}: {e.strerror or e}")
+    small = size <= shown.MAX_BYTES
     try:
-        shown.kind_of(data)
-        is_picture = True
+        shown.kind_of(head)
+        is_picture = small
     except shown.NotAPicture:
         is_picture = False
+    is_doc = small and not is_picture and (head.startswith(shown.PDF)
+                                           or os.path.splitext(args.file)[1].lower() in shown.TEXT_EXT)
     try:
+        if is_picture or is_doc:
+            with open(args.file, "rb") as f:
+                data = f.read(shown.MAX_BYTES + 1)
         if is_picture:
             pid = shown.save(_db(), paths.data_dir(), me, data, args.caption or "")
             print(f"Shown as picture {pid}: the owner sees it in your Interact window on the Nightdesk page.")
-        else:
+        elif is_doc:
             did = shown.save_doc(_db(), paths.data_dir(), me, data, args.file, args.caption or "")
             print(f"Shown as document {did}: the owner can read, copy and download it in your Interact window on the "
+                  "Nightdesk page.")
+        else:
+            mid, kind = shown.save_media(_db(), paths.data_dir(), me, args.file, args.caption or "")
+            how = ("play and download it" if kind != "file" else "download it")
+            print(f"Shown as file {mid} ({kind}): the owner can {how} in your Interact window and in Files on the "
                   "Nightdesk page.")
     except shown.NotAPicture as e:
         sys.exit(str(e))
