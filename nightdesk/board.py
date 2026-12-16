@@ -202,12 +202,32 @@ def screen_running(it) -> bool:
     return bool(it["screen"]) and it["kind"] == "decision" and it["state"] == "answered" and it["answer"] == "yes"
 
 
+def _work(f) -> bool:
+    """A follow-up that is the office's own work: not the owner's to-do (it has its own section), not a
+    Waiting on others line (its own section too), and not a note."""
+    return f["kind"] in ("task", "decision", "rule") and not f.get("yours") and not f.get("waiting_on")
+
+
+def follow_pending(r) -> bool:
+    """Whether what an answered line started is still going on: mail about it awaits an answer, or work that
+    follows it is open. Once a session has reported its work done (a done task follows it) and no other work
+    is open, the line leaves In process; an owner's to-do or a note that follows it does not hold it there."""
+    after = r.get("followed_by", [])
+    if any(f["state"] in ("open", "parked") and _work(f) for f in after):
+        return True
+    reported = any(f["kind"] == "task" and f["state"] == "done" and _work(f) for f in after)
+    return not reported and any(t.get("state") == "open" for t in r.get("trail", []))
+
+
 def finish(db: DB, item_id: int, by: str) -> None:
     """A session marks an In process line done, one of the owner's to-dos the owner said is done,
-    or a host-screen sign-in that is over."""
+    a host-screen sign-in that is over, or an answered ask whose work is finished. The owner's answer and
+    press stay as they were; only the line moves to Done."""
     it = get(db, item_id)
-    if not ((it["kind"] == "task" and it["state"] == "open") or is_todo(it) or screen_running(it)):
-        raise Refused(f"Item {item_id} is not an open In process line, a sign-in under way, or one of the owner's to-dos.")
+    answered = it["kind"] == "decision" and it["state"] == "answered"
+    if not ((it["kind"] == "task" and it["state"] == "open") or is_todo(it) or screen_running(it) or answered):
+        raise Refused(f"Item {item_id} is not an open In process line, an answered ask, a sign-in under way, "
+                      "or one of the owner's to-dos.")
     with db as conn:
         ts = ledger.now_iso()
         conn.execute("UPDATE items SET state='done', done_at=?, updated_at=? WHERE id=?", (ts, ts, item_id))
@@ -452,10 +472,8 @@ def view(db: DB, ws=None, day: str | None = None) -> dict:
     # open, and a sign-in under way from any day (it stays until it is closed). The page and
     # `nd board show` both list exactly these.
     signing = set(out["signing_in"])
-    pending = lambda r: (any(t.get("state") == "open" for t in r.get("trail", []))      # noqa: E731
-                         or any(f["state"] in ("open", "parked") for f in r.get("followed_by", [])))
     out["following"] = [r for r in rows if r["state"] == "answered" and not is_todo(r)
-                        and (r["id"] in signing or (on_day(r["answered_at"]) and pending(r)))]
+                        and (r["id"] in signing or (on_day(r["answered_at"]) and follow_pending(r)))]
     d = db.query("SELECT text, updated_at FROM drafts WHERE day=?", (day,))
     out["draft"] = dict(d[0]) if d else None
     days = {_local_day(r["done_at"]) for r in rows if r["done_at"]} | {_local_day(r["answered_at"]) for r in rows if r["answered_at"]}
@@ -529,9 +547,11 @@ def _link(db: DB, rows: list[dict]) -> None:
     from . import loops
     trails = loops.for_items(db, [r["id"] for r in rows])
     after: dict[int, list[dict]] = {}
-    for r in db.query("SELECT id, follows, kind, state, summary FROM items WHERE follows IS NOT NULL ORDER BY id"):
+    for r in db.query("SELECT id, follows, kind, state, summary, yours, waiting_on FROM items WHERE follows IS NOT NULL"
+                      " ORDER BY id"):
         after.setdefault(r["follows"], []).append({"id": r["id"], "kind": r["kind"], "state": r["state"],
-                                                    "summary": r["summary"]})
+                                                    "summary": r["summary"], "yours": r["yours"],
+                                                    "waiting_on": r["waiting_on"]})
     earlier = {r["follows"] for r in rows if r.get("follows")}
     if earlier:
         q = ",".join("?" * len(earlier))

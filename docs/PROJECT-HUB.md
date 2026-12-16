@@ -1,6 +1,6 @@
 # Nightdesk — Project Hub
 
-last checked 2026-12-15
+last checked 2026-12-16
 
 > The single source of truth for architecture decisions, current state, and session-to-session context. `/govkit-session status` reads this file. Keep it current — a stale hub poisons the next session's context.
 >
@@ -10,8 +10,8 @@ last checked 2026-12-15
 
 ## Current Status
 
-- **Stage:** live. v0.1.38 released and deployed (uvicorn 0.57 and idna 3.22, the long-lived Claude token); project cards in review. Public at github.com/Xafloc/nightdesk; used daily on one machine.
-- **Health:** tests 260 passing (`unittest`), privacy check clean, CI (`test.yml`, Python 3.11 and 3.13) and doc-sync green on main.
+- **Stage:** live. v0.1.54 released and deployed (Done on screen); 0.1.55 (answered asks leave In process) in review. Public at github.com/Xafloc/nightdesk; used daily on one machine.
+- **Health:** tests 368 passing (`unittest`), privacy check clean, CI (`test.yml`, Python 3.11 and 3.13) and doc-sync green on main.
 - **Now:** small owner requests as they come (themes, scene packs, dependency updates). Every platform: Linux and macOS done (macOS proven by the `smoke-macos` CI job); WSL2 waits for someone with a real Windows PC. Plan in `docs/PLATFORMS.md`.
 
 ## Key Decisions Log
@@ -33,6 +33,12 @@ last checked 2026-12-15
 ## Session Handoff
 
 > One entry per working session (most recent first): what shipped, test/build state, and the next step. Keeps continuity across sessions.
+
+### Session 5 — 2026-12-15 to 2026-12-16 — 0.1.39 to 0.1.55
+- Shipped: CHAT on In process lines, the leak guard, project cards and their drafts, the /login fallback, documents and Files in `nd show`, Waiting on others, Done by date and project with folded sections, mail no longer held by a "Yes" in the scrollback (0.1.51), the Claude token as the fallback only so Remote Control works (0.1.52, 0.1.53), Done on screen (0.1.54), and answered asks leaving In process (0.1.55). Details in WORKLOG.md and CHANGELOG.md.
+- Decided, at the owner's word: the 0.1.49 history stays as it is (item 335); test data uses made-up names only.
+- State: 368 tests pass; v0.1.54 tagged and deployed; all 12 sessions but this desk back on the stored sign-in.
+- Next: the weekly autonomy retro around 2026-12-18; WSL2 still needs a real Windows PC.
 
 ### Session 4 — 2026-12-13 to 2026-12-15 — 0.1.27 to 0.1.38
 - Shipped: macOS support, light themes with a grey masthead and window glass, the theme saved on the server, pull to reload in the installed app, the `shell` status read as idle, 25 original scene packs with shuffle and a takeover battle, and uvicorn 0.57 / idna 3.22 (0.1.37), and the long-lived Claude token (0.1.38). Details in WORKLOG.md and CHANGELOG.md.
