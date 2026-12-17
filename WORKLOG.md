@@ -1233,3 +1233,16 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   template counts code only in the morning report.
 - Live data: 5 of 8 fold (Optimize, Platform, BidClear, MJWeb, Icarus); MJ (eas.json, runtime version), TPPWeb
   (the blog script) and Pulpit (assets/logo.svg) stay listed. Tests: `tests/test_releases.py`.
+
+## 2026-12-17 · Attachments up to 500 MB, streamed to disk · Claude Code
+
+- Chief, for the owner: a 45 MB MP4 for TPPWeb hit the 25 MB upload limit. `api_upload` gathered every chunk in
+  memory and wrote it at the end.
+- `uploads.Incoming`: a private `.incoming-<random>` file (O_EXCL, O_NOFOLLOW, 0600) written chunk by chunk while
+  hashing; refused before a byte when the declared size is over `MAX_BYTES` (500 MB) or would leave less than
+  `FREE_AFTER` (2 GB) free, and re-checked every 16 MB. `finish` renames it to the hash name (or drops it when that
+  file exists); any error or a dropped connection removes it. `prune` removes a crash's leftovers after a day.
+  413 for too big, 507 for no room, both naming the limit. The gate, sign-in and origin checks are untouched.
+- The page refuses a file over `UPLOAD_MAX_MB` before sending it, with its size and the limit.
+- Checked on the demo: a 200 MB upload stored whole with the server's peak memory at 85 MB; a 501 MB one refused
+  at once with nothing left behind. Tests: `tests/test_uploads_stream.py`.

@@ -506,6 +506,7 @@ function composer(placeholder) {
       x.addEventListener("click", () => { attached.splice(i, 1); draw(); }); c.appendChild(x); files.appendChild(c); }); }
   async function add(file) {
     if (!file) return;
+    if (file.size > UPLOAD_MAX_MB * 1048576) return toast((file.name || "That file") + " is " + sizeText(file.size) + ", over the " + UPLOAD_MAX_MB + " MB upload limit.", true);
     const item = { name: file.name || "screenshot.png", path: null, image: (file.type || "").startsWith("image/"), thumb: null };
     if (item.image) item.thumb = URL.createObjectURL(file);
     attached.push(item); draw();
@@ -1099,6 +1100,7 @@ function filesList(files, withSession) {
 // Audio, video and other files a session shared (nd show; table media). Played from /api/media/N, which proves
 // the bytes and honours ranges; anything that is not audio or video is a download only.
 const AUDIO_KINDS = ["m4a", "mp3", "wav", "ogg", "flac"];
+const UPLOAD_MAX_MB = 500;   // uploads.MAX_BYTES (a test checks they agree)
 function sizeText(n) { return n < 1024 ? n + " bytes" : n < 1048576 ? Math.round(n / 1024) + " KB" : n < 1073741824 ? (n / 1048576).toFixed(1) + " MB" : (n / 1073741824).toFixed(2) + " GB"; }
 function mediaWhat(f) { return f.kind === "file" ? "file" : (AUDIO_KINDS.includes(f.kind) ? "audio" : "video") + " · " + f.kind.toUpperCase(); }
 function mediaDownload(f, cls) { const a = el("a", cls, "Download"); a.href = "/api/media/" + f.id + "?download=1"; a.setAttribute("download", f.name); a.rel = "noopener"; return a; }
