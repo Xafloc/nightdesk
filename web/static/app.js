@@ -1549,15 +1549,21 @@ function drawBoard(v) {
       wrap = itemRow(it, { meta: [askerChip(it) || sessionChip(it), afterLine(it)], acts: [screenBtn(it, "tiny"), screenDoneBtn(it), btn("Chat", "", () => chatBox(it, wrap, "chat", true))] }); b.appendChild(wrap); });
     if (!v.in_process.length && !following.length) b.appendChild(el("div", "cempty", "Nothing is in process."));
   }));
-  // Work finished in a project but not released: its working branch is ahead of its release branch.
-  if (v.day === v.today && (v.unreleased || []).length) col.appendChild(chalkSection("Not released yet", v.unreleased.length, true, (b) => {
-    v.unreleased.forEach((r) => {
-      const age = r.oldest_at ? ago(new Date(r.oldest_at * 1000).toISOString()) : ""; const meta = el("span", "ctrail" + (r.oldest_at && Date.now() / 1000 - r.oldest_at > 86400 ? " warn" : ""), "waiting " + age);
-      meta.title = "Newest: " + (r.latest || []).join(" · ") + (r.unpushed ? " · " + r.unpushed + " not pushed yet" : "");
-      b.appendChild(boardRow({ text: r.project + ": " + r.count + (r.count === 1 ? " change" : " changes") + " on " + r.working + ", not in " + r.release,
-        meta: [meta, r.unpushed ? el("span", "ctrail", r.unpushed + " not pushed") : null],
+  // Work finished in a project but not released: its working branch is ahead of its release branch. Code is listed;
+  // projects with only docs, notes, ignore files or design sources waiting fold into one quiet line (releases.is_docs).
+  const unrel = v.unreleased || [], codeRel = unrel.filter((r) => r.kind === "code"), docsRel = unrel.filter((r) => r.kind !== "code");
+  if (v.day === v.today && unrel.length) col.appendChild(chalkSection("Not released yet", codeRel.length, true, (b) => {
+    codeRel.forEach((r) => {
+      const at = r.code_oldest_at || r.oldest_at, n = r.code || r.count;
+      const age = at ? ago(new Date(at * 1000).toISOString()) : ""; const meta = el("span", "ctrail" + (at && Date.now() / 1000 - at > 86400 ? " warn" : ""), "waiting " + age);
+      meta.title = "Newest: " + (r.code_latest || r.latest || []).join(" · ") + (r.unpushed ? " · " + r.unpushed + " not pushed yet" : "");
+      b.appendChild(boardRow({ text: r.project + ": " + n + (n === 1 ? " change" : " changes") + " on " + r.working + ", not in " + r.release,
+        meta: [meta, r.docs ? el("span", "ctrail", "+ " + r.docs + " docs") : null, r.unpushed ? el("span", "ctrail", r.unpushed + " not pushed") : null],
         acts: [r.session_id ? btn("Open its session", "tiny", () => interact(r.session_id)) : null] })); });
-    b.appendChild(el("div", "cmeta", "Read from each project's own git (govkit.json names its branches). Release is the project's merge into its release branch."));
+    if (docsRel.length) { const q = el("div", "cmeta", docsRel.length + (docsRel.length === 1 ? " project has" : " projects have") + " only docs changes waiting: " + docsRel.map((r) => r.project).join(", "));
+      q.title = docsRel.map((r) => r.project + ": " + (r.latest || []).join(" · ")).join("\n"); b.appendChild(q); }
+    else if (!codeRel.length) b.appendChild(el("div", "cempty", "Nothing waiting."));
+    b.appendChild(el("div", "cmeta", "Read from each project's own git (govkit.json names its branches). Docs, notes, ignore files and design sources are not listed; release is the project's merge into its release branch."));
   }));
   // Done: every project's finished lines over a day or a span of days (board.done_lines), filtered by project.
   const dr = v.done_range || { lines: v.done, projects: [], from: v.today, to: v.today };

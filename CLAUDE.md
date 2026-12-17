@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-16 by Claude Code (nd show takes audio, video and any file; the office Files list).
+Last worked on: 2026-12-16 by Claude Code (Not released yet lists code only; docs-only projects fold into one line).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -69,7 +69,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `web/static/season.js` | seasons: a pixel renderer, every sprite as rows of letters, one scene per season; shuffle and its battle. |
 | `web/static/packs.js` | scene packs: 25 pixel scenes to pick or shuffle, each with a champion and a shot colour for the battle. |
 | `nightdesk/updates.py` | Claude Code updated once a night; sessions behind moved by end + resume, only when safe. |
-| `nightdesk/releases.py` | Not released yet: each project's working branch ahead of its release branch, from local git. |
+| `nightdesk/releases.py` | Not released yet: each project's working branch ahead of its release branch, from local git. Each commit's kind comes from its paths (`is_docs`): docs-only projects fold into one quiet line; only code counts as waiting. |
 | `nightdesk/asks.py` | a question a session asked only in its own window, unanswered 3 min: the chief is told, once. |
 | `nightdesk/loops.py` | open loops: mail that expects an answer, watched until it comes back. |
 | `nightdesk/registers.py` | govkit decision registers on GitHub, read only, shown on the Chief page. |
