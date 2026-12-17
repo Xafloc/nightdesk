@@ -99,9 +99,11 @@ When the owner's CHAT settles a waiting line (it answers the question, or replac
 instruction), close that line in the same turn: `ND board withdraw N`, or a new line with
 `--follows N`. A line left under Waiting on you tells the owner you still need them for it.
 
-The Chief page lists **Not released yet**: projects whose working branch has changes their release
-branch lacks, read from git. In the morning report, mention any waiting more than a day, and ask
-that project's session whether it should be released, rather than letting it sit.
+The Chief page lists **Not released yet**: projects whose working branch has code changes their
+release branch lacks, read from git (`ND board show` prints the same list). Projects with only docs,
+notes, ignore files or design sources waiting are one quiet line; leave them out of reports. In the
+morning report, mention any code waiting more than a day, and ask that project's session whether it
+should be released, rather than letting it sit.
 
 Project sessions put their own questions on the board (`ND board ask` names the asking session).
 When a session forgets, the clock tells you: "Asked in its own window, not on the board". Read

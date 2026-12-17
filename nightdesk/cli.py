@@ -419,6 +419,18 @@ def cmd_board(args):
         block("Waiting on others", v["waiting_others"], waits)
         block("Done today", v["done"])
         block("Notes", v["notes"])
+        import time
+        from . import releases
+        rel = releases.pending(db)
+        code = [r for r in rel if r["kind"] == "code"]
+        print(f"## Not released yet ({len(code)})")
+        for r in code:
+            at = r["code_oldest_at"] or r["oldest_at"]
+            age = f"waiting {(time.time() - at) / 86400:.1f} days" if at else "waiting since unknown"
+            print(f"        {r['project']}: {r['code']} code change(s) on {r['working']}, not in {r['release']}  [{age}]")
+        docs = [r["project"] for r in rel if r["kind"] != "code"]
+        if docs:
+            print(f"        ({len(docs)} more with only docs changes waiting: {', '.join(docs)})")
         if v["draft"]:
             print("## Draft of the day\n" + v["draft"]["text"])
         return
