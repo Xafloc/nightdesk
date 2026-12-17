@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.58
+
+- **Attach files up to 500 MB.** The Interact window's upload limit goes from 25 MB to 500 MB, the same as `nd
+  show`, so a phone video fits. The file goes straight to disk as it arrives instead of into memory, Nightdesk still
+  keeps 2 GB of the disk free, and attachments are still deleted after 30 days unused.
+- **Clear errors.** A file that is too big is refused before it is sent: "clip.mp4 is 612.0 MB, over the 500 MB
+  upload limit." A full disk says so too.
+
 ## 0.1.57
 
 - **Not released yet lists code only.** Each change is sorted by the files it touches: docs, notes, ignore files,

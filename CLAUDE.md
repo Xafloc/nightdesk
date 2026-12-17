@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-16 by Claude Code (Not released yet lists code only; docs-only projects fold into one line).
+Last worked on: 2026-12-17 by Claude Code (attachments up to 500 MB, streamed to disk).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -51,7 +51,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/mail.py` | replies: typed into an idle session, queued otherwise. The `messages` table. |
 | `nightdesk/held.py` | mail held 30 minutes: one board line naming why and the background command still running. |
 | `nightdesk/workspaces.py` | workspaces, filing projects and sessions, creating project folders. |
-| `nightdesk/uploads.py` | attachments, stored by the hash of their bytes. Never executed, never served back. |
+| `nightdesk/uploads.py` | attachments, stored by the hash of their bytes. Never executed, never served back. Streamed to disk as they arrive (`Incoming`): `MAX_BYTES` 500 MB, `FREE_AFTER` 2 GB left free; `UPLOAD_MAX_MB` in app.js matches (a test checks). |
 | `nightdesk/monitor.py` | the health monitor's outbox: files a timer writes, mailed to the Support desk only. |
 | `nightdesk/shown.py` | `nd show`: pictures (PNG/JPEG), documents (.md, .txt, .pdf; table `shared`) and audio, video and other files (table `media`) a session shows the owner in its Interact window and the Files list. Signed in only. |
 | `nightdesk/term.py` | the in-page terminal: a pty running `tmux attach`, over a WebSocket. |

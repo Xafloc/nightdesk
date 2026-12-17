@@ -104,7 +104,8 @@ and `backups/`. It must not be inside a synced folder; the installer checks and 
   matches, and the executable is Claude Code. The session must be idle. Nothing is forced.
 - **Attachments** (screenshots, images, files) are stored under `uploads/` in the data folder,
   named by the hash of their bytes, and the session is given the path. They are pruned after
-  30 days unused. They are never served back.
+  30 days unused. They are never served back. Up to 500 MB each, written to disk as they arrive
+  (never held whole in memory), and refused when less than 2 GB would be left free.
 - **Pictures a session shows** (`nd show FILE`) go the other way: PNG or JPEG only, decided by
   the bytes, 10 MB at most, stored under `shown/` by their SHA-256 for 30 days, and drawn in that
   session's Interact conversation. The SessionStart hint tells every session the command exists.

@@ -338,24 +338,33 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         return await act(control.adopt, db, data, tmux, adapter, settings, sid)
 
     async def api_upload(request: Request):
-        """One attached file, sent as the raw request body."""
+        """One attached file, sent as the raw request body and written to disk as it arrives."""
         try:
             declared = int(request.headers.get("content-length") or 0)
         except ValueError:
             declared = 0
-        if declared > uploads.MAX_BYTES:
-            return JSONResponse({"error": f"That file is over {uploads.MAX_BYTES // (1024 * 1024)} MB."}, 413)
-        chunks, size = [], 0
-        async for chunk in request.stream():
-            size += len(chunk)
-            if size > uploads.MAX_BYTES:
-                return JSONResponse({"error": f"That file is over {uploads.MAX_BYTES // (1024 * 1024)} MB."}, 413)
-            chunks.append(chunk)
         try:
-            saved = await asyncio.to_thread(uploads.save, data, b"".join(chunks),
-                                            unquote(request.headers.get("x-filename", "")))
+            inc = await asyncio.to_thread(uploads.Incoming, data, declared)
+        except uploads.TooBig as e:
+            return JSONResponse({"error": str(e)}, 413)
+        except uploads.NoRoom as e:
+            return JSONResponse({"error": str(e)}, 507)
+        try:
+            async for chunk in request.stream():
+                await asyncio.to_thread(inc.write, chunk)
+            saved = await asyncio.to_thread(inc.finish, unquote(request.headers.get("x-filename", "")))
+        except uploads.TooBig as e:
+            await asyncio.to_thread(inc.abort)
+            return JSONResponse({"error": str(e)}, 413)
+        except uploads.NoRoom as e:
+            await asyncio.to_thread(inc.abort)
+            return JSONResponse({"error": str(e)}, 507)
         except ValueError as e:
+            await asyncio.to_thread(inc.abort)
             return JSONResponse({"error": str(e)}, 400)
+        except BaseException:              # the browser went away mid-upload: leave nothing behind
+            await asyncio.to_thread(inc.abort)
+            raise
         return JSONResponse(saved)
 
     async def api_end(request: Request):

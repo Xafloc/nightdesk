@@ -37,7 +37,8 @@ your machine. Treat access to it like SSH access.
   served only to the signed-in page, by row number, with their exact type and `nosniff`. Documents
   (`nd show` of .md, .txt or .pdf) are served the same way: text as `text/plain` and drawn by the
   page as text, a PDF only as a download, and one with anything key-shaped in it is refused. Files
-  you attach are never served back. Audio, video and other files (`nd show`, table `media`, up to 500 MB) are
+  you attach are never served back; they are written to disk as they arrive (up to 500 MB, keeping 2 GB of the
+  disk free), behind the same sign-in and same-origin checks. Audio, video and other files (`nd show`, table `media`, up to 500 MB) are
   copied in by the hash of their bytes, served by row number from `/api/media/{id}` after their hash is checked
   again (once per file change), with `nosniff` and a `default-src 'none'; sandbox` policy. Audio and video play
   inline; anything else is only ever an attachment, and is refused if anything key-shaped is in it.

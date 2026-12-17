@@ -204,8 +204,9 @@ class UploadsTest(TempCase):
         self.assertEqual((doc["path"][-4:], doc["image"]), (".txt", False))
         with self.assertRaises(ValueError):
             uploads.save(self.data, b"", "empty.png")
-        with self.assertRaises(uploads.TooBig):
-            uploads.save(self.data, b"x" * (uploads.MAX_BYTES + 1), "big.bin")
+        from unittest import mock
+        with mock.patch.object(uploads, "MAX_BYTES", 10), self.assertRaises(uploads.TooBig):
+            uploads.save(self.data, b"x" * 11, "big.bin")
         os.utime(a["path"], (1, 1))
         self.assertEqual(uploads.prune(self.data), 1)
 
