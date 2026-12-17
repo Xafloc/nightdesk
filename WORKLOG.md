@@ -1221,3 +1221,15 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - Hook and chief template: sessions are told to `nd show` what the owner should see, hear or keep.
 - Checked on the demo at 1600 and 390 (Files list, two players, a 206 range reply, page width unchanged). Tests:
   `tests/test_media.py`; two old refusal tests now expect a download-only `file`.
+
+## 2026-12-16 · Not released yet lists code only · Claude Code
+
+- Chief, for the owner: all 8 entries were docs or chore commits from the day's commit sweep. `releases._commits` reads
+  each commit's paths in one `git log --name-only`; `is_docs` (docs/ or .claude/ trees, .md/.txt/.rst, ignore files,
+  LICENSE and the like, design sources such as .afdesign and .psd) makes a commit `docs` only when every path is.
+  Anything else, images included, is code: a served logo is visible, so the list can overstate but never hide.
+- Rows carry `code`, `docs`, `kind`, `code_oldest_at`, `code_latest`. The page lists code projects (age from the
+  oldest code commit, "+ N docs") and one quiet line for the rest; `nd board show` prints the same, and the chief
+  template counts code only in the morning report.
+- Live data: 5 of 8 fold (Optimize, Platform, BidClear, MJWeb, Icarus); MJ (eas.json, runtime version), TPPWeb
+  (the blog script) and Pulpit (assets/logo.svg) stay listed. Tests: `tests/test_releases.py`.

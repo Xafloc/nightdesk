@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.57
+
+- **Not released yet lists code only.** Each change is sorted by the files it touches: docs, notes, ignore files,
+  agent skills and design sources are not code. Projects with only those waiting fold into one quiet line ("5
+  projects have only docs changes waiting"); projects with code are listed as before, with how long their code has
+  waited and a "+ N docs" note.
+- **The chief's morning report counts code only.** `nd board show` now prints the same list, so "waiting more
+  than a day" means code.
+
 ## 0.1.56
 
 - **Sessions can hand you audio, video and any other file.** `nd show` now takes songs and videos (m4a, mp3, wav,
