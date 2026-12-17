@@ -1,0 +1,89 @@
+/* Star Wars: the galaxy above the Night Office. Deep space black, yellow accent like the Death Star, 
+   and a starfield that twinkles. */
+:root[data-theme="starwars"] {
+  --bg: #040405;          /* the deep void */
+  --band: #0a0a0c;        /* the action row and office strip */
+  --panel: #141418;       /* cards, rows, modals */
+  --panel-2: #1e1e24;     /* tabs, hover, alternate rows */
+  --line: #2a2a32;        /* thin borders */
+  --line-strong: #e8e6e1; /* the frame's rules and outlined controls */
+  --ink: #f4f4f0;
+  --dim: #a8a6a2;
+  --faint: #6b6965;
+
+  /* The iconic Star Wars yellow — the Death Star's glow, lightsaber's bright edge */
+  --accent: #fff200;      /* used sparingly: active tab, primary buttons, live state, bars */
+  --accent-soft: rgba(255, 242, 0, .14);
+  --accent-glow: rgba(255, 242, 0, .45);
+
+  --ok: #4ff84f;          /* green — may the green be with you */
+  --wait: #fff58c;        /* amber — the Tarkin signal */
+  --bad: #ff4d4d;         /* red — the Emperor's power */
+
+  /* The sky is the void; the stars are drawn by the season. */
+  --sky: #060608;
+  --sky-accent: color-mix(in srgb, var(--accent) 55%, #fff);
+
+  /* Three type roles. The bundled fonts come first; the rest are fallbacks. */
+  --display: "Nightdesk Display", "Avenir Next Condensed", "DIN Condensed", "Bahnschrift",
+             "Barlow Condensed", "Roboto Condensed", "Open Sans Condensed", "Liberation Sans Narrow",
+             "Arial Narrow", Impact, sans-serif;
+  --mono: "Nightdesk Mono", ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas,
+          "DejaVu Sans Mono", monospace;
+  --hand: "Nightdesk Hand", "Caveat", "Segoe Print", "Bradley Hand", cursive;
+
+  /* The Night Office windows are clear glass, so any 8-bit animation still glows. */
+  --glass: rgba(244, 244, 240, .03);
+  --glass-edge: rgba(244, 244, 240, .08);
+
+  /* What light themes change beyond the palette. */
+  --on-accent: #0f0f07;   /* text on an accent-filled button */
+  --ink-strong: #fff;     /* bold words in rendered text */
+  --code-bg: #000;        /* code blocks in conversations (the terminal stays black in every theme) */
+  --empty: #1a1a1f;       /* an empty heat-map day, an empty bar */
+  --grain: rgba(0, 0, 0, .25);   /* subtle starfield texture */
+  --well: rgba(0, 0, 0, .5); /* the whiteboard's inner shadow */
+  --deep: #000;           /* what a whiteboard panel is mixed toward */
+  --shadow: rgba(0, 0, 0, .6);          /* modals, menus, sticky notes */
+  --veil: rgba(0, 0, 0, .78);           /* behind a modal */
+  --term-ink: var(--ink); /* the in-page terminal's text, always on black */
+  --body: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+
+  --radius: 8px;
+  --radius-small: 3px;
+}
+
+/* Light theme: a starry dawn instead of dusk. */
+:root[data-theme="starwars"][data-light] {
+  --sky: color-mix(in srgb, var(--ink) 65%, var(--bg));
+  --glass: color-mix(in srgb, var(--ink) 45%, var(--bg));
+  --glass-edge: color-mix(in srgb, var(--ink) 55%, var(--bg));
+  --sky-accent: color-mix(in srgb, var(--accent) 40%, #fff);
+}
+:root[data-theme="starwars"][data-light] .masthead {
+  --bg: var(--sky); --band: var(--sky); --panel: var(--sky); --panel-2: var(--sky);
+  --line: rgba(255, 255, 255, .18);
+  --line-strong: #f4f4f0; --ink: #f6f6f4; --dim: #d6d4d2; --faint: #b0afac;
+  --ok: #7fd18b; --wait: #fff58c; --bad: #ff4d5e;
+  --empty: rgba(255, 255, 255, .12);
+  --shadow: rgba(0, 0, 0, .35);
+  --deep: #0a0a0c;
+}
+:root[data-theme="starwars"][data-light] .wstag:not(.none) {
+  color: color-mix(in srgb, var(--ws) 62%, #000);
+  border-color: color-mix(in srgb, var(--ws) 70%, #000);
+}
+:root[data-theme="starwars"][data-light] .tr.busy {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 22%, transparent),
+    color-mix(in srgb, var(--accent) 8%, transparent));
+}
+:root[data-theme="starwars"][data-light] .tr.busy:hover {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 30%, transparent),
+    color-mix(in srgb, var(--accent) 12%, transparent));
+}
+:root[data-theme="starwars"][data-light] .street {
+  background: color-mix(in srgb, var(--ink) 7%, var(--bg));
+}
+:root[data-theme="starwars"][data-light] .tower .roof {
+  background-color: color-mix(in srgb, var(--ink) 12%, var(--bg));
+}

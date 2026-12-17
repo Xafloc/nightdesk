@@ -13,6 +13,7 @@ window.NIGHTDESK_THEME = {
     { id: "violet", label: "Violet", swatch: "#b46bff" },
     { id: "phosphor", label: "Phosphor", swatch: "#3cff7a" },
     { id: "contrast", label: "High contrast", swatch: "#ffd400" },
+    { id: "starwars", label: "Star Wars", swatch: "#fff200" },
     { id: "paper", label: "Paper", swatch: "#c2410c", light: true },
     { id: "daylight", label: "Daylight", swatch: "#1f5fd1", light: true },
     { id: "ledger", label: "Ledger", swatch: "#1f6b45", light: true },
@@ -58,6 +59,7 @@ window.NIGHTDESK_THEME = {
     if (m === 2 && day >= 10 && day <= 14) return "valentine";
     if (m === 3 && day >= 14 && day <= 17) return "stpatrick";
     if (m <= 2 || (m === 3 && day < 20)) return "winter";
+    if (m === 5 && day === 4) return "starwars";   // May the fourth be with you
     if (m <= 5) return "spring";
     if (m === 7 && day <= 4) return "july4";
     if (m <= 8) return "summer";

@@ -126,7 +126,42 @@ S.turkey = [
 ];
 S.confetti = [["yy", "yy"]];
 
-// ---- the seasons ---------------------------------------------------------------------------
+// ---- the starwars sprites ------------------------------------------------------------------
+// All letters are in Pixel.PAL. Grey: w (white) m n N k x i. Blue: u c i. Red: r R. Green: g G.
+// Brown: b B d. Skin: s.
+S.tiefighter = [
+  ["......n......", "......n......", "....nnnnnnn..", "..mmmmmmmmm..", ".mnnkkknnnm.", "mmmmmmmmmmm.", ".mmmmmmmmm...", "..mmmmmmm....", "...mmmmm.....", "....mmm......"],
+  ["......n......", "......n......", "....nnnnnnn..", "..mmmmmmmmm..", ".mnnkkknnnm.", "mmmmmmmmmmm.", ".mmmmmmmmm...", "..mmmmmmm....", "...mmmmm.....", "....mmm......"],
+];
+S.xwing = [
+  ["...w.......w...", "..ww.......ww..", "..www.w.w.www..", "...www.ww.www..", "....wwkkkww....", "...rrwwkkwwrr..", "...rrwwkkwwrr..", "...www.ww.www..", "..www.w.w.www..", "..ww.......ww..", "...w.......w..."],
+  ["......w........", ".....www.......", "....www.w.www..", "...www.ww.www..", "..wwwwkkkwwww..", ".rrwwwkkkwwrrr.", ".rrwwwkkkwwrrr.", "...www.ww.www..", "....www.w.www..", ".....www.......", "......w........"],
+];
+S.r2d2 = [
+  ["...uuu...", "..uwuuu..", "..uuuuu..", ".uuuuuuu.", ".ukkkuuk.", ".uuuuuuu.", ".uuukuuk.", ".uuuuuuu.", ".uuuuuuu.", ".uuu.uuu.", ".uu...uu."],
+  ["...uuu...", "..uwuuu..", "..uuuuu..", ".uuuuuuu.", ".ukkkuuk.", ".uuuuuuu.", ".uuukuuk.", ".uuuuuuu.", ".uuuuuuu.", "....uuu..", "...u.u.u."],
+];
+S.deathstar = [
+  [".....mmmm......", "....mmmmm.......", "..mmmmmmmmmm....", ".mmmmmmmmmmmmm..", "mmmmmmmmmmmmmmm.", "mmmmmmmmmmmmmmm.", "mNNNNNNNNNNNNNNN", "mmNNNNNNNNNNNNNm", "mmmNNNNNNNNNNNmm", "mmmmmmmmmmmmmmm.", ".mmmmmmmmmmmmm..", "..mmmmmmmmmm....", "...mmmmmmmm.....", "....mmmmmm......"],
+];
+S.stormtrooper = [
+  ["...mmm...", "..mkkkm..", "..mkwkm..", "..mkkkm..", "...mmm...", ".wwwww.www", "w.mmmmm.mw", "w.mmmmm.mw", ".mmmmmmm.", ".mmmm.mm.", "..mm..mm.", "..m....m.", ".mm....mm"],
+  ["...mmm...", "..mkkkm..", "..mkwkm..", "..mkkkm..", "...mmm...", ".wwwww.www", "w.mmmmm.mw", "w.mmmmm.mw", ".mmmmmmm.", ".mmmm.mm.", "..mm..mm.", "...m..m..", "...mm.mm."],
+];
+S.walker = [
+  ["....NNN......", "...NNNNN.....", "...mmmmm.....", "..mmmmmmmmm..", ".mmmmmmmmmmm.", "mmmmmmmmmmmmm", "mNNNNNNNNNNNm", ".mmmmmmmmmmm.", ".mmmmmmmmmm..", "..mm...mmm...", "..mm...mmm...", ".mmm.mmmmm...", ".mmm.mmmmm...", "mmmm.mmmmm...", "mmmm.mmmmm...", "mmmm.mmmmm..."],
+  ["....NNN......", "...NNNNN.....", "...mmmmm.....", "..mmmmmmmmm..", ".mmmmmmmmmmm.", "mmmmmmmmmmmmm", "mNNNNNNNNNNNm", ".mmmmmmmmmmm.", ".mmmmmmmmmm..", "..mm...mmm...", "..mm...mmm...", "..mm.mmmmm...", "..mm.mmmmm...", "...mmmmmmm...", "...mmmmmmm...", "...mmmmmmm..."],
+];
+S.jedi = [
+  ["....gg.....", "....gg.....", "....gg.....", "....gg.....", "....gg.....", "....ss.....", "...ssss....", "..ssssss...", ".bbbbbbb.s.", "bbbbbbbbb..", "bbbbbbbbb..", ".bBBBBBb...", ".BB...BB...", ".BB...BB...", ".BB...BB...", ".BBB..BBB.."],
+  ["....gg.....", "....gg.....", "....gg.....", "....gg.....", "....gg.....", "....ss.....", "...ssss....", "..ssssss...", ".bbbbbbb.s.", "bbbbbbbbb..", "bbbbbbbbb..", ".bBBBBBb...", ".BB...BB...", ".BB...BB...", ".BB...BB...", ".BBB..BBB.."],
+];
+S.sith = [
+  ["....rr.....", "....rr.....", "....rr.....", "....rr.....", "....rr.....", "....ss.....", "...ssss....", "..ssssss...", ".NNNNNNN.s.", "NNNNNNNNN..", "NNNNNNNNN..", ".NkNNNNkN..", ".NN...NN...", ".NN...NN...", ".NN...NN...", ".NNN..NNN.."],
+  ["....rr.....", "....rr.....", "....rr.....", "....rr.....", "....rr.....", "....ss.....", "...ssss....", "..ssssss...", ".NNNNNNN.s.", "NNNNNNNNN..", "NNNNNNNNN..", ".NkNNNNkN..", ".NN...NN...", ".NN...NN...", ".NN...NN...", ".NNN..NNN.."],
+];
+
+// ---- the seasons --------------------------------------------------------------------------
 // sky: things that cross the masthead. fall: things that drift down (rise: drift up). street:
 // things that walk along the street in front of the building. deco: things that stand still.
 const SEASONS = {
@@ -148,6 +183,13 @@ const SEASONS = {
     deco: [{ s: "pumpkin", scale: 3, at: "left" }], street: [{ s: "pumpkin", scale: 2, still: 0.8 }] },
   thanksgiving: { label: "Thanksgiving", fall: { s: "leaf", n: 12, scale: 2, multi: [{}, { o: "r", O: "R" }, { o: "y", O: "Y" }] },
     street: [{ s: "turkey", scale: 2, dur: 32 }] },
+  // Star Wars: the galaxy above the Night Office
+  starwars: { label: "Star Wars",
+    sky: [{ s: "tiefighter", scale: 2, dur: 22, y: 16, wobble: true }, { s: "xwing", scale: 2, dur: 28, y: 24 }],
+    fall: { s: "deathstar", n: 1, scale: 3 },
+    street: [{ s: "stormtrooper", scale: 2, dur: 32, side: true }],
+    lights: true,
+  },
 };
 window.NIGHTDESK_SEASONS = SEASONS;
 // Scene packs (packs.js, loaded first): picked in Admin, or shuffled. Their sprites join S.
