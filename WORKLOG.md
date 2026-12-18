@@ -1315,3 +1315,11 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - 0.1.62's README line missed its release: `timeout 60 git push` ended without pushing and printed nothing. Check
   `git status -sb` against origin before merging a release PR.
 
+## 2026-12-18 · Session rename and detach · Claude Code
+
+- Owner via the chief: the Karaoke session the chief launched at the owner's request sat in the chief's row as its
+  worker, under the launch name. `nd launch --for-owner` (no parent), `nd session SESSION --detach`, and
+  `nd session SESSION --rename NAME` (`relabel.py`: name_source user; never a desk's or a running session's name,
+  so `mail.resolve` stays unambiguous; a desk keeps its name). Both go to the actions log; the chief's template
+  lists them.
+

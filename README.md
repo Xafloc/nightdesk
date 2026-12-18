@@ -108,6 +108,8 @@ Nightdesk is down.
   sessions (`nd mail`).
 - **Projects that move.** Move or rename a project's folder, then `nd projects NAME --move NEWPATH` and its note,
   workspace, sessions and history follow. `--workspace WS` files it from the command line.
+- **Sessions you can rename.** `nd session SESSION --rename NAME` gives a session a clearer name, and `--detach` turns
+  a worker the chief started into an ordinary session of its project.
 - **The whiteboard first.** The page opens on it, because the question is "what needs me right now". Each
   decision says how long it has waited, oldest first, and one whose session has stopped (idle, or at a question)
   says so. LATER brings an item back by itself in an hour, tomorrow morning or in a week.

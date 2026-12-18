@@ -291,7 +291,9 @@ in. The owner edits the installed file to make the role their own.
 - The office shows role desks first (the chief, then A to Z), then project desks in the owner's
   order. An installed role that was never called in is shown dark, ready to call.
 - **Workers** started with `nd launch` from inside a session carry that session as their parent,
-  shown on their card as "worker of <name>".
+  shown on their card as "worker of <name>". A session the owner asked for is launched with `--for-owner` and has
+  no parent. `nd session SESSION --detach` makes an existing worker an ordinary session; `--rename NAME` changes
+  Nightdesk's name for it (never to a desk's or a running session's name, so mail by name stays unambiguous).
 
 ## 9. The chief and the whiteboard
 
