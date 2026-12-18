@@ -1262,3 +1262,15 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   sprites are still drawn here.
 - README: all five screenshots retaken from `scripts/demo.py`, plus `starwars.png`. Page width checked at 1600 and 390.
 
+## 2026-12-18 · Single questions reach the page again · Claude Code
+
+- The owner, from Karaoke's Interact window: "Waiting on a permission prompt", but nothing to answer. The screen
+  held an AskUserQuestion (a repo rename) in Claude Code 2.1.352's new form: an "Ask · Repo name" heading, no tabs
+  or Submit, and a rule under it with the session's name. `extract` saw the rule after the last option as later
+  output and returned None, so no prompt was stored and the page fell back to its generic line.
+- `extract` now allows closing rules below the options (`control._BOX_RULE`) and drops them; `question_line` skips
+  the heading. Test `ONE_QUESTION`, plus the answered and input-box-back cases. Checked against the live screen:
+  all five options and the question read. With no tabs it is answered by one key, like a permission prompt.
+- Release: the chief approved; merged with Linux, smoke-macos and one macOS test green and one macOS job still
+  queued, as the owner agreed for 0.1.59 (rule proposal 432 awaits their press).
+

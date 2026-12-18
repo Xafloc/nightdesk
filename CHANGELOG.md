@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.60
+
+- **Questions show up on the page again.** Claude Code 2.1.352 draws a single question with a line under it, and
+  Nightdesk read that line as the conversation moving on: the page said "Waiting on a permission prompt" with
+  nothing to answer. The question and its options are back, with buttons.
+
 ## 0.1.59
 
 - **A Star Wars theme.** Deep-space black with the opening crawl's yellow and a starfield over the name. Pick it in
