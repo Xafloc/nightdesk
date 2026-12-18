@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-17 by Claude Code (attachments up to 500 MB, streamed to disk).
+Last worked on: 2026-12-18 by Claude Code (the Star Wars theme and season; README screenshots retaken).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -230,8 +230,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
   a calendar day in `theme.js` (`T.season`) and a scene in `season.js`; a test checks both, and
   that every sprite uses only palette letters. Sprites scale by whole pixels only.
 - Scene packs live in `packs.js` (loaded before `season.js`), drawn the same way and never copied from a show,
-  film or game: original scenes in a genre, not its characters. Shuffle (`seasonal = shuffle`) walks a fixed shuffled
-  order by time slot (`Season.pickFor`), so every device agrees; the handover battle runs only when visible and
+  film or game: original scenes in a genre, not its characters. The one exception is Star Wars (the `starwars`
+  theme and season, May 4): the owner has Lucasfilm's permission for it. Its sprites are still drawn here, pixel
+  by pixel; the exception covers the subject, not copying art. No other franchise without the owner's word.
+  Shuffle (`seasonal = shuffle`) walks a fixed shuffled order by time slot (`Season.pickFor`), so every device agrees; the handover battle runs only when visible and
   never with Motion off. A test runs `node` over every pack: palette, sprites, champion, shot.
 - A look belongs to a project folder (`looks.key_of`), so every session there shares it. A role desk is
   keyed `role:<role>` instead, so the chief and support have their own windows; the chief keeps the look

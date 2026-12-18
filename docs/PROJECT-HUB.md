@@ -1,6 +1,6 @@
 # Nightdesk — Project Hub
 
-last checked 2026-12-16
+last checked 2026-12-18
 
 > The single source of truth for architecture decisions, current state, and session-to-session context. `/govkit-session status` reads this file. Keep it current — a stale hub poisons the next session's context.
 >
@@ -33,6 +33,11 @@ last checked 2026-12-16
 ## Session Handoff
 
 > One entry per working session (most recent first): what shipped, test/build state, and the next step. Keeps continuity across sessions.
+
+### Session 6 — 2026-12-18 — 0.1.59
+- Shipped: the Star Wars theme and May 4 season (the owner's draft, redrawn: TIE chasing an X-wing, Death Star, stormtrooper, droid, Luke and Vader's duel), with Lucasfilm's permission recorded as the one exception to the never-copied rule; README screenshots retaken from the demo. Port 8443 kept on the tailnet beside 443 (owner's YES on 406).
+- State: 389 tests pass.
+- Next: the weekly autonomy retro; WSL2 still needs a real Windows PC.
 
 ### Session 5 — 2026-12-15 to 2026-12-17 — 0.1.39 to 0.1.58
 - Shipped: CHAT on In process lines, the leak guard, project cards and their drafts, the /login fallback, documents and Files in `nd show`, Waiting on others, Done by date and project with folded sections, mail no longer held by a "Yes" in the scrollback (0.1.51), the Claude token as the fallback only so Remote Control works (0.1.52, 0.1.53), Done on screen (0.1.54), answered asks leaving In process (0.1.55), audio, video and any file through `nd show` (0.1.56), Not released yet listing code only (0.1.57), and attachments up to 500 MB streamed to disk (0.1.58). Details in WORKLOG.md and CHANGELOG.md.

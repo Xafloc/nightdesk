@@ -88,6 +88,11 @@ Nightdesk is down.
 
   ![Christmas in the Night Office](docs/screenshots/seasons.png)
 
+- **A Star Wars theme and season** (used with Lucasfilm's permission): a TIE chasing an X-wing, the Death Star,
+  and Luke and Vader dueling in front of the office every May 4.
+
+  ![May the Fourth in the Night Office](docs/screenshots/starwars.png)
+
 - **An office.** Named agents with desks, grouped by workspace, and a message bus between
   sessions (`nd mail`).
 - **A chief of staff** that keeps the whiteboard: Waiting on you (YES, NO, LATER, CHAT), You said

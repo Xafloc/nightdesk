@@ -1,0 +1,68 @@
+/* Star Wars: deep-space black, the opening-crawl yellow, and a starfield in the masthead.
+   A dark theme only (no light variant). */
+:root[data-theme="starwars"] {
+  --bg: #040405;          /* the deep void */
+  --band: #0a0a0c;        /* the action row and office strip */
+  --panel: #141418;       /* cards, rows, modals */
+  --panel-2: #1e1e24;     /* tabs, hover, alternate rows */
+  --line: #2a2a32;        /* thin borders */
+  --line-strong: #e8e6e1; /* the frame's rules and outlined controls */
+  --ink: #f4f4f0;
+  --dim: #a8a6a2;
+  --faint: #6b6965;
+
+  /* The crawl's yellow, a little warmer than pure #fff200 so it does not buzz on black. The glow
+     is kept low: the accent marks every live card and window, so a strong one floods the page. */
+  --accent: #ffe81f;
+  --accent-soft: rgba(255, 232, 31, .10);
+  --accent-glow: rgba(255, 232, 31, .22);
+
+  --ok: #4ff84f;          /* a green blade */
+  --wait: #ffb347;        /* amber, distinct from the accent yellow */
+  --bad: #ff4d4d;         /* a red blade */
+
+  /* The sky is the void; the stars are below, on the masthead. */
+  --sky: #060608;
+  --sky-accent: color-mix(in srgb, var(--accent) 55%, #fff);
+
+  /* Three type roles. The bundled fonts come first; the rest are fallbacks. */
+  --display: "Nightdesk Display", "Avenir Next Condensed", "DIN Condensed", "Bahnschrift",
+             "Barlow Condensed", "Roboto Condensed", "Open Sans Condensed", "Liberation Sans Narrow",
+             "Arial Narrow", Impact, sans-serif;
+  --mono: "Nightdesk Mono", ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas,
+          "DejaVu Sans Mono", monospace;
+  --hand: "Nightdesk Hand", "Caveat", "Segoe Print", "Bradley Hand", cursive;
+
+  /* The Night Office windows are clear glass, so any 8-bit animation still glows. */
+  --glass: rgba(244, 244, 240, .03);
+  --glass-edge: rgba(244, 244, 240, .08);
+
+  /* What light themes change beyond the palette. */
+  --on-accent: #0f0f07;   /* text on an accent-filled button */
+  --ink-strong: #fff;     /* bold words in rendered text */
+  --code-bg: #000;        /* code blocks in conversations (the terminal stays black in every theme) */
+  --empty: #1a1a1f;       /* an empty heat-map day, an empty bar */
+  --grain: rgba(0, 0, 0, .25);
+  --well: rgba(0, 0, 0, .5); /* the whiteboard's inner shadow */
+  --deep: #000;           /* what a whiteboard panel is mixed toward */
+  --shadow: rgba(0, 0, 0, .6);          /* modals, menus, sticky notes */
+  --veil: rgba(0, 0, 0, .78);           /* behind a modal */
+  --term-ink: var(--ink); /* the in-page terminal's text, always on black */
+  --body: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+
+  --radius: 8px;
+  --radius-small: 3px;
+}
+
+/* A starfield behind the wordmark: three tiled layers of single-pixel stars, still (no motion). */
+:root[data-theme="starwars"] .masthead {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(1px 1px at 23px 17px, #fff 98%, transparent),
+    radial-gradient(1px 1px at 141px 61px, #fff 98%, transparent),
+    radial-gradient(1px 1px at 77px 38px, rgba(255, 255, 255, .55) 98%, transparent),
+    radial-gradient(1px 1px at 199px 9px, rgba(255, 255, 255, .55) 98%, transparent),
+    radial-gradient(1.5px 1.5px at 260px 44px, #fff6c8 98%, transparent),
+    radial-gradient(1px 1px at 318px 24px, rgba(200, 220, 255, .7) 98%, transparent);
+  background-size: 173px 71px, 211px 83px, 97px 53px, 239px 67px, 331px 89px, 389px 77px;
+}
