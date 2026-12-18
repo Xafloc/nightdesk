@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.65
+
+From feedback on the Reddit post:
+- **The page opens on the whiteboard**, because the question is "what needs me right now". A device you last used
+  on Now opens there instead; a link to a tab still opens that tab.
+- **Each decision says how long it has waited** ("waiting 2h"), oldest first, in the waiting colour after an hour.
+  One whose session is idle or stopped at a question shows that session's state: your answer may be what holds it up.
+- **README: how access is protected**, near the top, and LATER's times (in an hour, tomorrow morning, in a week).
+
 ## 0.1.64
 
 - **Rename a session, or detach a worker.** `nd session SESSION --rename NAME` changes the name Nightdesk shows (never

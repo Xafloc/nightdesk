@@ -1323,3 +1323,13 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   so `mail.resolve` stays unambiguous; a desk keeps its name). Both go to the actions log; the chief's template
   lists them.
 
+## 2026-12-18 · The whiteboard first · Claude Code
+
+- Feedback on the Reddit post, the owner said do it all: the page opens on Chief (`landingTab`; a device that last
+  used Now keeps it); each Waiting on you line says how long it has waited (`waitedChip`); an open decision carries
+  its asker's state and the page shows it when the asker is idle or at a question, except a role desk's (idle by
+  design: the demo's chief showed "CHIEF: IDLE" on its own rule). LATER already took a time; the README says so.
+- README "How access is protected": each claim checked in the code (127.0.0.1 only, Tailscale Serve, rate-limited
+  passphrase, HTTP-only strict same-site cookie, same-origin changes, the exact-question hash).
+- #97 conflicted with 0.1.64's README bullet once dev moved; resolved on the branch, keeping both.
+
