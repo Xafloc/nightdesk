@@ -90,13 +90,13 @@ class ResumeProblemTest(TempCase):
     def setUp(self):
         super().setUp()
         self.a = Adapter(self.tmp / "claude")
-        self.old, self.new = "/home/u/Projects/tunebox", "/home/u/Projects/tune-sync"
+        self.old, self.new = "/home/x/Projects/tunebox", "/home/x/Projects/tune-sync"
         self.rec = self.a.conversation_dir(self.old) / "c1.jsonl"
         self.rec.parent.mkdir(parents=True)
         self.rec.write_text("x" * 4096)
 
     def test_the_folder_name_is_claude_codes(self):
-        self.assertEqual(self.a.conversation_dir("/home/u/My.Project_2").name, "-home-u-My-Project-2")
+        self.assertEqual(self.a.conversation_dir("/home/x/My.Project_2").name, "-home-x-My-Project-2")
 
     def test_same_folder_is_fine(self):
         self.assertIsNone(self.a.resume_problem(self.old, "c1", str(self.rec)))
