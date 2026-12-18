@@ -77,7 +77,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/news.py` | the morning brief: web-only `claude -p`, posted as a note. |
 | `nightdesk/quick.py` | quick chat: `claude -p`, small model, no tools, no settings, nothing saved. |
 | `nightdesk/cards.py` | project cards: the owner's note (`projects.note`, page only) plus README/CLAUDE.md openings, git and govkit, read when asked (`nd projects NAME`). |
-| `nightdesk/moves.py` | `nd projects NAME --move NEWPATH [--rename NAME]`: every record follows a folder that already moved, in one transaction. |
+| `nightdesk/moves.py` | `nd projects NAME --move NEWPATH [--rename NAME]`: every record follows a folder that already moved, in one transaction. `--workspace WS` files it (`workspaces.file_by_name`). |
 | `nightdesk/logins.py` | a session asking for /login: restarted with the token when safe, or one host-screen line. |
 | `nightdesk/claude_token.py`, `with_token.py` | the owner's long-lived Claude token (`<config>/claude-token`, 600): read inside each new session's own process, never passed on a command line. |
 | `nightdesk/leaks.py` | key-shaped text (Anthropic, OpenAI, GitHub, AWS, Slack, Google, Stripe, private keys): refused by the board, mail and quick chat. |
@@ -437,6 +437,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   non-alphanumeric as "-">`, checked on every recorded session). `adapter.resume_problem` refuses a resume that would
   fail, or that would load a copy shorter and older than the transcript Claude Code last wrote. Nightdesk never
   copies or edits Claude Code's files to fix that.
+- `nd projects NAME --workspace WS|none` is the page's own filing (`assign_project`) by name. Only the owner at a
+  terminal files a project into or out of a private workspace: it changes what notifications may say.
 
 ## Register rules
 

@@ -112,3 +112,35 @@ class ResumeProblemTest(TempCase):
         self.assertIn("lose the newest turns", self.a.resume_problem(self.new, "c1", str(self.rec)))
         copy.write_text("x" * 4096)
         self.assertIsNone(self.a.resume_problem(self.new, "c1", str(self.rec)))
+
+
+class WorkspaceByNameTest(TempCase):
+    def setUp(self):
+        super().setUp()
+        from nightdesk import workspaces
+        self.ws = workspaces
+        self.cwd = str(self.tmp / "orchard")
+        with self.db as conn:
+            conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Home', ?)", (ledger.now_iso(),))
+            conn.execute("INSERT INTO workspaces(name, created_at, private) VALUES ('Vault', ?, 1)", (ledger.now_iso(),))
+            ledger.ensure_session(conn, "claude", "conv-9", cwd=self.cwd)
+
+    def wid(self):
+        r = self.db.query("SELECT workspace_id FROM projects WHERE cwd=?", (self.cwd,))
+        return r[0][0] if r else None
+
+    def test_filing_by_name_and_back_to_unassigned(self):
+        self.ws.file_by_name(self.db, self.data, self.cwd, "home", "some-session")
+        self.assertEqual(self.wid(), 1)
+        self.ws.file_by_name(self.db, self.data, self.cwd, "none", "some-session")
+        self.assertIsNone(self.wid())
+        with self.assertRaises(Refused):
+            self.ws.file_by_name(self.db, self.data, self.cwd, "Nowhere", "some-session")
+
+    def test_only_the_owner_files_into_or_out_of_a_private_workspace(self):
+        with self.assertRaises(Refused):
+            self.ws.file_by_name(self.db, self.data, self.cwd, "Vault", "some-session")
+        self.ws.file_by_name(self.db, self.data, self.cwd, "Vault", "owner")
+        with self.assertRaises(Refused):
+            self.ws.file_by_name(self.db, self.data, self.cwd, "Home", "some-session")
+        self.assertEqual(self.wid(), 2)

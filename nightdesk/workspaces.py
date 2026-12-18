@@ -142,6 +142,27 @@ def assign_project(db: DB, data: Path, cwd: str, wid) -> dict:
     return {"cwd": cwd, "workspace_id": wid}
 
 
+def file_by_name(db: DB, data: Path, cwd: str, workspace: str, by: str) -> dict:
+    """`nd projects NAME --workspace WS`: the same filing as the page, by the workspace's name ("none" for
+    Unassigned). A private workspace hides its lines from notifications, so only the owner at a terminal files a
+    project into one or out of one."""
+    want = " ".join(str(workspace or "").split())
+    if want.lower() in ("", "none", "unassigned"):
+        wid = None
+    else:
+        rows = db.query("SELECT id FROM workspaces WHERE name=? COLLATE NOCASE AND archived=0", (want,))
+        if not rows:
+            names = ", ".join(r["name"] for r in db.query("SELECT name FROM workspaces WHERE archived=0 ORDER BY position, id"))
+            raise Refused(f"There is no workspace called {want!r}. Workspaces: {names or 'none yet'}, or none.")
+        wid = rows[0]["id"]
+    if by != "owner":
+        cur = db.query("SELECT w.private FROM projects p JOIN workspaces w ON w.id = p.workspace_id WHERE p.cwd=?", (cwd,))
+        new = db.query("SELECT private FROM workspaces WHERE id=?", (wid,)) if wid is not None else []
+        if (cur and cur[0]["private"]) or (new and new[0]["private"]):
+            raise Refused("Filing a project into or out of a private workspace is the owner's to do, on the page.")
+    return assign_project(db, data, cwd, wid)
+
+
 def assign_session(db: DB, data: Path, sid: str, wid) -> dict:
     """Move one session on its own. None puts it back with its project."""
     wid = _wid(wid)
