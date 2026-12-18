@@ -894,7 +894,7 @@ async function projectCard(cwd) {
   const g = c.git;
   if (g) { m.body.appendChild(el("div", "label flabel", "Git"));
     m.body.appendChild(el("div", "pabout", [g.branch && "on " + g.branch, g.last_tag ? "last tag " + g.last_tag : "no tags",
-      g.working && g.release && "flow " + g.working + " → " + g.release, g.unreleased ? g.unreleased + " unreleased" : null,
+      g.working && g.release && "flow " + g.working + " → " + g.release, g.unreleased ? g.unreleased + " unreleased" + (g.unreleased_code === 0 ? ", docs only" : g.unreleased_docs ? " (" + g.unreleased_code + " code, " + g.unreleased_docs + " docs)" : "") : null,
       g.register && "decision register #" + g.register].filter(Boolean).join(" · "))); }
   m.foot.appendChild(btn("Close", "", () => m.close()));
   m.foot.appendChild(btn("Save note", "primary", async () => {
@@ -1566,10 +1566,11 @@ function drawBoard(v) {
       wrap = itemRow(it, { meta: [askerChip(it) || sessionChip(it), afterLine(it)], acts: [screenBtn(it, "tiny"), screenDoneBtn(it), btn("Chat", "", () => chatBox(it, wrap, "chat", true))] }); b.appendChild(wrap); });
     if (!v.in_process.length && !following.length) b.appendChild(el("div", "cempty", "Nothing is in process."));
   }));
-  // Work finished in a project but not released: its working branch is ahead of its release branch. Code is listed;
-  // projects with only docs, notes, ignore files or design sources waiting fold into one quiet line (releases.is_docs).
-  const unrel = v.unreleased || [], codeRel = unrel.filter((r) => r.kind === "code"), docsRel = unrel.filter((r) => r.kind !== "code");
-  if (v.day === v.today && unrel.length) col.appendChild(chalkSection("Not released yet", codeRel.length, true, (b) => {
+  // Work finished in a project but not released: its working branch is ahead of its release branch. Only code is
+  // listed; docs, notes, ignore files and design sources waiting (releases.is_docs) show on the project's card
+  // instead, and with no code waiting anywhere the section is not drawn.
+  const codeRel = (v.unreleased || []).filter((r) => r.kind === "code");
+  if (v.day === v.today && codeRel.length) col.appendChild(chalkSection("Not released yet", codeRel.length, true, (b) => {
     codeRel.forEach((r) => {
       const at = r.code_oldest_at || r.oldest_at, n = r.code || r.count;
       const age = at ? ago(new Date(at * 1000).toISOString()) : ""; const meta = el("span", "ctrail" + (at && Date.now() / 1000 - at > 86400 ? " warn" : ""), "waiting " + age);
@@ -1577,10 +1578,7 @@ function drawBoard(v) {
       b.appendChild(boardRow({ text: r.project + ": " + n + (n === 1 ? " change" : " changes") + " on " + r.working + ", not in " + r.release,
         meta: [meta, r.docs ? el("span", "ctrail", "+ " + r.docs + " docs") : null, r.unpushed ? el("span", "ctrail", r.unpushed + " not pushed") : null],
         acts: [r.session_id ? btn("Open its session", "tiny", () => interact(r.session_id)) : null] })); });
-    if (docsRel.length) { const q = el("div", "cmeta", docsRel.length + (docsRel.length === 1 ? " project has" : " projects have") + " only docs changes waiting: " + docsRel.map((r) => r.project).join(", "));
-      q.title = docsRel.map((r) => r.project + ": " + (r.latest || []).join(" · ")).join("\n"); b.appendChild(q); }
-    else if (!codeRel.length) b.appendChild(el("div", "cempty", "Nothing waiting."));
-    b.appendChild(el("div", "cmeta", "Read from each project's own git (govkit.json names its branches). Docs, notes, ignore files and design sources are not listed; release is the project's merge into its release branch."));
+    b.appendChild(el("div", "cmeta", "Read from each project's own git (govkit.json names its branches). Docs, notes, ignore files and design sources are not listed here: each project's card under Projects shows them. Release is the project's merge into its release branch."));
   }));
   // Done: every project's finished lines over a day or a span of days (board.done_lines), filtered by project.
   const dr = v.done_range || { lines: v.done, projects: [], from: v.today, to: v.today };

@@ -121,6 +121,7 @@ def _git_facts(root: Path) -> dict | None:
         out["register"] = reg if t.get("enabled") and isinstance(reg, int) else None
         u = releases.check(root)
         out["unreleased"] = u["count"] if u else 0
+        out["unreleased_code"], out["unreleased_docs"] = (u["code"], u["docs"]) if u else (0, 0)
     return out
 
 
@@ -264,7 +265,9 @@ def lines(c: dict) -> list[str]:
         bits = [f"on {g['branch']}" if g.get("branch") else None,
                 f"last tag {g['last_tag']}" if g.get("last_tag") else "no tags",
                 f"flow {g['working']} -> {g['release']}" if g.get("working") and g.get("release") else None,
-                f"{g['unreleased']} unreleased commit(s)" if g.get("unreleased") else None,
+                (f"{g['unreleased']} unreleased commit(s)" + (", docs only" if g.get("unreleased_code") == 0 else
+                 f" ({g['unreleased_code']} code, {g['unreleased_docs']} docs)" if g.get("unreleased_docs") else ""))
+                if g.get("unreleased") else None,
                 f"decision register #{g['register']}" if g.get("register") else None,
                 g.get("remote")]
         out += ["", "Git: " + "; ".join(b for b in bits if b) + "."]
