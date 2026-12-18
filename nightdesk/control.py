@@ -170,6 +170,10 @@ def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
                       "or end it.")
     if not s["cwd"] or not os.path.isdir(s["cwd"]):
         raise Refused(f"The session's folder is gone: {s['cwd'] or 'unknown'}.")
+    problem = getattr(adapter, "resume_problem", None)
+    why = problem(s["cwd"], s["agent_session_id"], s["transcript_path"]) if problem else None
+    if why:
+        raise Refused(why)
     name = s["name"] if s["name_source"] == "user" and s["name"] else os.path.basename(s["cwd"].rstrip("/")) or "session"
     try:
         name = _clean_name(name)

@@ -505,5 +505,28 @@ class Adapter:
             return True, out.get("message") or "Added."
         return False, (out or {}).get("message") or problem
 
+    # Claude Code keeps a conversation under projects/<its folder, every character but a letter or digit turned into
+    # "-"> and resumes it only from that folder ("This conversation is from a different directory"). Checked against
+    # every recorded session in Claude Code 2.1.352. A project that moved (moves.py) leaves its older conversations
+    # under the old folder's name, or a copy that stopped being written when the conversation went on elsewhere.
+    def conversation_dir(self, cwd: str) -> Path:
+        return self.config_dir / "projects" / re.sub(r"[^A-Za-z0-9]", "-", cwd)
+
+    def resume_problem(self, cwd: str, agent_session_id: str, transcript_path: str | None) -> str | None:
+        """Why resuming this conversation from `cwd` would fail or lose turns, or None."""
+        if not transcript_path or not cwd:
+            return None
+        rec, here = Path(transcript_path), self.conversation_dir(cwd) / f"{agent_session_id}.jsonl"
+        if rec == here or not rec.exists():
+            return None
+        if not here.exists():
+            return (f"This conversation is saved under another folder's name ({rec.parent.name}), and Claude Code "
+                    f"resumes it only from the folder it ran in, not {cwd}.")
+        a, b = rec.stat(), here.stat()
+        if a.st_mtime > b.st_mtime and a.st_size > b.st_size:
+            return (f"The copy of this conversation for {cwd} stops {(a.st_size - b.st_size) // 1024} KB short of the "
+                    "one Claude Code last wrote, so resuming it would lose the newest turns.")
+        return None
+
     def resume_hint(self, agent_session_id: str) -> str:
         return f"claude --resume {agent_session_id}"
