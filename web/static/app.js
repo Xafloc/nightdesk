@@ -1914,10 +1914,11 @@ function promptBlock(sid, p, after, sess) {
       const alt = el("div", "qkeys"); alt.appendChild(btn("Use keys instead", "tiny", () => { useKeys = true; draw(); }));
       alt.appendChild(btn("Terminal", "tiny", () => terminal(sess || { session_id: sid }))); box.appendChild(alt); return;
     }
-    box.textContent = ""; box.appendChild(el("div", "qhead", p.kind === "blocked" ? "Blocked by auto mode: allow it?" : "Waiting on you"));
+    box.textContent = ""; box.appendChild(el("div", "qhead", p.kind === "blocked" ? "Blocked by auto mode: allow it?"
+      : p.kind === "trust" ? "Trust this folder? Claude Code will not start here until you answer." : "Waiting on you"));
     box.appendChild(el("pre", "qscreen", p.text));
     if (p.options.length) { const opts = el("div", "qopts"); p.options.forEach((o) => opts.appendChild(btn(/^\d$/.test(o.key) ? o.key + ". " + o.label : o.label, "qopt", () => press(o.key)))); box.appendChild(opts); }
-    const keys = el("div", "qkeys"); if (p.kind !== "blocked") PROMPT_KEYS.forEach(([t, k]) => keys.appendChild(btn(t, "tiny", () => press(k))));
+    const keys = el("div", "qkeys"); if (p.kind !== "blocked" && p.kind !== "trust") PROMPT_KEYS.forEach(([t, k]) => keys.appendChild(btn(t, "tiny", () => press(k))));
     keys.appendChild(btn("Terminal", "tiny", () => terminal(sess || { session_id: sid }))); box.appendChild(keys);
   };
   let busy = false;
