@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-18 by Claude Code (the whiteboard first: landing tab, waiting time, README access note).
+Last worked on: 2026-12-18 by Claude Code (Not released yet lists code only; docs-only waiting on the project card).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
