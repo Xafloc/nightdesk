@@ -304,6 +304,9 @@ in. The owner edits the installed file to make the role their own.
 - **Done** shows today's finished lines by default; Yesterday, Last 7 days, Last 30 days or a picked day show more
   (92 days at most), grouped by day, each tagged with its project (the folder of the session it names or that
   posted it; the chief's and Nightdesk's own lines are the Office's). A project filter narrows it.
+- The page opens on the whiteboard (a device that last used Now opens there). Waiting on you is oldest first;
+  each line says how long it has waited, and a decision whose asking session is idle or stopped at a question says
+  so. LATER brings a line back by itself: in an hour, tomorrow morning or in a week.
 - Any section but Waiting on you can be folded by clicking its header. Folds are saved on the server (kv
   `board_folds`), so every tab and device shows the same.
 - **Waiting on others** (`nd board waiting "WHAT" --on WHO [--session NAME] [--follows N] [--chase DAYS]`): what the

@@ -15,6 +15,10 @@ const TABS = [
   { id: "heatmap", label: "Heatmap", search: "days you typed…" },
   { id: "admin", label: "Admin", search: "search settings" },
 ];
+// The page opens on the whiteboard: "what needs me now". A device that last used Now opens there instead. A link
+// with a tab in it (#sessions, a notification's #q=...) still wins.
+const LANDING = ["chief", "sprint"];
+function landingTab() { const t = localStorage.getItem("nightdesk.tab"); return LANDING.includes(t) ? t : "chief"; }
 const ICONS = {
   refresh: "M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6",
   plus: "M12 5v14M5 12h14",
@@ -44,7 +48,7 @@ const savedWs = (() => { const v = localStorage.getItem("nightdesk.ws"); return 
 const wsVal = () => state.ws === null ? "" : String(state.ws);
 const wsAmp = () => state.ws === null ? "" : "&ws=" + encodeURIComponent(wsVal());
 const wsById = (id) => state.workspaces.find((w) => w.id === id) || null;
-const state = { ws: savedWs, workspaces: [], unassigned: { live: 0, projects: 0 }, tab: "sprint", q: "", deep: false, live: false, noise: false, sort: "", desc: true,
+const state = { ws: savedWs, workspaces: [], unassigned: { live: 0, projects: 0 }, tab: landingTab(), q: "", deep: false, live: false, noise: false, sort: "", desc: true,
   digest: null, needsMe: true, shell: null };
 const BUSY = new Set(["working", "waiting"]);   // the states that earn a tint and a glow
 const notYet = (phase) => "Not built yet. Arrives with phase " + phase + ".";
@@ -258,7 +262,8 @@ function dropTarget(node, wsid, kinds) {
     } catch (err) { if (err.message !== "signed out") toast(err.message, true); }
   });
 }
-function goTab(id, q) { if (location.hash !== "#" + id) history.replaceState(null, "", "#" + id); state.tab = id; state.q = q || ""; $("q").value = state.q; state.deep = false; drawFrame(); load(); }
+function goTab(id, q) { if (location.hash !== "#" + id) history.replaceState(null, "", "#" + id); state.tab = id;
+  if (LANDING.includes(id)) localStorage.setItem("nightdesk.tab", id); state.q = q || ""; $("q").value = state.q; state.deep = false; drawFrame(); load(); }
 function drawUsage(agents) {
   const u = $("usage"); u.textContent = "";
   const lg = el("div", "legend"); const a = el("div", "u"); a.appendChild(el("i")); a.appendChild(document.createTextNode("Used"));
@@ -1433,19 +1438,29 @@ function screenDoneBtn(it) {
   b.title = "You finished it on the host screen: tell " + (it.asker_name || "the session") + " to check and carry on"; return b;
 }
 // Who asked for the host screen and what it is doing now, so the owner can see it pick the step up.
+// The session that asked: always on a host-screen line; on a decision only when it is not working (idle, or
+// stopped at a question), because that is the session your answer may be holding up.
 function askerChip(it) {
-  if (!it.screen || !it.asker_name) return null;
-  const a = it.asker_activity, c = el("button", "wstag cses ctrail" + (a === "working" ? " live" : a === "ended" ? " warn" : ""), it.asker_name + ": " + (a || "unknown"));
-  c.title = "What the session that asked is doing now. Open it";
+  if (!it.asker_name) return null;
+  const a = it.asker_activity, held = !it.screen && (a === "idle" || a === "waiting");
+  if (!it.screen && !held) return null;
+  const c = el("button", "wstag cses ctrail" + (a === "working" ? " live" : a === "ended" || held ? " warn" : ""), it.asker_name + ": " + (a || "unknown"));
+  c.title = held ? "The session that asked is not working: it may be waiting on your answer. Open it" : "What the session that asked is doing now. Open it";
   const sid = it.session_id || it.created_by; c.addEventListener("click", () => interact(sid)); return c;
 }
 // A YES on a host-screen line stays in process, with its button, until a session closes it or a
 // follow-up replaces it (board.signing_in): the sign-in is under way and the owner can watch it.
 function screenOpen(it) { return (boardState.signing || []).includes(it.id); }
+// How long a decision has waited, from when it was asked. Oldest is first (board.view orders by id).
+function waitedChip(it) {
+  const s = (Date.now() - Date.parse(it.created_at)) / 1000; if (!isFinite(s)) return null;
+  const t = s < 3600 ? Math.max(1, Math.floor(s / 60)) + "m" : s < 86400 ? Math.floor(s / 3600) + "h" : Math.floor(s / 86400) + "d";
+  const c = el("span", "waited" + (s >= 3600 ? " long" : ""), "waiting " + t); c.title = "Asked " + new Date(it.created_at).toLocaleString(); return c;
+}
 function waitingLine(it) {
   let wrap = null;
   const yes = btn("Yes", "yes", () => pressItem(it.id, "yes")); yes.title = it.kind === "rule" ? "Agree the rule" : "Yes";
-  wrap = itemRow(it, { meta: [it.kind === "rule" ? el("span", "rulechip", "rule") : null, askerChip(it) || sessionChip(it), afterLine(it)],
+  wrap = itemRow(it, { meta: [waitedChip(it), it.kind === "rule" ? el("span", "rulechip", "rule") : null, askerChip(it) || sessionChip(it), afterLine(it)],
     acts: [screenBtn(it, "primary"), screenDoneBtn(it), yes, btn("No", "", () => pressItem(it.id, "no")),
       btn("Later", "", () => laterMenu(it, wrap)), btn("Chat", "", () => chatBox(it, wrap, "chat"))] });
   return wrap;

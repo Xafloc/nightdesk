@@ -389,6 +389,11 @@ def _asker(it) -> str | None:
     return it["session_id"] or (it["created_by"] if it["created_by"] not in (None, "board", "owner", "chief") else None)
 
 
+def _role_desk(db: DB, sid: str | None) -> bool:
+    return bool(sid and db.query("SELECT 1 FROM standing st JOIN sessions s ON s.agent = st.agent AND s.agent_session_id"
+                                 " = st.agent_session_id WHERE s.session_id=? AND st.role IS NOT NULL", (sid,)))
+
+
 def session_word(db: DB, sid: str | None) -> str | None:
     """What a session is doing, in the page's words: working, idle, waiting, starting, ended. None if unknown."""
     if not sid:
@@ -436,7 +441,12 @@ def _row(db: DB, r) -> dict:
     d = dict(r)
     if d.get("session_id"):
         d["session_name"] = mail.label(db, d["session_id"])
-    if d.get("screen") and d.get("state") in ("open", "answered"):
+    # The asking session's state: for a host-screen line, and for an open decision or rule (the page marks one whose
+    # asker is idle or stopped at a question: your answer may be what it waits on).
+    # A role desk (the chief) is idle by design, so a decision it asked is not shown as holding it up.
+    if (d.get("screen") and d.get("state") in ("open", "answered")) or (d.get("kind") in ("decision", "rule")
+                                                                         and d.get("state") == "open"
+                                                                         and not _role_desk(db, _asker(r))):
         a = _asker(r)
         d["asker_name"] = mail.label(db, a) if a else None
         d["asker_activity"] = session_word(db, a)
