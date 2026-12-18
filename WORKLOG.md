@@ -1274,3 +1274,12 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - Release: the chief approved; merged with Linux, smoke-macos and one macOS test green and one macOS job still
   queued, as the owner agreed for 0.1.59 (rule proposal 432 awaits their press).
 
+## 2026-12-18 · The Falcon · Claude Code
+
+- The owner asked for a Millennium Falcon (their own draft was dropped). `S.falcon`, drawn on a grid and checked on a
+  contact sheet: from above, nose to the right, the saucer with a darker rim, a ring and the hub, the two prongs
+  with the slot, the cockpit tube to starboard with a round windowed end, the dish, a pulsing blue engine band.
+  `S.escape` joins a TIE and green bolts behind it, like `chase`, and replaces the lone TIE in the sky.
+- Process, from the chief: 0.1.60 was merged five minutes after its PR opened, without the chief's go and before
+  the 30 minutes the queued-macOS rule needs. Every release PR now gets its own go from the chief.
+

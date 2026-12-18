@@ -143,6 +143,12 @@ S.droid = [
 // A TIE chasing an X-wing, green bolts between them.
 const BOLTS = ["ggg....ggg....", "...ggg....ggg."].map((b) => Array.from({ length: 13 }, (_, y) => (y === 6 ? b : "..............")));
 S.chase = [0, 1].map((i) => Pixel.join([S.tiefighter[0], BOLTS[i], S.xwing[i]], 2));
+// The Falcon from above, nose to the right, a TIE on its tail. The engine band pulses.
+S.falcon = [
+  ["...............................", "........nnnnnnn................", "......nnnmmmmmnnn..............", ".....nnwwwmmmmmmnn.............", "....ucmwnwnnnnmmmnnnnnnnnnn....", "...ucmmnnmmmmmnnmmmmmmmmmmmn...", "..ucmmnnmmmmmmmnnmmmmmmmnmmm...", "..ucmmnmmmmmmmmmnmmmmmmmmmmn...", "..ucmnmmmmmNmmmmmnnnnnnnnnn....", ".ucmmnmmmmNNNmmmNNNNN..........", ".ucmmnmmmNNkNNmmNNNNN..........", ".ucmmnmmmmNNNmmmNNNNN..........", "..ucmnmmmmmNmmmmmnnnnnnnnnn....", "..ucmmnmmmmmmmmmnmmmmmmmmmmn...", "..ucmmnnmmmmmmmnnmmmmmnmmnmm...", "...ucmmnnmmmmmnnmmmmmmmmmmmn...", "....ucmmmnnnnnmmmnnnnnnnnnn....", ".....nnmmmmmmmmmnn....nn.......", "......nnnmmmmmmmmmmmmmccn......", "........nnnnnnnnnnnnnnicn......", "......................nn......."],
+  ["...............................", "........nnnnnnn................", "......nnnmmmmmnnn..............", ".....nnwwwmmmmmmnn.............", "....cwmwnwnnnnmmmnnnnnnnnnn....", "...cwmmnnmmmmmnnmmmmmmmmmmmn...", "..cwmmnnmmmmmmmnnmmmmmmmnmmm...", "..cwmmnmmmmmmmmmnmmmmmmmmmmn...", "..cwmnmmmmmNmmmmmnnnnnnnnnn....", ".cwmmnmmmmNNNmmmNNNNN..........", ".cwmmnmmmNNkNNmmNNNNN..........", ".cwmmnmmmmNNNmmmNNNNN..........", "..cwmnmmmmmNmmmmmnnnnnnnnnn....", "..cwmmnmmmmmmmmmnmmmmmmmmmmn...", "..cwmmnnmmmmmmmnnmmmmmnmmnmm...", "...cwmmnnmmmmmnnmmmmmmmmmmmn...", "....cwmmmnnnnnmmmnnnnnnnnnn....", ".....nnmmmmmmmmmnn....nn.......", "......nnnmmmmmmmmmmmmmccn......", "........nnnnnnnnnnnnnnicn......", "......................nn......."],
+];
+S.escape = [0, 1].map((i) => Pixel.join([S.tiefighter[0], BOLTS[i], S.falcon[i]], 2));
 S.deathstar = [
   ["......wwwmm......", "....wwwwmmmmm....", "...wwwwmmmmmmm...", "..wwwNNmmmnmmmm..", ".wwwNknNmmmmmmmn.", ".wwwNnnNmmmmnmnn.", "wwwmmNNmmmmmmnnnn", "wwmmmmmmmmmmnnnnn", "NNNNNNNNNNNNNNNNN", "mmmmmmmmmmnnnnnnn", "mmmmmmmmmnnnnnnnN", ".mmnmmmmnnnnnnnN.", ".mmmmmmnnnnnnnNN.", "..mmmmnnnnnnnNN..", "...mmnnnnnnnNN...", "....nnnnnnnNN....", "......nnnnN......"],
 ];
@@ -186,11 +192,11 @@ const SEASONS = {
     deco: [{ s: "pumpkin", scale: 3, at: "left" }], street: [{ s: "pumpkin", scale: 2, still: 0.8 }] },
   thanksgiving: { label: "Thanksgiving", fall: { s: "leaf", n: 12, scale: 2, multi: [{}, { o: "r", O: "R" }, { o: "y", O: "Y" }] },
     street: [{ s: "turkey", scale: 2, dur: 32 }] },
-  // Star Wars: a TIE chases an X-wing across the masthead, the Death Star hangs over the name,
+  // Star Wars: TIEs chase an X-wing and the Falcon across the masthead, the Death Star hangs over the name,
   // a stormtrooper and a droid patrol the street, and Luke and Vader duel in front of the office.
   // The stars are the theme's (starwars.css).
   starwars: { label: "Star Wars",
-    sky: [{ s: "chase", scale: 1, dur: 24, y: 12 }, { s: "tiefighter", scale: 1, dur: 34, y: 2, wobble: true }],
+    sky: [{ s: "chase", scale: 1, dur: 24, y: 12 }, { s: "escape", scale: 1, dur: 32, y: 2 }],
     deco: [{ s: "deathstar", scale: 3, at: "right" }],
     street: [{ s: "duel", scale: 2, still: 0.62 }, { s: "stormtrooper", scale: 2, dur: 30 }, { s: "droid", scale: 2, dur: 38 }],
   },
