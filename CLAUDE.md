@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-18 by Claude Code (moving and renaming a project; filing one from the command line).
+Last worked on: 2026-12-18 by Claude Code (the folder-trust question reaches the page).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
