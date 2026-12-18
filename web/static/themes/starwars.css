@@ -1,5 +1,5 @@
-/* Star Wars: the galaxy above the Night Office. Deep space black, yellow accent like the Death Star, 
-   and a starfield that twinkles. */
+/* Star Wars: deep-space black, the opening-crawl yellow, and a starfield in the masthead.
+   A dark theme only (no light variant). */
 :root[data-theme="starwars"] {
   --bg: #040405;          /* the deep void */
   --band: #0a0a0c;        /* the action row and office strip */
@@ -11,16 +11,17 @@
   --dim: #a8a6a2;
   --faint: #6b6965;
 
-  /* The iconic Star Wars yellow — the Death Star's glow, lightsaber's bright edge */
-  --accent: #fff200;      /* used sparingly: active tab, primary buttons, live state, bars */
-  --accent-soft: rgba(255, 242, 0, .14);
-  --accent-glow: rgba(255, 242, 0, .45);
+  /* The crawl's yellow, a little warmer than pure #fff200 so it does not buzz on black. The glow
+     is kept low: the accent marks every live card and window, so a strong one floods the page. */
+  --accent: #ffe81f;
+  --accent-soft: rgba(255, 232, 31, .10);
+  --accent-glow: rgba(255, 232, 31, .22);
 
-  --ok: #4ff84f;          /* green — may the green be with you */
-  --wait: #fff58c;        /* amber — the Tarkin signal */
-  --bad: #ff4d4d;         /* red — the Emperor's power */
+  --ok: #4ff84f;          /* a green blade */
+  --wait: #ffb347;        /* amber, distinct from the accent yellow */
+  --bad: #ff4d4d;         /* a red blade */
 
-  /* The sky is the void; the stars are drawn by the season. */
+  /* The sky is the void; the stars are below, on the masthead. */
   --sky: #060608;
   --sky-accent: color-mix(in srgb, var(--accent) 55%, #fff);
 
@@ -41,7 +42,7 @@
   --ink-strong: #fff;     /* bold words in rendered text */
   --code-bg: #000;        /* code blocks in conversations (the terminal stays black in every theme) */
   --empty: #1a1a1f;       /* an empty heat-map day, an empty bar */
-  --grain: rgba(0, 0, 0, .25);   /* subtle starfield texture */
+  --grain: rgba(0, 0, 0, .25);
   --well: rgba(0, 0, 0, .5); /* the whiteboard's inner shadow */
   --deep: #000;           /* what a whiteboard panel is mixed toward */
   --shadow: rgba(0, 0, 0, .6);          /* modals, menus, sticky notes */
@@ -53,37 +54,15 @@
   --radius-small: 3px;
 }
 
-/* Light theme: a starry dawn instead of dusk. */
-:root[data-theme="starwars"][data-light] {
-  --sky: color-mix(in srgb, var(--ink) 65%, var(--bg));
-  --glass: color-mix(in srgb, var(--ink) 45%, var(--bg));
-  --glass-edge: color-mix(in srgb, var(--ink) 55%, var(--bg));
-  --sky-accent: color-mix(in srgb, var(--accent) 40%, #fff);
-}
-:root[data-theme="starwars"][data-light] .masthead {
-  --bg: var(--sky); --band: var(--sky); --panel: var(--sky); --panel-2: var(--sky);
-  --line: rgba(255, 255, 255, .18);
-  --line-strong: #f4f4f0; --ink: #f6f6f4; --dim: #d6d4d2; --faint: #b0afac;
-  --ok: #7fd18b; --wait: #fff58c; --bad: #ff4d5e;
-  --empty: rgba(255, 255, 255, .12);
-  --shadow: rgba(0, 0, 0, .35);
-  --deep: #0a0a0c;
-}
-:root[data-theme="starwars"][data-light] .wstag:not(.none) {
-  color: color-mix(in srgb, var(--ws) 62%, #000);
-  border-color: color-mix(in srgb, var(--ws) 70%, #000);
-}
-:root[data-theme="starwars"][data-light] .tr.busy {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 22%, transparent),
-    color-mix(in srgb, var(--accent) 8%, transparent));
-}
-:root[data-theme="starwars"][data-light] .tr.busy:hover {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 30%, transparent),
-    color-mix(in srgb, var(--accent) 12%, transparent));
-}
-:root[data-theme="starwars"][data-light] .street {
-  background: color-mix(in srgb, var(--ink) 7%, var(--bg));
-}
-:root[data-theme="starwars"][data-light] .tower .roof {
-  background-color: color-mix(in srgb, var(--ink) 12%, var(--bg));
+/* A starfield behind the wordmark: three tiled layers of single-pixel stars, still (no motion). */
+:root[data-theme="starwars"] .masthead {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(1px 1px at 23px 17px, #fff 98%, transparent),
+    radial-gradient(1px 1px at 141px 61px, #fff 98%, transparent),
+    radial-gradient(1px 1px at 77px 38px, rgba(255, 255, 255, .55) 98%, transparent),
+    radial-gradient(1px 1px at 199px 9px, rgba(255, 255, 255, .55) 98%, transparent),
+    radial-gradient(1.5px 1.5px at 260px 44px, #fff6c8 98%, transparent),
+    radial-gradient(1px 1px at 318px 24px, rgba(200, 220, 255, .7) 98%, transparent);
+  background-size: 173px 71px, 211px 83px, 97px 53px, 239px 67px, 331px 89px, 389px 77px;
 }

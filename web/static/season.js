@@ -128,24 +128,27 @@ S.confetti = [["yy", "yy"]];
 
 // ---- the starwars sprites ------------------------------------------------------------------
 // All letters are in Pixel.PAL. Grey: w (white) m n N k x i. Blue: u c i. Red: r R. Green: g G.
-// Brown: b B d. Skin: s.
+// Brown: b B d. Skin: s. The ships are symmetric where the real ones are, and fly nose to the right.
 S.tiefighter = [
-  [".mmm.......mmm.", "mmmmm.....mmmmm", "mmmmm.nnn.mmmmm", "mmmmmnnnnnmmmmm", "mmmmmnnknnmmmmm", "mmmmmnnnnnmmmmm", "mmmmm.nnn.mmmmm", "mmmmm.....mmmmm", ".mmm.......mmm."],
+  ["...m.................m...", "..mnm...............mnm..", ".mNnNm.............mNnNm.", "mNNnNNm....nnn....mNNnNNm", "mnNnNnm...nmmmn...mnNnNnm", "mNnnnNmnnnmkkkmnnnmNnnnNm", "mnnnnnmmmnmkNkmnmmmnnnnnm", "mNnnnNmnnnmkkkmnnnmNnnnNm", "mnNnNnm...nmmmn...mnNnNnm", "mNNnNNm....nnn....mNNnNNm", ".mNnNm.............mNnNm.", "..mnm...............mnm..", "...m.................m..."],
 ];
 S.xwing = [
-  ["...w.......w...", "..ww.......ww..", "..www.w.w.www..", "...www.w.www...", "....wwkkkww....", "...rrwwkwwrr...", "...rrwwkwwrr...", "...www.w.www...", "..www.w.w.www..", "..ww.......ww..", "...w.......w..."],
-  ["...w.......w...", "..ww.......ww..", "..www.w.w.www..", "...www.w.www...", "....wwkkkww....", "...RRwwkwwRR...", "...RRwwkwwRR...", "...www.w.www...", "..www.w.w.www..", "..ww.......ww..", "...w.......w..."],
+  ["......nnnnnnnnnnnnnnnnw.......", ".....mmmmrrmm.................", ".....mmmmrrmm.................", ".rNNNmmmmrrmm.................", ".rNNNnnnnnnnn.................", "...mmmmmmmmmmmmmmmrrrrrm......", "...wwwwwwwwwwwkkkwwwwwwwwwwm..", "...mmmmmmmmmmmmmmmmmmmmm......", ".rNNNnnnnnnnn.................", ".rNNNmmmmrrmm.................", ".....mmmmrrmm.................", ".....mmmmrrmm.................", "......nnnnnnnnnnnnnnnnw......."],
+  ["......nnnnnnnnnnnnnnnnw.......", ".....mmmmrrmm.................", ".....mmmmrrmm.................", ".oNNNmmmmrrmm.................", ".oNNNnnnnnnnn.................", "...mmmmmmmmmmmmmmmrrrrrm......", "...wwwwwwwwwwwkkkwwwwwwwwwwm..", "...mmmmmmmmmmmmmmmmmmmmm......", ".oNNNnnnnnnnn.................", ".oNNNmmmmrrmm.................", ".....mmmmrrmm.................", ".....mmmmrrmm.................", "......nnnnnnnnnnnnnnnnw......."],
 ];
-S.r2d2 = [
-  ["...uuu...", "..uwuuu..", "..uuuuu..", ".uuuuuuu.", ".ukkkuuk.", ".uuuuuuu.", ".uuukuuk.", ".uuuuuuu.", ".uuuuuuu.", ".uuu.uuu.", ".uu...uu."],
-  ["...uuu...", "..uwuuu..", "..uuuuu..", ".uuuuuuu.", ".ukkkuuk.", ".uuuuuuu.", ".uuukuuk.", ".uuuuuuu.", ".uuuuuuu.", "....uuu..", "...u.u.u."],
+S.droid = [
+  ["..mmmm..", ".mwuuwm.", ".mwkwwm.", "mmmmmmmm", "wwuuuwww", "wuwwwuwu", "wuuuwwwu", "wwwwuwww", "wuwwwuwu", "wwuuuwww", ".mm..mm.", "mmm..mmm"],
+  ["..mmmm..", ".mwuuwm.", ".mwwkwm.", "mmmmmmmm", "wwuuuwww", "wuwwwuwu", "wuuuwwwu", "wwwwuwww", "wuwwwuwu", "wwuuuwww", ".mm..mm.", "mmm..mmm"],
 ];
+// A TIE chasing an X-wing, green bolts between them.
+const BOLTS = ["ggg....ggg....", "...ggg....ggg."].map((b) => Array.from({ length: 13 }, (_, y) => (y === 6 ? b : "..............")));
+S.chase = [0, 1].map((i) => Pixel.join([S.tiefighter[0], BOLTS[i], S.xwing[i]], 2));
 S.deathstar = [
-  ["......mmm......", "....mmmNmmm....", "...mmmNNNmmm...", "..mmmNNNNNmmm..", ".mmmmmNNNmmmmm.", "mmmmmmmNmmmmmmm", "NNNNNNNNNNNNNNN", "NNNNNNNNNNNNNNN", ".mmmmmmmmmmmmm.", "..mmmmmmmmmmm..", "...mmmmmmmmm...", "....mmmmmmm....", "......mmm......"],
+  ["......wwwmm......", "....wwwwmmmmm....", "...wwwwmmmmmmm...", "..wwwNNmmmnmmmm..", ".wwwNknNmmmmmmmn.", ".wwwNnnNmmmmnmnn.", "wwwmmNNmmmmmmnnnn", "wwmmmmmmmmmmnnnnn", "NNNNNNNNNNNNNNNNN", "mmmmmmmmmmnnnnnnn", "mmmmmmmmmnnnnnnnN", ".mmnmmmmnnnnnnnN.", ".mmmmmmnnnnnnnNN.", "..mmmmnnnnnnnNN..", "...mmnnnnnnnNN...", "....nnnnnnnNN....", "......nnnnN......"],
 ];
 S.stormtrooper = [
-  ["...mmm...", "..mkkkm..", "..mkwkm..", "..mkkkm..", "...mmm...", ".wwwww.www", "w.mmmmm.mw", "w.mmmmm.mw", ".mmmmmmm.", ".mmmm.mm.", "..mm..mm.", "..m....m.", ".mm....mm"],
-  ["...mmm...", "..mkkkm..", "..mkwkm..", "..mkkkm..", "...mmm...", ".wwwww.www", "w.mmmmm.mw", "w.mmmmm.mw", ".mmmmmmm.", ".mmmm.mm.", "..mm..mm.", "...m..m..", "...mm.mm."],
+  ["...www....", "..wwwww...", "..wwkkw...", "..wwwkk...", "...wkw....", "..wwwww...", ".wwkwwwkkk", ".wwwkkkw..", "..wwwww...", "..kkkkk...", "..ww.ww...", ".ww...ww..", ".kk...kk.."],
+  ["...www....", "..wwwww...", "..wwkkw...", "..wwwkk...", "...wkw....", "..wwwww...", ".wwkwwwkkk", ".wwwkkkw..", "..wwwww...", "..kkkkk...", "..ww.ww...", "...ww.w...", "...kk.kk.."],
 ];
 S.walker = [
   ["....NNN......", "...NNNNN.....", "...mmmmm.....", "..mmmmmmmmm..", ".mmmmmmmmmmm.", "mmmmmmmmmmmmm", "mNNNNNNNNNNNm", ".mmmmmmmmmmm.", ".mmmmmmmmmm..", "..mm...mmm...", "..mm...mmm...", ".mmm.mmmmm...", ".mmm.mmmmm...", "mmmm.mmmmm...", "mmmm.mmmmm...", "mmmm.mmmmm..."],
@@ -182,12 +185,12 @@ const SEASONS = {
     deco: [{ s: "pumpkin", scale: 3, at: "left" }], street: [{ s: "pumpkin", scale: 2, still: 0.8 }] },
   thanksgiving: { label: "Thanksgiving", fall: { s: "leaf", n: 12, scale: 2, multi: [{}, { o: "r", O: "R" }, { o: "y", O: "Y" }] },
     street: [{ s: "turkey", scale: 2, dur: 32 }] },
-  // Star Wars: the galaxy above the Night Office
+  // Star Wars: a TIE chases an X-wing across the masthead, the Death Star hangs over the name,
+  // and a stormtrooper and a droid patrol the street. The stars are the theme's (starwars.css).
   starwars: { label: "Star Wars",
-    sky: [{ s: "tiefighter", scale: 2, dur: 22, y: 16, wobble: true }, { s: "xwing", scale: 2, dur: 28, y: 24 }],
-    fall: { s: "deathstar", n: 1, scale: 3 },
-    street: [{ s: "stormtrooper", scale: 2, dur: 32, side: true }],
-    lights: true,
+    sky: [{ s: "chase", scale: 1, dur: 24, y: 12 }, { s: "tiefighter", scale: 1, dur: 34, y: 2, wobble: true }],
+    deco: [{ s: "deathstar", scale: 3, at: "right" }],
+    street: [{ s: "stormtrooper", scale: 2, dur: 30 }, { s: "droid", scale: 2, dur: 38 }],
   },
 };
 window.NIGHTDESK_SEASONS = SEASONS;
