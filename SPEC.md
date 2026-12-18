@@ -244,7 +244,9 @@ Enter and Esc keys. A key is sent only if the screen still shows the question th
 If it stays unanswered for 20 seconds, one notification is sent (quiet hours hold it; a
 private workspace shows only its name). The link opens that session. An auto-mode block ("Blocked by
 auto mode ... ctrl+x o to allow once and retry") is treated the same way, with one button,
-"Allow once and retry". A multiple-choice question with several parts is shown as a form
+"Allow once and retry". Claude Code's folder-trust question (an unnumbered list, read for sessions still starting
+too) gets two buttons, "Yes, I trust this folder" and "No, exit", and no raw keys: each moves the cursor to its line
+before Enter, because a bare Enter on that list quits. A multiple-choice question with several parts is shown as a form
 (checkboxes, radio buttons, a text box for "something else") and answered in one submit; the
 answers are compared with Claude Code's own summary before it is submitted.
 

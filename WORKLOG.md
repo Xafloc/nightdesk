@@ -1303,3 +1303,15 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - CI caught test paths under /home/u/; the privacy check allows only /home/x/. Run the privacy check on the
   branch being pushed.
 
+## 2026-12-18 · The folder-trust question · Claude Code
+
+- Chief: `nd launch` into suno-karaoke stopped at Claude Code's trust question and the page said only "switching
+  on…". Captured on a throwaway socket: in 2.1.352 the question shows only for a new git repository, and it is an
+  unnumbered list with the cursor on "No, exit" (a bare Enter quits). Nightdesk read numbered dialogs only, and
+  questions of live sessions only.
+- `prompts.extract_trust` (kind `trust`); `press` answers `trust`/`untrust` by moving the cursor to that line, then
+  Enter, and refuses every other key for it. `refresh` reads `starting` sessions through their launch's pane. Test:
+  a real pane that moves its cursor like Claude Code's.
+- 0.1.62's README line missed its release: `timeout 60 git push` ended without pushing and printed nothing. Check
+  `git status -sb` against origin before merging a release PR.
+

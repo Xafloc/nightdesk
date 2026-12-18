@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.63
+
+- **"Trust this folder?" reaches the page.** A new session in a folder Claude Code has not seen (a fresh git
+  repository, for one) stops at that question before it starts. The page used to say only "switching on…"; the card,
+  its window and the Night Office now show the question with **Yes, I trust this folder** and **No, exit**. Yes
+  moves to its line before confirming, so a stray Enter can never quit the session.
+- README: moving a project (missed 0.1.62).
+
 ## 0.1.62
 
 - **Move or rename a project.** `nd projects NAME --move NEWPATH` follows a folder you have already moved (the old
