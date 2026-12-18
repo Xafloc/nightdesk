@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-18 by Claude Code (the Star Wars theme and season; README screenshots retaken).
+Last worked on: 2026-12-18 by Claude Code (single questions under a named rule reach the page again).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -206,7 +206,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   and `press` re-reads the same depth so the hash matches. A long body is shortened in the middle.
   A session with any prompt shows as waiting in the Night Office, even when Claude Code says idle.
 - `prompts.extract` counts a dialog only when it is the last thing on screen; an answered one
-  stays in the scrollback above the new output.
+  stays in the scrollback above the new output. Claude Code 2.1.352 draws a single question as "Ask · Header" with
+  a rule under it carrying the session's name; that closing rule is allowed (and dropped), any other line is not.
 - The HTTP gate does not cover WebSockets. `ws_term` checks the cookie and the Origin itself.
 - Options offered in New session come from Claude Code: models from its catalogue cache,
   effort levels from `claude --help`. "Default" adds no flag.
