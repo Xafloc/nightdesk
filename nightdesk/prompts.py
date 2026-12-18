@@ -19,7 +19,13 @@ RULE = re.compile(r"^\s*[─━]{12,}\s*$")
 OPTION = re.compile(r"^\s*(?:[❯›>]\s*)?(\d{1,2})\.\s+(\S.*?)\s*$")
 DIVIDER = re.compile(r"^[\s─━╌┄┈═\-_]{8,}$")
 FOOTER = re.compile(r"(to navigate|to select|esc to cancel|enter to confirm)", re.I)
-KEYS = {str(n) for n in range(1, 10)} | {"Up", "Down", "Left", "Right", "Enter", "Escape", "Tab", "allow", "approve"}
+KEYS = {str(n) for n in range(1, 10)} | {"Up", "Down", "Left", "Right", "Enter", "Escape", "Tab", "allow", "approve",
+                                         "trust", "untrust"}
+# Claude Code 2.1.352 asks whether to trust a folder (a new git repository, for one) with an unnumbered list: the
+# cursor starts on "No, exit", so a bare Enter quits. Its two answers move the cursor to the chosen line, then Enter.
+TRUST_Q = re.compile(r"one you trust\b|trust this folder|Do you trust the files", re.I)
+TRUST_YES, TRUST_NO = re.compile(r"^Yes, I trust this folder\b"), re.compile(r"^No, exit\b")
+CURSOR = re.compile(r"^\s*❯\s+(\S.*?)\s*$")
 # Auto mode refused a tool call and Claude Code offers a shortcut to allow it once. It is not a
 # numbered dialog and the session is idle, not waiting, so it is looked for separately.
 BLOCKED = re.compile(r"Blocked by auto mode", re.I)
@@ -105,7 +111,8 @@ def _review(lines: list[str], idx: int) -> dict | None:
 
 def kind_of(options: list[dict]) -> str:
     keys = {o.get("key") for o in options}
-    return "blocked" if "allow" in keys else "review" if "approve" in keys else "dialog"
+    return ("blocked" if "allow" in keys else "review" if "approve" in keys else "trust" if "trust" in keys
+            else "dialog")
 
 
 def approval(cmd: str) -> str:
@@ -115,12 +122,39 @@ def approval(cmd: str) -> str:
             ". Please run it now. (Sent from the Nightdesk page.)")
 
 
+def extract_trust(screen: str) -> dict | None:
+    """The folder-trust question, if it is the last thing on screen."""
+    lines = [l.rstrip() for l in (screen or "").splitlines()]
+    while lines and (not lines[-1].strip() or control._BOX_RULE.match(lines[-1]) or FOOTER.search(lines[-1])):
+        lines.pop()
+    choices = [i for i, l in enumerate(lines) if TRUST_YES.match(l.strip().lstrip("❯").strip())
+               or TRUST_NO.match(l.strip().lstrip("❯").strip())]
+    if len(choices) != 2 or choices[-1] != len(lines) - 1 or choices[1] != choices[0] + 1:
+        return None
+    start = max((i for i in range(choices[0]) if RULE.match(lines[i])), default=max(0, choices[0] - 14)) + 1
+    body = [l for l in lines[start:choices[0]] if l.strip()]
+    if not any(TRUST_Q.search(l) for l in body):
+        return None
+    text = "\n".join(l.strip() for l in body)
+    return {"text": text, "kind": "trust", "hash": hashlib.sha1(text.encode()).hexdigest()[:16],
+            "options": [{"key": "trust", "label": "Yes, I trust this folder"}, {"key": "untrust", "label": "No, exit"}]}
+
+
+def _cursor_on(screen: str) -> str:
+    """The trust list's line the cursor is on."""
+    hit = [m.group(1) for l in screen.splitlines() if (m := CURSOR.match(l))
+           and (TRUST_YES.match(m.group(1)) or TRUST_NO.match(m.group(1)))]
+    return hit[-1] if hit else ""
+
+
 def extract_any(screen: str) -> dict | None:
-    return extract(screen) or extract_blocked(screen)
+    return extract(screen) or extract_trust(screen) or extract_blocked(screen)
 
 
 def question_line(text: str) -> str:
     """The most telling line of a dialog, for a notification."""
+    if TRUST_Q.search(text) and not BLOCKED.search(text):
+        return "Claude Code asks whether to trust this folder before it starts."
     if BLOCKED.search(text):
         cmd = next((l.strip() for l in text.splitlines()[1:] if l.strip() and not ALLOW_HINT.search(l)), "")
         return ("Blocked by auto mode: " + cmd)[:180] if cmd else "Blocked by auto mode."
@@ -145,7 +179,10 @@ def refresh(db: DB, tmux: tmuxctl.Tmux, adapters: dict, now: float | None = None
     """Called every few seconds. Keeps one row per session that has a question on screen.
     Returns the ids of sessions whose question is new."""
     now = time.time() if now is None else now
-    waiting = db.query("SELECT session_id, agent, transcript_path FROM sessions WHERE status='live' AND activity IN ('waiting','idle')")
+    # A session still starting can be stopped at a question before Claude Code reports in (the folder-trust
+    # question, for one): it is read too, through the pane its launch recorded (control.prove).
+    waiting = db.query("SELECT session_id, agent, transcript_path FROM sessions WHERE (status='live' AND activity IN"
+                       " ('waiting','idle')) OR status='starting'")
     seen, new = set(), []
     for s in waiting:
         adapter = adapters.get(s["agent"])
@@ -211,8 +248,21 @@ def press(db: DB, tmux: tmuxctl.Tmux, adapter, sid: str, key: str, seen: str) ->
         raise control.Refused("There is no question on its screen now.")
     if p["hash"] != seen:
         raise control.Refused("The question on its screen changed. Look again before answering.")
-    if (key == "allow") != (p["kind"] == "blocked") or (key == "approve") != (p["kind"] == "review"):
+    if ((key == "allow") != (p["kind"] == "blocked") or (key == "approve") != (p["kind"] == "review")
+            or (key in ("trust", "untrust")) != (p["kind"] == "trust")):
         raise control.Refused("That answer does not fit the question on its screen.")
+    if key in ("trust", "untrust"):
+        want = TRUST_YES if key == "trust" else TRUST_NO
+        for _ in range(3):                             # two lines: at most a couple of moves
+            on = _cursor_on(tmux.capture(pane.pane_id, CAPTURE))
+            if want.match(on):
+                break
+            tmux.send_key(pane.pane_id, "Down" if key == "trust" else "Up")
+            time.sleep(0.25)
+        else:
+            raise control.Refused("Could not move to that answer. Answer it in the terminal.")
+        tmux.send_key(pane.pane_id, "Enter")
+        key = None
     if key == "approve":
         # No key approves this block: the owner's approval goes into the conversation as their
         # own reply, typed now (the session is idle, no dialog is open), and the session retries.
@@ -223,7 +273,7 @@ def press(db: DB, tmux: tmuxctl.Tmux, adapter, sid: str, key: str, seen: str) ->
         tmux.send_key(pane.pane_id, "C-x")
         time.sleep(0.2)
         tmux.send_key(pane.pane_id, "o")
-    else:
+    elif key:
         tmux.send_key(pane.pane_id, key)
     time.sleep(0.5)
     after = extract_any(tmux.capture(pane.pane_id, CAPTURE))

@@ -98,6 +98,25 @@ ONE_QUESTION = """\
   ↑/↓ to navigate · enter to select · esc to cancel
 ──────────────────────────────────────────────────────────────── Demo ─
 """
+# Claude Code 2.1.352, a new git repository: no numbers, and the cursor starts on "No, exit".
+TRUST = """\
+────────────────────────────────────────────────────────────────────────────
+ Accessing workspace:
+
+ /home/x/Projects/new-repo
+
+ Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source
+ project, or work from your team). If not, take a moment to review what's in this folder first.
+
+ Claude Code'll be able to read, edit, and execute files here.
+
+ Files here can run code and change settings without asking. Security guide
+
+ ❯ No, exit
+   Yes, I trust this folder
+
+ enter to confirm · esc to cancel
+"""
 IDLE = """\
 ● Done. The tests pass.
 
@@ -129,6 +148,20 @@ class ExtractTest(unittest.TestCase):
         self.assertIsNone(prompts.extract(answered))                   # output after it: answered
         boxed = ONE_QUESTION + "> \n" + "─" * 60 + "\n"
         self.assertIsNone(prompts.extract(boxed))                      # the input box is back
+
+    def test_the_folder_trust_question(self):
+        p = prompts.extract_any(TRUST)
+        self.assertEqual(p["kind"], "trust")
+        self.assertEqual([o["key"] for o in p["options"]], ["trust", "untrust"])
+        self.assertEqual(prompts.kind_of(p["options"]), "trust")
+        self.assertIn("/home/x/Projects/new-repo", p["text"])
+        self.assertIn("trust this folder", prompts.question_line(p["text"]))
+        self.assertIsNone(prompts.extract(TRUST))                      # not a numbered dialog
+        later = TRUST.replace(" enter to confirm", "● Ready.\n enter to confirm")
+        self.assertIsNone(prompts.extract_any(later))                  # answered: output after it
+        moved = TRUST.replace(" ❯ No, exit\n   Yes", "   No, exit\n ❯ Yes")
+        self.assertEqual(prompts._cursor_on(moved), "Yes, I trust this folder")
+        self.assertEqual(prompts._cursor_on(TRUST), "No, exit")
 
     def test_a_permission_prompt(self):
         p = prompts.extract(PERMISSION)
@@ -385,3 +418,60 @@ class FormTest(unittest.TestCase):
                     [{"choices": ["Apple"], "other": "x"}, {"choices": ["Red"]}]):         # own text on multi: terminal
             with self.assertRaises(control.Refused, msg=bad):
                 prompts.check_answers(form, bad)
+
+
+class TrustPressTest(TempCase):
+    """A real pane draws the trust list like Claude Code: the cursor starts on "No, exit", arrows move it, Enter
+    picks. The answer must reach "Yes" before Enter, never quit by accident."""
+    def setUp(self):
+        super().setUp()
+        self.tmux = tmuxctl.Tmux(f"nd-trust-{os.getpid()}")
+        self.out = self.tmp / "picked.txt"
+        head = TRUST.split(" ❯ No, exit")[0]
+        script = self.tmp / "trust.py"
+        script.write_text(
+            "import os, sys, tty\n"
+            f"HEAD = {head!r}\n"
+            "def draw(on):\n"
+            "    sys.stdout.write('\\x1b[2J\\x1b[H' + HEAD + (' ❯ No, exit\\n   Yes, I trust this folder\\n' if on == 0 else"
+            " '   No, exit\\n ❯ Yes, I trust this folder\\n') + '\\n enter to confirm · esc to cancel\\n'); sys.stdout.flush()\n"
+            "fd = sys.stdin.fileno(); tty.setcbreak(fd); on = 0; draw(on)\n"
+            "while True:\n"
+            "    b = os.read(fd, 8)\n"
+            "    if b in (b'\\x1b[B', b'\\x1bOB'): on = 1\n"
+            "    elif b in (b'\\x1b[A', b'\\x1bOA'): on = 0\n"
+            "    elif b in (b'\\r', b'\\n'):\n"
+            f"        open({str(self.out)!r}, 'w').write(['no', 'yes'][on]); print('● picked'); break\n"
+            "    draw(on)\n"
+            "import time; time.sleep(60)\n")
+        self.tmux.new_session("nd-trust", str(self.tmp), [sys.executable, str(script)])
+        self.pane = next(p for p in self.tmux.panes() if p.session == "nd-trust")
+        with self.db as conn:
+            self.sid, _ = ledger.ensure_session(conn, "claude", "asid-t", name="New repo", name_source="user",
+                                                status_if_new="starting")
+        p = mock.patch.object(control, "prove", lambda db, tmux, adapter, sid: ({}, self.pane))
+        p.start()
+        self.addCleanup(p.stop)
+        for _ in range(50):
+            if "trust this folder" in self.tmux.capture(self.pane.pane_id):
+                break
+            time.sleep(0.1)
+
+    def tearDown(self):
+        self.tmux.kill_server()
+        super().tearDown()
+
+    def test_a_starting_session_shows_it_and_yes_moves_before_enter(self):
+        prompts.refresh(self.db, self.tmux, {"claude": object()})
+        q = prompts.current(self.db, self.sid)
+        self.assertEqual(q["kind"], "trust")                              # read while still starting
+        for wrong in ("1", "Enter", "allow"):
+            with self.assertRaises(control.Refused):
+                prompts.press(self.db, self.tmux, object(), self.sid, wrong, q["hash"])
+        prompts.press(self.db, self.tmux, object(), self.sid, "trust", q["hash"])
+        for _ in range(30):
+            if self.out.exists():
+                break
+            time.sleep(0.1)
+        self.assertEqual(self.out.read_text(), "yes")
+        self.assertIsNone(prompts.current(self.db, self.sid))

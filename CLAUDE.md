@@ -206,6 +206,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
   lines below "Blocked by auto mode" for the allow hint, screens are read `CAPTURE` lines deep,
   and `press` re-reads the same depth so the hash matches. A long body is shortened in the middle.
   A session with any prompt shows as waiting in the Night Office, even when Claude Code says idle.
+- The folder-trust question (Claude Code 2.1.352) is an unnumbered list with the cursor on "No, exit": a bare Enter
+  quits. `prompts.extract_trust` reads it (kind `trust`); its two answers, `trust` and `untrust`, move the cursor to
+  that line and only then press Enter, and no other key is accepted for it. `prompts.refresh` reads `starting`
+  sessions too (the question comes before Claude Code reports in), and the Night Office shows them as needing you.
 - `prompts.extract` counts a dialog only when it is the last thing on screen; an answered one
   stays in the scrollback above the new output. Claude Code 2.1.352 draws a single question as "Ask · Header" with
   a rule under it carrying the session's name; that closing rule is allowed (and dropped), any other line is not.
