@@ -20,6 +20,9 @@ your machine. Treat access to it like SSH access.
   own status line.
 - Sessions cannot press whiteboard buttons for you: only the signed-in page records a press, and
   the chief is told to verify each one with `nd press verify`.
+- Answering a session's question from the page sends only keys from a fixed list, and only while its screen still
+  shows the exact question you saw. "Trust this folder?" is answered only by its two buttons, which move to the
+  chosen line before Enter; trusting a folder lets Claude Code run its settings and hooks.
 - Night work runs with push, deploy and cloud commands blocked (a guard, not a sandbox).
 - Notifications carry a summary and a link, never a session's content. Mark a workspace private
   and they carry only its name. Web push is sent only to the browsers' push services.
