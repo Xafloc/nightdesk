@@ -93,7 +93,8 @@ class DocsOnlyNotOnTheBoardTest(ReleasesTest):
         from unittest import mock
         from nightdesk import cli
         out = io.StringIO()
-        with mock.patch.object(releases, "pending", lambda db: rows), contextlib.redirect_stdout(out):
+        with mock.patch.object(releases, "pending", lambda db: rows), mock.patch.object(cli, "_me", lambda: "owner"), \
+                contextlib.redirect_stdout(out):
             cli.main(["board", "show"])
         return out.getvalue()
 
