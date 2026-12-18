@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.59
+
+- **A Star Wars theme.** Deep-space black with the opening crawl's yellow and a starfield over the name. Pick it in
+  Admin, Look. Used with the owner's permission from Lucasfilm.
+- **A Star Wars season, every May 4.** A TIE fighter chases an X-wing across the sky, the Death Star hangs at the
+  right, a stormtrooper and a droid walk the street, and Luke and Vader duel in front of the office. It can also be
+  picked in Admin, Look, any day.
+- **Fresh README screenshots,** taken from the demo.
+
 ## 0.1.58
 
 - **Attach files up to 500 MB.** The Interact window's upload limit goes from 25 MB to 500 MB, the same as `nd

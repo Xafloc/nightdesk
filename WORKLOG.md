@@ -1246,3 +1246,19 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - The page refuses a file over `UPLOAD_MAX_MB` before sending it, with its size and the limit.
 - Checked on the demo: a 200 MB upload stored whole with the server's peak memory at 85 MB; a 501 MB one refused
   at once with nothing left behind. Tests: `tests/test_uploads_stream.py`.
+
+## 2026-12-18 · The Star Wars theme and season · Claude Code
+
+- The owner drew a Star Wars theme and season (with Lucasfilm's permission) and asked for a better look. The ships
+  were hard to read (the X-wing read as a skull and crossbones), the masthead had Christmas lights, and the pure
+  #fff200 accent made every live card and window glow.
+- Redrawn in `season.js`, generated on a grid and checked on a contact sheet before going in: a TIE with hexagon
+  wings and a ball cockpit, an X-wing from above, nose first, joined as one `chase` sprite with green bolts; a lit
+  Death Star standing at the right; a front-on stormtrooper; a droid; Luke and Vader's `duel` (six frames, 14 rows
+  so it fits the 30 px street), Vader edged in grey to show on the dark street. The unused jedi and sith drafts
+  were replaced. `starwars.css`: the crawl yellow #ffe81f with half the glow, waiting in amber so it stands apart,
+  a still starfield on the masthead, the dead light-mode rules removed (the theme is dark only).
+- CLAUDE.md: Star Wars is the one exception to "never copied from a show, film or game", at the owner's word; the
+  sprites are still drawn here.
+- README: all five screenshots retaken from `scripts/demo.py`, plus `starwars.png`. Page width checked at 1600 and 390.
+
