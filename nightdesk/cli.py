@@ -337,8 +337,24 @@ def cmd_launch(args):
     prompt = " ".join(args.prompt) if args.prompt else None
     out = control.launch(db, paths.data_dir(), tmuxctl.Tmux(settings.tmux_socket), adapters["claude"], settings,
                          cwd=args.cwd, name=args.name, prompt=prompt, model=args.model, effort=args.effort,
-                         parent_session_id=None if me == "owner" else me)
-    print(f"Started {args.name} (session {out['session_id'][:8]}). It is on the board with an End button.")
+                         parent_session_id=None if me == "owner" or args.for_owner else me)
+    print(f"Started {args.name} (session {out['session_id'][:8]})" + ("" if me == "owner" or args.for_owner else
+          ", as your worker") + ". It is on the board with an End button.")
+
+
+@_refusal
+def cmd_session(args):
+    """Rename a session (Nightdesk's label) or detach a worker from the session that started it."""
+    from . import mail, relabel
+    db = _db()
+    if args.rename is None and not args.detach:
+        sys.exit("Say what to change: nd session SESSION --rename NAME, --detach, or both.")
+    sid, me = mail.resolve(db, " ".join(args.session)), _me()
+    if args.detach:
+        print("Detached: it is now filed like any session in its project." if relabel.detach(db, paths.data_dir(), sid, me)
+              else "It was not anyone's worker.")
+    if args.rename is not None:
+        print(f"Named it {relabel.rename(db, paths.data_dir(), sid, args.rename, me)}.")
 
 
 @_refusal
@@ -763,7 +779,15 @@ def main(argv=None):
     s.add_argument("--effort")
     s.add_argument("prompt", nargs="*")
     s.add_argument("--prompt", dest="prompt_opt")
+    s.add_argument("--for-owner", action="store_true",
+                   help="the owner asked for this session: it is not your worker, it is filed like any session")
     s.set_defaults(fn=cmd_launch)
+
+    s = sub.add_parser("session", help="rename a session, or detach a worker from the session that started it")
+    s.add_argument("session", nargs="+", help="its name, or the start of its id")
+    s.add_argument("--rename", metavar="NAME")
+    s.add_argument("--detach", action="store_true")
+    s.set_defaults(fn=cmd_session)
 
     s = sub.add_parser("agents", help="named agents: list templates, or install one")
     s.add_argument("action", choices=["list", "install", "update"])

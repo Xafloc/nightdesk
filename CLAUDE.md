@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-18 by Claude Code (the folder-trust question reaches the page).
+Last worked on: 2026-12-18 by Claude Code (session rename and detach; launch --for-owner).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -77,6 +77,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/news.py` | the morning brief: web-only `claude -p`, posted as a note. |
 | `nightdesk/quick.py` | quick chat: `claude -p`, small model, no tools, no settings, nothing saved. |
 | `nightdesk/cards.py` | project cards: the owner's note (`projects.note`, page only) plus README/CLAUDE.md openings, git and govkit, read when asked (`nd projects NAME`). |
+| `nightdesk/relabel.py` | `nd session SESSION --rename NAME / --detach`: Nightdesk's name for a session (never a desk's or a running session's), and clearing a worker's parent. `nd launch --for-owner` starts one with no parent. |
 | `nightdesk/moves.py` | `nd projects NAME --move NEWPATH [--rename NAME]`: every record follows a folder that already moved, in one transaction. `--workspace WS` files it (`workspaces.file_by_name`). |
 | `nightdesk/logins.py` | a session asking for /login: restarted with the token when safe, or one host-screen line. |
 | `nightdesk/claude_token.py`, `with_token.py` | the owner's long-lived Claude token (`<config>/claude-token`, 600): read inside each new session's own process, never passed on a command line. |
@@ -506,7 +507,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 
 Sessions use the `nd` command, not the HTTP API: `nd live` (who is running, a few lines),
 `nd sessions --q WORDS`, `nd read NAME --turns N`, `nd mail send --to NAME "TEXT"`,
-`nd mail log`, `nd launch`, `nd board ...`, `nd press verify N`, `nd rules`, `nd registers`, `nd projects [NAME]`, `nd projects NAME --move NEWPATH`, `nd show FILE`. The templates
+`nd mail log`, `nd launch`, `nd board ...`, `nd press verify N`, `nd rules`, `nd registers`, `nd projects [NAME]`, `nd projects NAME --move NEWPATH`, `nd session SESSION --rename NAME|--detach`, `nd show FILE`. The templates
 name these; keep them in step.
 
 <!-- govkit:start -->

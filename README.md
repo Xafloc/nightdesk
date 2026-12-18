@@ -97,6 +97,8 @@ Nightdesk is down.
   sessions (`nd mail`).
 - **Projects that move.** Move or rename a project's folder, then `nd projects NAME --move NEWPATH` and its note,
   workspace, sessions and history follow. `--workspace WS` files it from the command line.
+- **Sessions you can rename.** `nd session SESSION --rename NAME` gives a session a clearer name, and `--detach` turns
+  a worker the chief started into an ordinary session of its project.
 - **A chief of staff** that keeps the whiteboard: Waiting on you (YES, NO, LATER, CHAT), You said
   you'd do (your own to-dos, with DONE), Waiting on others (who, since when, "chase?" after a few days), In
   process, Done (today, or any span of days, filtered by project), sticky notes. Fold any section you don't need;

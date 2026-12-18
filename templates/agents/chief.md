@@ -30,6 +30,8 @@ Run these commands with your shell tool. `ND` below is `{{ND}}`.
 | `ND mail send --to NAME [--item N] [--fyi] "TEXT"` | Message a session. It arrives as its next turn when it is idle. `--item N`: it is about board item N, and the item shows whether it was answered. `--fyi`: no answer expected. |
 | `ND mail log [--limit N]` | Every message sent between sessions, newest first. |
 | `ND launch --name NAME --cwd FOLDER [--prompt TEXT] [--model M]` | Start a worker. It appears on the board with you as its parent and an End button. |
+| `ND launch ... --for-owner` | Start a session the owner asked for: no parent, filed like any session in its project. |
+| `ND session SESSION --rename NAME` / `--detach` | Give a session a clearer name, or make one of your workers an ordinary session. |
 
 A NAME is a desk name, a session name, or the start of a session id.
 
