@@ -1283,3 +1283,23 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - Process, from the chief: 0.1.60 was merged five minutes after its PR opened, without the chief's go and before
   the 30 minutes the queued-macOS rule needs. Every release PR now gets its own go from the chief.
 
+## 2026-12-18 · Moving a project · Claude Code
+
+- Chief, for the owner: Karaoke's folder moved to Projects/suno-karaoke with a link left at Projects/karaoke, and the
+  project row, sessions and launches still held the old path. `moves.move` (`nd projects NAME --move NEWPATH
+  [--rename NAME]`) follows a move in one transaction; it never moves files, and refuses unless the old path is gone
+  or a link to the new one. Sessions follow by prefix with substr(), never LIKE (a path may hold `_` or `%`).
+- Claude Code resumes a conversation only from the folder it is saved under ("This conversation is from a different
+  directory"); the folder name is the path with every non-alphanumeric as "-", checked on all 51 recorded sessions.
+  `Adapter.resume_problem` refuses a resume that would fail, or that would load a copy shorter and older than the
+  transcript last written. Found on the real database: Karaoke had copied its transcripts under the new folder's
+  name at 15:56 while the live conversation went on writing under the old one, 88 KB behind by 16:23.
+- `nd projects NAME --workspace WS|none` (`workspaces.file_by_name`): the chief found no CLI to file a project.
+  Private workspaces only by the owner at a terminal.
+- Trial on a copy of the real database: 2 sessions, 3 launches, the project row with its workspace, and the look
+  moved. A slip on the way: a read through `DB()` with the wrong file name (`nightdesk.db`, not `.sqlite`) created
+  an empty file in the data folder; removed at once, the real database untouched. Read the live database only
+  through `paths.db_path()`, read-only.
+- CI caught test paths under /home/u/; the privacy check allows only /home/x/. Run the privacy check on the
+  branch being pushed.
+
