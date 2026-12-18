@@ -147,20 +147,21 @@ S.deathstar = [
   ["......wwwmm......", "....wwwwmmmmm....", "...wwwwmmmmmmm...", "..wwwNNmmmnmmmm..", ".wwwNknNmmmmmmmn.", ".wwwNnnNmmmmnmnn.", "wwwmmNNmmmmmmnnnn", "wwmmmmmmmmmmnnnnn", "NNNNNNNNNNNNNNNNN", "mmmmmmmmmmnnnnnnn", "mmmmmmmmmnnnnnnnN", ".mmnmmmmnnnnnnnN.", ".mmmmmmnnnnnnnNN.", "..mmmmnnnnnnnNN..", "...mmnnnnnnnNN...", "....nnnnnnnNN....", "......nnnnN......"],
 ];
 S.stormtrooper = [
-  ["...www....", "..wwwww...", "..wwkkw...", "..wwwkk...", "...wkw....", "..wwwww...", ".wwkwwwkkk", ".wwwkkkw..", "..wwwww...", "..kkkkk...", "..ww.ww...", ".ww...ww..", ".kk...kk.."],
-  ["...www....", "..wwwww...", "..wwkkw...", "..wwwkk...", "...wkw....", "..wwwww...", ".wwkwwwkkk", ".wwwkkkw..", "..wwwww...", "..kkkkk...", "..ww.ww...", "...ww.w...", "...kk.kk.."],
+  ["....wwwww...", "...wwwwwww..", "...wkkwkkw..", "...wwwnwww..", "....wkkkw...", ".....kkk....", "...wwwwwww..", "..wwkkkkkww.", "..wkwwwwwkw.", "..w.kkkkk.w.", "....ww.ww...", "....ww.ww...", "....kk.kk...", "...www.www.."],
+  ["....wwwww...", "...wwwwwww..", "...wkkwkkw..", "...wwwnwww..", "....wkkkw...", ".....kkk....", "...wwwwwww..", "..wwkkkkkww.", "..wkwwwwwkw.", "..w.kkkkk.w.", "....ww.ww...", "...ww...ww..", "...kk...kk..", "..www...www."],
+];
+// Luke and Vader duel: apart, a high clash, apart, a middle clash, apart, a low one.
+S.duel = [
+  ["...........c.r....NNNN...", "...zzzz....c.r...NkkkkN..", "..zzzzzz..c...r.Nkkkkkkk.", "..zzssss..c...r.kNNkNNkk.", "..zssksk..c...r.kkkNkkkk.", "...ssss...c...rNkkNnNkkkN", "..eeeee..n.....n.kkNkkk..", ".eeeeeeess.....kkkkkkkkkN", ".eeeeeee........NkkrgukkN", "..BBBBB.........NkkkkkkkN", "..eeeee.........NkNNNNkkN", "..ee.ee.........NkkkkkkkN", "..ee.ee........Nkkk.kkkkN", ".BBB.BBB.......Nkk..kkkkN"],
+  ["..................NNNN...", "...zzzz...r...c..NkkkkN..", "..zzzzzz...y.c..Nkkkkkkk.", "..zzssss....w...kNNkNNkk.", "..zssksk....wy..kkkNkkkk.", "...ssss....c.r.NkkNnNkkkN", "..eeeee...n...n..kkNkkk..", ".eeeeeeess.....kkkkkkkkkN", ".eeeeeee........NkkrgukkN", "..BBBBB.........NkkkkkkkN", "..eeeee.........NkNNNNkkN", "..ee.ee.........NkkkkkkkN", "..ee.ee........Nkkk.kkkkN", ".BBB.BBB.......Nkk..kkkkN"],
+  ["...........c.r....NNNN...", "...zzzz....c.r...NkkkkN..", "..zzzzzz..c...r.Nkkkkkkk.", "..zzssss..c...r.kNNkNNkk.", "..zssksk..c...r.kkkNkkkk.", "...ssss...c...rNkkNnNkkkN", "..eeeee..n.....n.kkNkkk..", ".eeeeeeess.....kkkkkkkkkN", ".eeeeeee........NkkrgukkN", "..BBBBB.........NkkkkkkkN", "..eeeee.........NkNNNNkkN", "..ee.ee.........NkkkkkkkN", "..ee.ee........Nkkk.kkkkN", ".BBB.BBB.......Nkk..kkkkN"],
+  ["..................NNNN...", "...zzzz..........NkkkkN..", "..zzzzzz........Nkkkkkkk.", "..zzssss.r.....ckNNkNNkk.", "..zssksk..ry.cc.kkkNkkkk.", "...ssss.....w..NkkNnNkkkN", "..eeeee...nc.yn..kkNkkk..", ".eeeeeeess.....kkkkkkkkkN", ".eeeeeee........NkkrgukkN", "..BBBBB.........NkkkkkkkN", "..eeeee.........NkNNNNkkN", "..ee.ee.........NkkkkkkkN", "..ee.ee........Nkkk.kkkkN", ".BBB.BBB.......Nkk..kkkkN"],
+  ["...........c.r....NNNN...", "...zzzz....c.r...NkkkkN..", "..zzzzzz..c...r.Nkkkkkkk.", "..zzssss..c...r.kNNkNNkk.", "..zssksk..c...r.kkkNkkkk.", "...ssss...c...rNkkNnNkkkN", "..eeeee..n.....n.kkNkkk..", ".eeeeeeess.....kkkkkkkkkN", ".eeeeeee........NkkrgukkN", "..BBBBB.........NkkkkkkkN", "..eeeee.........NkNNNNkkN", "..ee.ee.........NkkkkkkkN", "..ee.ee........Nkkk.kkkkN", ".BBB.BBB.......Nkk..kkkkN"],
+  ["..................NNNN...", "...zzzz..........NkkkkN..", "..zzzzzz........Nkkkkkkk.", "..zzssss........kNNkNNkk.", "..zssksk........kkkNkkkk.", "...ssss........NkkNnNkkkN", "..eeeee..........kkNkkk..", ".eeeeeeess.....kkkkkkkkkN", ".eeeeeee..n...n.NkkrgukkN", "..BBBBB....y.r..NkkkkkkkN", "..eeeee.....w...NkNNNNkkN", "..ee.ee....r.y..NkkkkkkkN", "..ee.ee...r...cNkkk.kkkkN", ".BBB.BBB.......Nkk..kkkkN"],
 ];
 S.walker = [
   ["....NNN......", "...NNNNN.....", "...mmmmm.....", "..mmmmmmmmm..", ".mmmmmmmmmmm.", "mmmmmmmmmmmmm", "mNNNNNNNNNNNm", ".mmmmmmmmmmm.", ".mmmmmmmmmm..", "..mm...mmm...", "..mm...mmm...", ".mmm.mmmmm...", ".mmm.mmmmm...", "mmmm.mmmmm...", "mmmm.mmmmm...", "mmmm.mmmmm..."],
   ["....NNN......", "...NNNNN.....", "...mmmmm.....", "..mmmmmmmmm..", ".mmmmmmmmmmm.", "mmmmmmmmmmmmm", "mNNNNNNNNNNNm", ".mmmmmmmmmmm.", ".mmmmmmmmmm..", "..mm...mmm...", "..mm...mmm...", "..mm.mmmmm...", "..mm.mmmmm...", "...mmmmmmm...", "...mmmmmmm...", "...mmmmmmm..."],
-];
-S.jedi = [
-  ["....gg.....", "....gg.....", "....gg.....", "....gg.....", "....gg.....", "....ss.....", "...ssss....", "..ssssss...", ".bbbbbbb.s.", "bbbbbbbbb..", "bbbbbbbbb..", ".bBBBBBb...", ".BB...BB...", ".BB...BB...", ".BB...BB...", ".BBB..BBB.."],
-  ["....gg.....", "....gg.....", "....gg.....", "....gg.....", "....gg.....", "....ss.....", "...ssss....", "..ssssss...", ".bbbbbbb.s.", "bbbbbbbbb..", "bbbbbbbbb..", ".bBBBBBb...", ".BB...BB...", ".BB...BB...", ".BB...BB...", ".BBB..BBB.."],
-];
-S.sith = [
-  ["....rr.....", "....rr.....", "....rr.....", "....rr.....", "....rr.....", "....ss.....", "...ssss....", "..ssssss...", ".NNNNNNN.s.", "NNNNNNNNN..", "NNNNNNNNN..", ".NkNNNNkN..", ".NN...NN...", ".NN...NN...", ".NN...NN...", ".NNN..NNN.."],
-  ["....rr.....", "....rr.....", "....rr.....", "....rr.....", "....rr.....", "....ss.....", "...ssss....", "..ssssss...", ".NNNNNNN.s.", "NNNNNNNNN..", "NNNNNNNNN..", ".NkNNNNkN..", ".NN...NN...", ".NN...NN...", ".NN...NN...", ".NNN..NNN.."],
 ];
 
 // ---- the seasons --------------------------------------------------------------------------
@@ -186,11 +187,12 @@ const SEASONS = {
   thanksgiving: { label: "Thanksgiving", fall: { s: "leaf", n: 12, scale: 2, multi: [{}, { o: "r", O: "R" }, { o: "y", O: "Y" }] },
     street: [{ s: "turkey", scale: 2, dur: 32 }] },
   // Star Wars: a TIE chases an X-wing across the masthead, the Death Star hangs over the name,
-  // and a stormtrooper and a droid patrol the street. The stars are the theme's (starwars.css).
+  // a stormtrooper and a droid patrol the street, and Luke and Vader duel in front of the office.
+  // The stars are the theme's (starwars.css).
   starwars: { label: "Star Wars",
     sky: [{ s: "chase", scale: 1, dur: 24, y: 12 }, { s: "tiefighter", scale: 1, dur: 34, y: 2, wobble: true }],
     deco: [{ s: "deathstar", scale: 3, at: "right" }],
-    street: [{ s: "stormtrooper", scale: 2, dur: 30 }, { s: "droid", scale: 2, dur: 38 }],
+    street: [{ s: "duel", scale: 2, still: 0.62 }, { s: "stormtrooper", scale: 2, dur: 30 }, { s: "droid", scale: 2, dur: 38 }],
   },
 };
 window.NIGHTDESK_SEASONS = SEASONS;
