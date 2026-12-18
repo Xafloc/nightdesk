@@ -12,6 +12,17 @@ live, and to find the one where the work happened.
 **Status: 0.1, early.** All seven phases in [SPEC.md](SPEC.md) work and are used daily on one
 machine. Expect rough edges; read [SECURITY.md](SECURITY.md) before you install it.
 
+**How access is protected.** Nightdesk can answer your sessions' permission prompts, so it is built to be reached
+only by you:
+- It listens on this machine only (127.0.0.1) and refuses any other address.
+- From your phone or laptop you reach it over a private network. The setup below uses Tailscale Serve, so it is
+  HTTPS and only devices on your own tailnet can reach it. It is never meant to face the public internet.
+- You sign in with a passphrase: guesses are rate limited, and the session cookie is HTTP-only and same-site.
+- Anything that changes something (answering a prompt, typing into a session) is accepted only from the page's own
+  origin, and only while the screen still shows the exact question you saw.
+
+Details, and what is not protected, are in [SECURITY.md](SECURITY.md).
+
 ## The idea
 
 Attention is the bottleneck, not compute. With several agents running, the cost is hopping
@@ -99,6 +110,9 @@ Nightdesk is down.
   workspace, sessions and history follow. `--workspace WS` files it from the command line.
 - **Sessions you can rename.** `nd session SESSION --rename NAME` gives a session a clearer name, and `--detach` turns
   a worker the chief started into an ordinary session of its project.
+- **The whiteboard first.** The page opens on it, because the question is "what needs me right now". Each
+  decision says how long it has waited, oldest first, and one whose session has stopped (idle, or at a question)
+  says so. LATER brings an item back by itself in an hour, tomorrow morning or in a week.
 - **A chief of staff** that keeps the whiteboard: Waiting on you (YES, NO, LATER, CHAT), You said
   you'd do (your own to-dos, with DONE), Waiting on others (who, since when, "chase?" after a few days), In
   process, Done (today, or any span of days, filtered by project), sticky notes. Fold any section you don't need;
