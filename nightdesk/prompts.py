@@ -31,6 +31,8 @@ COMMAND = re.compile(r"^\s*(?:⎿\s*)?\$\s+(\S.*)$")
 LATER_OUTPUT = re.compile(r"^\s*[●⏺✻✽✢✳✶]")
 NOTIFY_AFTER = 20          # seconds a question stays unanswered before the phone is told
 MAX_LINES = 40
+# A single question's heading (Claude Code 2.1.352): "Ask · Repo name". Not the question itself.
+ONE_ASK = re.compile(r"^Ask\s+·\s+\S")
 BLOCK_SPAN = 80            # a blocked command can be long (a script, a heredoc): look this far for its hint
 CAPTURE = 140              # lines of screen read for a question
 
@@ -45,11 +47,14 @@ def extract(screen: str) -> dict | None:
     if first_opt is None:
         return None
     # It must be the last thing on screen: below the last option only its description lines
-    # (indented), the key hints, or blank lines. Anything else means it was already answered.
+    # (indented), the key hints, blank lines, or a closing rule (Claude Code 2.1.352 draws one under
+    # a question, carrying the session's name: "──── Desk ─"). Anything else means it was answered.
     last_opt = max(i for i, l in enumerate(lines) if OPTION.match(l))
     for l in lines[last_opt + 1:]:
-        if l.strip() and not (l.startswith("     ") or FOOTER.search(l)):
+        if l.strip() and not (l.startswith("     ") or FOOTER.search(l) or control._BOX_RULE.match(l)):
             return None
+    while lines and control._BOX_RULE.match(lines[-1]):
+        lines.pop()
     start = next((i + 1 for i in range(first_opt, -1, -1) if RULE.match(lines[i])), max(0, first_opt - 14))
     body = lines[start:][-MAX_LINES:]
     while body and not body[0].strip():
@@ -121,7 +126,7 @@ def question_line(text: str) -> str:
         return ("Blocked by auto mode: " + cmd)[:180] if cmd else "Blocked by auto mode."
     for l in text.splitlines():
         s = l.strip().lstrip("│|").strip()
-        if not s or OPTION.match(l) or FOOTER.search(s) or DIVIDER.match(s):
+        if not s or OPTION.match(l) or FOOTER.search(s) or DIVIDER.match(s) or ONE_ASK.match(s):
             continue
         if len(re.split(r"\s{2,}", s)) >= 3 and not re.search(r"[.?!:]", s):
             continue                                  # the row of question tabs

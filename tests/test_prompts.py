@@ -81,6 +81,23 @@ REVIEW = """\
 ────────────────────────────────────────────────────────────────────────────
   Opus 5.5 · ctx 21% · 5h 14%
 """
+# Claude Code 2.1.352: one question, a heading instead of tabs, and a rule with the session's name
+# under it. The rule hid the question from the page: it read as a permission prompt with no options.
+ONE_QUESTION = """\
+● Pushed. The project is public on GitHub.
+✻ Brewed for 7m 18s · done 3:31 PM
+❯ Rename the project to something more meaningful
+────────────────────────────────────────────────────────────────────────────
+  Ask · Repo name
+  │ The project is already public on GitHub. Which name should it have?
+  ❯ 1. tune-sync (Recommended)
+       Says what it does.
+    2. singalong
+       Short and friendly.
+    3. Type something else
+  ↑/↓ to navigate · enter to select · esc to cancel
+──────────────────────────────────────────────────────────────── Demo ─
+"""
 IDLE = """\
 ● Done. The tests pass.
 
@@ -99,6 +116,19 @@ class ExtractTest(unittest.TestCase):
         self.assertTrue(p["text"].lstrip().startswith("Ask  Session links"))
         self.assertNotIn("Everything is built", p["text"])
         self.assertIn("Strip those lines?", prompts.question_line(p["text"]))
+
+    def test_one_question_above_a_named_rule(self):
+        p = prompts.extract(ONE_QUESTION)
+        self.assertEqual([o["label"] for o in p["options"]], ["tune-sync (Recommended)", "singalong", "Type something else"])
+        self.assertNotIn("Demo", p["text"])
+        self.assertNotIn("Brewed", p["text"])
+        self.assertEqual(prompts.question_line(p["text"]),
+                         "The project is already public on GitHub. Which name should it have?")
+        self.assertEqual(prompts.headers(p["text"]), [])              # no tabs: answered with one key
+        answered = ONE_QUESTION.replace("  ↑/↓", "● Renamed it.\n  ↑/↓")
+        self.assertIsNone(prompts.extract(answered))                   # output after it: answered
+        boxed = ONE_QUESTION + "> \n" + "─" * 60 + "\n"
+        self.assertIsNone(prompts.extract(boxed))                      # the input box is back
 
     def test_a_permission_prompt(self):
         p = prompts.extract(PERMISSION)
