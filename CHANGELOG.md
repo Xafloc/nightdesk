@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.62
+
+- **Move or rename a project.** `nd projects NAME --move NEWPATH` follows a folder you have already moved (the old
+  path gone or a link to the new one): the project's note, name, workspace and draft, its sessions, desks, launches,
+  Up next cards, routines and window all follow, in one step. If a project row already exists at the new folder, the
+  two are merged; two different notes or names are refused. `--rename NAME` gives it a new name. Nightdesk never
+  moves files.
+- **File a project from the command line.** `nd projects NAME --workspace WS` (or `none`), the same as the page.
+  Only you, at a terminal, can file a project into or out of a private workspace.
+- **Resume says why it can't.** Claude Code resumes a conversation only from the folder it was saved under. Resume now
+  refuses in plain words when that would fail, or would load an older copy and lose the newest turns.
+
 ## 0.1.61
 
 - **The Millennium Falcon joins the Star Wars season.** Seen from above with its engines pulsing blue, it crosses the
