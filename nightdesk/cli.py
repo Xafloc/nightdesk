@@ -590,6 +590,17 @@ def cmd_projects(args):
         print(f"Suggested a note for {r['project']}. The owner sees it in the project's card and decides; it is not "
               "the note until they save it.")
         return
+    if args.move or args.rename is not None:
+        from . import moves
+        if not args.name:
+            sys.exit("Name the project: nd projects NAME --move NEWPATH [--rename NAME]")
+        r = moves.move(db, paths.data_dir(), " ".join(args.name), args.move, args.rename, _me())
+        done = ", ".join(f"{v} {k}" for k, v in r["counts"].items() if v) or "no other records"
+        if r["cwd"] != r["old"]:
+            print(f"Moved {r['old']} to {r['cwd']}: {done}. The note, history and card came along.")
+        if r["name"]:
+            print(f"Named it {r['name']}.")
+        return
     if args.name:
         print("\n".join(cards.lines(cards.card(db, " ".join(args.name)))))
         return
@@ -814,6 +825,8 @@ def main(argv=None):
     s = sub.add_parser("projects", help="every project in a line, or one project's card (nd projects NAME)")
     s.add_argument("name", nargs="*")
     s.add_argument("--suggest", metavar="TEXT", help="draft the owner's note for this project; they decide on the page")
+    s.add_argument("--move", metavar="NEWPATH", help="the project's folder moved here: every record follows it")
+    s.add_argument("--rename", metavar="NAME", help="the project's new name")
     s.set_defaults(fn=cmd_projects)
     sub.add_parser("registers", help="open decisions in the projects' govkit decision registers").set_defaults(fn=cmd_registers)
     sub.add_parser("doctor", help="check the installation").set_defaults(fn=cmd_doctor)

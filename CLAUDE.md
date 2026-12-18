@@ -77,6 +77,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/news.py` | the morning brief: web-only `claude -p`, posted as a note. |
 | `nightdesk/quick.py` | quick chat: `claude -p`, small model, no tools, no settings, nothing saved. |
 | `nightdesk/cards.py` | project cards: the owner's note (`projects.note`, page only) plus README/CLAUDE.md openings, git and govkit, read when asked (`nd projects NAME`). |
+| `nightdesk/moves.py` | `nd projects NAME --move NEWPATH [--rename NAME]`: every record follows a folder that already moved, in one transaction. |
 | `nightdesk/logins.py` | a session asking for /login: restarted with the token when safe, or one host-screen line. |
 | `nightdesk/claude_token.py`, `with_token.py` | the owner's long-lived Claude token (`<config>/claude-token`, 600): read inside each new session's own process, never passed on a command line. |
 | `nightdesk/leaks.py` | key-shaped text (Anthropic, OpenAI, GitHub, AWS, Slack, Google, Stripe, private keys): refused by the board, mail and quick chat. |
@@ -425,6 +426,18 @@ Restart the real server only through systemd. Never kill by matching a name or c
   parent folder first. `cards.key_of` and the hook's `card_key` must agree (a test checks); `cards.sync_files`
   rewrites the copies on every start. A remote URL is shown without any user name or token in it.
 
+## Move rules
+
+- `moves.move` follows a move; it never moves files. The new folder must exist and the old one must be gone or a link
+  to it, so a session cannot carry a note to another folder. The project row keeps its name, workspace, note and
+  draft; a row already at the new folder takes the old one's values where it has none, and two different notes or
+  names are refused. Sessions (and sub-folders, by prefix, never by LIKE), desks, launches, Up next cards, launch and
+  night routines and the look all follow. Transcripts stay where Claude Code wrote them.
+- Claude Code resumes a conversation only from the folder it is saved under (`projects/<folder with every
+  non-alphanumeric as "-">`, checked on every recorded session). `adapter.resume_problem` refuses a resume that would
+  fail, or that would load a copy shorter and older than the transcript Claude Code last wrote. Nightdesk never
+  copies or edits Claude Code's files to fix that.
+
 ## Register rules
 
 - A project's decision register is the GitHub issue its `govkit.json` names
@@ -487,7 +500,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 
 Sessions use the `nd` command, not the HTTP API: `nd live` (who is running, a few lines),
 `nd sessions --q WORDS`, `nd read NAME --turns N`, `nd mail send --to NAME "TEXT"`,
-`nd mail log`, `nd launch`, `nd board ...`, `nd press verify N`, `nd rules`, `nd registers`, `nd projects [NAME]`, `nd show FILE`. The templates
+`nd mail log`, `nd launch`, `nd board ...`, `nd press verify N`, `nd rules`, `nd registers`, `nd projects [NAME]`, `nd projects NAME --move NEWPATH`, `nd show FILE`. The templates
 name these; keep them in step.
 
 <!-- govkit:start -->
