@@ -130,19 +130,18 @@ S.confetti = [["yy", "yy"]];
 // All letters are in Pixel.PAL. Grey: w (white) m n N k x i. Blue: u c i. Red: r R. Green: g G.
 // Brown: b B d. Skin: s.
 S.tiefighter = [
-  ["......n......", "......n......", "....nnnnnnn..", "..mmmmmmmmm..", ".mnnkkknnnm.", "mmmmmmmmmmm.", ".mmmmmmmmm...", "..mmmmmmm....", "...mmmmm.....", "....mmm......"],
-  ["......n......", "......n......", "....nnnnnnn..", "..mmmmmmmmm..", ".mnnkkknnnm.", "mmmmmmmmmmm.", ".mmmmmmmmm...", "..mmmmmmm....", "...mmmmm.....", "....mmm......"],
+  [".mmm.......mmm.", "mmmmm.....mmmmm", "mmmmm.nnn.mmmmm", "mmmmmnnnnnmmmmm", "mmmmmnnknnmmmmm", "mmmmmnnnnnmmmmm", "mmmmm.nnn.mmmmm", "mmmmm.....mmmmm", ".mmm.......mmm."],
 ];
 S.xwing = [
-  ["...w.......w...", "..ww.......ww..", "..www.w.w.www..", "...www.ww.www..", "....wwkkkww....", "...rrwwkkwwrr..", "...rrwwkkwwrr..", "...www.ww.www..", "..www.w.w.www..", "..ww.......ww..", "...w.......w..."],
-  ["......w........", ".....www.......", "....www.w.www..", "...www.ww.www..", "..wwwwkkkwwww..", ".rrwwwkkkwwrrr.", ".rrwwwkkkwwrrr.", "...www.ww.www..", "....www.w.www..", ".....www.......", "......w........"],
+  ["...w.......w...", "..ww.......ww..", "..www.w.w.www..", "...www.w.www...", "....wwkkkww....", "...rrwwkwwrr...", "...rrwwkwwrr...", "...www.w.www...", "..www.w.w.www..", "..ww.......ww..", "...w.......w..."],
+  ["...w.......w...", "..ww.......ww..", "..www.w.w.www..", "...www.w.www...", "....wwkkkww....", "...RRwwkwwRR...", "...RRwwkwwRR...", "...www.w.www...", "..www.w.w.www..", "..ww.......ww..", "...w.......w..."],
 ];
 S.r2d2 = [
   ["...uuu...", "..uwuuu..", "..uuuuu..", ".uuuuuuu.", ".ukkkuuk.", ".uuuuuuu.", ".uuukuuk.", ".uuuuuuu.", ".uuuuuuu.", ".uuu.uuu.", ".uu...uu."],
   ["...uuu...", "..uwuuu..", "..uuuuu..", ".uuuuuuu.", ".ukkkuuk.", ".uuuuuuu.", ".uuukuuk.", ".uuuuuuu.", ".uuuuuuu.", "....uuu..", "...u.u.u."],
 ];
 S.deathstar = [
-  [".....mmmm......", "....mmmmm.......", "..mmmmmmmmmm....", ".mmmmmmmmmmmmm..", "mmmmmmmmmmmmmmm.", "mmmmmmmmmmmmmmm.", "mNNNNNNNNNNNNNNN", "mmNNNNNNNNNNNNNm", "mmmNNNNNNNNNNNmm", "mmmmmmmmmmmmmmm.", ".mmmmmmmmmmmmm..", "..mmmmmmmmmm....", "...mmmmmmmm.....", "....mmmmmm......"],
+  ["......mmm......", "....mmmNmmm....", "...mmmNNNmmm...", "..mmmNNNNNmmm..", ".mmmmmNNNmmmmm.", "mmmmmmmNmmmmmmm", "NNNNNNNNNNNNNNN", "NNNNNNNNNNNNNNN", ".mmmmmmmmmmmmm.", "..mmmmmmmmmmm..", "...mmmmmmmmm...", "....mmmmmmm....", "......mmm......"],
 ];
 S.stormtrooper = [
   ["...mmm...", "..mkkkm..", "..mkwkm..", "..mkkkm..", "...mmm...", ".wwwww.www", "w.mmmmm.mw", "w.mmmmm.mw", ".mmmmmmm.", ".mmmm.mm.", "..mm..mm.", "..m....m.", ".mm....mm"],
