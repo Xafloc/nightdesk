@@ -50,7 +50,8 @@ class ScreenDoneTest(TempCase):
         self.assertEqual(it["asker_activity"], "ended")
         plain = board.add(self.db, "decision", "Ship it?", by=self.app_s, session_id=self.app_s)
         it = next(i for i in board.view(self.db)["waiting"] if i["id"] == plain)
-        self.assertNotIn("asker_name", it)
+        self.assertEqual(it["asker_name"], "Lantern")      # an open decision carries it too (the page shows it only
+                                                           # when the asker is idle or stopped: test_board_first)
 
     def test_only_open_host_screen_lines(self):
         plain = board.add(self.db, "decision", "Ship it?", by=self.app_s, session_id=self.app_s)

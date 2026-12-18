@@ -423,6 +423,9 @@ main { --hcell: 15px; }
 .more:hover { color: var(--ink); }
 .cmore { margin: 2px 0 6px 14px; padding: 8px 12px; border-left: 2px solid var(--line); display: grid; gap: 6px; font-size: 13.5px; }
 .crec { display: grid; gap: 2px; } .crec .label { color: var(--accent); }
+/* How long a decision has waited: quiet under an hour, the waiting colour after. */
+.waited { font: 600 10px/1 var(--mono); letter-spacing: .06em; color: var(--dim); white-space: nowrap; }
+.waited.long { color: var(--wait); }
 .rulechip { font: 700 9.5px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: #0b0b0d; background: var(--wait); border-radius: 3px; padding: 3px 5px; }
 .cses { cursor: pointer; background: none; }
 .inline { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 4px 0 6px 14px; }
