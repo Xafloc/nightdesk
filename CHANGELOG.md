@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.64
+
+- **Rename a session, or detach a worker.** `nd session SESSION --rename NAME` changes the name Nightdesk shows (never
+  to a desk's or a running session's name, so mail by name cannot go astray). `--detach` makes one of the chief's
+  workers an ordinary session, filed with its project.
+- **Sessions you asked for are yours.** `nd launch --for-owner` starts a session for the owner with no parent, so it
+  is not listed as the chief's worker.
+
 ## 0.1.63
 
 - **"Trust this folder?" reaches the page.** A new session in a folder Claude Code has not seen (a fresh git
