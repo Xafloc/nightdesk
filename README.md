@@ -95,6 +95,8 @@ Nightdesk is down.
 
 - **An office.** Named agents with desks, grouped by workspace, and a message bus between
   sessions (`nd mail`).
+- **Projects that move.** Move or rename a project's folder, then `nd projects NAME --move NEWPATH` and its note,
+  workspace, sessions and history follow. `--workspace WS` files it from the command line.
 - **A chief of staff** that keeps the whiteboard: Waiting on you (YES, NO, LATER, CHAT), You said
   you'd do (your own to-dos, with DONE), Waiting on others (who, since when, "chase?" after a few days), In
   process, Done (today, or any span of days, filtered by project), sticky notes. Fold any section you don't need;
