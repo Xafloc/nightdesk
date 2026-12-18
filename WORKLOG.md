@@ -1333,3 +1333,10 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   passphrase, HTTP-only strict same-site cookie, same-origin changes, the exact-question hash).
 - #97 conflicted with 0.1.64's README bullet once dev moved; resolved on the branch, keeping both.
 
+## 2026-12-18 · Not released yet: code only · Claude Code
+
+- The owner, via the chief (item 452): the docs-only line was noise. The page and `nd board show` list code only,
+  with no section when none is waiting; the card under Projects carries `unreleased_code` and `unreleased_docs`.
+- CI caught a test that ran `nd board show` with no caller: `_me()` refuses without a session or a terminal, and
+  CI has neither. Run the suite as `env -u CLAUDE_CODE_SESSION_ID ... < /dev/null` before pushing CLI tests.
+

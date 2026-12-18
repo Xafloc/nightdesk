@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.66
+
+- **Not released yet lists code only.** The docs-only line ("N projects have only docs changes waiting") is gone
+  from the whiteboard and `nd board show`, and the section is left out when no code is waiting. Code lines are
+  unchanged. Each project's card under Projects says what is waiting: "2 unreleased, docs only" or
+  "3 unreleased (1 code, 2 docs)".
+
 ## 0.1.65
 
 From feedback on the Reddit post:

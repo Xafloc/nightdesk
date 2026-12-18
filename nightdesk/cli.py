@@ -438,15 +438,13 @@ def cmd_board(args):
         import time
         from . import releases
         rel = releases.pending(db)
-        code = [r for r in rel if r["kind"] == "code"]
-        print(f"## Not released yet ({len(code)})")
+        code = [r for r in rel if r["kind"] == "code"]       # docs-only waiting is on each project's card
+        if code:
+            print(f"## Not released yet ({len(code)})")
         for r in code:
             at = r["code_oldest_at"] or r["oldest_at"]
             age = f"waiting {(time.time() - at) / 86400:.1f} days" if at else "waiting since unknown"
             print(f"        {r['project']}: {r['code']} code change(s) on {r['working']}, not in {r['release']}  [{age}]")
-        docs = [r["project"] for r in rel if r["kind"] != "code"]
-        if docs:
-            print(f"        ({len(docs)} more with only docs changes waiting: {', '.join(docs)})")
         if v["draft"]:
             print("## Draft of the day\n" + v["draft"]["text"])
         return
