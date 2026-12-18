@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-18 by Claude Code (single questions under a named rule reach the page again).
+Last worked on: 2026-12-18 by Claude Code (the Millennium Falcon in the Star Wars season).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.61
+
+- **The Millennium Falcon joins the Star Wars season.** Seen from above with its engines pulsing blue, it crosses the
+  sky with a TIE fighter on its tail, above the TIE chasing the X-wing.
+
 ## 0.1.60
 
 - **Questions show up on the page again.** Claude Code 2.1.352 draws a single question with a line under it, and
