@@ -79,3 +79,53 @@ class ReleasesTest(TempCase):
             self.assertTrue(releases.is_docs(p), p)
         for p in ("app.py", "eas.json", "assets/logo.svg", "scripts/build.mts", "Dockerfile", "web/docs.js"):
             self.assertFalse(releases.is_docs(p), p)
+
+
+class DocsOnlyNotOnTheBoardTest(ReleasesTest):
+    """Docs-only work waiting is shown on the project's card, never on the whiteboard or in nd board show."""
+    def card_git(self):
+        from nightdesk import cards
+        return cards._git_facts(self.repo)
+
+    def board_show(self, rows):
+        import contextlib
+        import io
+        from unittest import mock
+        from nightdesk import cli
+        out = io.StringIO()
+        with mock.patch.object(releases, "pending", lambda db: rows), mock.patch.object(cli, "_me", lambda: "owner"), \
+                contextlib.redirect_stdout(out):
+            cli.main(["board", "show"])
+        return out.getvalue()
+
+    def test_the_card_says_docs_only_or_splits_the_count(self):
+        self.commit("hub notes", "docs/PROJECT-HUB.md")
+        g = self.card_git()
+        self.assertEqual((g["unreleased"], g["unreleased_code"], g["unreleased_docs"]), (1, 0, 1))
+        from nightdesk import cards
+        self.assertIn("1 unreleased commit(s), docs only", "\n".join(cards.lines({
+            "project": "site", "cwd": str(self.repo), "exists": True, "workspace": None, "note": "", "suggested": None,
+            "about": {}, "repo": None, "git": g, "sessions": 0, "live": 0, "started": None, "last_worked": None,
+            "files": []})))
+        self.commit("parser", "src/parse.py")
+        g = self.card_git()
+        self.assertEqual((g["unreleased"], g["unreleased_code"], g["unreleased_docs"]), (2, 1, 1))
+
+    def test_board_show_lists_code_and_hides_the_section_without_it(self):
+        docs = {"project": "Wikiwise", "kind": "docs", "code": 0, "docs": 2}
+        code = {"project": "Site", "kind": "code", "code": 3, "docs": 1, "working": "dev", "release": "main",
+                "code_oldest_at": time.time() - 86400, "oldest_at": None}
+        out = self.board_show([code, docs])
+        self.assertIn("## Not released yet (1)", out)
+        self.assertIn("Site: 3 code change(s) on dev, not in main", out)
+        self.assertNotIn("Wikiwise", out)
+        self.assertNotIn("only docs", out)
+        self.assertNotIn("Not released yet", self.board_show([docs]))
+
+    def test_the_page_draws_code_only_and_no_section_without_it(self):
+        from nightdesk.paths import REPO
+        js = (REPO / "web" / "static" / "app.js").read_text()
+        part = js[js.index("Work finished in a project but not released"):js.index("// Done: every project")]
+        self.assertIn("if (v.day === v.today && codeRel.length)", part)
+        self.assertNotIn("docsRel", part)
+        self.assertNotIn("only docs changes waiting", part)

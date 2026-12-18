@@ -94,7 +94,7 @@ Nightdesk is down.
 - **Claude Code kept up to date.** One update a night, and sessions moved onto it without losing
   their conversation (optional, in Admin).
 - **Not released yet.** The Chief page lists every project with finished code its release branch
-  doesn't have yet, and how long it has waited. Projects with only docs changes waiting share one quiet line.
+  doesn't have yet, and how long it has waited. Docs-only changes are left off; each project's card shows them.
 - **Seasons.** 8-bit scenes for the time of year, from Santa's sleigh to Halloween bats.
 
   ![Christmas in the Night Office](docs/screenshots/seasons.png)
