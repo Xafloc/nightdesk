@@ -1999,8 +1999,8 @@ function lookAdmin(body) {
   const motion = el("div", "swatches"); [["off", "Off"], ["subtle", "Subtle"], ["lively", "Lively"]].forEach(([k, t]) =>
     motion.appendChild(btn(t, "tiny" + (document.documentElement.dataset.motion === k ? " primary" : ""), () => set("motion", k))));
   row("Motion", motion);
-  const today = window.NIGHTDESK_SEASONS[T.season(new Date())];
   const seasonal = get("seasonal", "on"), scenes = window.NIGHTDESK_SCENES || {};
+  const today = window.NIGHTDESK_SEASONS[T.season(new Date())] || scenes[T.season(new Date())];   // May 4 and September 8 are scenes
   const seas = el("div", "swatches"); [["on", "Follow the calendar" + (today ? " (" + today.label + ")" : "")], ["shuffle", "Shuffle scenes"], ["off", "Off"]].forEach(([k, t]) =>
     seas.appendChild(btn(t, "tiny" + (seasonal === k ? " primary" : ""), () => set("seasonal", k))));
   row("Seasons", seas);
