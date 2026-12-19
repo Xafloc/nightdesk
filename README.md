@@ -104,6 +104,13 @@ Nightdesk is down.
 
   ![May the Fourth in the Night Office](docs/screenshots/starwars.png)
 
+- **A Star Trek theme and season** (used with Skydance's permission): the original Enterprise trading torpedoes and
+  phasers with a Bird-of-Prey, another decloaking, the Next Generation Enterprise going to warp, Deep Space Nine,
+  away teams from three eras beaming in and out, tribbles that multiply through the day, the starship panels'
+  colours, and red alert for anything waiting on you. Every September 8, or any day in Admin, Look.
+
+  ![September 8 in the Night Office](docs/screenshots/startrek.png)
+
 - **An office.** Named agents with desks, grouped by workspace, and a message bus between
   sessions (`nd mail`).
 - **Projects that move.** Move or rename a project's folder, then `nd projects NAME --move NEWPATH` and its note,

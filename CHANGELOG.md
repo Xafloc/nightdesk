@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.67
+
+- **A Star Trek theme and season**, with Skydance's permission, drawn here pixel by pixel. In the sky: the original
+  Enterprise and a Bird-of-Prey trading torpedoes and phasers, a second Bird-of-Prey that decloaks and cloaks again,
+  the Next Generation Enterprise going to warp with the stars streaking, the Defiant, and a slow Borg cube. Deep
+  Space Nine hangs over the name. On the street: away teams from the original series, The Next Generation and Deep
+  Space Nine beam in and out, out of step, and a heap of tribbles grows from one at midnight to twelve by ten at night.
+- **The theme**: the starship panels' orange, lavender and peach on black, a corner bar across the top of the
+  masthead, a starfield, and red alert: a session waiting on you pulses red. Its day is September 8.
+
 ## 0.1.66
 
 - **Not released yet lists code only.** The docs-only line ("N projects have only docs changes waiting") is gone

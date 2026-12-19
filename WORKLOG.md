@@ -1340,3 +1340,14 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - CI caught a test that ran `nd board show` with no caller: `_me()` refuses without a session or a terminal, and
   CI has neither. Run the suite as `env -u CLAUDE_CODE_SESSION_ID ... < /dev/null` before pushing CLI tests.
 
+
+## 2026-12-18 · The Star Trek theme and season · Claude Code
+
+- The owner has Skydance's permission; recorded beside Star Wars as the second exception in CLAUDE.md. Every sprite
+  drawn here: the original and Next Generation Enterprises, a Bird-of-Prey, the Defiant, a Borg cube, Deep Space
+  Nine, officers in three eras' uniforms, and tribbles.
+- New pieces any scene can use: `warp` and `cloak` sky flags (CSS only), `ft` per sprite, `beam` (a team's 40
+  frames: standing first, so Motion off shows them), and `pile` (`Pixel.pile`, sized by `Season.heapSize`, redrawn by
+  `tick` when it grows). The officer template's placeholders are palette letters, since the sprite test reads rows.
+- Checked on the demo at 1600 and 390 (page width 390/390, no console errors), with the warp and cloak frozen
+  mid-effect via `getAnimations()`. README screenshot `startrek.png` from the demo.
