@@ -239,8 +239,8 @@ const awayTeam = (looks, glow) => {
 S.awayclassic = awayTeam([["y", "y", "b"], ["u", "u", "k"], ["r", "r", "z"]], "y");
 S.awaynext = awayTeam([["r", "N", "n"], ["y", "N", "B"], ["t", "N", "d"]], "c");
 S.awaystation = awayTeam([["N", "y", "k"], ["N", "r", "b"], ["N", "t", "z"]], "c");
-// What they fire at: a generic alien, arms down then up.
-S.alien = [
+// What they fire at: a generic alien, arms down then up. (Not `alien`: that name is a scene pack's sprite.)
+S.hostile = [
   ["..v.v..", "...v...", ".vvvvv.", "vvkvkvv", ".vvvvv.", "..vvv..", ".vvvvv.", "v.vvv.v", "v.vvv.v", "..v.v..", ".vv.vv."],
   ["..v.v..", "...v...", ".vvvvv.", "vvkvkvv", ".vvvvv.", "v.vvv.v", "vvvvvvv", "..vvv..", "..vvv..", "..v.v..", ".vv.vv."],
 ];
@@ -269,10 +269,15 @@ const SEASONS = {
     deco: [{ s: "pumpkin", scale: 3, at: "left" }], street: [{ s: "pumpkin", scale: 2, still: 0.8 }] },
   thanksgiving: { label: "Thanksgiving", fall: { s: "leaf", n: 12, scale: 2, multi: [{}, { o: "r", O: "R" }, { o: "y", O: "Y" }] },
     street: [{ s: "turkey", scale: 2, dur: 32 }] },
+};
+window.NIGHTDESK_SEASONS = SEASONS;
+// Franchise scenes, used with permission (CLAUDE.md): drawn like the seasons and shown on their own day by the
+// calendar (theme.js), but listed and shuffled with the scene packs, so each has a champion and a shot colour.
+const FRANCHISES = {
   // Star Wars: TIEs chase an X-wing and the Falcon across the masthead, the Death Star hangs over the name,
   // a stormtrooper and a droid patrol the street, and Luke and Vader duel in front of the office.
   // The stars are the theme's (starwars.css).
-  starwars: { label: "Star Wars",
+  starwars: { label: "Star Wars", champ: "xwing", shot: "r",
     sky: [{ s: "chase", scale: 1, dur: 24, y: 12 }, { s: "escape", scale: 1, dur: 32, y: 2 }],
     deco: [{ s: "deathstar", scale: 3, at: "right" }],
     street: [{ s: "duel", scale: 2, still: 0.62 }, { s: "stormtrooper", scale: 2, dur: 30 }, { s: "droid", scale: 2, dur: 38 }],
@@ -282,18 +287,17 @@ const SEASONS = {
   // Deep Space Nine hangs over the name. Away teams from three eras beam in somewhere new each time, advance
   // firing at an alien, and beam out (Season.away); and the
   // tribbles multiply: one at midnight, twelve by ten at night. The stars and the panels are the theme's (startrek.css).
-  startrek: { label: "Star Trek",
+  startrek: { label: "Star Trek", champ: "enterprise", shot: "o",
     sky: [{ s: "duelstar", scale: 1, dur: 30, y: 2, ft: 0.22 }, { s: "enterprised", scale: 1, dur: 20, y: 44, warp: true },
       { s: "birdofprey", scale: 1, dur: 26, y: 18, cloak: true }, { s: "defiant", scale: 1, dur: 46, y: 58 }, { s: "borgcube", scale: 1, dur: 95, y: 8, ft: 0.6 }],
     deco: [{ s: "ds9", scale: 3, at: "right" }],
-    street: [{ s: "awayclassic", scale: 2, still: 0.1, away: "alien" }, { s: "awaynext", scale: 2, still: 0.42, away: "alien" },
-      { s: "awaystation", scale: 2, still: 0.7, away: "alien" }, { s: "tribble", scale: 2, still: 0.9, ft: 0.4,
+    street: [{ s: "awayclassic", scale: 2, still: 0.1, away: "hostile" }, { s: "awaynext", scale: 2, still: 0.42, away: "hostile" },
+      { s: "awaystation", scale: 2, still: 0.7, away: "hostile" }, { s: "tribble", scale: 2, still: 0.9, ft: 0.4,
         pile: [{}, { d: "z", b: "d" }, { d: "b", b: "B" }, { d: "e", b: "z" }] }],
   },
 };
-window.NIGHTDESK_SEASONS = SEASONS;
-// Scene packs (packs.js, loaded first): picked in Admin, or shuffled. Their sprites join S.
-const PACKS = (window.NIGHTDESK_PACKS && window.NIGHTDESK_PACKS.scenes) || {};
+// Scene packs (packs.js, loaded first) and the franchises: picked in Admin, or shuffled. The packs' sprites join S.
+const PACKS = Object.assign({}, (window.NIGHTDESK_PACKS && window.NIGHTDESK_PACKS.scenes) || {}, FRANCHISES);
 Object.assign(S, (window.NIGHTDESK_PACKS && window.NIGHTDESK_PACKS.sprites) || {});
 window.NIGHTDESK_SCENES = PACKS;
 const sceneOf = (id) => SEASONS[id] || PACKS[id];

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.68
+
+- **Star Wars and Star Trek are scenes, not seasons.** Admin, Look lists holidays and times of year under Show one
+  now, and the two franchises under Scenes with the packs. They join Shuffle (the X-wing and the Enterprise fight for
+  the sky) and still appear by the calendar on May 4 and September 8.
+
 ## 0.1.67
 
 - **A Star Trek theme and season**, with Skydance's permission, drawn here pixel by pixel. In the sky: the original

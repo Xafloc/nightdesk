@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-18 by Claude Code (the Star Trek theme and season).
+Last worked on: 2026-12-18 by Claude Code (Star Wars and Star Trek listed as scenes).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -240,7 +240,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
   film or game: original scenes in a genre, not its characters. The exceptions are Star Wars (the `starwars`
   theme and season, May 4: the owner has Lucasfilm's permission) and Star Trek (the `startrek` theme and season,
   September 8: the owner has Skydance's permission). Their sprites are still drawn here, pixel by pixel; the
-  exception covers the subject, not copying art. No other franchise without the owner's word.
+  exception covers the subject, not copying art. No other franchise without the owner's word. A franchise is a
+  scene, not a season (`FRANCHISES` in season.js): listed under Scenes and shuffled with the packs (so it has a
+  `champ` and a `shot`), and still shown by the calendar on its day.
 - Star Trek's away teams are one sprite each (`awayTeam`: standing, stride, firing, transporter, gone) played by
   `Season.away`: a new spot each round, an alien ahead, then out. Timers, not CSS, because the spot changes; the loop
   ends when its element leaves the page, and never runs with Motion off (frame 0 shows them standing). Warp (`.fly.warp`) and cloak (`.fly.cloak`) are sky flags. A `pile`

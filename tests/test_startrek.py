@@ -16,8 +16,9 @@ global.window = {}; global.localStorage = { getItem: () => null }; global.setInt
 global.document = { createElement: () => ({ getContext: () => ({ fillRect: noop }), toDataURL: () => "" }),
   documentElement: { dataset: {} }, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null,
   addEventListener: noop, hidden: false };
+(0, eval)(fs.readFileSync("web/static/packs.js", "utf8"));
 (0, eval)(fs.readFileSync("web/static/season.js", "utf8") + "\n;globalThis.__S = S; globalThis.__P = Pixel; globalThis.__Z = Season;");
-const S = __S, P = __P, scene = window.NIGHTDESK_SEASONS.startrek, out = { bad: [], missing: [], ragged: [] };
+const S = __S, P = __P, scene = window.NIGHTDESK_SCENES.startrek, out = { bad: [], missing: [], ragged: [] };
 const pal = new Set(Object.keys(P.PAL));
 for (const [k, frames] of Object.entries(S)) frames.forEach((f) => f.forEach((r) => [...r].forEach((c) => {
   if (c !== "." && !pal.has(c)) out.bad.push(k + ":" + c); })));
@@ -31,6 +32,10 @@ out.heap = [1, 6, 7, 12].map((n) => { const h = heap(n); return [h[0].length, h.
 const sizes = []; const real = Date.prototype.getHours;
 for (let hr = 0; hr < 24; hr++) { Date.prototype.getHours = () => hr; sizes.push(__Z.heapSize()); }
 Date.prototype.getHours = real; out.sizes = sizes;
+out.where = ["starwars", "startrek"].map((k) => [k in window.NIGHTDESK_SEASONS, k in window.NIGHTDESK_SCENES,
+  window.NIGHTDESK_SCENES[k].champ in S, window.NIGHTDESK_SCENES[k].shot in P.PAL]);
+out.packs = Object.keys(window.NIGHTDESK_SCENES).length;
+out.foe = S.hostile && S.hostile.length;
 out.flags = { warp: scene.sky.filter((a) => a.warp).map((a) => a.s), cloak: scene.sky.filter((a) => a.cloak).map((a) => a.s) };
 console.log(JSON.stringify(out));
 """
@@ -73,6 +78,14 @@ class StarTrekTest(unittest.TestCase):
         self.assertEqual(heights[0], heights[1])             # six fit on the ground
         self.assertGreater(heights[2], heights[1])           # the seventh climbs on top
         self.assertTrue(all(h[1] == 2 for h in self.out["heap"]))   # two frames: the heap wriggles
+
+    def test_the_franchises_are_scenes_not_seasons(self):
+        # Listed under Scenes and shuffled with the packs (a champion and a shot each), never under Show one now.
+        self.assertEqual(self.out["where"], [[False, True, True, True]] * 2)
+        self.assertGreaterEqual(self.out["packs"], 27)
+        self.assertEqual(self.out["foe"], 2)                 # their own alien, not the Alien Invasion pack's
+        app = (REPO / "web/static/app.js").read_text()
+        self.assertIn("|| scenes[T.season(new Date())]", app)   # the calendar still names them on their day
 
     def test_a_ship_goes_to_warp_and_a_bird_of_prey_cloaks(self):
         self.assertEqual(self.out["flags"], {"warp": ["enterprised"], "cloak": ["birdofprey"]})
