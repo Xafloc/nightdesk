@@ -25,7 +25,7 @@ for (const a of [].concat(scene.sky, scene.street, scene.deco)) if (!(a.s in S))
 out.beamFrames = [S.awayclassic.length, S.awaynext.length, S.awaystation.length];
 out.firstShowsTeam = [S.awayclassic, S.awaynext, S.awaystation].every((f) => f[0].join("").replace(/\./g, "").length > 40);
 out.someBlank = [S.awayclassic, S.awaynext, S.awaystation].every((f) => f.some((fr) => !/[^.]/.test(fr.join(""))));
-out.offsets = [S.awayclassic, S.awaynext, S.awaystation].map((f) => f.findIndex((fr) => !/[^.]/.test(fr.join(""))));
+out.firing = [S.awayclassic, S.awaynext, S.awaystation].map((f) => [0, 1, 2, 3].map((i) => f[i].join("").includes("o")));
 const heap = (n) => P.pile(S.tribble, n, scene.street.find((a) => a.pile).pile);
 out.heap = [1, 6, 7, 12].map((n) => { const h = heap(n); return [h[0].length, h.length]; });   // [rows, frames]
 const sizes = []; const real = Date.prototype.getHours;
@@ -51,11 +51,19 @@ class StarTrekTest(unittest.TestCase):
         self.assertEqual(self.out["bad"], [])
         self.assertEqual(self.out["missing"], [])
 
-    def test_away_teams_stand_in_frame_zero_and_beam_out_of_step(self):
-        self.assertEqual(self.out["beamFrames"], [40, 40, 40])
+    def test_away_teams_stand_in_frame_zero_and_fire_in_frames_two_and_three(self):
+        self.assertEqual(self.out["beamFrames"], [10, 10, 10])
         self.assertTrue(self.out["firstShowsTeam"])          # Motion off shows frame 0: the team, not empty street
-        self.assertTrue(self.out["someBlank"])               # and in motion, each is gone for a while
-        self.assertEqual(len(set(self.out["offsets"])), 3)   # never all three at once
+        self.assertTrue(self.out["someBlank"])               # frame 9: beamed out
+        self.assertEqual(self.out["firing"], [[False, False, True, True]] * 3)
+
+    def test_away_teams_beam_in_somewhere_new_and_stop_with_the_scene(self):
+        js = (REPO / "web/static/season.js").read_text()
+        away = js[js.index("Season.away = async function"):js.index("window.Season = Season;")]
+        self.assertIn("x = 6 + R() *", away)                 # a new spot every round
+        self.assertIn("while (e.isConnected)", away)         # a redrawn scene ends the loop
+        self.assertIn("foe.remove()", away)                  # the alien does not pile up
+        self.assertIn("if (a.away && !still) Season.away(", js)   # never with Motion off
 
     def test_the_tribbles_multiply_through_the_day(self):
         sizes = self.out["sizes"]

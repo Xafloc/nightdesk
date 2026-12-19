@@ -106,7 +106,7 @@ Nightdesk is down.
 
 - **A Star Trek theme and season** (used with Skydance's permission): the original Enterprise trading torpedoes and
   phasers with a Bird-of-Prey, another decloaking, the Next Generation Enterprise going to warp, Deep Space Nine,
-  away teams from three eras beaming in and out, tribbles that multiply through the day, the starship panels'
+  away teams from three eras beaming in somewhere new, advancing with phasers firing at aliens, tribbles that multiply through the day, the starship panels'
   colours, and red alert for anything waiting on you. Every September 8, or any day in Admin, Look.
 
   ![September 8 in the Night Office](docs/screenshots/startrek.png)

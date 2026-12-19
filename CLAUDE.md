@@ -241,8 +241,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
   theme and season, May 4: the owner has Lucasfilm's permission) and Star Trek (the `startrek` theme and season,
   September 8: the owner has Skydance's permission). Their sprites are still drawn here, pixel by pixel; the
   exception covers the subject, not copying art. No other franchise without the owner's word.
-- Star Trek's away teams are one sprite each whose 40 frames beam them out and back (`beam`); frame 0 shows them,
-  so Motion off keeps them on the street. Warp (`.fly.warp`) and cloak (`.fly.cloak`) are sky flags. A `pile`
+- Star Trek's away teams are one sprite each (`awayTeam`: standing, stride, firing, transporter, gone) played by
+  `Season.away`: a new spot each round, an alien ahead, then out. Timers, not CSS, because the spot changes; the loop
+  ends when its element leaves the page, and never runs with Motion off (frame 0 shows them standing). Warp (`.fly.warp`) and cloak (`.fly.cloak`) are sky flags. A `pile`
   street entry heaps copies of a sprite by the hour (`Pixel.pile`, `Season.heapSize`); `tick` redraws it when it grows.
   Shuffle (`seasonal = shuffle`) walks a fixed shuffled order by time slot (`Season.pickFor`), so every device agrees; the handover battle runs only when visible and
   never with Motion off. A test runs `node` over every pack: palette, sprites, champion, shot.

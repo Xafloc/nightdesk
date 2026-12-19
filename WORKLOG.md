@@ -1346,8 +1346,8 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - The owner has Skydance's permission; recorded beside Star Wars as the second exception in CLAUDE.md. Every sprite
   drawn here: the original and Next Generation Enterprises, a Bird-of-Prey, the Defiant, a Borg cube, Deep Space
   Nine, officers in three eras' uniforms, and tribbles.
-- New pieces any scene can use: `warp` and `cloak` sky flags (CSS only), `ft` per sprite, `beam` (a team's 40
-  frames: standing first, so Motion off shows them), and `pile` (`Pixel.pile`, sized by `Season.heapSize`, redrawn by
+- New pieces any scene can use: `warp` and `cloak` sky flags (CSS only), `ft` per sprite, away teams (`awayTeam` frames played by `Season.away`: a
+  random spot, an advance firing at an alien, out; the owner asked for roaming after the first look), and `pile` (`Pixel.pile`, sized by `Season.heapSize`, redrawn by
   `tick` when it grows). The officer template's placeholders are palette letters, since the sprite test reads rows.
 - Checked on the demo at 1600 and 390 (page width 390/390, no console errors), with the warp and cloak frozen
   mid-effect via `getAnimations()`. README screenshot `startrek.png` from the demo.
