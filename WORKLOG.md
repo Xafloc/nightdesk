@@ -1351,3 +1351,11 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   `tick` when it grows). The officer template's placeholders are palette letters, since the sprite test reads rows.
 - Checked on the demo at 1600 and 390 (page width 390/390, no console errors), with the warp and cloak frozen
   mid-effect via `getAnimations()`. README screenshot `startrek.png` from the demo.
+
+## 2026-12-18 · Franchises are scenes · Claude Code
+
+- The owner asked why Star Wars and Star Trek sat with the seasons. They are now `FRANCHISES` in season.js, merged
+  into the scene list (`PACKS`), with a champion and a shot each; the calendar still returns them on their day, and
+  Admin's "Follow the calendar (…)" label reads scenes too. Their away teams' alien is `hostile`: the name `alien`
+  was already a pack sprite, which replaced it silently (packs' sprites are merged into S after the seasons').
+- Checked on the demo: the Look panel's lists, and a Star Wars to Star Trek takeover.
