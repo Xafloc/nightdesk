@@ -600,6 +600,21 @@ main { --hcell: 15px; }
 .season .fly.wobble { animation: cross var(--d) linear var(--delay) infinite, sheet var(--ft) steps(var(--n)) infinite, bob 1.4s ease-in-out infinite; }
 .season .fly.floaty { animation: cross var(--d) linear var(--delay) infinite, sheet var(--ft) steps(var(--n)) infinite, bob 3s ease-in-out infinite; opacity: .85; }
 @keyframes cross { from { left: -160px; } to { left: calc(100% + 40px); } }
+/* Star Trek: a ship crosses half the sky, stretches, flashes and is gone to warp, stars streaking behind it. */
+.season .fly.warp { animation: warp var(--d) linear var(--delay) infinite, sheet var(--ft) steps(var(--n)) infinite; transform-origin: 100% 50%; }
+.season .fly.warp::before { content: ""; position: absolute; right: 100%; top: 0; bottom: 0; width: 260px; opacity: 0;
+  background: repeating-linear-gradient(to bottom, transparent 0 3px, rgba(255, 255, 255, .75) 3px 4px);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000); mask-image: linear-gradient(to right, transparent, #000);
+  animation: streak var(--d) linear var(--delay) infinite; }
+@keyframes warp { 0% { left: -160px; transform: none; filter: none; opacity: 1; } 58% { left: 45%; transform: none; filter: none; opacity: 1; }
+  62% { left: 48%; transform: scaleX(1.8); filter: brightness(2.4); opacity: 1; }
+  66%, 100% { left: calc(100% + 260px); transform: scaleX(5); filter: brightness(3); opacity: 0; } }
+@keyframes streak { 0%, 58% { opacity: 0; } 62% { opacity: .9; } 70%, 100% { opacity: 0; } }
+/* A cloaking ship: it shimmers into view, crosses, and shimmers out again before the far side. */
+.season .fly.cloak { animation: cross var(--d) linear var(--delay) infinite, sheet var(--ft) steps(var(--n)) infinite, cloak var(--d) linear var(--delay) infinite; }
+@keyframes cloak { 0%, 14% { opacity: 0; filter: none; } 16% { opacity: .5; filter: brightness(1.8) hue-rotate(90deg); } 18% { opacity: .15; }
+  20% { opacity: .8; filter: brightness(1.5); } 23%, 68% { opacity: 1; filter: none; } 71% { opacity: .6; filter: brightness(1.8) hue-rotate(-60deg); }
+  73% { opacity: .15; } 75% { opacity: .5; } 78%, 100% { opacity: 0; filter: none; } }
 @keyframes bob { 0%, 100% { margin-top: 0; } 50% { margin-top: 10px; } }
 .season .fall, .season .rise { left: var(--x); top: -14px; opacity: 0; animation: fall var(--d) linear var(--delay) infinite; }
 .season .rise { top: auto; bottom: -14px; animation-name: rise; }

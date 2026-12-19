@@ -30,6 +30,18 @@ const Pixel = {
         if (i < parts.length - 1) out[y] += (rein !== undefined && y === rein ? "y" : ".").repeat(gap); } });
     return out;
   },
+  // n copies heaped: up to six along the bottom, one fewer on each row above, each in its own recolour
+  // and a step out of time with its neighbours, so the heap wriggles.
+  pile(frames, n, looks) {
+    const one = frames[0], w = Math.max(...one.map((r) => r.length)), h = one.length, slots = [];
+    for (let row = 0, left = n; left > 0; row++) { const k = Math.min(left, Math.max(1, 6 - row)); for (let i = 0; i < k; i++) slots.push([row, i, k]); left -= k; }
+    const W = 6 * (w - 1) + 1, H = h + slots[slots.length - 1][0] * (h - 1);
+    return frames.map((_, fi) => { const g = Array.from({ length: H }, () => Array(W).fill("."));
+      slots.forEach(([row, i, k], j) => { const x0 = Math.floor((W - (k * (w - 1) + 1)) / 2) + i * (w - 1), y0 = H - h - row * (h - 1);
+        Pixel.swap(frames[(fi + j) % frames.length], (looks || [{}])[j % (looks || [{}]).length])
+          .forEach((r, y) => [...r].forEach((c, x) => { if (c !== ".") g[y0 + y][x0 + x] = c; })); });
+      return g.map((r) => r.join("")); });
+  },
   swap(frame, map) { return frame.map((r) => [...r].map((c) => map[c] || c).join("")); },
   // A sprite element: frames step in place; scale is whole pixels.
   el(sheet, scale, cls, frameTime) {
@@ -170,6 +182,71 @@ S.walker = [
   ["....NNN......", "...NNNNN.....", "...mmmmm.....", "..mmmmmmmmm..", ".mmmmmmmmmmm.", "mmmmmmmmmmmmm", "mNNNNNNNNNNNm", ".mmmmmmmmmmm.", ".mmmmmmmmmm..", "..mm...mmm...", "..mm...mmm...", "..mm.mmmmm...", "..mm.mmmmm...", "...mmmmmmm...", "...mmmmmmm...", "...mmmmmmm..."],
 ];
 
+// ---- the startrek sprites ------------------------------------------------------------------
+// Ships fly nose to the right, side views except the Bird-of-Prey, the Defiant and the cube (from above).
+// Officers are generic: the era's uniform colours, no one in particular.
+S.enterprise = [
+  ["..mmmmmmmmmmmmmmo..............", ".NnnnnnnnnnnnnnnN..............", "........nN.............wwmm....", ".........nN.....mmmmmmmmmmmmm..", "..........nN..nnnnnnnnnnnnnnnnn", "...........nN.....mmmmmmmmmmm..", "........mmmmmmmmmmmmmNn........", ".......mmmmmmmmmmmmmmmmo.......", "........NNNNNNNNNNNNNNN........"],
+  ["..mmmmmmmmmmmmmmr..............", ".NnnnnnnnnnnnnnnN..............", "........nN.............wwmm....", ".........nN.....mmmmmmmmmmmmm..", "..........nN..nnnnnnnnnnnnnnnnn", "...........nN.....mmmmmmmmmmm..", "........mmmmmmmmmmmmmNn........", ".......mmmmmmmmmmmmmmmmy.......", "........NNNNNNNNNNNNNNN........"],
+];
+S.enterprised = [
+  ["...................wwmmmmm..........", ".............mmmmmmmmmmmmmmmmmmm....", "...........nnnnnnnnnnnnnnnnnnnnnnnnn.", "......................mmmmmmmmmm.....", "uuuuuuuuuuuuuur.....mmmmmmm..........", "NNNNNNNNNNNNNNN...mmmmmmmmm..........", "......NN.....mmmmmmmmmmmmmo..........", ".......NNmmmmmmmmmmmmmmmm............", ".........nnnnnnnnnnnnn..............."],
+  ["...................wwmmmmm..........", ".............mmmmmmmmmmmmmmmmmmm....", "...........nnnnnnnnnnnnnnnnnnnnnnnnn.", "......................mmmmmmmmmm.....", "ccccccccccccccr.....mmmmmmm..........", "NNNNNNNNNNNNNNN...mmmmmmmmm..........", "......NN.....mmmmmmmmmmmmmy..........", ".......NNmmmmmmmmmmmmmmmm............", ".........nnnnnnnnnnnnn..............."],
+];
+S.birdofprey = [[
+  "......Gr...........", ".....GgG...........", ".....GgG...........", "....GggG...........", "...GgggG...........", "..GGgggGG..........",
+  "GGggggggG....GGgG..", "GgggggkgggggggggggR", "GGggggggG....GGgG..",
+  "..GGgggGG..........", "...GgggG...........", "....GggG...........", ".....GgG...........", ".....GgG...........", "......Gr...........",
+]];
+S.defiant = [
+  ["nnnnnnnnnr......", "NmmmmmmmmmNn....", ".Nmmmmmmmmmmmn..", "uNmmmmmNmmmmmmmn", "uNmmmmmmmmmmmmmw", "uNmmmmmNmmmmmmmn", ".Nmmmmmmmmmmmn..", "NmmmmmmmmmNn....", "nnnnnnnnnr......"],
+  ["nnnnnnnnnr......", "NmmmmmmmmmNn....", ".Nmmmmmmmmmmmn..", "cNmmmmmNmmmmmmmn", "cNmmmmmmmmmmmmmw", "cNmmmmmNmmmmmmmn", ".Nmmmmmmmmmmmn..", "NmmmmmmmmmNn....", "nnnnnnnnnr......"],
+];
+S.borgcube = [
+  ["..NNNNNNNNNNN", ".NnNkNnNkNnNN", "NNNNNNNNNNNkN", "NkxkGkxkkxkNN", "NxgxkxxGxkxkN", "NkxkxkgkxkxNN", "NxkGkxkxkgxkN",
+   "NkxkxkxkxkxNN", "NxgxkGkxkxGkN", "NkxkxkxgxkxNN", "NxkxGxkxkxkkN", "NkxkxkxkxGxN.", "NNNNNNNNNNN.."],
+];
+S.borgcube.push(Pixel.swap(S.borgcube[0], { g: "G", G: "g" }));
+// Deep Space Nine from the side: the docking ring, the habitat ring, the core, and the pylons curving in.
+S.ds9 = [
+  [".....dd.......dd.....", "...dd.....n.....dd...", "..d......nnn......d..", "..d......dyd......d..", "..d......dBd......d..",
+   "...d.....dBd.....d...", "BdddddddddddddddddddB", ".BbbybbbybbbybbbybbB.", "..BBBBBBBBBBBBBBBBB..", "...d.....dBd.....d...",
+   "..d......dyd......d..", "..d......ddd......d..", "..d.......d.......d..", "...dd...........dd...", ".....dd.......dd....."],
+];
+S.ds9.push(Pixel.swap(S.ds9[0], { y: "w" }));
+// The Bird-of-Prey's torpedoes, then the Enterprise's phaser back at it.
+const SHOTS = [
+  "..Rro...........", "........Rro.....", "yoooooooooooooo.", "................",
+].map((s, i) => Array.from({ length: 15 }, (_, y) => (y === (i === 2 ? 10 : 8) ? s : "................")));
+S.duelstar = [0, 1, 2, 3].map((i) => Pixel.join([S.birdofprey[0], SHOTS[i], S.enterprise[i % 2]], 1));
+// Officers: one figure drawn once, coloured by era, phaser (n) held out to the right, two strides.
+// l is the uniform, v the yoke, h the hair.
+const OFFICER = [".hhh...", ".sss...", ".sss...", "vvvvv..", "lllllsn", "llll...", ".lll...", ".NNN..."];
+const STRIDE = [[".N.N...", ".N.N...", "NN.NN.."], [".N.N...", "N...N..", "N...N.."]];
+const REACH = 16;   // how far the lead officer's phaser beam reaches past the team
+// An away team's frames: 0 standing, 1 a stride, 2 and 3 the same firing, 4-8 the transporter from solid to sparks,
+// 9 gone. Season.away plays them, and Motion off shows frame 0.
+const awayTeam = (looks, glow) => {
+  const pose = (f, fire) => { const t = Pixel.join(looks.map(([l, v, h]) => Pixel.swap(OFFICER.concat(STRIDE[f]), { l, v, h })), 2);
+    const w = Math.max(...t.map((r) => r.length)); return t.map((r, y) => r.padEnd(w, ".") + (fire && y === 4 ? "o".repeat(REACH - 1) + "y" : ".".repeat(REACH))); };
+  const rows = pose(0), w = rows[0].length, lit = new Set();
+  rows.forEach((r) => [...r].forEach((c, x) => { if (c !== ".") lit.add(x); }));
+  const dot = (x, y, k) => ((Math.imul(x + 1, 73856093) ^ Math.imul(y + 1, 19349663) ^ Math.imul(k + 1, 83492791)) >>> 0) % 7;   // scattered, the same every time
+  const spark = (k) => rows.map((r, y) => [...r].map((c, x) => (lit.has(x) && dot(x, y, k) < 2 ? (dot(x, y, k + 9) < 3 ? glow : "w") : ".")).join(""));
+  const mix = (k) => rows.map((r, y) => [...r].map((c, x) => (c === "." ? (lit.has(x) && (x + y + k) % 5 === 0 ? glow : ".") : (x + y + k) % 2 ? c : "w")).join(""));
+  return [rows, pose(1), pose(0, true), pose(1, true), mix(0), mix(1), spark(2), spark(1), spark(0), rows.map(() => ".".repeat(w))];
+};
+S.awayclassic = awayTeam([["y", "y", "b"], ["u", "u", "k"], ["r", "r", "z"]], "y");
+S.awaynext = awayTeam([["r", "N", "n"], ["y", "N", "B"], ["t", "N", "d"]], "c");
+S.awaystation = awayTeam([["N", "y", "k"], ["N", "r", "b"], ["N", "t", "z"]], "c");
+// What they fire at: a generic alien, arms down then up.
+S.alien = [
+  ["..v.v..", "...v...", ".vvvvv.", "vvkvkvv", ".vvvvv.", "..vvv..", ".vvvvv.", "v.vvv.v", "v.vvv.v", "..v.v..", ".vv.vv."],
+  ["..v.v..", "...v...", ".vvvvv.", "vvkvkvv", ".vvvvv.", "v.vvv.v", "vvvvvvv", "..vvv..", "..vvv..", "..v.v..", ".vv.vv."],
+];
+// Tribbles: one, in four furs; Pixel.pile heaps as many as the hour says.
+S.tribble = [[".ddd.", "dbdbd", "ddddd", ".bdb."], [".....", ".ddd.", "dbdbd", "ddddd"]];
+
 // ---- the seasons --------------------------------------------------------------------------
 // sky: things that cross the masthead. fall: things that drift down (rise: drift up). street:
 // things that walk along the street in front of the building. deco: things that stand still.
@@ -200,6 +277,19 @@ const SEASONS = {
     deco: [{ s: "deathstar", scale: 3, at: "right" }],
     street: [{ s: "duel", scale: 2, still: 0.62 }, { s: "stormtrooper", scale: 2, dur: 30 }, { s: "droid", scale: 2, dur: 38 }],
   },
+  // Star Trek: the original Enterprise trades torpedoes and phasers with a Bird-of-Prey, another Bird-of-Prey
+  // decloaks and cloaks again, the Next Generation Enterprise goes to warp, the Defiant passes and a Borg cube drifts.
+  // Deep Space Nine hangs over the name. Away teams from three eras beam in somewhere new each time, advance
+  // firing at an alien, and beam out (Season.away); and the
+  // tribbles multiply: one at midnight, twelve by ten at night. The stars and the panels are the theme's (startrek.css).
+  startrek: { label: "Star Trek",
+    sky: [{ s: "duelstar", scale: 1, dur: 30, y: 2, ft: 0.22 }, { s: "enterprised", scale: 1, dur: 20, y: 44, warp: true },
+      { s: "birdofprey", scale: 1, dur: 26, y: 18, cloak: true }, { s: "defiant", scale: 1, dur: 46, y: 58 }, { s: "borgcube", scale: 1, dur: 95, y: 8, ft: 0.6 }],
+    deco: [{ s: "ds9", scale: 3, at: "right" }],
+    street: [{ s: "awayclassic", scale: 2, still: 0.1, away: "alien" }, { s: "awaynext", scale: 2, still: 0.42, away: "alien" },
+      { s: "awaystation", scale: 2, still: 0.7, away: "alien" }, { s: "tribble", scale: 2, still: 0.9, ft: 0.4,
+        pile: [{}, { d: "z", b: "d" }, { d: "b", b: "B" }, { d: "e", b: "z" }] }],
+  },
 };
 window.NIGHTDESK_SEASONS = SEASONS;
 // Scene packs (packs.js, loaded first): picked in Admin, or shuffled. Their sprites join S.
@@ -210,7 +300,8 @@ const sceneOf = (id) => SEASONS[id] || PACKS[id];
 window.Pixel = Pixel;   // floor.js draws its people with it
 
 const Season = {
-  timer: null, shown: "", hold: null, fighting: false,
+  timer: null, shown: "", hold: null, fighting: false, heap: null,
+  heapSize: () => Math.min(12, 1 + Math.floor(new Date().getHours() / 2)),   // a heap: one at midnight, twelve by ten at night
   // Shuffle: one pack per slot of `shuffle_every` minutes, chosen from the time alone, so every tab and
   // device shows the same one, and never the same pack twice in a row.
   every() { const m = parseInt(localStorage.getItem("nightdesk.shuffle_every") || "60", 10); return [15, 60, 240, 1440].includes(m) ? m : 60; },
@@ -231,7 +322,7 @@ const Season = {
   tick() {
     if (Season.fighting || document.hidden) return;
     const next = Season.resolve();
-    if (next === Season.shown) return;
+    if (next === Season.shown) { if (Season.heap !== null && Season.heap !== Season.heapSize()) Season.draw(); return; }
     if (document.documentElement.dataset.season === "shuffle" && Season.shown && document.documentElement.dataset.motion !== "off") Season.battle(Season.shown, next);
     else Season.draw();
   },
@@ -302,7 +393,7 @@ const Season = {
   },
   draw(forceId) {
     const root = document.documentElement, id = forceId || Season.resolve(), def = sceneOf(id);
-    Season.shown = def ? id : "";
+    Season.shown = def ? id : ""; Season.heap = null;
     const sky = document.querySelector(".masthead"), street = document.getElementById("street");
     document.querySelectorAll(".season, .walkers, .lights").forEach((n) => n.remove());
     const tower = document.getElementById("tower"); if (tower) tower.dataset.roof = def && def.roof ? def.roof : "";
@@ -316,7 +407,8 @@ const Season = {
     if (!still) {
       const big = innerWidth > 820 ? 1 : 0;   // whole pixels only: one size up on a wide screen
       (def.sky || []).forEach((a) => { for (let i = 0; i < (a.n || 1); i++) {
-        const e = Pixel.el(sheet(a.s, a.re), a.scale + big, "fly" + (a.wobble ? " wobble" : "") + (a.float ? " floaty" : ""), a.s === "team" ? 0.22 : 0.18);
+        const e = Pixel.el(sheet(a.s, a.re), a.scale + big, "fly" + (a.wobble ? " wobble" : "") + (a.float ? " floaty" : "") + (a.warp ? " warp" : "")
+          + (a.cloak ? " cloak" : ""), a.ft || (a.s === "team" ? 0.22 : 0.18));
         e.style.setProperty("--y", (a.y + i * 14 + R() * 10).toFixed(0) + "%"); e.style.setProperty("--d", (a.dur * (0.85 + R() * 0.3)).toFixed(1) + "s");
         e.style.setProperty("--delay", "-" + (R() * a.dur).toFixed(1) + "s"); box.appendChild(e); } });
       const drift = def.fall || def.rise;
@@ -343,13 +435,41 @@ const Season = {
       sky.appendChild(l); }
     sky.prepend(box);
     if (street && def.street) { const w = document.createElement("div"); w.className = "walkers"; w.setAttribute("aria-hidden", "true");
-      def.street.forEach((a) => { const e = Pixel.el(sheet(a.s, a.re), a.scale, a.still !== undefined ? "stand" : "walk" + (a.hop ? " hop" : "") + (a.side ? " side" : ""), a.hop ? 0.3 : 0.25);
+      def.street.forEach((a) => {
+        let k = a.s;   // a heap grows through the day (Season.heapSize); tick redraws it when it does
+        if (a.pile) { const n = Season.heap = Season.heapSize(); k = a.s + "x" + n; S[k] = S[k] || Pixel.pile(S[a.s], n, a.pile); }
+        const e = Pixel.el(sheet(k, a.re), a.scale, a.still !== undefined ? "stand" : "walk" + (a.hop ? " hop" : "") + (a.side ? " side" : ""), a.ft || (a.hop ? 0.3 : 0.25));
         if (a.still !== undefined) e.style.left = (a.still * 100).toFixed(0) + "%";
         else { e.style.setProperty("--d", a.dur + "s"); e.style.setProperty("--delay", "-" + (R() * a.dur).toFixed(1) + "s"); }
         if (still && a.still === undefined) e.style.left = (20 + R() * 60).toFixed(0) + "%";
-        w.appendChild(e); });
+        w.appendChild(e);
+        if (a.away && !still) Season.away(e, sheet(k, a.re), sheet(a.away, [{}, { v: "g" }, { v: "o" }][Math.floor(R() * 3)]), a.scale, w); });
       street.appendChild(w); }
   },
+};
+// An away team (frames from awayTeam): beam in at a new spot, advance with phasers out while the lead fires at an
+// alien that appears ahead, the alien blinks out, the team beams out, and after a pause it all starts somewhere else.
+// Positions change, so timers drive it; it stops when the scene is redrawn (the element leaves the page).
+Season.away = async function (e, sh, foeSheet, scale, box) {
+  const R = Math.random, wait = (ms) => new Promise((r) => setTimeout(r, ms)), W = sh.w * scale, fw = foeSheet.w * scale;
+  const show = (i) => { e.style.backgroundPosition = (-i * W) + "px 0"; };
+  e.classList.remove("frames"); show(9);
+  await wait(R() * 5000);
+  while (e.isConnected) {
+    const span = box.clientWidth, walk = 30 + R() * 40, x = 6 + R() * Math.max(10, span - W - walk - 12);
+    e.style.left = x.toFixed(0) + "px";
+    for (const i of [8, 7, 6, 5, 4]) { show(i); await wait(140); }
+    show(0); await wait(500);
+    const foe = Pixel.el(foeSheet, scale, "stand"); foe.style.left = Math.min(span - fw, x + W + walk - REACH * scale / 3).toFixed(0) + "px";
+    box.appendChild(foe); foe.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 400 });
+    for (let s = 0; s < 16 && e.isConnected; s++) {   // a stride every 200 ms, firing on every other pair
+      show((s % 4 > 1 ? 2 : 0) + (s % 2)); e.style.left = (x + (walk * (s + 1)) / 16).toFixed(0) + "px"; await wait(200);
+    }
+    foe.animate([{ opacity: 1 }, { opacity: 0 }, { opacity: 1 }, { opacity: 0 }, { opacity: 1 }, { opacity: 0 }], { duration: 600, fill: "forwards" }).onfinish = () => foe.remove();
+    show(0); await wait(900);
+    for (const i of [4, 5, 6, 7, 8]) { show(i); await wait(140); }
+    show(9); await wait(2500 + R() * 5000);
+  }
 };
 window.Season = Season;
 Season.draw();
