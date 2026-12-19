@@ -1,0 +1,84 @@
+/* Star Trek: the starship computer panels (orange, lavender and peach on black), a corner bar across the
+   top of the masthead, a starfield behind the name, and red alert: anything waiting on the owner pulses red.
+   A dark theme only (no light variant). */
+:root[data-theme="startrek"] {
+  --bg: #000;             /* space */
+  --band: #08080c;        /* the action row and office strip */
+  --panel: #111118;       /* cards, rows, modals */
+  --panel-2: #1b1b26;     /* tabs, hover, alternate rows */
+  --line: #2a2a3a;        /* thin borders */
+  --line-strong: #cc99cc; /* the frame's rules and outlined controls: panel lavender */
+  --ink: #f2ece4;
+  --dim: #b0a8b8;
+  --faint: #6e6878;
+
+  /* The panels' orange. The glow is kept low: the accent marks every live card and window. */
+  --accent: #ff9900;
+  --accent-soft: rgba(255, 153, 0, .10);
+  --accent-glow: rgba(255, 153, 0, .24);
+
+  --ok: #99cc66;
+  --wait: #ff3b30;        /* red alert */
+  --bad: #cc6699;         /* the panels' rose, distinct from red alert */
+
+  /* The sky is space; the stars are below, on the masthead. */
+  --sky: #000;
+  --sky-accent: color-mix(in srgb, var(--accent) 60%, #fff);
+
+  /* Three type roles. The bundled fonts come first; the rest are fallbacks. */
+  --display: "Nightdesk Display", "Avenir Next Condensed", "DIN Condensed", "Bahnschrift",
+             "Barlow Condensed", "Roboto Condensed", "Open Sans Condensed", "Liberation Sans Narrow",
+             "Arial Narrow", Impact, sans-serif;
+  --mono: "Nightdesk Mono", ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas,
+          "DejaVu Sans Mono", monospace;
+  --hand: "Nightdesk Hand", "Caveat", "Segoe Print", "Bradley Hand", cursive;
+
+  /* The Night Office windows are clear glass, so any 8-bit animation still glows. */
+  --glass: rgba(242, 236, 228, .03);
+  --glass-edge: rgba(242, 236, 228, .08);
+
+  /* What light themes change beyond the palette. */
+  --on-accent: #120a00;   /* text on an accent-filled button */
+  --ink-strong: #fff;     /* bold words in rendered text */
+  --code-bg: #000;        /* code blocks in conversations (the terminal stays black in every theme) */
+  --empty: #16161f;       /* an empty heat-map day, an empty bar */
+  --grain: rgba(0, 0, 0, .25);
+  --well: rgba(0, 0, 0, .5); /* the whiteboard's inner shadow */
+  --deep: #000;           /* what a whiteboard panel is mixed toward */
+  --shadow: rgba(0, 0, 0, .6);          /* modals, menus, sticky notes */
+  --veil: rgba(0, 0, 0, .8);            /* behind a modal */
+  --term-ink: var(--ink); /* the in-page terminal's text, always on black */
+  --body: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+
+  --radius: 10px;
+  --radius-small: 4px;
+}
+
+/* A starfield behind the wordmark, still, and room on the left for the corner bar. */
+:root[data-theme="startrek"] .masthead {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(1px 1px at 31px 21px, #fff 98%, transparent),
+    radial-gradient(1px 1px at 157px 54px, #fff 98%, transparent),
+    radial-gradient(1px 1px at 83px 33px, rgba(255, 255, 255, .55) 98%, transparent),
+    radial-gradient(1px 1px at 211px 12px, rgba(255, 255, 255, .55) 98%, transparent),
+    radial-gradient(1.5px 1.5px at 272px 47px, #ffe2c0 98%, transparent),
+    radial-gradient(1px 1px at 333px 28px, rgba(200, 210, 255, .7) 98%, transparent);
+  background-size: 181px 73px, 223px 89px, 101px 57px, 251px 69px, 337px 91px, 401px 79px;
+  padding-top: 16px;
+}
+/* The corner bar: an orange elbow down the left, and segments in the panels' colours along the top. */
+:root[data-theme="startrek"] .masthead::before {
+  content: ""; position: absolute; left: 0; top: 0; bottom: 12px; width: 110px; pointer-events: none;
+  border: solid #ff9900; border-width: 8px 0 0 16px; border-top-left-radius: 26px;
+}
+:root[data-theme="startrek"] .masthead::after {
+  content: ""; position: absolute; top: 0; left: 116px; right: 0; height: 8px; pointer-events: none; border-radius: 0 4px 4px 0;
+  background: linear-gradient(to right, #cc99cc 0 28%, transparent 28% calc(28% + 6px), #ffcc99 calc(28% + 6px) 61%,
+    transparent 61% calc(61% + 6px), #9999cc calc(61% + 6px) 80%, transparent 80% calc(80% + 6px), #ff9900 calc(80% + 6px));
+}
+
+/* Red alert: a waiting session's dot and the line that asks pulse red. */
+:root[data-theme="startrek"] .pill.waiting::before { animation: redalert 1s ease-in-out infinite; }
+:root[data-theme="startrek"] .waited.long { animation: redalert 1.6s ease-in-out infinite; }
+@keyframes redalert { 50% { opacity: .35; } }
