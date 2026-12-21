@@ -247,6 +247,72 @@ S.hostile = [
 // Tribbles: one, in four furs; Pixel.pile heaps as many as the hour says.
 S.tribble = [[".ddd.", "dbdbd", "ddddd", ".bdb."], [".....", ".ddd.", "dbdbd", "ddddd"]];
 
+// ---- the Battlestar Galactica sprites ------------------------------------------------------
+// Side views, nose to the right, except the Raiders and the basestar. People are generic: the fleet's uniforms,
+// no one in particular. over lays one drawing over another; padded adds clear rows and columns around one.
+const over = (rows, x0, y0, art) => { const g = rows.map((r) => [...r]);
+  art.forEach((r, y) => [...r].forEach((c, x) => { if (c !== "." && g[y0 + y] && x0 + x >= 0 && x0 + x < g[y0 + y].length) g[y0 + y][x0 + x] = c; }));
+  return g.map((r) => r.join("")); };
+const padded = (f, top, right, bottom, left) => { const w = Math.max(...f.map((r) => r.length)) + left + right, blank = ".".repeat(w);
+  return [...Array(top).fill(blank), ...f.map((r) => (".".repeat(left) + r).padEnd(w, ".")), ...Array(bottom).fill(blank)]; };
+// The battlestar: engines at the back, the tower on top, the flight pod's lit landing bay along the side.
+const GALACTICA = [
+  "...................nNNn...........................", "..................nmmmmn..........................",
+  "...NNNNN.......NNNmmmmmmNNNNNNNNNNNNNNNNNN........", ".NNmmmmmNNNNNNNmmmmmmmmmmmmmmmmmmmmmmmmmmmNNNNN...",
+  "oNmmnmmmmmmmmmmmnnmmmmmmmmmmmmmnnmmmmmmmmmmmmmmNN.", "yNmmnmmNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNmmmmmmmmmN",
+  "oNmmnmmNkkykkkkkkkkkkkkkkkkkkkkkkkkkykkNNmmmmmmmN.", "yNmmnmmNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNmmmmmmNN..",
+  "oNmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmNN....", ".NNmmmmmmmmnnmmmmmmmmmmmmmmnnmmmmmmmmmmmmNNN......",
+  "...NNNNN..NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN........",
+];
+// Its flak barrage: bursts above and below, new ones each frame while the old ones fade.
+const PUFF = [[".y.", "ywy", ".y."], ["n.n", ".m.", "n.n"]];
+const flak = (ship, k) => { let g = padded(ship, 5, 4, 5, 2); const H = g.length, W = g[0].length;
+  for (let i = 0; i < 8; i++) { const h = (a) => ((Math.imul(i * 7 + a + 1, 2654435761) ^ Math.imul(k + 3, 40503)) >>> 0) % 997;
+    g = over(g, h(0) % (W - 3), i % 2 ? h(2) % 3 : H - 3 - (h(2) % 3), PUFF[(i + k) % 2]); }
+  return g; };
+S.galactica = [0, 1, 2, 3].map((k) => flak(k % 2 ? Pixel.swap(GALACTICA, { o: "y", y: "o" }) : GALACTICA, k));
+// A Viper: three engines, the canopy, a red stripe on the fin.
+S.viper = [[".NN..........", ".NrN.........", "oNmmmmmccmm..", "yNmmmmmmmmmmw", "oNNNnmmmmm...", "....N........"]];
+S.viper.push(Pixel.swap(S.viper[0], { o: "y", y: "o" }));
+// A Cylon Raider from above, wings swept back, its red eye sweeping the slit at the front.
+const RAIDER = ["nn..........", ".nNn........", "..nNNn......", "...nNNNnk...", "....NNNNkm..", "...nNNNnk...", "..nNNn......", ".nNn........", "nn.........."];
+S.raider = [3, 4, 5, 4].map((y) => over(RAIDER, 8, y, ["r"]));
+// A Viper on a Raider's tail, tracers between them.
+const TRACERS = ["y..y..y..y..", ".y..y..y..y.", "..y..y..y..y"].map((t) => Array.from({ length: 9 }, (_, y) => (y === 6 ? t : "............")));
+S.dogfight = [0, 1, 2, 3, 4, 5].map((i) => Pixel.join([S.viper[i % 2], TRACERS[i % 3], S.raider[i % 4]], 1));
+// A Raptor: boxy, a long window, landing gear down. (Not `raptor`: that name is a scene pack's dinosaur.)
+S.ftlraptor = [["..NNNNNNNN...", ".NmmmmmmmmNN.", "oNmmmmmcccmmN", "yNmmmmmmmmmmN", ".NNNNNNNNNNN.", "..n......n..."]];
+S.ftlraptor.push(Pixel.swap(S.ftlraptor[0], { o: "y", y: "o" }));
+// The ragtag fleet: a freighter and a liner, slow and high.
+const FREIGHTER = ["..bbb.bbb.bbb...", "NNbbbNbbbNbbbNNm", "oNNNNNNNNNNNNNNN", "..NNNNNNNNNNNN.."];
+const LINER = ["....nnnnn.......", "..nmmmmmmmmmn...", "ommwmwmwmwmwmmmn", "ommmmmmmmmmmmmmN", "..NNNNNNNNNNNN.."];
+S.fleet = [Pixel.join([FREIGHTER, LINER], 6)];
+S.fleet.push(Pixel.swap(S.fleet[0], { o: "y" }));
+// A basestar: two three-armed stars, one light and one dark, the core pulsing red.
+S.basestar = [[
+  "........n........", ".......nmn.......", "..N....nmn....N..", "..NN...nmn...NN..", "...NNN.nmn.NNN...",
+  "....NNNnmnNNN....", ".....NNmmmNN.....", "......mmrmm......", ".....NNmmmNN.....", "....mmmNnNmmm....",
+  "...mmm.NnN.mmm...", "..mm...NnN...mm..", "..m....NnN....m..", ".......NnN.......", "........N........",
+]];
+S.basestar.push(Pixel.swap(S.basestar[0], { r: "R", n: "N" }));
+// A Centurion: chrome, the red eye sweeping its visor, two strides. Frames 0-7 walk the eye across and back.
+const CENTURION = ["..mmmmm..", ".mmmmmmm.", ".mkkkkkm.", ".mmmmmmm.", "..mmmmm..", "...nmn...", ".mmmmmmm.", "mmnmmmnmm",
+  "mmmnnnmmm", "m.mmmmm.m", "n.mmmmm.n", "...mnm..."];
+const MARCH = [["..mm.mm..", "..mm.mm..", "..nn.nn..", ".mmm.mmm."], [".mm...mm.", ".mm...mm.", ".nn...nn.", "mmm...mmm"]];
+const EYE = [2, 3, 4, 5, 6, 5, 4, 3];
+const centurion = (k, leg, fire) => over(over(CENTURION.concat(MARCH[leg]), EYE[k % 8], 2, ["r"]), 0, 9, [fire ? "w" : "m"]);
+S.centurions = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => Pixel.join([centurion(k, k % 2), centurion(k + 2, k % 2), centurion(k + 4, k % 2)], 3));
+// Colonial Marines (helmet, fatigues, rifle out) hold a corridor against a Centurion: tracers out, red fire back.
+const MARINE = [".NNN....", "NNNNN...", ".sss....", ".sss....", "iiiii...", "iiiiinnn", "iiii....", ".iii....", ".i.i....", ".i.i....", ".i.i....", "NN.NN..."];
+const marine = (skin, fire) => Pixel.swap(MARINE, { s: skin }).map((r, y) => r + (fire && y === 5 ? "y" : "."));
+const VOLLEY = ["yy....................", "........yy..yy........", "..................rr..", "........rr............"]
+  .map((v) => Array.from({ length: 16 }, (_, y) => (y === 9 ? v : ".".repeat(v.length))));
+S.firefight = VOLLEY.map((v, i) => Pixel.join([marine("s", i < 2), marine("d", i === 1), v, centurion(i * 2, 0, i === 2)], 1));
+// Pilots in flight suits, helmets under their arms, off to the hangar deck.
+const PILOT = [".hhh...", ".sss...", ".sss...", "ooooo..", "oooooww", "oooo.mw", ".ooo...", ".ooo..."];
+const LEGS = [[".o.o...", ".o.o...", "NN.NN.."], [".o.o...", "o...o..", "N...N.."]];
+S.pilots = [0, 1].map((f) => Pixel.join([["b", "s"], ["k", "d"]].map(([h, s]) => Pixel.swap(PILOT.concat(LEGS[f]), { h, s })), 2));
+
 // ---- the seasons --------------------------------------------------------------------------
 // sky: things that cross the masthead. fall: things that drift down (rise: drift up). street:
 // things that walk along the street in front of the building. deco: things that stand still.
@@ -294,6 +360,18 @@ const FRANCHISES = {
     street: [{ s: "awayclassic", scale: 2, still: 0.1, away: "hostile" }, { s: "awaynext", scale: 2, still: 0.42, away: "hostile" },
       { s: "awaystation", scale: 2, still: 0.7, away: "hostile" }, { s: "tribble", scale: 2, still: 0.9, ft: 0.4,
         pile: [{}, { d: "z", b: "d" }, { d: "b", b: "B" }, { d: "e", b: "z" }] }],
+  },
+  // Battlestar Galactica: the battlestar jumps in, crosses under a flak barrage and jumps away (FTL); a Viper chases
+  // a Raider, Raiders swarm, a Raptor jumps, and the ragtag fleet crawls along the top. A basestar hangs over the
+  // name. On the street Centurions march with their eyes sweeping, pilots head for the hangar deck, and Marines
+  // hold a corridor against a Centurion. The stars and DRADIS are the theme's (galactica.css).
+  galactica: { label: "Battlestar Galactica", champ: "viper", shot: "y",
+    sky: [{ s: "galactica", scale: 1, dur: 60, y: 6, ft: 0.3, ftl: true }, { s: "dogfight", scale: 1, dur: 16, y: 44, ft: 0.12 },
+      { s: "raider", scale: 1, dur: 13, y: 22, n: 3, wobble: true, ft: 0.15 }, { s: "viper", scale: 1, dur: 10, y: 60, n: 2 },
+      { s: "ftlraptor", scale: 1, dur: 24, y: 72, ftl: true }, { s: "fleet", scale: 1, dur: 120, y: 0 }],
+    deco: [{ s: "basestar", scale: 3, at: "right" }],
+    street: [{ s: "centurions", scale: 2, dur: 36, ft: 0.16 }, { s: "firefight", scale: 2, still: 0.55, ft: 0.22 },
+      { s: "pilots", scale: 2, dur: 44 }],
   },
 };
 // Scene packs (packs.js, loaded first) and the franchises: picked in Admin, or shuffled. The packs' sprites join S.
@@ -412,7 +490,7 @@ const Season = {
       const big = innerWidth > 820 ? 1 : 0;   // whole pixels only: one size up on a wide screen
       (def.sky || []).forEach((a) => { for (let i = 0; i < (a.n || 1); i++) {
         const e = Pixel.el(sheet(a.s, a.re), a.scale + big, "fly" + (a.wobble ? " wobble" : "") + (a.float ? " floaty" : "") + (a.warp ? " warp" : "")
-          + (a.cloak ? " cloak" : ""), a.ft || (a.s === "team" ? 0.22 : 0.18));
+          + (a.cloak ? " cloak" : "") + (a.ftl ? " ftl" : ""), a.ft || (a.s === "team" ? 0.22 : 0.18));
         e.style.setProperty("--y", (a.y + i * 14 + R() * 10).toFixed(0) + "%"); e.style.setProperty("--d", (a.dur * (0.85 + R() * 0.3)).toFixed(1) + "s");
         e.style.setProperty("--delay", "-" + (R() * a.dur).toFixed(1) + "s"); box.appendChild(e); } });
       const drift = def.fall || def.rise;
