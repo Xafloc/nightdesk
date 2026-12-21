@@ -296,17 +296,18 @@ S.basestar = [[
 ]];
 S.basestar.push(Pixel.swap(S.basestar[0], { r: "R", n: "N" }));
 // A Centurion: chrome, the red eye sweeping its visor, two strides. Frames 0-7 walk the eye across and back.
-const CENTURION = ["..mmmmm..", ".mmmmmmm.", ".mkkkkkm.", ".mmmmmmm.", "..mmmmm..", "...nmn...", ".mmmmmmm.", "mmnmmmnmm",
-  "mmmnnnmmm", "m.mmmmm.m", "n.mmmmm.n", "...mnm..."];
+// Fourteen rows with its legs: the street has room for 28 px at scale 2 (a test checks every scene).
+const CENTURION = ["..mmmmm..", ".mmmmmmm.", ".mkkkkkm.", "..mmmmm..", "...nmn...", ".mmmmmmm.", "mmnmmmnmm",
+  "mmmnnnmmm", "m.mmmmm.m", "n.mmmmm.n"];
 const MARCH = [["..mm.mm..", "..mm.mm..", "..nn.nn..", ".mmm.mmm."], [".mm...mm.", ".mm...mm.", ".nn...nn.", "mmm...mmm"]];
 const EYE = [2, 3, 4, 5, 6, 5, 4, 3];
-const centurion = (k, leg, fire) => over(over(CENTURION.concat(MARCH[leg]), EYE[k % 8], 2, ["r"]), 0, 9, [fire ? "w" : "m"]);
+const centurion = (k, leg, fire) => over(over(CENTURION.concat(MARCH[leg]), EYE[k % 8], 2, ["r"]), 0, 8, [fire ? "w" : "m"]);
 S.centurions = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => Pixel.join([centurion(k, k % 2), centurion(k + 2, k % 2), centurion(k + 4, k % 2)], 3));
 // Colonial Marines (helmet, fatigues, rifle out) hold a corridor against a Centurion: tracers out, red fire back.
 const MARINE = [".NNN....", "NNNNN...", ".sss....", ".sss....", "iiiii...", "iiiiinnn", "iiii....", ".iii....", ".i.i....", ".i.i....", ".i.i....", "NN.NN..."];
 const marine = (skin, fire) => Pixel.swap(MARINE, { s: skin }).map((r, y) => r + (fire && y === 5 ? "y" : "."));
 const VOLLEY = ["yy....................", "........yy..yy........", "..................rr..", "........rr............"]
-  .map((v) => Array.from({ length: 16 }, (_, y) => (y === 9 ? v : ".".repeat(v.length))));
+  .map((v) => Array.from({ length: 14 }, (_, y) => (y === 8 ? v : ".".repeat(v.length))));
 S.firefight = VOLLEY.map((v, i) => Pixel.join([marine("s", i < 2), marine("d", i === 1), v, centurion(i * 2, 0, i === 2)], 1));
 // Pilots in flight suits, helmets under their arms, off to the hangar deck.
 const PILOT = [".hhh...", ".sss...", ".sss...", "ooooo..", "oooooww", "oooo.mw", ".ooo...", ".ooo..."];
