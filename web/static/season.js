@@ -296,7 +296,7 @@ S.basestar = [[
 ]];
 S.basestar.push(Pixel.swap(S.basestar[0], { r: "R", n: "N" }));
 // A Centurion: chrome, the red eye sweeping its visor, two strides. Frames 0-7 walk the eye across and back.
-// Fourteen rows with its legs: the street has room for 28 px at scale 2 (a test checks every scene).
+// Fourteen rows with its legs: the street leaves 28 px (32 high less its 2 px border and the 2 px the walkers stand up) at scale 2 (a test checks every scene).
 const CENTURION = ["..mmmmm..", ".mmmmmmm.", ".mkkkkkm.", "..mmmmm..", "...nmn...", ".mmmmmmm.", "mmnmmmnmm",
   "mmmnnnmmm", "m.mmmmm.m", "n.mmmmm.n"];
 const MARCH = [["..mm.mm..", "..mm.mm..", "..nn.nn..", ".mmm.mmm."], [".mm...mm.", ".mm...mm.", ".nn...nn.", "mmm...mmm"]];
