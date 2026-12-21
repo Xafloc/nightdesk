@@ -1,6 +1,6 @@
 # Nightdesk — Priority Roadmap
 
-last checked 2026-12-18
+last checked 2026-12-21
 
 > What to work on next, and why. Start each session by reading this + `gh issue list`. This file captures the WHY and ORDER; GitHub Issues capture the WHAT and STATUS.
 
@@ -31,3 +31,4 @@ last checked 2026-12-18
 | 2026-12-15 | 4 | Every platform: macOS done, WSL2 waits for a real Windows PC. |
 | 2026-12-16 | 5 | Checked against 0.1.39-0.1.55: tiers unchanged (owner requests shipped as they came). |
 | 2026-12-18 | 6 | Checked against 0.1.56-0.1.59: tiers unchanged (owner requests shipped as they came). |
+| 2026-12-21 | 6 | Checked against 0.1.60-0.1.71: tiers unchanged (owner requests shipped as they came). |
