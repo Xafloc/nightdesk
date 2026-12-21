@@ -111,6 +111,14 @@ Nightdesk is down.
 
   ![September 8 in the Night Office](docs/screenshots/startrek.png)
 
+- **A Battlestar Galactica theme and season** (used with NBC's permission): the battlestar jumping in under a flak
+  barrage and jumping away, a Viper on a Raider's tail, Raiders swarming, a Raptor jumping, the ragtag fleet, a
+  basestar over the name, Centurions marching with their red eyes sweeping, pilots off to the hangar deck, Marines
+  holding a corridor, a DRADIS sweep, and action stations for anything waiting on you. Every September 17, or any
+  day in Admin, Look.
+
+  ![September 17 in the Night Office](docs/screenshots/galactica.png)
+
 - **An office.** Named agents with desks, grouped by workspace, and a message bus between
   sessions (`nd mail`).
 - **Projects that move.** Move or rename a project's folder, then `nd projects NAME --move NEWPATH` and its note,
