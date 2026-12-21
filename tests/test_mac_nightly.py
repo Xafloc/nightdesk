@@ -1,0 +1,76 @@
+"""The macOS jobs run nightly on dev and by hand, not on every pull request (owner, item 470)."""
+import importlib.util
+import re
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+spec = importlib.util.spec_from_file_location("mac_gate", REPO / "scripts/mac_gate.py")
+mac_gate = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mac_gate)
+
+RUN = {"conclusion": "success", "headSha": "a1b2c3d4e5", "url": "https://example.test/run/1"}
+
+
+class WorkflowsTest(unittest.TestCase):
+    """Read as text: the project has no YAML parser, and a test is no reason to add one."""
+
+    def read(self, name):
+        return (REPO / ".github/workflows" / name).read_text()
+
+    def test_pull_requests_run_linux_only(self):
+        wf = self.read("test.yml")
+        self.assertNotIn("macos-latest", wf)
+        self.assertNotIn("runner.os", wf)
+        self.assertNotIn("smoke-macos", wf)
+        self.assertIn("    runs-on: ubuntu-latest\n", wf)
+        self.assertIn('python: ["3.11", "3.13"]', wf)
+
+    def test_the_mac_jobs_run_nightly_on_dev_and_by_hand(self):
+        wf = self.read("mac.yml")
+        on = wf.split("\non:\n", 1)[1].split("\n\n", 1)[0]
+        self.assertIn('cron: "0 8 * * *"', on)
+        self.assertIn("workflow_dispatch:", on)
+        self.assertNotIn("pull_request", on)
+        self.assertNotIn("push", on)
+        jobs = wf.split("\njobs:\n", 1)[1]
+        self.assertEqual(re.findall(r"^  ([a-z-]+):$", jobs, re.M), ["nightly", "test", "smoke-macos"])
+        # The schedule only starts a run on dev, so each test run is recorded against the dev commit it tested.
+        nightly = jobs.split("\n  test:", 1)[0]
+        self.assertIn("if: github.event_name == 'schedule'", nightly)
+        self.assertIn("actions: write", nightly)
+        self.assertIn('gh workflow run mac.yml --ref dev -R "$GITHUB_REPOSITORY"', nightly)
+        self.assertNotIn("macos-latest", nightly)
+        rest = jobs.split("\n  test:", 1)[1]
+        self.assertEqual(rest.count("if: github.event_name == 'workflow_dispatch'"), 2)
+        self.assertEqual(rest.count("runs-on: macos-latest"), 2)
+        self.assertIn('python: ["3.11", "3.13"]', rest)
+
+
+class GateTest(unittest.TestCase):
+    def test_a_passing_run_with_nothing_after_it_qualifies(self):
+        ok, why = mac_gate.verdict(RUN, [])
+        self.assertTrue(ok)
+        self.assertIn("a1b2c3d", why)
+
+    def test_docs_after_the_tested_commit_do_not_count(self):
+        ok, why = mac_gate.verdict(RUN, ["CHANGELOG.md", "docs/PROJECT-HUB.md", "WORKLOG.md"])
+        self.assertTrue(ok)
+        self.assertIn("docs changed since", why)
+
+    def test_code_after_the_tested_commit_is_named(self):
+        ok, why = mac_gate.verdict(RUN, ["README.md", "install.sh", "web/static/app.css"])
+        self.assertFalse(ok)
+        self.assertIn("install.sh, web/static/app.css", why)
+        self.assertNotIn("README.md", why)
+
+    def test_a_failed_or_missing_run_does_not_qualify(self):
+        self.assertFalse(mac_gate.verdict(dict(RUN, conclusion="failure"), [])[0])
+        self.assertFalse(mac_gate.verdict(dict(RUN, conclusion="cancelled"), [])[0])
+        ok, why = mac_gate.verdict(None, [])
+        self.assertFalse(ok)
+        self.assertIn("gh workflow run mac.yml", why)
+
+
+if __name__ == "__main__":
+    unittest.main()

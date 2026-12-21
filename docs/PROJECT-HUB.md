@@ -11,8 +11,8 @@ last checked 2026-12-21
 ## Current Status
 
 - **Stage:** live. v0.1.54 released and deployed (Done on screen); 0.1.55 (answered asks leave In process) in review. Public at github.com/Xafloc/nightdesk; used daily on one machine.
-- **Health:** tests 368 passing (`unittest`), privacy check clean, CI (`test.yml`, Python 3.11 and 3.13) and doc-sync green on main.
-- **Now:** small owner requests as they come (themes, scene packs, dependency updates). Every platform: Linux and macOS done (macOS proven by the `smoke-macos` CI job); WSL2 waits for someone with a real Windows PC. Plan in `docs/PLATFORMS.md`.
+- **Health:** tests 368 passing (`unittest`), privacy check clean, CI (`test.yml`, Linux, Python 3.11 and 3.13) and doc-sync on every PR; the macOS jobs (`mac.yml`) nightly on dev and by hand.
+- **Now:** small owner requests as they come (themes, scene packs, dependency updates). Every platform: Linux and macOS done (macOS proven by the nightly `smoke-macos` CI job); WSL2 waits for someone with a real Windows PC. Plan in `docs/PLATFORMS.md`.
 
 ## Key Decisions Log
 
