@@ -15,6 +15,7 @@ window.NIGHTDESK_THEME = {
     { id: "contrast", label: "High contrast", swatch: "#ffd400" },
     { id: "starwars", label: "Star Wars", swatch: "#fff200" },
     { id: "startrek", label: "Star Trek", swatch: "#ff9900" },
+    { id: "galactica", label: "Battlestar Galactica", swatch: "#e8a33d" },
     { id: "paper", label: "Paper", swatch: "#c2410c", light: true },
     { id: "daylight", label: "Daylight", swatch: "#1f5fd1", light: true },
     { id: "ledger", label: "Ledger", swatch: "#1f6b45", light: true },
@@ -65,6 +66,7 @@ window.NIGHTDESK_THEME = {
     if (m === 7 && day <= 4) return "july4";
     if (m <= 8) return "summer";
     if (m === 9 && day === 8) return "startrek";   // the original series first aired on September 8, 1966
+    if (m === 9 && day === 17) return "galactica";   // Battlestar Galactica first aired on September 17, 1978
     if (m === 10 && day >= 24) return "halloween";
     if (m === 11) {   // the fourth Thursday of November, from the Monday before to the Sunday after
       const first = new Date(d.getFullYear(), 10, 1).getDay(), thu = 1 + ((4 - first + 7) % 7) + 21;

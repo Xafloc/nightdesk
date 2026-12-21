@@ -1359,3 +1359,14 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   Admin's "Follow the calendar (…)" label reads scenes too. Their away teams' alien is `hostile`: the name `alien`
   was already a pack sprite, which replaced it silently (packs' sprites are merged into S after the seasons').
 - Checked on the demo: the Look panel's lists, and a Star Wars to Star Trek takeover.
+
+## 2026-12-21 · The Battlestar Galactica theme and scene · Claude Code
+
+- The owner has NBC's permission for a Battlestar Galactica theme and asked for ships, people, technology and
+  battles. Drawn here: the battlestar (flak frames), Viper, Raider, a dogfight, Raptor, the fleet, a basestar,
+  Centurions, a Marines' firefight and pilots. A new sky flag, `ftl` (`.fly.ftl`): a flash in partway across, a
+  crossing, a flash out. Theme `galactica.css`; calendar day September 17 (the first broadcast, 1978).
+- Trap met again: the Colonial Raptor was replaced by the dinosaur pack's `raptor` (packs' sprites are merged into S
+  last). It is `ftlraptor`, and `tests/test_galactica.py` now checks that no scene sprite shares a pack's name.
+- Checked on the demo at 1600 and 390 (page width 390/390, no console errors): the jump, the flak, the swarm, the
+  march and the firefight; DRADIS is hidden under 820 px.

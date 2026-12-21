@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.69
+
+- **A Battlestar Galactica theme and scene**, with NBC's permission, drawn here pixel by pixel. In the sky: the
+  battlestar jumps in with a flash, crosses under its flak barrage and jumps away; a Viper chases a Raider with
+  tracers, Raiders swarm with their eyes sweeping, Vipers patrol, a Raptor jumps, and the ragtag fleet crawls along
+  the top. A basestar hangs over the name. On the street: Centurions march in step with their red eyes sweeping,
+  pilots in flight suits head for the hangar deck, and Colonial Marines hold a corridor against a Centurion.
+- **The theme**: gunmetal and the plot table's amber, DRADIS green, clipped corners on the masthead, a DRADIS sweep
+  beside the name on a wide screen, and action stations: a session waiting on you pulses red. Its day is September
+  17; it is listed under Scenes and joins Shuffle (a Viper is its champion).
+
 ## 0.1.68
 
 - **Star Wars and Star Trek are scenes, not seasons.** Admin, Look lists holidays and times of year under Show one

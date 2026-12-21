@@ -1,0 +1,93 @@
+/* Battlestar Galactica: the CIC at night. Gunmetal panels, amber plot lights, DRADIS green, the fleet's
+   clipped corners on the masthead, a starfield behind the name with a DRADIS sweep beside it, and action
+   stations: anything waiting on the owner pulses red. A dark theme only (no light variant). */
+:root[data-theme="galactica"] {
+  --bg: #0b0c0e;          /* the hull */
+  --band: #121417;        /* the action row and office strip */
+  --panel: #171a1e;       /* cards, rows, modals */
+  --panel-2: #20242a;     /* tabs, hover, alternate rows */
+  --line: #2c3138;        /* thin borders */
+  --line-strong: #7d858f; /* the frame's rules and outlined controls: bulkhead steel */
+  --ink: #e9e6df;
+  --dim: #a7a49c;
+  --faint: #676a6f;
+
+  /* The plot table's amber. The glow is kept low: the accent marks every live card and window. */
+  --accent: #e8a33d;
+  --accent-soft: rgba(232, 163, 61, .10);
+  --accent-glow: rgba(232, 163, 61, .24);
+
+  --ok: #6fdc6f;          /* DRADIS green */
+  --wait: #ff3b30;        /* action stations */
+  --bad: #c96a5a;         /* distinct from action stations */
+
+  /* The sky is space; the stars are below, on the masthead. */
+  --sky: #050607;
+  --sky-accent: color-mix(in srgb, var(--accent) 60%, #fff);
+
+  /* Three type roles. The bundled fonts come first; the rest are fallbacks. */
+  --display: "Nightdesk Display", "Avenir Next Condensed", "DIN Condensed", "Bahnschrift",
+             "Barlow Condensed", "Roboto Condensed", "Open Sans Condensed", "Liberation Sans Narrow",
+             "Arial Narrow", Impact, sans-serif;
+  --mono: "Nightdesk Mono", ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas,
+          "DejaVu Sans Mono", monospace;
+  --hand: "Nightdesk Hand", "Caveat", "Segoe Print", "Bradley Hand", cursive;
+
+  /* The Night Office windows are clear glass, so any 8-bit animation still glows. */
+  --glass: rgba(233, 230, 223, .03);
+  --glass-edge: rgba(233, 230, 223, .08);
+
+  /* What light themes change beyond the palette. */
+  --on-accent: #140c00;   /* text on an accent-filled button */
+  --ink-strong: #fff;     /* bold words in rendered text */
+  --code-bg: #060708;     /* code blocks in conversations (the terminal stays black in every theme) */
+  --empty: #1b1e23;       /* an empty heat-map day, an empty bar */
+  --grain: rgba(0, 0, 0, .25);
+  --well: rgba(0, 0, 0, .5); /* the whiteboard's inner shadow */
+  --deep: #050607;        /* what a whiteboard panel is mixed toward */
+  --shadow: rgba(0, 0, 0, .6);          /* modals, menus, sticky notes */
+  --veil: rgba(0, 0, 0, .8);            /* behind a modal */
+  --term-ink: var(--ink); /* the in-page terminal's text, always on black */
+  --body: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+
+  --radius: 6px;
+  --radius-small: 3px;
+}
+
+/* A starfield behind the wordmark, still, and the fleet's clipped corners on the masthead's top. */
+:root[data-theme="galactica"] .masthead {
+  background-color: var(--sky);
+  background-image:
+    radial-gradient(1px 1px at 27px 19px, #fff 98%, transparent),
+    radial-gradient(1px 1px at 149px 51px, #fff 98%, transparent),
+    radial-gradient(1px 1px at 91px 37px, rgba(255, 255, 255, .5) 98%, transparent),
+    radial-gradient(1px 1px at 203px 9px, rgba(255, 255, 255, .5) 98%, transparent),
+    radial-gradient(1.5px 1.5px at 281px 43px, #ffe6c2 98%, transparent),
+    radial-gradient(1px 1px at 347px 25px, rgba(200, 215, 255, .7) 98%, transparent);
+  background-size: 179px 71px, 229px 87px, 103px 59px, 247px 67px, 331px 93px, 397px 81px;
+  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%, 0 14px);
+}
+/* DRADIS: a green scope with a sweep, on the left of a wide masthead. */
+:root[data-theme="galactica"] .masthead::before {
+  content: ""; position: absolute; left: 3%; top: 50%; width: 44px; height: 44px; margin-top: -22px; border-radius: 50%;
+  pointer-events: none; opacity: .7;
+  background: repeating-radial-gradient(circle, transparent 0 7px, rgba(111, 220, 111, .35) 7px 8px),
+    linear-gradient(rgba(111, 220, 111, .25), rgba(111, 220, 111, .25)) center / 1px 100% no-repeat,
+    linear-gradient(rgba(111, 220, 111, .25), rgba(111, 220, 111, .25)) center / 100% 1px no-repeat;
+  box-shadow: 0 0 0 1px rgba(111, 220, 111, .5);
+}
+:root[data-theme="galactica"] .masthead::after {
+  content: ""; position: absolute; left: 3%; top: 50%; width: 44px; height: 44px; margin-top: -22px; border-radius: 50%;
+  pointer-events: none; opacity: .7;
+  background: conic-gradient(from 0deg, rgba(111, 220, 111, .55), transparent 70deg);
+  animation: dradis 4s linear infinite;
+}
+@keyframes dradis { to { transform: rotate(360deg); } }
+@media (max-width: 820px) {
+  :root[data-theme="galactica"] .masthead::before, :root[data-theme="galactica"] .masthead::after { display: none; }
+}
+
+/* Action stations: a waiting session's dot and the line that asks pulse red. */
+:root[data-theme="galactica"] .pill.waiting::before { animation: actionstations 1s ease-in-out infinite; }
+:root[data-theme="galactica"] .waited.long { animation: actionstations 1.6s ease-in-out infinite; }
+@keyframes actionstations { 50% { opacity: .35; } }

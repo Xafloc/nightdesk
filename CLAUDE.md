@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-18 by Claude Code (Star Wars and Star Trek listed as scenes).
+Last worked on: 2026-12-21 by Claude Code (the Battlestar Galactica theme and scene).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -238,14 +238,16 @@ Restart the real server only through systemd. Never kill by matching a name or c
   that every sprite uses only palette letters. Sprites scale by whole pixels only.
 - Scene packs live in `packs.js` (loaded before `season.js`), drawn the same way and never copied from a show,
   film or game: original scenes in a genre, not its characters. The exceptions are Star Wars (the `starwars`
-  theme and season, May 4: the owner has Lucasfilm's permission) and Star Trek (the `startrek` theme and season,
-  September 8: the owner has Skydance's permission). Their sprites are still drawn here, pixel by pixel; the
+  theme and season, May 4: the owner has Lucasfilm's permission), Star Trek (the `startrek` theme and season,
+  September 8: the owner has Skydance's permission) and Battlestar Galactica (the `galactica` theme and season,
+  September 17: the owner has NBC's permission). Their sprites are still drawn here, pixel by pixel; the
   exception covers the subject, not copying art. No other franchise without the owner's word. A franchise is a
   scene, not a season (`FRANCHISES` in season.js): listed under Scenes and shuffled with the packs (so it has a
   `champ` and a `shot`), and still shown by the calendar on its day.
 - Star Trek's away teams are one sprite each (`awayTeam`: standing, stride, firing, transporter, gone) played by
   `Season.away`: a new spot each round, an alien ahead, then out. Timers, not CSS, because the spot changes; the loop
-  ends when its element leaves the page, and never runs with Motion off (frame 0 shows them standing). Warp (`.fly.warp`) and cloak (`.fly.cloak`) are sky flags. A `pile`
+  ends when its element leaves the page, and never runs with Motion off (frame 0 shows them standing). Warp (`.fly.warp`) and cloak (`.fly.cloak`) are sky flags, and so is Galactica's jump (`.fly.ftl`: a flash in, a
+  crossing, a flash out). A `pile`
   street entry heaps copies of a sprite by the hour (`Pixel.pile`, `Season.heapSize`); `tick` redraws it when it grows.
   Shuffle (`seasonal = shuffle`) walks a fixed shuffled order by time slot (`Season.pickFor`), so every device agrees; the handover battle runs only when visible and
   never with Motion off. A test runs `node` over every pack: palette, sprites, champion, shot.
