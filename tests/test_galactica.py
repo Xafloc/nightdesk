@@ -28,10 +28,13 @@ out.scene = [scene.label, scene.champ in S, scene.shot in P.PAL, "galactica" in 
 out.ftl = scene.sky.filter((a) => a.ftl).map((a) => a.s);
 out.eye = S.centurions.map((f) => f[2].indexOf("r"));                  // the lead Centurion's eye, frame by frame
 out.flak = S.galactica.map((f) => f.join("").split("w").length - 1);   // bright bursts in each frame
-out.firefight = S.firefight.map((f) => [f[9].includes("y"), f[9].includes("r")]);   // the line of fire
+out.firefight = S.firefight.map((f) => [f[8].includes("y"), f[8].includes("r")]);   // the line of fire
 out.frames = Object.fromEntries(["galactica", "viper", "raider", "dogfight", "ftlraptor", "fleet", "basestar", "centurions",
   "firefight", "pilots"].map((k) => [k, S[k].length]));
 (0, eval)(fs.readFileSync("web/static/theme.js", "utf8"));
+out.tall = [];   // the street is 30 px high and walkers stand 2 px up: 28 px for any street sprite
+for (const [id, sc] of Object.entries(Object.assign({}, window.NIGHTDESK_SEASONS, window.NIGHTDESK_SCENES)))
+  for (const a of sc.street || []) { const h = Math.max(...S[a.s].map((f) => f.length)) * a.scale; if (h > 28) out.tall.push(id + ":" + a.s + ":" + h); }
 const T = window.NIGHTDESK_THEME;
 out.days = ["2027-09-17", "2027-09-16", "2027-09-18", "2027-09-08"].map((d) => T.season(new Date(d + "T12:00:00")));
 console.log(JSON.stringify(out));
@@ -54,6 +57,12 @@ class GalacticaTest(unittest.TestCase):
         self.assertEqual(self.out["missing"], [])
         self.assertEqual(self.out["clash"], [])              # a pack's sprite of the same name would replace ours
         self.assertTrue(all(n >= 2 for n in self.out["frames"].values()), self.out["frames"])   # everything moves
+
+    def test_every_street_sprite_fits_the_street(self):
+        self.assertEqual(self.out["tall"], [])
+        css = (REPO / "web/static/app.css").read_text()
+        self.assertRegex(css, r"\.street \{[^}]*height: 30px;")
+        self.assertIn(".walkers .walk { bottom: 2px;", css)
 
     def test_it_is_a_scene_with_a_champion_and_a_shot(self):
         self.assertEqual(self.out["scene"], ["Battlestar Galactica", True, True, False])

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.70
+
+- **Battlestar Galactica: the Centurions' heads are no longer cut off.** The Centurion was 16 rows high (32 px), and
+  the street has room for 28; it is redrawn in 14 rows, and the firefight with it. A test now checks every street
+  sprite in every scene fits.
+
 ## 0.1.69
 
 - **A Battlestar Galactica theme and scene**, with NBC's permission, drawn here pixel by pixel. In the sky: the
