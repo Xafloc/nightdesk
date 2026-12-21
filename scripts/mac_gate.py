@@ -7,7 +7,7 @@ anything else is listed, and whether it is trivial is the releaser's call, said 
 
     .venv/bin/python scripts/mac_gate.py [--branch dev]
 
-Exit 0: qualifies. Exit 1: not, with the reason. Reads GitHub with `gh` and local git; changes nothing.
+Exit 0: qualifies. Exit 1: not, with the reason. Exit 2: GitHub could not be read (unknown, never a pass). Reads GitHub with `gh` and local git; changes nothing.
 """
 import argparse
 import json
@@ -53,7 +53,12 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--branch", default="dev")
     a = ap.parse_args()
-    run = latest_run(a.branch)
+    try:
+        run = latest_run(a.branch)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:   # unknown is never a pass
+        err = (getattr(e, "stderr", "") or "").strip().splitlines()
+        print("Mac: unknown, could not read the Mac runs" + (": " + err[-1] if err else "") + ".")
+        return 2
     ok, why = verdict(run, changed_since(run["headSha"], a.branch) if run else [])
     print(("Mac: qualifies, " if ok else "Mac: does not qualify, ") + why)
     return 0 if ok else 1

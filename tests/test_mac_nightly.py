@@ -1,7 +1,12 @@
 """The macOS jobs run nightly on dev and by hand, not on every pull request (owner, item 470)."""
 import importlib.util
+import contextlib
+import io
 import re
+import subprocess
+import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -70,6 +75,15 @@ class GateTest(unittest.TestCase):
         ok, why = mac_gate.verdict(None, [])
         self.assertFalse(ok)
         self.assertIn("gh workflow run mac.yml", why)
+
+    def test_github_unreadable_is_unknown_never_a_pass(self):
+        err = subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 404: workflow mac.yml not found\n")
+        out = io.StringIO()
+        with mock.patch.object(mac_gate, "latest_run", side_effect=err), mock.patch.object(sys, "argv", ["mac_gate"]), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(mac_gate.main(), 2)
+        self.assertIn("unknown", out.getvalue())
+        self.assertIn("HTTP 404", out.getvalue())
 
 
 if __name__ == "__main__":

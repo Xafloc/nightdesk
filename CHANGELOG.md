@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.72
+
+- **The Mac tests run once a night, not on every pull request** (the owner's choice). Pull requests run the Linux
+  tests and the doc check; the macOS tests and the real install on a Mac (`smoke-macos`) run at 08:00 UTC on `dev`
+  and by hand (`gh workflow run mac.yml --ref BRANCH`). Pull requests no longer wait on GitHub's Mac queue.
+  `scripts/mac_gate.py` says whether a release qualifies: the latest Mac run on dev passed, with no code changed since.
+
 ## 0.1.71
 
 - **The street has room for its tallest walkers.** The street's 2 px top border sits inside its 30 px height, so a
