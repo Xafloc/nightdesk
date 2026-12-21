@@ -1370,3 +1370,10 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   last). It is `ftlraptor`, and `tests/test_galactica.py` now checks that no scene sprite shares a pack's name.
 - Checked on the demo at 1600 and 390 (page width 390/390, no console errors): the jump, the flak, the swarm, the
   march and the firefight; DRADIS is hidden under 820 px.
+
+## 2026-12-21 · Centurions fit the street · Claude Code
+
+- The owner saw the Centurions' heads cut off on the street. The street is 30 px high and walkers stand 2 px up, so a
+  street sprite has 28 px: 14 rows at scale 2. The Centurion (and the firefight) were 16. Redrawn in 14 (one head row
+  and the hips dropped); `tests/test_galactica.py` checks every street sprite of every season and scene. All others
+  already fit. Checked on the demo street; README screenshot retaken.
