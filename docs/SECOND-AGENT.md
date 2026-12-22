@@ -114,7 +114,7 @@ It holds:
 - **Mail from any agent is not the owner,** Grok or Claude. Mail is framed with the sending agent's name, and a Grok session's `nd` identifies it like any session. Only `board.press` from the page records an answer, and `nd press verify` still governs.
 - **Grok's board lines and handoffs carry its name.** `leaks.refuse_secrets` runs on all of them.
 - **Signing in is the owner's job, done on the host screen.** API keys go in only by the owner, into a 600 file Nightdesk never shows, logs or copies.
-- **A usage budget per agent.** A weekly spend ceiling per agent, set by the owner. Nightdesk adds up `total_cost_usd` and `grok usage`, and stops starting new Grok turns at the ceiling, with one board line. Cost the server did not report counts as unknown, not zero, and holds new work.
+- **How the agent is paid for (owner, 2026-12-22).** On a subscription plan (the default), it runs until the plan's own limit stops it, like Claude Code. Paying per use, a weekly spend ceiling per agent, set by the owner. Nightdesk adds up `total_cost_usd` and `grok usage`, and stops starting new Grok turns at the ceiling, with one board line. Cost the server did not report counts as unknown, not zero, and holds new work.
 - **Grok ignores Claude's settings (owner).** By default Grok reads `~/.claude/settings.json` permission rules, Claude's hooks and skills. Nightdesk's Grok sessions must not: they run with their own `--permission-mode` and deny list, and with `[compat.claude]` off. Grok's environment variable for that is *unconfirmed*. If there is none, the owner sets it in `~/.grok/config.toml`, a file Nightdesk never edits. Phase 0's hook guard already keeps Grok's runs of Claude's hooks out of Nightdesk's records.
 
 ## 7. Keeping up with a fast-moving CLI
@@ -147,12 +147,12 @@ It holds:
 - install `grok` on the host (the URL, from the docs, is *unconfirmed*);
 - sign in on the host screen, and choose the plan;
 - allow Grok on the projects they choose, on each project's card;
-- set Grok's weekly budget (small, to start).
+- say how Grok is paid for in Admin, Agents: on a plan (default) nothing else is needed; paying per use, set a weekly cap.
 
 **The owner's answers (item 527):**
 1. **Allowed where:** per project, the owner's choice on the card. Default Claude only; no exclusions in the tool.
 2. **Claude's settings:** Grok sessions ignore them.
-3. **Budget:** a small weekly budget, and no overnight failover yet.
+3. **Budget:** no overnight failover yet. The owner pays by plan, so Grok runs until the plan's limit stops it (2026-12-22); a dollar cap is for pay per use.
 4. **Reviews:** mailed only, never posted to GitHub.
 5. **Sign-in:** the subscription sign-in, on the host screen.
 6. **The chief:** stays Claude only.

@@ -1571,3 +1571,11 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   on macOS by design, and the Grok adapter proves its runner by command line, so on a Mac every Grok session would
   have read as not running. `cmdline` now asks `ps -ww -o command= -p PID` on macOS. `held.py`'s note of a session's
   background commands gains them on a Mac too. Found before release; 0.1.80 waits for a Mac run that passes.
+
+## 2026-12-22 · Grok on a plan, not a dollar budget · Claude Code
+
+- The owner, looking at Admin, Agents: "I have a Grok $30 or $60 a month plan, so I don't have a budget, it just
+  spends until I get blocked, kind of like claude." The dollar budget assumed pay-per-use; on a plan, Grok may not
+  price each turn at all, so every turn would have been unknown and held. Billing is now a choice: plan (default,
+  nothing held, the plan's limit stops it) or pay per use (the weekly cap, as before).
+

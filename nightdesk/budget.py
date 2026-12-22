@@ -1,8 +1,11 @@
-"""A weekly spending ceiling per metered agent (docs/SECOND-AGENT.md, section 6). Set only by the owner, from the page.
+"""How a second agent is paid for, and the owner's limit (docs/SECOND-AGENT.md, section 6). Set only from the page.
 
-Spend is what the agent itself reported for each turn (`agent_spend`, filled by handoff.drain). A turn whose cost
-was not reported is unknown, never zero: it holds new work until the owner looks (Carry on in Admin), because an
-unknown cost could be any size. With no budget set, the agent does not run at all.
+Two ways (owner, 2026-12-22: "I have a Grok plan ... it just spends until I get blocked, kind of like Claude"):
+- plan (the default): a subscription with its own usage pool. The agent runs until its plan stops it, like Claude
+  Code; Nightdesk holds nothing back. Reported costs are kept and shown, for information only.
+- cap: pay per use (an API key). A weekly dollar ceiling: with none set the agent does not run, and a turn whose
+  cost was not reported is unknown, never zero, and holds new work until the owner looks (Carry on in Admin).
+Spend is what the agent itself reported for each turn (`agent_spend`, filled by handoff.drain).
 """
 from __future__ import annotations
 
@@ -16,8 +19,26 @@ from .db import DB
 WEEK = timedelta(days=7)
 
 
+MODES = ("plan", "cap")
+
+
 def _key(agent: str) -> str:
     return f"budget_{agent}_usd_week"
+
+
+def mode(db: DB, agent: str) -> str:
+    r = db.query("SELECT value FROM kv WHERE key=?", (f"budget_{agent}_mode",))
+    return r[0]["value"] if r and r[0]["value"] in MODES else "plan"
+
+
+def set_mode(db: DB, agent: str, value) -> dict:
+    """Plan or pay per use. Page only (server.api_second_agents)."""
+    if value not in MODES:
+        raise Refused("Choose plan or pay per use.")
+    with db as conn:
+        conn.execute("INSERT INTO kv(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                     (f"budget_{agent}_mode", value))
+    return status(db, agent)
 
 
 def get(db: DB, agent: str) -> float | None:
@@ -67,12 +88,16 @@ def status(db: DB, agent: str, now: float | None = None) -> dict:
     rows = db.query("SELECT ts, cost_usd FROM agent_spend WHERE agent=? AND ts>=?", (agent, since))
     spent = round(sum(r["cost_usd"] for r in rows if r["cost_usd"] is not None), 4)
     unknown = sum(1 for r in rows if r["cost_usd"] is None and r["ts"] > seen_at)
-    return {"agent": agent, "budget": get(db, agent), "spent": spent, "turns": len(rows), "unknown": unknown}
+    return {"agent": agent, "mode": mode(db, agent), "budget": get(db, agent), "spent": spent, "turns": len(rows),
+            "unknown": unknown}
 
 
 def check(db: DB, agent: str, display: str = "") -> None:
-    """Refuse a new turn when there is no budget, the week's is used, or a cost is unknown."""
+    """On a plan: nothing (the plan stops the agent itself). Pay per use: refuse a new turn when there is no budget,
+    the week's is used, or a cost is unknown."""
     st, who = status(db, agent), display or agent
+    if st["mode"] == "plan":
+        return
     if st["budget"] is None:
         raise Refused(f"{who} has no weekly budget yet. Only the owner sets one, in Admin, Agents.")
     if st["unknown"]:

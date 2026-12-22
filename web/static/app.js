@@ -789,7 +789,7 @@ async function newSession(folder) {
     copts.hidden = second; gnote.hidden = !second; if (second) { pick.agent_name = ""; pick.model = ""; pick.effort = ""; }
     m.foot.querySelectorAll(".claudeonly").forEach((b) => { b.hidden = second; });
     gnote.textContent = second ? a.display + " works on a new branch in its own git worktree beside the project, and only in a project whose card allows it. "
-      + "The project's code, and anything it reads there, goes to " + (a.vendor || "its maker") + ". Each prompt counts against its weekly budget (Admin, Agents)."
+      + "The project's code, and anything it reads there, goes to " + (a.vendor || "its maker") + ". It runs on your plan's usage, or within the weekly cap if you pay per use (Admin, Agents)."
       + (a.installed === false ? " It is not installed on this machine yet." : "") : ""; };
   field("Agent", chips("agent", o.agents.map((a) => [a.name, a.second ? a.display : "#" + a.name, a.installed === false ? "Not installed on this machine" : ""]), agentPicked));
   m.body.appendChild(gnote); m.body.appendChild(copts);
@@ -939,27 +939,37 @@ function projectAgents(body, c) {
     });
   });
 }
-// Second agents (docs/SECOND-AGENT.md): install state, the owner's weekly budget, this week's spend, settings.
+// Second agents (docs/SECOND-AGENT.md): install state, how the owner pays (plan or a weekly cap), this week's turns, settings.
 async function secondAgentsAdmin(body) {
   let r; try { r = await api("/api/agents/second"); } catch (e) { body.appendChild(el("div", "cmeta", e.message)); return; }
   body.textContent = "";
-  body.appendChild(el("p", "ftext", "Claude Code works in every project. A second agent works only in projects whose card allows it, each session on its own branch in its own git worktree, within the weekly budget you set here. Its turns cost real money; a turn whose cost was not reported holds new work until you look."));
+  body.appendChild(el("p", "ftext", "Claude Code works in every project. A second agent works only in projects whose card allows it, each session on its own branch in its own git worktree. On a plan it runs until the plan's own limit stops it, like Claude Code; paying per use, it stays within the weekly dollar cap you set here."));
   r.agents.forEach((a) => {
     const box = el("div", "secagent"); body.appendChild(box);
     box.appendChild(el("div", "label flabel", a.display + (a.vendor ? " · " + a.vendor : "")));
     box.appendChild(el("div", "cmeta", a.installed ? "Installed: " + a.path : "Not installed on this machine. Install it and sign in on the host screen (docs/SECOND-AGENT.md); Nightdesk never does either."));
     box.appendChild(el("div", "cmeta", "Allowed in " + a.projects + " project" + (a.projects === 1 ? "" : "s") + " (each project's card)."));
-    const b = a.budget || {};
-    box.appendChild(el("div", "cmeta", b.budget == null ? "No weekly budget: it does not run until you set one." :
+    const b = a.budget || {}; const plan = b.mode !== "cap";
+    const pay = el("div", "picker"); [["plan", "Plan (subscription)", "Its plan's usage limit stops it, like Claude Code. Nightdesk holds nothing back."],
+      ["cap", "Pay per use", "An API key: every turn costs money, so a weekly dollar cap keeps it in check."]].forEach(([k, t, tip]) => {
+      const c = el("button", "pchip", t); c.title = tip; c.setAttribute("aria-pressed", String((plan ? "plan" : "cap") === k));
+      c.addEventListener("click", async () => { try { await post("/api/agents/second", { agent: a.agent, mode: k }); secondAgentsAdmin(body); } catch (e) { toast(e.message, true); } });
+      pay.appendChild(c); });
+    box.appendChild(el("div", "cmeta", "How you pay for it:")); box.appendChild(pay);
+    if (plan) { box.appendChild(el("div", "cmeta", "On a plan: it runs until the plan's own limit stops it, as Claude Code does. "
+      + (b.turns ? "Reported this week: " + b.turns + " turn" + (b.turns === 1 ? "" : "s") + (b.spent ? ", $" + b.spent.toFixed(2) + " as Grok priced them (for information)." : ".") : "No turns yet this week.")));
+    } else {
+    box.appendChild(el("div", "cmeta", b.budget == null ? "No weekly cap: it does not run until you set one." :
       "This week: $" + (b.spent || 0).toFixed(2) + " of $" + Number(b.budget).toFixed(2) + " across " + b.turns + " turn" + (b.turns === 1 ? "" : "s") + "."));
-    const row = el("div", "brow"); const inp = el("input", "finput bnum"); inp.type = "number"; inp.min = "0"; inp.step = "1"; inp.placeholder = "dollars a week";
+    const row = el("div", "brow"); const inp = el("input", "finput bnum"); inp.type = "number"; inp.min = "0"; inp.step = "1"; inp.placeholder = "$ a week";
     if (b.budget != null) inp.value = b.budget;
     row.appendChild(inp);
     row.appendChild(btn("Save budget", "tiny", async () => { try { await post("/api/agents/second", { agent: a.agent, usd: inp.value.trim() });
-      toast(inp.value.trim() ? a.display + "'s weekly budget is $" + inp.value.trim() + "." : a.display + " has no budget now, so it does not run."); secondAgentsAdmin(body); }
+      toast(inp.value.trim() ? a.display + "'s weekly cap is $" + inp.value.trim() + "." : a.display + " has no cap now, so it does not run."); secondAgentsAdmin(body); }
       catch (e) { if (e.message !== "signed out") toast(e.message, true); } }));
     box.appendChild(row);
-    if (b.unknown) { const u = el("div", "cmeta pwarn", b.unknown + " turn" + (b.unknown === 1 ? "" : "s") + " this week did not report a cost, so new work is held. ");
+    }
+    if (!plan && b.unknown) { const u = el("div", "cmeta pwarn", b.unknown + " turn" + (b.unknown === 1 ? "" : "s") + " this week did not report a cost, so new work is held. ");
       u.appendChild(btn("Carry on", "tiny", async () => { try { await post("/api/agents/second", { agent: a.agent, carry_on: true }); secondAgentsAdmin(body); } catch (e) { toast(e.message, true); } }));
       box.appendChild(u); }
     if (a.permission_mode) box.appendChild(el("div", "cmeta", "Runs with permission mode " + a.permission_mode + "; refused: " + (a.deny.join(", ") || "nothing") + " (config.toml, [grok])."));
@@ -1094,7 +1104,7 @@ async function loadAdmin() {
   main.appendChild(fold("Host screen", "sign-ins in the agents' browser, from here", false, (b) => screenAdmin(b)));
   main.appendChild(fold("Claude Code updates", "one update a night · sessions moved without losing context", false, (b) => updatesAdmin(b)));
   main.appendChild(fold("Named agents", "roles with their own desks", false, (b) => agentAdmin(b)));
-  main.appendChild(fold("Agents", "second agents · weekly budget · where they may work", false, (b) => secondAgentsAdmin(b)));
+  main.appendChild(fold("Agents", "second agents · plan or cap · where they may work", false, (b) => secondAgentsAdmin(b)));
   main.appendChild(fold("Workspaces", "group projects · set their order and colour", false, (b) => workspaceAdmin(b)));
   const outer = fold("Weekly token usage", (state.ws === null ? "every workspace" : wsLabel(state.ws)) + " · by week · newest first", true, (body) => {
     body.appendChild(fold("How it is counted", null, false, (b) => {
