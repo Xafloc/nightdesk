@@ -1,0 +1,170 @@
+"""Handoff between agents (docs/SECOND-AGENT.md, section 2).
+
+When a second agent's turn finishes, its runner leaves a file in <data>/<agent>/done/. `drain` (clock) records the
+turn's cost (budget.py) and mails a report to the sessions that need to know: the session that asked, the session
+that started it (parent), and the project's desks. The report is built by Nightdesk from git, not written by the
+agent: branch, base, commits and diff stat; the tests Nightdesk ran for it (`nd report --tests`); and the agent's own
+words last, marked as unchecked. The receiver is asked to rerun the tests in its own tree, never to trust a summary.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import time
+from pathlib import Path
+
+from . import budget, ledger, mail, registry, worktrees
+from .db import DB
+
+DONE_KEEP_DAYS = 7
+TEST_TIMEOUT = 15 * 60
+TAIL_LINES = 20
+
+
+def _git(cwd: str, *args: str) -> str:
+    try:
+        p = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, timeout=30)
+        return p.stdout.strip() if p.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def preamble(db: DB, cwd: str, nd: str) -> str:
+    """Said once, at the start of a second agent's session: where it works and how its work is reported."""
+    wt = worktrees.of(db, cwd)
+    where = (f"You are working in {wt['path']}, a git worktree on branch {wt['branch']}, made for this task from "
+             f"{wt['base_sha'][:9]}. Other agents work in their own trees; stay in "
+             "this one.") if wt else f"You are working in {cwd}."
+    return (f"[Nightdesk] {where} Commit your work on this branch; never push, merge or release. "
+            f"Run each test command through `{nd} report --tests \"COMMAND\"` so Nightdesk runs it and records the "
+            "result for the handoff report. When you finish, your last reply goes to whoever asked, with Nightdesk's "
+            "own record of the diff and the tests: end it with any open questions.")
+
+
+def run_tests(db: DB, sid: str, cwd: str, cmd: str, timeout: int = TEST_TIMEOUT) -> dict:
+    """Run a session's test command in its own folder and keep the result. The session's own command, run as it."""
+    cmd = (cmd or "").strip()
+    if not cmd:
+        raise ValueError("no command")
+    t0 = time.time()
+    try:
+        p = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+        code, out = p.returncode, (p.stdout or "") + (p.stderr or "")
+    except subprocess.TimeoutExpired as e:
+        code, out = 124, ((e.stdout or b"").decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")) + \
+            f"\n[stopped after {timeout} s]"
+    tail = "\n".join(out.strip().splitlines()[-TAIL_LINES:])
+    with db as conn:
+        conn.execute("INSERT INTO test_runs(session_id, cwd, cmd, exit, tail, ts) VALUES (?,?,?,?,?,?)",
+                     (sid, cwd, cmd, code, tail, ledger.now_iso()))
+    return {"exit": code, "tail": tail, "seconds": round(time.time() - t0, 1), "output": out}
+
+
+def report(db: DB, sid: str, since: str | None, text: str, exit_code: int | None) -> str:
+    s = db.query("SELECT name, cwd, agent FROM sessions WHERE session_id=?", (sid,))
+    s = dict(s[0]) if s else {"name": "?", "cwd": "", "agent": "?"}
+    display = registry.known().get(s["agent"], {}).get("display", s["agent"])
+    lines = [f"[Handoff report from {display} session {s['name']!r}, built by Nightdesk from git]"]
+    wt = worktrees.of(db, s["cwd"] or "")
+    if wt:
+        head = _git(wt["path"], "rev-parse", "HEAD")
+        commits = _git(wt["path"], "rev-list", "--count", f"{wt['base_sha']}..HEAD") or "?"
+        lines.append(f"Branch {wt['branch']} in {wt['path']}, from {wt['base_sha'][:9]}; now {head[:9] or '?'}, "
+                     f"{commits} commit(s).")
+        stat = _git(wt["path"], "diff", "--stat", f"{wt['base_sha']}..HEAD").splitlines()
+        if stat:
+            lines += ["Diff (base..HEAD):"] + ["  " + x for x in stat[:40]] + (["  …"] if len(stat) > 40 else [])
+        dirty = [x for x in _git(wt["path"], "status", "--porcelain").splitlines() if x]
+        lines.append(f"Uncommitted changes: {len(dirty)} file(s)." if dirty else "Nothing uncommitted.")
+    else:
+        lines.append(f"Folder {s['cwd']} (not a Nightdesk worktree).")
+    runs = db.query("SELECT cmd, exit, tail FROM test_runs WHERE session_id=? AND ts>=? ORDER BY id",
+                    (sid, since or "")) if since is not None else []
+    if runs:
+        lines.append("Tests Nightdesk ran for it (nd report --tests):")
+        for r in runs:
+            lines.append(f"  {'passed' if r['exit'] == 0 else 'FAILED'} (exit {r['exit']}): {r['cmd']}")
+    else:
+        lines.append("Tests: none were run through nd report, so nothing here is tested.")
+    if exit_code not in (0, None):
+        lines.append(f"The turn ended with an error (exit {exit_code}).")
+    lines += ["", f"Its own words (not checked by Nightdesk):", (text or "(no reply)").strip()[:4000]]
+    if wt:
+        lines += ["", f"Before relying on it: look at `git diff {wt['base_sha'][:9]}..{wt['branch']}` in your own tree, "
+                      "run the tests yourself, and reply with what you got."]
+    return "\n".join(lines)
+
+
+def recipients(db: DB, sid: str, from_session: str | None) -> list[str]:
+    out: list[str] = []
+    known = {r["session_id"] for r in db.query("SELECT session_id FROM sessions")}
+    prow = db.query("SELECT parent_session_id FROM sessions WHERE session_id=?", (sid,))
+    for cand in (from_session, prow[0]["parent_session_id"] if prow else None):
+        if cand and cand in known and cand != sid and cand not in out:
+            out.append(cand)
+    s = db.query("SELECT cwd FROM sessions WHERE session_id=?", (sid,))
+    wt = worktrees.of(db, s[0]["cwd"] or "") if s else None
+    if wt:
+        from .ids import session_id
+        for d in db.query("SELECT agent, agent_session_id, cwd FROM standing WHERE role IS NULL"):
+            if os.path.realpath(d["cwd"] or "") == wt["repo"]:
+                did = session_id(d["agent"], d["agent_session_id"])
+                if did in known and did not in out and did != sid:
+                    out.append(did)
+    return out
+
+
+def drain(db: DB, data: Path, limit: int = 20) -> int:
+    """Finished turns of every second agent: record the cost, mail the report. Each file is handled once."""
+    sent = 0
+    for agent in [a for a in registry.known() if a != "claude"]:
+        d = Path(data) / agent / "done"
+        if not d.is_dir():
+            continue
+        handled = d / "handled"
+        handled.mkdir(exist_ok=True, mode=0o700)
+        for f in sorted(d.glob("*.json"))[:limit]:
+            try:
+                fd = os.open(f, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+                with os.fdopen(fd) as fh:
+                    t = json.load(fh)
+                from .ids import session_id
+                sid = session_id(agent, str(t["sessionId"]))
+            except (OSError, ValueError, KeyError, TypeError):
+                os.replace(f, handled / (f.name + ".bad"))
+                continue
+            budget.record(db, agent, sid, str(t.get("ts") or ledger.now_iso()), t.get("costUsd"))
+            prev = db.query("SELECT value FROM kv WHERE key=?", (f"handoff_since_{sid}",))
+            since = prev[0]["value"] if prev else ""
+            text = report(db, sid, since, str(t.get("text") or ""), t.get("exit"))
+            for to in recipients(db, sid, t.get("fromSession")):
+                try:
+                    mail.send(db, to, text, sender=sid, kind="mail", fyi=True)
+                except Exception as e:      # refused (key-shaped words, too long): the report goes without its words
+                    mail.send(db, to, report(db, sid, since, f"(its words were not sent: {e})", t.get("exit")),
+                              sender=sid, kind="mail", fyi=True)
+                sent += 1
+            with db as conn:
+                conn.execute("INSERT INTO kv(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                             (f"handoff_since_{sid}", ledger.now_iso()))
+            os.replace(f, handled / f.name)
+        cutoff = time.time() - DONE_KEEP_DAYS * 86400
+        for old in handled.glob("*"):
+            try:
+                if old.stat().st_mtime < cutoff:
+                    old.unlink()
+            except OSError:
+                pass
+    return sent
+
+
+def nd_handoff_prompt(task: str, who: str, cwd: str) -> str:
+    """What a Claude session's `nd handoff --to <agent>` hands over: the task, and where its work stands."""
+    branch = _git(cwd, "rev-parse", "--abbrev-ref", "HEAD") or "?"
+    head = _git(cwd, "rev-parse", "--short", "HEAD") or "?"
+    dirty = len([x for x in _git(cwd, "status", "--porcelain").splitlines() if x])
+    return (f"[Handoff from {who}] {task.strip()}\n\nIts work is on branch {branch} at {head}"
+            + (f" ({dirty} uncommitted file(s) there are not in your worktree)" if dirty else "")
+            + ". Your worktree starts from that commit.")
+

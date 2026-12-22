@@ -108,13 +108,13 @@ class RouteTest(TempCase):
         card = self.client.get("/api/projects/card", params={"cwd": self.proj}).json()["card"]
         self.assertEqual(card["agents"], ["claude", "grok"])
         self.assertEqual([c["id"] for c in card["agent_choices"]], ["grok"])
-        self.assertFalse(card["agent_choices"][0]["ready"])
+        self.assertTrue(card["agent_choices"][0]["ready"])
 
 
 class RegistryTest(unittest.TestCase):
-    def test_grok_is_known_but_not_run(self):
+    def test_grok_is_known_and_run(self):
         self.assertIn("grok", registry.known())
-        self.assertNotIn("grok", registry.rows())
+        self.assertIn("grok", registry.rows())
         self.assertEqual(registry.known()["grok"]["vendor"], "xAI")
 
 

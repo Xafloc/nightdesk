@@ -272,6 +272,35 @@ CREATE TABLE IF NOT EXISTS drafts(
 -- Small settings and switch states the page changes: night hours, NIGHT, AFK, autopilot.
 CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT);
 
+-- A second agent (docs/SECOND-AGENT.md). Each non-Claude session works in its own git worktree (worktrees.py).
+CREATE TABLE IF NOT EXISTS worktrees(
+  path       TEXT PRIMARY KEY,
+  repo       TEXT NOT NULL,        -- the main working tree it came from (its project)
+  branch     TEXT NOT NULL,
+  base_sha   TEXT NOT NULL,        -- where the branch started: the handoff report's diff is base..HEAD
+  agent      TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+-- What each turn of a metered agent cost, as the agent reported it; NULL is unknown, never 0 (budget.py).
+CREATE TABLE IF NOT EXISTS agent_spend(
+  id         INTEGER PRIMARY KEY,
+  agent      TEXT NOT NULL,
+  session_id TEXT,
+  ts         TEXT NOT NULL,
+  cost_usd   REAL
+);
+CREATE INDEX IF NOT EXISTS agent_spend_ts ON agent_spend(agent, ts);
+-- Tests a session ran through `nd report --tests`: Nightdesk ran them and kept the result (handoff.py).
+CREATE TABLE IF NOT EXISTS test_runs(
+  id         INTEGER PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  cwd        TEXT,
+  cmd        TEXT NOT NULL,
+  exit       INTEGER,
+  tail       TEXT,
+  ts         TEXT NOT NULL
+);
+
 -- The 8-bit animation each project's window shows (looks.py). Keyed by project folder.
 CREATE TABLE IF NOT EXISTS looks(key TEXT PRIMARY KEY, look TEXT NOT NULL, chosen_by TEXT NOT NULL, at TEXT NOT NULL);
 

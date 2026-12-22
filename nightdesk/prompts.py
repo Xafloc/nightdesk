@@ -186,8 +186,8 @@ def refresh(db: DB, tmux: tmuxctl.Tmux, adapters: dict, now: float | None = None
     seen, new = set(), []
     for s in waiting:
         adapter = adapters.get(s["agent"])
-        if adapter is None:
-            continue
+        if adapter is None or getattr(adapter, "typed", True) is False:
+            continue          # a second agent's pane shows its replies, never a question to answer
         try:
             p = _read(db, tmux, adapter, s["session_id"])
         except (control.Refused, tmuxctl.TmuxError):

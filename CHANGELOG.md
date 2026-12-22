@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.80
+
+- **Grok Build as a second agent (phase 1).** In a project whose card allows it, New session offers Grok Build. Each
+  session works on its own branch in its own git worktree beside the project, never in a shared folder. Prompts and
+  replies from the page or from other sessions reach it as its next turn; nothing is typed into its screen.
+- **Handoff reports.** When a Grok turn finishes, the session that asked (and the project's desks) get a report built
+  by Nightdesk from git: the branch, the diff, what is uncommitted, and the tests Nightdesk ran for it (`nd report
+  --tests`), with Grok's own words last and marked unchecked. A Claude session can hand a task over with
+  `nd handoff --to grok "..."` and gets the report back.
+- **A weekly budget.** Admin, Agents sets Grok's weekly ceiling (it does not run without one) and shows this week's
+  spend. A turn whose cost Grok did not report holds new work until you look.
+- You install `grok` and sign in yourself, on the host screen; Nightdesk never does either.
+
 ## 0.1.79
 
 - **The installer offers the chief.** `./install.sh --service` ends by asking whether to install the chief of staff

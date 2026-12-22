@@ -1,7 +1,7 @@
 # A second coding agent: Grok Build next to Claude Code
 
 Status: **approved by the owner (item 527, 2026-12-22)**, with the allow-list per project instead of per workspace.
-Phase 0 is built (section 8). Nothing has been installed or signed in to.
+Phases 0 and 1 are built (section 8). Nothing has been installed or signed in to.
 
 **Goal.** The owner can send a prompt to a Grok Build session. When it finishes, the Claude sessions that need to know get a report of what was done, and the same works the other way.
 
@@ -127,7 +127,9 @@ It holds:
 ## 8. Phases
 
 0. **Guard, plus the allow-list (built).** `hooks/nightdesk_hook.py` returns at once when `GROK_HOOK_EVENT` is set, so Grok's runs of Claude's hooks file nothing. The per-project allow-list (section 5) is on every project's card, off by default. `agents.toml` knows `[grok]` (`enabled = false`; `registry.known()`), so the card can offer it before Nightdesk runs it.
-1. **Grok as a worker (the smallest useful step).**
+1. **Grok as a worker (built, 0.1.80).** As built: the runner `grok_runner.py` is the session's process (headless
+   turns have none between them), with its own transcript format; the budget is required before any turn; the
+   report goes to the asker, the parent and the project's desks.
    - Starting: the owner starts a Grok session in an allowed project, from New session (agent: Grok). It gets its own worktree, and each prompt is a headless turn.
    - Seeing it: its turns appear in Sessions and its window lights in the Night Office.
    - Reporting: when it finishes, the handoff mail reaches the right Claude sessions, which rerun the tests.
