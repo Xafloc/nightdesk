@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.74
+
+- **Picking a scene while Shuffle is on no longer turns Shuffle off** (the owner's choice). The scene takes the sky
+  at once and stays until the next change; then shuffling carries on. Every device shows the pick (`shuffle_hold`,
+  saved with the look). With Shuffle off, picking a scene still pins it, and Admin now says so and how to rotate again.
+
 ## 0.1.73
 
 - **The nightly Mac run retries jobs GitHub never gave a Mac.** GitHub's macOS runners are often short: a job waits
