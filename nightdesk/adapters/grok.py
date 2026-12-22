@@ -163,6 +163,8 @@ class Adapter:
         exe = self.executable() or "grok"
         argv = [sys.executable, "-I", str(RUNNER), "--data", str(self.data or data_dir()),
                 "--session-id", agent_session_id, "--grok", exe, f"--name={name}"]   # the folder: where tmux starts it
+        if s.grok_mode == "acp":
+            argv += ["--mode", "acp"]           # Grok asks; the runner answers from the deny rules below
         mode = "plan" if read_only else s.grok_permission_mode
         if mode:
             argv += ["--permission-mode", mode]

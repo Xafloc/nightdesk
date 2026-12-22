@@ -139,24 +139,15 @@ class Runner:
         print(f"\n── {item.get('from_label') or 'prompt'} · {now()[11:19]} " + "─" * 30, flush=True)
         print(text[:4000] + ("\n[…]" if len(text) > 4000 else ""), flush=True)
         print("── Grok is working…", flush=True)
-        env = dict(os.environ, GROK_DISABLE_AUTOUPDATER="1", NIGHTDESK_AGENT="grok",
-                   NIGHTDESK_AGENT_SESSION_ID=self.a.session_id)
-        try:
-            self.child = subprocess.Popen(self.argv(text), cwd=self.a.cwd, env=env, stdin=subprocess.DEVNULL,
-                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            out, err = self.child.communicate()
-            code = self.child.returncode
-        except OSError as e:
-            out, err, code = "", f"could not start grok: {e}", 127
-        self.child = None
-        r = result_of(out) if out.strip() else {"text": "", "usage": None, "cost": None, "model": None}
+        code, r, err = self.run(text)
         if code != 0:
             tail = "\n".join((err or "").strip().splitlines()[-8:])
             r["text"] = (r["text"] + "\n\n" if r["text"] else "") + f"[grok exited with code {code}]" + (f"\n{tail}" if tail else "")
         ts = now()
         append(self.transcript, {"type": "assistant", "uuid": str(uuid.uuid4()), "ts": ts, "sessionId": self.a.session_id,
                                  "cwd": self.a.cwd, "text": r["text"], "exit": code, "usage": r["usage"],
-                                 "costUsd": r["cost"], "model": r["model"] or self.a.model})
+                                 "costUsd": r["cost"], "model": r["model"] or self.a.model,
+                                 **({"acpSessionId": r["acp"]} if r.get("acp") else {})})
         write_whole(os.path.join(self.done_dir, f"{int(time.time() * 1000)}-{self.a.session_id}.json"),
                     {"sessionId": self.a.session_id, "cwd": self.a.cwd, "fromSession": frm, "msgId": item.get("msg_id"),
                      "exit": code, "text": r["text"], "costUsd": r["cost"], "ts": ts})
@@ -164,6 +155,22 @@ class Runner:
         print(f"── Grok · {ts[11:19]} " + "─" * 30, flush=True)
         print(r["text"] or "(no reply text)", flush=True)
         self.set("idle")
+
+    def env(self) -> dict:
+        return dict(os.environ, GROK_DISABLE_AUTOUPDATER="1", NIGHTDESK_AGENT="grok",
+                    NIGHTDESK_AGENT_SESSION_ID=self.a.session_id)
+
+    def run(self, text: str) -> tuple[int, dict, str]:
+        """Headless: one `grok -p` per turn. Returns (exit code, result, stderr)."""
+        try:
+            self.child = subprocess.Popen(self.argv(text), cwd=self.a.cwd, env=self.env(), stdin=subprocess.DEVNULL,
+                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            out, err = self.child.communicate()
+            code = self.child.returncode
+        except OSError as e:
+            out, err, code = "", f"could not start grok: {e}", 127
+        self.child = None
+        return code, (result_of(out) if out.strip() else {"text": "", "usage": None, "cost": None, "model": None}), err
 
     def loop(self) -> None:
         signal.signal(signal.SIGTERM, self.stop)
@@ -179,6 +186,185 @@ class Runner:
                 time.sleep(POLL)
 
 
+# ---- ACP mode (docs/SECOND-AGENT.md, phase 4) -----------------------------------------------------------------
+# One long-lived `grok agent [--model M] stdio`, spoken to in ACP: JSON-RPC 2.0, one JSON object per line
+# (agentclientprotocol.com, protocol v1). The runner offers no file-system or terminal capability, so Grok does those
+# itself. Grok's agent mode takes no --permission-mode or --deny, so it asks us (`session/request_permission`) and the
+# runner answers from the same rules: deny rules refuse, a read-only session refuses edits, everything else is allowed
+# once. Never "always". Cost comes from `usage_update` when Grok sends one (not confirmed for Grok); otherwise unknown.
+
+def _rule_match(rule: str, call: dict) -> bool:
+    """A deny rule in Grok's own syntax, matched against one ACP tool call: `Edit`, `Write`, `Bash(git push*)`."""
+    import fnmatch
+    kind = (call.get("kind") or "").lower()
+    raw = call.get("rawInput") if isinstance(call.get("rawInput"), dict) else (call.get("input") if isinstance(call.get("input"), dict) else {})
+    if "(" in rule and rule.endswith(")"):
+        tool, pat = rule[:rule.index("(")], rule[rule.index("(") + 1:-1]
+        if tool == "Bash" and kind in ("execute", ""):
+            cmd = str(raw.get("command") or raw.get("cmd") or call.get("title") or "")
+            return fnmatch.fnmatchcase(cmd.strip(), pat)
+        return False
+    if rule in ("Edit", "Write"):
+        return kind in ("edit", "delete", "move")
+    return (call.get("name") or call.get("title") or "") == rule
+
+
+class Acp:
+    def __init__(self, argv: list[str], cwd: str, env: dict, on_note):
+        import threading
+        self.p = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=None, text=True, bufsize=1)
+        self.next_id, self.waiting, self.on_note = 0, {}, on_note
+        self.lock = threading.Lock()
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _send(self, msg: dict) -> None:
+        with self.lock:
+            self.p.stdin.write(json.dumps(msg) + "\n")
+            self.p.stdin.flush()
+
+    def _read(self) -> None:
+        for line in self.p.stdout:
+            try:
+                m = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(m, dict):
+                continue
+            if "id" in m and ("result" in m or "error" in m) and "method" not in m:
+                box = self.waiting.get(m["id"])
+                if box is not None:
+                    box.append(m)
+            elif "method" in m:
+                reply = self.on_note(m["method"], m.get("params") or {}, "id" in m)
+                if "id" in m:
+                    self._send({"jsonrpc": "2.0", "id": m["id"], **({"result": reply} if reply is not None else
+                               {"error": {"code": -32601, "message": "Method not found"}})})
+        for box in self.waiting.values():          # the agent is gone: wake everyone waiting
+            box.append({"error": {"code": -32000, "message": "grok agent exited"}})
+
+    def request(self, method: str, params: dict, timeout: float | None = None) -> dict:
+        self.next_id += 1
+        rid, box = self.next_id, []
+        self.waiting[rid] = box
+        self._send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+        end = None if timeout is None else time.time() + timeout
+        while not box:
+            if end and time.time() > end:
+                del self.waiting[rid]
+                raise TimeoutError(method)
+            time.sleep(0.02)
+        del self.waiting[rid]
+        m = box[0]
+        if "error" in m:
+            raise RuntimeError((m["error"] or {}).get("message") or "error")
+        return m.get("result") or {}
+
+    def close(self) -> None:
+        if self.p.poll() is None:
+            self.p.terminate()
+
+
+class AcpRunner(Runner):
+    def __init__(self, a):
+        super().__init__(a)
+        self.acp: Acp | None = None
+        self.acp_sid: str | None = None
+        self.chunks: list[str] = []
+        self.cost: float | None = None
+
+    def stop(self, *_):
+        if self.acp:
+            self.acp.close()
+        super().stop()
+
+    def previous_acp_session(self) -> str | None:
+        last = None
+        try:
+            with open(self.transcript) as f:
+                for line in f:
+                    try:
+                        d = json.loads(line)
+                    except ValueError:
+                        continue
+                    last = d.get("acpSessionId") or last
+        except OSError:
+            pass
+        return last
+
+    def note(self, method: str, params: dict, is_request: bool):
+        if method == "session/update":
+            u = params.get("update") or {}
+            kind = u.get("sessionUpdate")
+            if kind == "agent_message_chunk":
+                t = ((u.get("content") or {}).get("text")) or ""
+                if self.replaying:
+                    return None
+                self.chunks.append(t)
+                print(t, end="", flush=True)
+            elif kind == "tool_call" and not self.replaying:
+                title = u.get("title") or u.get("name") or "a tool"
+                raw = u.get("rawInput") if isinstance(u.get("rawInput"), dict) else u.get("input")
+                append(self.transcript, {"type": "tool", "ts": now(), "sessionId": self.a.session_id,
+                                         "name": u.get("name") or u.get("kind") or "tool", "title": title,
+                                         "input": raw if isinstance(raw, dict) else None})
+                print(f"\n  · {title}", flush=True)
+            elif kind == "usage_update":
+                c = u.get("cost") if isinstance(u.get("cost"), dict) else None
+                if c and isinstance(c.get("amount"), (int, float)) and str(c.get("currency") or "USD").upper() == "USD":
+                    self.cost = float(c["amount"])   # as reported; if cumulative, this over-counts (the safe side)
+            return None
+        if method == "session/request_permission":
+            call = params.get("toolCall") or {}
+            opts = params.get("options") or []
+            deny = any(_rule_match(r, call) for r in self.a.deny) or (
+                self.a.read_only and (call.get("kind") or "") in ("edit", "delete", "move"))
+            want = ("reject_once",) if deny else ("allow_once",)
+            pick = next((o for o in opts if o.get("kind") in want), None)
+            print(f"\n  · {'refused' if deny else 'allowed'}: {call.get('title') or call.get('kind') or 'a tool'}", flush=True)
+            if pick is None:
+                return {"outcome": {"outcome": "cancelled"}}
+            return {"outcome": {"outcome": "selected", "optionId": pick["optionId"]}}
+        return None                         # any other request: "method not found"
+
+    replaying = False
+
+    def connect(self) -> None:
+        argv = [self.a.grok, "agent"] + (["--model", self.a.model] if self.a.model else []) + ["stdio"]
+        self.acp = Acp(argv, self.a.cwd, self.env(), self.note)
+        init = self.acp.request("initialize", {"protocolVersion": 1, "clientCapabilities": {
+            "fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False},
+            "clientInfo": {"name": "nightdesk", "title": "Nightdesk", "version": "1"}}, timeout=60)
+        prev = self.previous_acp_session()
+        if prev and (init.get("agentCapabilities") or {}).get("loadSession"):
+            self.replaying = True
+            try:
+                self.acp.request("session/load", {"sessionId": prev, "cwd": self.a.cwd, "mcpServers": []}, timeout=300)
+                self.acp_sid = prev
+            finally:
+                self.replaying = False
+        else:
+            if prev:
+                print("── Grok cannot reload its earlier conversation here; this is a fresh one.", flush=True)
+            self.acp_sid = self.acp.request("session/new", {"cwd": self.a.cwd, "mcpServers": []}, timeout=120)["sessionId"]
+
+    def run(self, text: str) -> tuple[int, dict, str]:
+        self.chunks, self.cost = [], None
+        try:
+            if self.acp is None or self.acp.p.poll() is not None:
+                self.connect()
+            res = self.acp.request("session/prompt", {"sessionId": self.acp_sid,
+                                                      "prompt": [{"type": "text", "text": text}]})
+        except (OSError, RuntimeError, TimeoutError, KeyError) as e:
+            self.acp = None
+            return 1, {"text": "".join(self.chunks)[:CLIP], "usage": None, "cost": self.cost, "model": None}, f"ACP: {e}"
+        stop = res.get("stopReason")
+        print("", flush=True)
+        return (0 if stop in ("end_turn", None) else 2), {
+            "text": "".join(self.chunks)[:CLIP] + ("" if stop in ("end_turn", None) else f"\n[stopped: {stop}]"),
+            "usage": None, "cost": self.cost, "model": self.a.model, "acp": self.acp_sid}, ""
+
+
 def main(argv=None) -> None:
     p = argparse.ArgumentParser(description="One Grok Build session for Nightdesk.")
     p.add_argument("--data", required=True)
@@ -189,11 +375,12 @@ def main(argv=None) -> None:
     p.add_argument("--model")
     p.add_argument("--permission-mode")
     p.add_argument("--deny", action="append", default=[])
-    p.add_argument("--read-only", action="store_true", help="a review: shown in the pane; the rules are in --deny")
+    p.add_argument("--read-only", action="store_true", help="a review: edits are refused (ACP) and shown in the pane")
+    p.add_argument("--mode", choices=("headless", "acp"), default="headless")
     a = p.parse_args(argv)
     a.cwd = os.path.realpath(a.cwd or os.getcwd())
     try:
-        Runner(a).loop()
+        (AcpRunner if a.mode == "acp" else Runner)(a).loop()
     except KeyboardInterrupt:
         pass
 
