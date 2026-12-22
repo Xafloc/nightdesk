@@ -1471,3 +1471,6 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   in 0.1.51, now "one session" in the CHANGELOG and in CLAUDE.md. All 76 entries are published, oldest first,
   with 0.1.76 marked Latest; three were compared with their files and none of the 76 holds that name.
 - The repository's WORKLOG still names that project in older entries; that history was left as it is.
+- 0.1.77 was released before this script was merged: its entry first went up empty (the script was missing from
+  main and the chained commands carried on), and was filled from the CHANGELOG a minute later. Until #123 is on
+  main, take the script from its branch; check the notes file is not empty before `gh release create`.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.78
+
+- **Release entries on GitHub.** Every version tag now has a Release entry with its notes from this file, and each
+  release adds one (`scripts/release_notes.py`). Links to files point at that version's tag.
+
 ## 0.1.77
 
 - **A first visit opens on Now.** With no chief and nothing on the whiteboard, the page opens on Now instead of an
@@ -9,8 +14,6 @@
   needs Python and nothing else) and Install come right after it, and the theme pictures are folded into a section
   further down. The install steps end with `nd agents install chief`. SPEC.md says it is built, and that it runs on
   Linux or a Mac. (Thanks to a reader's feedback.)
-- **Release entries on GitHub.** Every version tag now has a Release entry with its notes from this file, and each
-  release adds one (`scripts/release_notes.py`). Links to files point at that version's tag.
 
 ## 0.1.76
 
