@@ -1579,3 +1579,10 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   price each turn at all, so every turn would have been unknown and held. Billing is now a choice: plan (default,
   nothing held, the plan's limit stops it) or pay per use (the weekly cap, as before).
 
+## 2026-12-22 · Rule 6 in the docs · Claude Code
+
+- The owner agreed rule 6 (item 535), replacing rule 5: releases need only the Linux tests and doc-sync; Mac runs
+  are reported afterwards, and a true Mac failure is fixed in the next release. CLAUDE.md's "What CI runs", the
+  README's Contributing note and PROJECT-HUB said a release waited for a Mac run; they now say it does not, and
+  `scripts/mac_gate.py` is information for the report.
+

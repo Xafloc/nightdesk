@@ -36,16 +36,17 @@ press rights, the host screen, or a database change that rebuilds or deletes dat
 What CI runs (owner, item 470): pull requests and release PRs run the Linux tests and doc-sync only (`test.yml`).
 The macOS tests and `smoke-macos` run in `mac.yml`: once a night at 08:00 UTC on dev, and by hand
 (`gh workflow run mac.yml --ref BRANCH`, then `gh run list --workflow mac.yml --branch BRANCH`).
-- A release (dev to main) qualifies when its checks pass and the latest Mac run on dev passed on a commit no older
-  than the release's code changes: `.venv/bin/python scripts/mac_gate.py` says yes or names the code changed since.
-  Docs never count; a trivial code change (a sprite, a colour, words) may go without a new run if the release PR
-  says why. Otherwise start the Mac jobs on dev by hand and wait for them.
+- A release (dev to main) never waits for a Mac run (rule 6, owner, item 535, replacing rule 5): it qualifies when
+  its Linux tests and doc-sync pass. Mac runs keep running and are reported to the chief afterwards; a true Mac
+  failure is fixed in the very next release. `.venv/bin/python scripts/mac_gate.py` says which code the last Mac
+  run has not covered: information for that report, not a gate.
 - A Mac job GitHub never gave a runner (cancelled, no step run) is not a failure, and not a pass either. The nightly
   run re-runs such jobs itself, up to three times (`scripts/mac_retry.py`); for a hand-started run, run
   `python3 scripts/mac_retry.py RUN_ID` rather than pressing re-run again and again.
 - A change that touches install, launch or anything Mac-specific (`install.sh`, `packaging/macos/`, launchd,
   Homebrew, paths, `procs.py`, `platforms.py`, `tmuxctl.py`, `standing.py`, `control.py`, the hook, the Claude
-  adapter's process reads) gets the Mac jobs by hand on its own branch before release, and the PR links the run.
+  adapter's process reads) gets the Mac jobs started by hand on its own branch, and the PR links the run. The
+  release does not wait for it.
 
 Commit messages end with the `Co-Authored-By` line only. The owner decided session links
 (`Claude-Session: ...`) stay out of this public history.

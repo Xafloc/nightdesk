@@ -292,7 +292,7 @@ and how, in [WORKLOG.md](WORKLOG.md).
 
 Pull requests run the Linux tests and the doc check. The macOS tests and a real install on a Mac (`smoke-macos`)
 run once a night on `dev` and by hand (`gh workflow run mac.yml --ref BRANCH`); a change to install, launch or
-anything Mac-specific gets them by hand before it is released.
+anything Mac-specific gets them by hand too. Releases do not wait for them: a Mac failure is fixed in the next release.
 
 ## Licence
 
