@@ -56,7 +56,8 @@ Claude sessions. A Grok session runs only in an allowed project, on its own bran
 permission mode and deny rules in config.toml (`[grok]`; by default it may not push, merge, release or change
 remotes). On a plan it runs until the plan's own limit stops it; paying per use, within a weekly dollar cap only
 you set. Nightdesk never reads Grok's credentials (`~/.grok/auth.json`) and
-never signs it in; nothing is typed into its screen. Mail and handoff reports from it are framed as coming from that
+never signs it in; nothing is typed into its screen. Admin, Agents counts what Grok would pick up from Claude Code's settings (other
+hooks, permission rules, skill folders) by kind only; nothing else in that file is read out or shown. Mail and handoff reports from it are framed as coming from that
 session, never from you.
 
 ## What it does not protect against
