@@ -973,9 +973,10 @@ async function secondAgentsAdmin(body) {
       u.appendChild(btn("Carry on", "tiny", async () => { try { await post("/api/agents/second", { agent: a.agent, carry_on: true }); secondAgentsAdmin(body); } catch (e) { toast(e.message, true); } }));
       box.appendChild(u); }
     if (a.permission_mode) box.appendChild(el("div", "cmeta", "Runs with permission mode " + a.permission_mode + "; refused: " + (a.deny.join(", ") || "nothing") + " (config.toml, [grok])."));
-    const c = a.compat_claude;
-    if (a.installed && !(c && c.hooks === false && c.skills === false))
-      box.appendChild(el("div", "cmeta pwarn", "Grok still reads Claude Code's settings, hooks or skills. You chose that its sessions ignore them: set hooks, skills and settings to false under [compat.claude] in ~/.grok/config.toml. Nightdesk never edits that file."));
+    // A plain note, and only when Claude Code's settings hold something beyond Nightdesk's own hook (chief, 2026-12-22).
+    const c = a.compat_claude, off = c && c.hooks === false && c.skills === false && c.settings === false;
+    if (a.installed && !off && (a.claude_extras || []).length)
+      box.appendChild(el("div", "cmeta", "Grok also reads Claude Code's settings here (" + a.claude_extras.join(", ") + "). To keep its sessions separate, set hooks, skills and settings to false under [compat.claude] in ~/.grok/config.toml; Nightdesk never edits that file."));
   });
 }
 async function newProject(known) {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.83
+
+- **A calmer note about Claude's settings.** Admin, Agents no longer warns in amber that Grok reads Claude Code's
+  settings. A plain note appears only when those settings hold something beyond Nightdesk's own hook (other hooks,
+  permission rules, skills), and says which kinds, never their contents.
+
 ## 0.1.82
 
 - **Grok's replies show in its window at once.** A Grok session's turns, errors included, now appear in Interact

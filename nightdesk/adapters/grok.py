@@ -27,6 +27,35 @@ READ_ONLY_DENY = ("Edit", "Write", "Bash(git commit*)", "Bash(git reset*)", "Bas
 SID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
+def claude_extras(claude_dir: str | os.PathLike | None = None) -> list[str]:
+    """What Grok would pick up from Claude Code's settings beyond Nightdesk's own hook (which ignores Grok's runs):
+    other hooks, permission rules, skills. Kinds and counts only; the file's other keys are never read out."""
+    d = Path(claude_dir or os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    out: list[str] = []
+    try:
+        s = json.loads((d / "settings.json").read_text())
+    except (OSError, ValueError):
+        s = {}
+    if isinstance(s, dict):
+        hooks = s.get("hooks") if isinstance(s.get("hooks"), dict) else {}
+        other = sum(1 for groups in hooks.values() if isinstance(groups, list) for g in groups if isinstance(g, dict)
+                    for h in (g.get("hooks") or []) if isinstance(h, dict) and "nightdesk_hook.py" not in str(h.get("command", "")))
+        if other:
+            out.append(f"{other} other hook{'s' if other != 1 else ''}")
+        perm = s.get("permissions") if isinstance(s.get("permissions"), dict) else {}
+        for k in ("allow", "ask", "deny"):
+            n = len(perm.get(k) or []) if isinstance(perm.get(k), list) else 0
+            if n:
+                out.append(f"{n} {k} rule{'s' if n != 1 else ''}")
+    try:
+        n = sum(1 for e in os.scandir(d / "skills") if not e.name.startswith("."))
+    except OSError:
+        n = 0
+    if n:
+        out.append(f"{n} skill folder{'s' if n != 1 else ''}")
+    return out
+
+
 def _iso_day(ts: str | None) -> str:
     return (ts or "")[:10] or time.strftime("%Y-%m-%d")
 
