@@ -18,6 +18,11 @@ Work lands on `dev`; `main` changes only through a pull request from `dev`, merg
 owner's explicit yes (govkit's branch flow, below). The pre-push hook refuses a direct push to
 `main` once `git config core.hooksPath .githooks` is set (`npm run prepare` does it).
 
+A release (owner, item 514): after the dev-to-main merge, tag `vX.Y.Z` on main and push the tag, then publish its
+GitHub Release entry from the CHANGELOG: `python3 scripts/release_notes.py X.Y.Z --repo https://github.com/Xafloc/nightdesk
+> notes.md; gh release create vX.Y.Z --verify-tag --title "Nightdesk X.Y.Z" --notes-file notes.md`. The CHANGELOG is
+public twice over: no private project or session names, clients, people, emails or hostnames in it.
+
 Who approves a merge (DEC-003): the owner, or the chief under the owner's agreed rule (whiteboard
 item 80, `nd rules`): CI green, Nightdesk only, and not sign-in, cookies, security headers, board
 press rights, the host screen, or a database change that rebuilds or deletes data.
@@ -194,7 +199,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - A reply is typed only when the session is `idle` and no numbered dialog is on screen. Typing
   into a permission prompt could answer it. Anything else stays queued with its reason.
 - "A dialog is on screen" is `control.dialog_open(screen)`, never `DIALOG.search` on a whole capture: the owner's
-  own earlier messages sit in the scrollback as "❯ Yes, ..." and held MJWeb's and the chief's mail for a day. It is
+  own earlier messages sit in the scrollback as "❯ Yes, ..." and held a session's and the chief's mail for a day. It is
   False whenever the input box (rule, ❯ line, rule) is drawn at the bottom, and reads only the last `DIALOG_TAIL`
   lines otherwise.
 - `held.py` (clock): one board line per session whose oldest mail waited `HELD_AFTER`, with its hold note and the

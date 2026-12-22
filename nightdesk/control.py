@@ -27,7 +27,7 @@ START_GRACE_SECONDS = 120
 # A numbered choice list on screen means a dialog has the keyboard, not the input box.
 DIALOG = re.compile(r"^\s*[❯>]\s*\d+\.\s|^\s*❯\s+(No|Yes)\b", re.M)
 # The input box: a rule line, the ❯ line (and any further lines of a draft), a rule line. Claude Code hides it while
-# a dialog is open. A rule may carry the session's name ("──── MJWeb ─").
+# a dialog is open. A rule may carry the session's name ("──── Lantern ─").
 _BOX_RULE = re.compile(r"^\s*[─━]{3,}(?:[^─━]{1,80}[─━]+)?\s*$")
 _OPTION_LINE = re.compile(r"^\s*[❯>]\s*\d+\.\s")
 DIALOG_TAIL = 25     # a dialog is the last thing on screen; above that is scrollback

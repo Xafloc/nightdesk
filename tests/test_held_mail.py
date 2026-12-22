@@ -12,7 +12,7 @@ from tests.test_control import FakeAdapter
 from tests.util import TempCase
 
 RULE = "─" * 60
-# MJWeb's screen on 2026-12-15 (words changed): the owner's earlier message began "Yes", the prompt is empty.
+# Lantern's screen on 2026-12-15 (words changed): the owner's earlier message began "Yes", the prompt is empty.
 IDLE_AFTER_YES = f"""\
   Want me to commit and push the changes to development?
 
@@ -26,7 +26,7 @@ IDLE_AFTER_YES = f"""\
 
 ✻ Baked for 4s · done 6:28 PM
 
-{RULE} MJWeb ─
+{RULE} Lantern ─
 ❯
 {RULE}
   Opus 5.5 · ctx 19% · 5h 3%
@@ -103,7 +103,7 @@ class HeldTest(TempCase):
 
     def start(self, argv, activity="idle"):
         self.a.argv = argv
-        res = control.launch(self.db, self.data, self.tmux, self.a, self.settings, cwd=str(self.work), name="MJWeb")
+        res = control.launch(self.db, self.data, self.tmux, self.a, self.settings, cwd=str(self.work), name="Lantern")
         pane = next(p for p in self.tmux.panes() if p.session == res["tmux_session"])
         with self.db as conn:
             ledger.open_run(conn, res["session_id"], pane.pid, procs.proc_start(pane.pid), procs.boot_id(), None, "t")
@@ -139,7 +139,7 @@ class HeldTest(TempCase):
         self.assertEqual(again["posted"], [])                                            # once
         it = board.get(self.db, item)
         self.assertEqual(it["session_id"], sid)
-        self.assertIn("Mail for MJWeb held 30 min (1 message): a background command has run 19 h 05 min", it["summary"])
+        self.assertIn("Mail for Lantern held 30 min (1 message): a background command has run 19 h 05 min", it["summary"])
         self.assertIn("dialog", it["detail"])
         self.assertIn(f"`{cmd}`", it["detail"])
         self.assertIn([item], [[i["id"] for i in board.view(self.db)["in_process"]]])

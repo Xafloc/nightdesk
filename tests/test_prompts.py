@@ -222,7 +222,7 @@ class ApproveTest(TempCase):
         tmux = mock.MagicMock(); tmux.capture.side_effect = lambda *a, **k: screen["now"]
         pane = FakePane("%1")
         with self.db as conn:
-            sid, _ = ledger.ensure_session(conn, "claude", "asid-r", name="MJWeb", name_source="user", turns=1)
+            sid, _ = ledger.ensure_session(conn, "claude", "asid-r", name="Lantern", name_source="user", turns=1)
         with mock.patch.object(control, "prove", lambda *a: ({}, pane)), \
                 mock.patch.object(mail, "deliver") as deliver:
             h = prompts.extract_any(REVIEW)["hash"]
