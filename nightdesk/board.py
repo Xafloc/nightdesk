@@ -8,6 +8,7 @@ acting, because any session can send mail that claims to be a press.
 from __future__ import annotations
 
 import os
+import re
 import time
 from datetime import date, datetime, timedelta
 
@@ -298,13 +299,17 @@ def press(db: DB, item_id: int, action: str, *, text: str | None = None, later: 
             conn.execute("UPDATE items SET state='answered', answer=?, answered_at=?, updated_at=? WHERE id=?",
                          (action, ts, ts, item_id))
             if action == "yes" and it["kind"] == "rule":
-                conn.execute("INSERT INTO rules(text, item_id, created_at) VALUES (?,?,?)",
-                             (it["detail"] or it["summary"], item_id, ts))
+                cur = conn.execute("INSERT INTO rules(text, item_id, created_at) VALUES (?,?,?)",
+                                   (it["detail"] or it["summary"], item_id, ts))
+                retire_replaced(conn, cur.lastrowid, it["detail"] or it["summary"], ts)
         elif action == "later":
             conn.execute("UPDATE items SET state='parked', parked_until=?, updated_at=? WHERE id=?", (until, ts, item_id))
         elif action == "reopen":
             conn.execute("UPDATE items SET state='open', answer=NULL, answered_at=NULL, parked_until=NULL, updated_at=?"
                          " WHERE id=?", (ts, item_id))
+            for (rid,) in conn.execute("SELECT id FROM rules WHERE item_id=? AND retired_at IS NULL", (item_id,)).fetchall():
+                # a rule taken back gives back the rules it had replaced
+                conn.execute("UPDATE rules SET retired_at=NULL, retired_by=NULL WHERE retired_by=?", (rid,))
             conn.execute("UPDATE rules SET retired_at=? WHERE item_id=? AND retired_at IS NULL", (ts, item_id))
         elif action == "dismiss":
             conn.execute("UPDATE items SET state='dismissed', updated_at=? WHERE id=?", (ts, item_id))
@@ -381,7 +386,43 @@ def verify(db: DB, item_id: int) -> str:
 
 
 def rules(db: DB) -> list[dict]:
+    """The rules in force."""
     return [dict(r) for r in db.query("SELECT id, text, item_id, created_at FROM rules WHERE retired_at IS NULL ORDER BY id")]
+
+
+def retired_rules(db: DB) -> list[dict]:
+    """Rules no longer in force, with the rule that replaced each (None when taken back on the board)."""
+    return [dict(r) for r in db.query("SELECT id, item_id, retired_at, retired_by FROM rules WHERE retired_at IS NOT NULL"
+                                      " ORDER BY id")]
+
+
+# Only the start of the agreed text counts: "Replaces rule 4." or "Replaces rules 2 and 4." The owner pressed YES on
+# exactly those words, so the old rule's retirement is agreed too. A mention elsewhere in the text retires nothing.
+_REPLACES = re.compile(r"^\s*Replaces rules? (\d+(?:(?:, | and |, and )\d+)*)\b")
+
+
+def replaced_ids(text: str) -> list[int]:
+    m = _REPLACES.match(text or "")
+    return [int(n) for n in re.findall(r"\d+", m.group(1))] if m else []
+
+
+def retire_replaced(conn, rule_id: int, text: str, ts: str) -> list[int]:
+    """Retire the older rules in force that `rule_id`'s text says it replaces; return their ids."""
+    done = []
+    for n in replaced_ids(text):
+        if n < rule_id and conn.execute("UPDATE rules SET retired_at=?, retired_by=? WHERE id=? AND retired_at IS NULL",
+                                        (ts, rule_id, n)).rowcount:
+            done.append(n)
+    return done
+
+
+def settle_replaced(db: DB) -> list[int]:
+    """Rules agreed before replacing was understood (rule 5 replaced rule 4, item 508): retire what they replace."""
+    done = []
+    with db as conn:
+        for r in conn.execute("SELECT id, text FROM rules WHERE retired_at IS NULL ORDER BY id").fetchall():
+            done += retire_replaced(conn, r[0], r[1], ledger.now_iso())
+    return done
 
 
 def _asker(it) -> str | None:

@@ -299,6 +299,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
 
 - `board.press()` is the only writer of `presses`, and `server.api_press` (signed in, same
   origin) is its only caller. A test greps for this. Never add a CLI or mail path that presses.
+- A rule whose agreed text begins "Replaces rule N." (or "Replaces rules 2 and 4.") retires N when the owner says
+  YES (`board.retire_replaced`, `rules.retired_by`); only the start of the text counts. Reopening it gives N back.
+  `board.settle_replaced` runs at startup for rules agreed earlier. `nd rules` lists retired rules as one line each.
 - A press is mailed to the chief; the mail is a notice, not proof. The chief template tells it
   to run `nd press verify N`. Keep that sentence in the template.
 - In process is `board.view`'s `following` (answered lines still going on) plus open tasks; the page and `nd board show`
