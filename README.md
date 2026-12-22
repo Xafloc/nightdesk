@@ -174,7 +174,7 @@ Nightdesk is down.
   all. Tap the sky to see which scene it is and keep the one you like. Star Wars, Star Trek and Battlestar Galactica
   themes too, by permission (pictures below).
 - **A second agent, Grok Build** (optional): in projects whose card allows it, a Grok session works on its own branch
-  in its own git worktree, within a weekly budget you set. When it finishes, the session that asked gets a report
+  in its own git worktree, on your Grok plan (or a weekly dollar cap if you pay per use). When it finishes, the session that asked gets a report
   Nightdesk builds from git, with the tests it ran, and reruns them before trusting it. You install and sign in to
   `grok` yourself. Design: [docs/SECOND-AGENT.md](docs/SECOND-AGENT.md).
 - **An office.** Named agents with desks, grouped by workspace, and a message bus between

@@ -623,6 +623,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                 return JSONResponse({"error": "No such agent."}, 400)
             if b.get("carry_on") is True:
                 return await act(budget.carry_on, db, agent)
+            if "mode" in b:
+                return await act(budget.set_mode, db, agent, b.get("mode"))
             return await act(budget.set_budget, db, agent, b.get("usd"))
 
         def build():

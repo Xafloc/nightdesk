@@ -171,6 +171,7 @@ class LaunchTest(LaunchBase):
         with self.assertRaisesRegex(Refused, "not allowed in this project"):
             self.launch()
         allow.save(self.db, self.data, str(self.repo.resolve()), ["grok"])
+        budget.set_mode(self.db, "grok", "cap")                         # paying per use: a cap is needed
         with self.assertRaisesRegex(Refused, "no weekly budget"):
             self.launch()
         self.a.executable = lambda: None
@@ -235,6 +236,7 @@ class DeliverTest(Base):
         self.assertEqual(self.db.query("SELECT activity FROM sessions WHERE session_id=?", (self.sid,))[0][0], "working")
 
     def test_no_budget_holds_it(self):
+        budget.set_mode(self.db, "grok", "cap")
         mail.send(self.db, self.sid, "Please add a test", sender=self.asker, kind="mail")
         self.assertEqual(mail.deliver(self.db, None, {"grok": self.a}), 0)
         self.assertEqual(self.inbox(), [])
@@ -242,7 +244,18 @@ class DeliverTest(Base):
 
 
 class BudgetTest(TempCase):
+    def test_a_plan_is_the_default_and_holds_nothing(self):
+        self.assertEqual(budget.mode(self.db, "grok"), "plan")
+        budget.check(self.db, "grok")                                   # no budget needed
+        budget.record(self.db, "grok", "s", ledger.now_iso(), None)      # an unpriced turn holds nothing on a plan
+        budget.record(self.db, "grok", "s", ledger.now_iso(), 99.0)
+        budget.check(self.db, "grok")
+        self.assertEqual(budget.status(self.db, "grok")["turns"], 2)    # still shown
+        with self.assertRaises(Refused):
+            budget.set_mode(self.db, "grok", "free")
+
     def test_none_set_spent_and_unknown(self):
+        budget.set_mode(self.db, "grok", "cap")
         with self.assertRaisesRegex(Refused, "no weekly budget"):
             budget.check(self.db, "grok", "Grok Build")
         budget.set_budget(self.db, "grok", 1)
@@ -295,7 +308,7 @@ class OwnerOnlyTest(unittest.TestCase):
     def test_only_the_page_sets_a_budget(self):
         import re
         callers = sorted(f.name for f in (REPO / "nightdesk").rglob("*.py")
-                         if f.name != "budget.py" and re.search(r"\bbudget\.(set_budget|carry_on)\b", f.read_text()))
+                         if f.name != "budget.py" and re.search(r"\bbudget\.(set_budget|carry_on|set_mode)\b", f.read_text()))
         self.assertEqual(callers, ["server.py"])
 
 
