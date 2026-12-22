@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.81
+
+- **Grok on your plan, like Claude.** Admin, Agents now asks how you pay for Grok. On a plan (the default), it runs
+  until the plan's own usage limit stops it, as Claude Code does: no budget to set, nothing held. Paying per use
+  (an API key) keeps the weekly dollar cap. Costs Grok reports are still shown, for information.
+
 ## 0.1.80
 
 - **Grok Build as a second agent (phase 1).** In a project whose card allows it, New session offers Grok Build. Each

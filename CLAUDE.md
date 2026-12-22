@@ -494,8 +494,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
   (`worktrees.create`: `<repo>.<agent>-<slug>`, branch `agent/<agent>/<slug>`) and refuses outside git;
   `allow.project_of` maps a worktree to its repository's project. Nightdesk never removes a worktree by itself.
 - No Claude token on another agent: `claude_token.wrap` is applied only when `adapter.name == "claude"`.
-- `budget.py`: a weekly ceiling per agent, set only from Admin, Agents (`/api/agents/second`). No budget: it does not
-  run. A turn with no reported cost is unknown (NULL in `agent_spend`) and holds new work until the owner's Carry on.
+- `budget.py`: how the owner pays, set only from Admin, Agents (`/api/agents/second`). `plan` (default; owner: "it
+  just spends until I get blocked, kind of like claude"): `check` holds nothing; the plan's own limit stops it.
+  `cap` (pay per use): a weekly dollar ceiling; none set means it does not run, and a turn with no reported cost is
+  unknown (NULL in `agent_spend`) and holds new work until the owner's Carry on.
 - `handoff.drain` (clock): each finished turn records its cost and mails a report built from git (branch, base,
   diff stat, uncommitted files, tests Nightdesk ran via `nd report --tests`), the agent's words last and marked
   unchecked, to the asker, the parent and the project's desks (`fyi`). The receiver reruns the tests.

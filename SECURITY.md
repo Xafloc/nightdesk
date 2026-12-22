@@ -54,7 +54,8 @@ itself: keeping sensitive data out of a project you share with a second vendor i
 Claude Code's hooks by default; Nightdesk's hook ignores those runs (`GROK_HOOK_EVENT`), so they never appear as
 Claude sessions. A Grok session runs only in an allowed project, on its own branch in its own git worktree, with the
 permission mode and deny rules in config.toml (`[grok]`; by default it may not push, merge, release or change
-remotes), within a weekly budget only you set. Nightdesk never reads Grok's credentials (`~/.grok/auth.json`) and
+remotes). On a plan it runs until the plan's own limit stops it; paying per use, within a weekly dollar cap only
+you set. Nightdesk never reads Grok's credentials (`~/.grok/auth.json`) and
 never signs it in; nothing is typed into its screen. Mail and handoff reports from it are framed as coming from that
 session, never from you.
 
