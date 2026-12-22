@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.84
+
+- **A primary agent per project, and guests.** Each project's card chooses its primary agent (Claude Code unless you
+  choose otherwise); it works in the project's own folder. Any other agent there is a guest on its own branch in its
+  own worktree, and may not merge, reset, rewrite history, change remotes or restart services. It hands back a branch
+  and a report.
+- **No history rewrites or force-pushes** by any agent unless you approve it on the board.
+- Enforced through each agent's own permission controls; the design doc lists plainly what they cannot stop.
+
 ## 0.1.83
 
 - **A calmer note about Claude's settings.** Admin, Agents no longer warns in amber that Grok reads Claude Code's

@@ -613,6 +613,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
     async def api_project_agents(request: Request):
         """The owner allows agents besides Claude Code in one project (allow.py). The page is its only writer."""
         b = await body_of(request)
+        if "primary" in b:
+            return await act(allow.set_primary, db, data, str(b.get("cwd") or ""), b.get("primary"))
         return await act(allow.save, db, data, str(b.get("cwd") or ""), b.get("agents"))
 
     async def api_second_agents(request: Request):

@@ -419,8 +419,10 @@ class Adapter:
         return argv
 
     def resume_argv(self, agent_session_id: str, *, name: str | None = None,
-                    remote_control: bool = True) -> list[str]:
+                    remote_control: bool = True, disallowed: list[str] | None = None) -> list[str]:
         argv = [self.executable() or "claude", "--resume", agent_session_id]
+        if disallowed:      # a list option: another option must follow before anything positional
+            argv += ["--disallowedTools", ",".join(disallowed)]
         if remote_control:
             argv.append("--remote-control")
             if name and not name.startswith("-"):   # a name from a transcript is not trusted

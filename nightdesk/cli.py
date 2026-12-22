@@ -342,7 +342,8 @@ def cmd_launch(args):
     prompt = " ".join(args.prompt) if args.prompt else None
     out = control.launch(db, paths.data_dir(), tmuxctl.Tmux(settings.tmux_socket), adapters["claude"], settings,
                          cwd=args.cwd, name=args.name, prompt=prompt, model=args.model, effort=args.effort,
-                         parent_session_id=None if me == "owner" or args.for_owner else me)
+                         parent_session_id=None if me == "owner" or args.for_owner else me,
+                         allow_rewrite=args.allow_rewrite, caller=me)
     print(f"Started {args.name} (session {out['session_id'][:8]})" + ("" if me == "owner" or args.for_owner else
           ", as your worker") + ". It is on the board with an End button.")
 
@@ -865,6 +866,8 @@ def main(argv=None):
     s.add_argument("--prompt", dest="prompt_opt")
     s.add_argument("--for-owner", action="store_true",
                    help="the owner asked for this session: it is not your worker, it is filed like any session")
+    s.add_argument("--allow-rewrite", type=int, metavar="ITEM",
+                   help="this session may rewrite history or force-push: only on the owner's YES on board item ITEM")
     s.set_defaults(fn=cmd_launch)
 
     s = sub.add_parser("session", help="rename a session, or detach a worker from the session that started it")

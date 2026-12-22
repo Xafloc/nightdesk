@@ -209,6 +209,30 @@ def _rule_match(rule: str, call: dict) -> bool:
     return (call.get("name") or call.get("title") or "") == rule
 
 
+def _outside(call: dict, root: str) -> bool:
+    """A change aimed outside `root` (a guest's worktree): any path in the call's locations or input that is not in it."""
+    if (call.get("kind") or "") not in ("edit", "delete", "move", ""):
+        return False
+    raw = call.get("rawInput") if isinstance(call.get("rawInput"), dict) else {}
+    paths = [l.get("path") for l in (call.get("locations") or []) if isinstance(l, dict)]
+    paths += [raw.get(k) for k in ("path", "file_path", "filePath", "target", "destination")]
+    root = os.path.realpath(root)
+    for p in paths:
+        if isinstance(p, str) and p:
+            full = os.path.realpath(p if os.path.isabs(p) else os.path.join(root, p))
+            if full != root and not full.startswith(root + os.sep):
+                return True
+    return False
+
+
+def refuse(call: dict, deny, read_only: bool, confine: bool, cwd: str) -> bool:
+    """The runner's answer to one ACP permission request: True refuses it (deny rules, a review's edits, a guest's
+    edits outside its worktree). guard.py holds the rules; tests replay real command sequences through this."""
+    return (any(_rule_match(r, call) for r in deny)
+            or (read_only and (call.get("kind") or "") in ("edit", "delete", "move"))
+            or (confine and _outside(call, cwd)))
+
+
 class Acp:
     def __init__(self, argv: list[str], cwd: str, env: dict, on_note):
         import threading
@@ -317,8 +341,7 @@ class AcpRunner(Runner):
         if method == "session/request_permission":
             call = params.get("toolCall") or {}
             opts = params.get("options") or []
-            deny = any(_rule_match(r, call) for r in self.a.deny) or (
-                self.a.read_only and (call.get("kind") or "") in ("edit", "delete", "move"))
+            deny = refuse(call, self.a.deny, self.a.read_only, self.a.confine, self.a.cwd)
             want = ("reject_once",) if deny else ("allow_once",)
             pick = next((o for o in opts if o.get("kind") in want), None)
             print(f"\n  · {'refused' if deny else 'allowed'}: {call.get('title') or call.get('kind') or 'a tool'}", flush=True)
@@ -377,6 +400,7 @@ def main(argv=None) -> None:
     p.add_argument("--deny", action="append", default=[])
     p.add_argument("--read-only", action="store_true", help="a review: edits are refused (ACP) and shown in the pane")
     p.add_argument("--mode", choices=("headless", "acp"), default="headless")
+    p.add_argument("--confine", action="store_true", help="a guest: refuse edits outside its own folder (ACP mode)")
     a = p.parse_args(argv)
     a.cwd = os.path.realpath(a.cwd or os.getcwd())
     try:
