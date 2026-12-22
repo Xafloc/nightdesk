@@ -1,11 +1,13 @@
 # Nightdesk specification
 
-Status: **draft, awaiting the owner's yes.** Nothing is built until then.
+Status: **built.** All seven phases below work and are used daily; the release is the version in `pyproject.toml`
+and the newest `v*` tag. This file is the design; [README.md](README.md) says how to install it, and
+[CHANGELOG.md](CHANGELOG.md) what changed in each release.
 
-Nightdesk is a self-hosted home for Claude Code agents. It runs on one always-on Linux machine,
-keeps every session inside tmux, and serves a web front end for desktop and phone: a complete
-record of every session, a way to talk to any of them, and one short list of decisions prepared
-by a chief-of-staff agent.
+Nightdesk is a self-hosted home for Claude Code agents. It runs on one always-on Linux machine or Mac
+(see [docs/PLATFORMS.md](docs/PLATFORMS.md)), keeps every session inside tmux, and serves a web front end for
+desktop and phone: a complete record of every session, a way to talk to any of them, and one short list of
+decisions prepared by a chief-of-staff agent.
 
 Inspired by the "NUMA board" by Ai Field Notes and his published build guide. Nightdesk's code,
 names and docs are written from scratch.
