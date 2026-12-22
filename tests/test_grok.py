@@ -243,6 +243,35 @@ class DeliverTest(Base):
         self.assertIn("no weekly budget", self.db.query("SELECT note FROM messages")[0][0])
 
 
+class VisibleTest(LaunchBase):
+    def test_the_transcript_is_known_at_launch(self):
+        allow.save(self.db, self.data, str(self.repo.resolve()), ["grok"])
+        out = self.launch()
+        path = self.db.query("SELECT transcript_path FROM sessions WHERE session_id=?", (out["session_id"],))[0][0]
+        self.assertEqual(path, str(self.data / "grok/transcripts" / f"{out['agent_session_id']}.jsonl"))
+
+    def test_not_signed_in_reaches_the_board_once_and_closes_itself(self):
+        allow.save(self.db, self.data, str(self.repo.resolve()), ["grok"])
+        out = self.launch()
+        done = self.data / "grok/done"
+        done.mkdir(parents=True)
+        fail = {"sessionId": out["agent_session_id"], "fromSession": None, "exit": 1, "ts": ledger.now_iso(),
+                "text": "Not signed in. To authenticate without a browser, run:\n  grok login --device-code"}
+        for n in (1, 2):
+            (done / f"{n}-a.json").write_text(json.dumps(fail))
+            handoff.drain(self.db, self.data)
+        items = self.db.query("SELECT id, summary, state FROM items")
+        self.assertEqual(len(items), 1)                                  # once, not per failed turn
+        self.assertIn("run `grok login`", items[0]["summary"])
+        (done / "3-a.json").write_text(json.dumps(dict(fail, exit=0, text="ok")))
+        handoff.drain(self.db, self.data)
+        self.assertEqual(self.db.query("SELECT state FROM items")[0][0], "done")
+
+    def test_other_failures_post_nothing(self):
+        self.assertIsNone(handoff.signin(self.db, "grok", "s", False, "[grok exited with code 3] boom"))
+        self.assertEqual(self.db.query("SELECT COUNT(*) FROM items")[0][0], 0)
+
+
 class BudgetTest(TempCase):
     def test_a_plan_is_the_default_and_holds_nothing(self):
         self.assertEqual(budget.mode(self.db, "grok"), "plan")

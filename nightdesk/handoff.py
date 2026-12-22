@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -123,6 +124,38 @@ def recipients(db: DB, sid: str, from_session: str | None) -> list[str]:
     return out
 
 
+SIGNIN = re.compile(r"not signed in|grok login|authenticat", re.I)
+
+
+def signin(db: DB, agent: str, sid: str, ok: bool, text: str) -> int | None:
+    """A turn that failed because the agent is not signed in puts one host-screen line on the owner's board; the next
+    turn that succeeds closes it. Signing in is the owner's alone (docs/SECOND-AGENT.md): Nightdesk never does it."""
+    key = f"signin_item_{agent}"
+    row = db.query("SELECT value FROM kv WHERE key=?", (key,))
+    open_item = int(row[0]["value"]) if row and row[0]["value"] else None
+    if open_item and not db.query("SELECT 1 FROM items WHERE id=? AND state IN ('open','answered')", (open_item,)):
+        open_item = None
+    if ok:
+        if open_item:
+            from . import board
+            board.finish(db, open_item, by="board")
+            with db as conn:
+                conn.execute("DELETE FROM kv WHERE key=?", (key,))
+        return None
+    if open_item or not SIGNIN.search(text or ""):
+        return open_item
+    from . import board
+    display = registry.known().get(agent, {}).get("display", agent)
+    name = (db.query("SELECT name FROM sessions WHERE session_id=?", (sid,)) or [{"name": None}])[0]["name"] or display
+    item = board.add(db, "task", f"{display} is not signed in, so {name} could not run its turn. On the host screen, open a "
+                     f"terminal, run `{agent} login` and finish the sign-in in the browser there; then send the prompt "
+                     "again. This line closes itself after its next turn works.", by="board", screen=True, session_id=sid)
+    with db as conn:
+        conn.execute("INSERT INTO kv(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                     (key, str(item)))
+    return item
+
+
 def drain(db: DB, data: Path, limit: int = 20) -> int:
     """Finished turns of every second agent: record the cost, mail the report. Each file is handled once."""
     sent = 0
@@ -143,6 +176,10 @@ def drain(db: DB, data: Path, limit: int = 20) -> int:
                 os.replace(f, handled / (f.name + ".bad"))
                 continue
             budget.record(db, agent, sid, str(t.get("ts") or ledger.now_iso()), t.get("costUsd"))
+            signin(db, agent, sid, t.get("exit") == 0, str(t.get("text") or ""))
+            with db as conn:          # sessions started before 0.1.82 had no path until the full import found it
+                conn.execute("UPDATE sessions SET transcript_path=? WHERE session_id=? AND transcript_path IS NULL",
+                             (str(Path(data) / agent / "transcripts" / f"{t['sessionId']}.jsonl"), sid))
             prev = db.query("SELECT value FROM kv WHERE key=?", (f"handoff_since_{sid}",))
             since = prev[0]["value"] if prev else ""
             text = report(db, sid, since, str(t.get("text") or ""), t.get("exit"))

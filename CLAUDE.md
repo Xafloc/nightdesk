@@ -494,6 +494,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - A second agent never shares a tree: `control.launch` makes a worktree beside the repository
   (`worktrees.create`: `<repo>.<agent>-<slug>`, branch `agent/<agent>/<slug>`) and refuses outside git;
   `allow.project_of` maps a worktree to its repository's project. Nightdesk never removes a worktree by itself.
+- A second agent's transcript path is known before it starts (`adapter.transcript_for`), so `control.launch` records
+  it and `import_live` reads its turns at once. `handoff.signin`: a turn that failed for want of a sign-in posts one
+  `screen` task line (kv `signin_item_<agent>`); the next turn that works finishes it.
 - No Claude token on another agent: `claude_token.wrap` is applied only when `adapter.name == "claude"`.
 - `budget.py`: how the owner pays, set only from Admin, Agents (`/api/agents/second`). `plan` (default; owner: "it
   just spends until I get blocked, kind of like claude"): `check` holds nothing; the plan's own limit stops it.

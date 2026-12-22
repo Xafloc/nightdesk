@@ -151,9 +151,12 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
             prompt = handoff.preamble(db, cwd, nd_command()) + "\n\n" + prompt
     if prompt:
         (data / "launches" / f"{token}.prompt.txt").write_text(prompt)   # the record of what was asked
+    known_path = getattr(adapter, "transcript_for", None)
     with db as conn:
         sid, _ = ledger.ensure_session(conn, adapter.name, asid, status_if_new="starting", cwd=cwd,
                                        name=name, name_source="user", first_message=prompt and prompt[:500])
+        if known_path:                  # a second agent's runner writes it; read it from the first turn
+            conn.execute("UPDATE sessions SET transcript_path=? WHERE session_id=?", (str(known_path(asid)), sid))
         if parent_session_id:
             conn.execute("UPDATE sessions SET parent_session_id=? WHERE session_id=?", (parent_session_id, sid))
         conn.execute("INSERT INTO launches(token, agent, agent_session_id, kind, name, cwd, tmux_session,"
