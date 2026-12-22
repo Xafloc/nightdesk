@@ -175,9 +175,16 @@ def children(pid: int) -> list[int]:
 
 
 def cmdline(pid: int) -> str | None:
-    """The command line, arguments joined by spaces. None when it cannot be read (or on macOS)."""
+    """The command line, arguments joined by spaces. None when it cannot be read. On macOS, from `ps` (no /proc):
+    the Grok runner is proved by its command line (adapters/grok.py)."""
     if MACOS:
-        return None
+        import subprocess
+        try:
+            p = subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(int(pid))], capture_output=True, text=True,
+                               timeout=5)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
+        return p.stdout.strip() or None if p.returncode == 0 else None
     try:
         with open(f"/proc/{int(pid)}/cmdline", "rb") as f:
             return f.read().replace(b"\0", b" ").decode("utf-8", "replace").strip() or None

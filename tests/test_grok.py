@@ -118,6 +118,22 @@ class RunnerTest(Base):
         self.assertEqual(self.a.live(), {})
 
 
+class MacCmdlineTest(unittest.TestCase):
+    def test_macos_reads_the_command_line_with_ps(self):
+        from nightdesk import procs
+        seen = {}
+
+        def run(argv, **kw):
+            seen["argv"] = argv
+            return subprocess.CompletedProcess(argv, 0, stdout="/usr/bin/python3 -I runner.py --session-id x\n")
+        with mock.patch.object(procs, "MACOS", True), mock.patch("subprocess.run", run):
+            self.assertEqual(procs.cmdline(42), "/usr/bin/python3 -I runner.py --session-id x")
+        self.assertEqual(seen["argv"], ["ps", "-ww", "-o", "command=", "-p", "42"])
+        gone = lambda argv, **kw: subprocess.CompletedProcess(argv, 1, stdout="")
+        with mock.patch.object(procs, "MACOS", True), mock.patch("subprocess.run", gone):
+            self.assertIsNone(procs.cmdline(42))
+
+
 class FakeTmux:
     def __init__(self):
         self.started = []
