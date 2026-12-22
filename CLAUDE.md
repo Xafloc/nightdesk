@@ -252,6 +252,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   last written (None if unknown, never 0), `doing` is the last tool call in a few words, read
   from the transcript's last 96 KB only while working and cached on mtime and size. Windows are
   updated in place, never redrawn, so their flicker does not restart on each poll.
+- The Night Office folds to name plates (`data-size="compact"`, kept per browser): a small pane and the name per
+  session, never bare lights. The street's summary is the fold button (`#towersize`, ▾ / ▸, `aria-expanded`).
 - Sprites are drawn here as rows of palette letters; never copy art from elsewhere. A season has
   a calendar day in `theme.js` (`T.season`) and a scene in `season.js`; a test checks both, and
   that every sprite uses only palette letters. Sprites scale by whole pixels only.

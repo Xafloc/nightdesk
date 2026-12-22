@@ -8,6 +8,9 @@
 - **Call the chief from the page.** With no chief, the Chief tab says what the chief does and has a **Call the
   chief** button: it installs the chief agent if it is missing (an existing file is never replaced) and calls it in.
   No more detour through Admin.
+- **The Night Office folds to name plates.** Folded, each session is one line with a small lit window and its
+  name, coloured by state, not a row of unlabelled lights. The building's summary line ("▾ 2 working · 1 waiting on
+  you") is the fold switch now, like a board panel's title, and the walkers pass behind its words.
 - Docs: the owner's project names are gone from the current WORKLOG and PROJECT-HUB.
 
 ## 0.1.78

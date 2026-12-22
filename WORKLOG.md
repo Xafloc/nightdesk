@@ -1497,3 +1497,12 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - Tests run `offer_chief` itself under a pseudo-terminal with a fake `nd` and `claude`: Enter installs and calls, n
   calls nothing, no terminal never asks, an existing desk skips the question.
 
+## 2026-12-22 · The Night Office folds to name plates · Claude Code
+
+- The owner: folded ("smaller"), the office was unreadable, and the switch was in an odd place. Folded windows were
+  26x18 lights with no name; the switch was faint 10 px text at the street's far end, apart from what it changed.
+- Folded is now name plates: a 22x16 pane and the name, bordered in the session's state colour. The street's summary
+  became the fold button, with the board panels' ▾ and ▸ and `aria-expanded`; it takes the street's background so
+  walkers pass behind its words (a walker parked under them was hidden).
+- Demo at 1600 (paper and noir) and 390: names readable in both themes, width unchanged.
+
