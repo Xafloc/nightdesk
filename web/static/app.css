@@ -742,8 +742,10 @@ main { --hcell: 15px; }
   margin: 0 -18px; padding: 0 18px; border-top: 2px solid var(--line); background: color-mix(in srgb, var(--bg) 70%, #000); overflow: hidden; }
 .streettext { font: 11px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); position: relative; z-index: 1; }
 .tower.busy .streettext { color: var(--ink); }
-.towersize { font: 10px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; background: none; border: 0; color: var(--faint); cursor: pointer; position: relative; z-index: 1; }
-.towersize:hover { color: var(--ink); }
+.towersize { display: inline-flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 12px 4px 0; background: inherit; border: 0; color: inherit;
+  font: inherit; cursor: pointer; position: relative; z-index: 1; }   /* the street's own colour: walkers pass behind the words */
+.towersize .chev { font: normal 13px/1 var(--mono); color: var(--dim); }
+.towersize:hover .streettext, .towersize:hover .chev, .towersize:focus-visible .streettext { color: var(--ink); }
 .walkers { position: absolute; inset: 0; pointer-events: none; }
 .walkers .walk { bottom: 2px; animation: stroll var(--d) linear var(--delay) infinite, sheet var(--ft) steps(var(--n)) infinite; }
 .walkers .walk.hop { animation: stroll var(--d) linear var(--delay) infinite, sheet var(--ft) steps(var(--n)) infinite, hop .6s ease-out infinite; }
@@ -751,10 +753,15 @@ main { --hcell: 15px; }
 @keyframes stroll { from { left: -40px; } to { left: calc(100% + 20px); } }
 @keyframes hop { 50% { margin-bottom: 6px; } }
 .tower.dark .floors::after { content: ""; display: block; height: 0; }
-/* Compact: a strip of lights, names on hover. */
-.tower[data-size="compact"] .win { width: auto; }
-.tower[data-size="compact"] .win .pane { width: 26px; height: 18px; } .tower[data-size="compact"] .win .sil,
-.tower[data-size="compact"] .win .q, .tower[data-size="compact"] .win .nm, .tower[data-size="compact"] .win .now { display: none; }
+/* Folded: name plates, one line per session: a small lit pane and the name in the session's colour. */
+.tower[data-size="compact"] .win { width: auto; max-width: 220px; flex: none; }
+.tower[data-size="compact"] .winopen { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 8px; padding: 4px 10px 4px 4px;
+  border: 1px solid var(--line); border-radius: var(--radius-small); background: color-mix(in srgb, var(--bg) 55%, transparent); }
+.tower[data-size="compact"] .win.working .winopen { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.tower[data-size="compact"] .win.waiting .winopen { border-color: var(--wait); }
+.tower[data-size="compact"] .win .pane { width: 22px; height: 16px; border-width: 1px; }
+.tower[data-size="compact"] .win .nm { font-size: 11px; }
+.tower[data-size="compact"] .win .sil, .tower[data-size="compact"] .win .q, .tower[data-size="compact"] .win .now { display: none; }
 .tower[data-size="compact"] .floors { padding: 8px 0 6px; } .tower[data-size="compact"] .floor { gap: 6px; }
 .tower[data-size="compact"] .floor.up .win { transform: none; }
 @media (max-width: 820px) {
