@@ -901,11 +901,33 @@ async function projectCard(cwd) {
     m.body.appendChild(el("div", "pabout", [g.branch && "on " + g.branch, g.last_tag ? "last tag " + g.last_tag : "no tags",
       g.working && g.release && "flow " + g.working + " → " + g.release, g.unreleased ? g.unreleased + " unreleased" + (g.unreleased_code === 0 ? ", docs only" : g.unreleased_docs ? " (" + g.unreleased_code + " code, " + g.unreleased_docs + " docs)" : "") : null,
       g.register && "decision register #" + g.register].filter(Boolean).join(" · "))); }
+  projectAgents(m.body, c);
   m.foot.appendChild(btn("Close", "", () => m.close()));
   m.foot.appendChild(btn("Save note", "primary", async () => {
     try { await post("/api/projects/card", { cwd: c.cwd, note: note.value }); m.close(); toast(note.value.trim() ? "Note saved." : "Note cleared."); }
     catch (e) { if (e.message !== "signed out") toast(e.message, true); } }));
   note.focus();
+}
+// Agents allowed in a project besides Claude Code (owner, item 527; allow.py). Off by default; each box saves at once,
+// and its warning always shows: the project's code goes to that agent's maker. Nothing is excluded by name.
+function projectAgents(body, c) {
+  const choices = c.agent_choices || [];
+  if (!choices.length) return;
+  body.appendChild(el("div", "label flabel", "Agents"));
+  body.appendChild(el("div", "cmeta", "Claude Code always works here. Another agent works here only if you allow it, for this project only."));
+  let on = new Set((c.agents || []).filter((a) => a !== "claude"));
+  choices.forEach((a) => {
+    const row = el("label", "pagent"); const box = el("input"); box.type = "checkbox"; box.checked = on.has(a.id);
+    row.appendChild(box); row.appendChild(el("span", "", "Allow " + a.display)); body.appendChild(row);
+    body.appendChild(el("div", "cmeta pwarn", "Allowing it sends this project's code, and anything its sessions read in this folder, to "
+      + (a.vendor || "its maker") + "." + (a.ready ? "" : " Nightdesk does not start " + a.display + " sessions yet; this records your choice for when it does.")));
+    box.addEventListener("change", async () => {
+      const next = new Set(on); if (box.checked) next.add(a.id); else next.delete(a.id);
+      try { const r = await post("/api/projects/agents", { cwd: c.cwd, agents: [...next] }); on = new Set((r.agents || []).filter((x) => x !== "claude"));
+        toast(box.checked ? a.display + " allowed in " + c.project + "." : a.display + " is no longer allowed in " + c.project + "."); }
+      catch (e) { box.checked = !box.checked; if (e.message !== "signed out") toast(e.message, true); }
+    });
+  });
 }
 async function newProject(known) {
   const m = modal("New project", "narrow"); let wsPick = typeof state.ws === "number" ? state.ws : null, mode = "new";

@@ -11,6 +11,12 @@
 - **The Night Office folds to name plates.** Folded, each session is one line with a small lit window and its
   name, coloured by state, not a row of unlabelled lights. The building's summary line ("▾ 2 working · 1 waiting on
   you") is the fold switch now, like a board panel's title, and the walkers pass behind its words.
+- **Which agents may work in a project.** Each project's card has an Agents section: Claude Code always, and any
+  other agent only if you allow it there, with a plain warning that the project's code goes to that agent's maker.
+  Off by default; only the page can change it. Grok Build is listed ahead of time; Nightdesk does not run it yet
+  (the plan is in `docs/SECOND-AGENT.md`).
+- **Grok Build's runs of Claude Code's hooks are ignored.** Grok runs Claude's hooks by default; Nightdesk's hook now
+  drops those, so a Grok session never shows up as a Claude one.
 - Docs: the owner's project names are gone from the current WORKLOG and PROJECT-HUB.
 
 ## 0.1.78

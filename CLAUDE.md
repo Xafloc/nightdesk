@@ -100,6 +100,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/moves.py` | `nd projects NAME --move NEWPATH [--rename NAME]`: every record follows a folder that already moved, in one transaction. `--workspace WS` files it (`workspaces.file_by_name`). |
 | `nightdesk/logins.py` | a session asking for /login: restarted with the token when safe, or one host-screen line. |
 | `nightdesk/claude_token.py`, `with_token.py` | the owner's long-lived Claude token (`<config>/claude-token`, 600): read inside each new session's own process, never passed on a command line. |
+| `nightdesk/allow.py` | which agents may work in a project: Claude Code always, others only by the owner's choice on the project's card (`projects.agents`). Plan: `docs/SECOND-AGENT.md`. |
 | `nightdesk/leaks.py` | key-shaped text (Anthropic, OpenAI, GitHub, AWS, Slack, Google, Stripe, private keys): refused by the board, mail and quick chat. |
 | `nightdesk/prefs.py` | the owner's theme choice, saved on the server (`/api/look`) so every tab and device starts with it. |
 | `web/sw.js`, `web/static/themes/` | the service worker (push only, caches nothing); one CSS file per theme. |
@@ -476,6 +477,16 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - The hook hands a new conversation (`startup`, `clear`) its project's note from `<data>/cards/<key>.txt`, nearest
   parent folder first. `cards.key_of` and the hook's `card_key` must agree (a test checks); `cards.sync_files`
   rewrites the copies on every start. A remote URL is shown without any user name or token in it.
+
+## Agent rules
+
+- A second agent CLI is planned in `docs/SECOND-AGENT.md` (Grok Build; phase 0 built). `agents.toml` lists it with
+  `enabled = false`: `registry.rows()` (what runs) skips it, `registry.known()` (what the allow-list offers) has it.
+- `allow.save` is the only writer of `projects.agents` and `server.api_project_agents` its only caller (a test
+  checks); no CLI or mail path. `control.launch` and `control.resume` call `allow.check`. Nothing is excluded by
+  name: never add a rule that refuses an agent for a kind of project; the owner decides, warned on the card.
+- Grok Build runs Claude Code's hooks by default. `nightdesk_hook.py` returns at once when `GROK_HOOK_EVENT` is set;
+  keep that line first in `main()` until a Grok adapter files those events itself.
 
 ## Move rules
 

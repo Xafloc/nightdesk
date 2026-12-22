@@ -1506,3 +1506,18 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   walkers pass behind its words (a walker parked under them was hidden).
 - Demo at 1600 (paper and noir) and 390: names readable in both themes, width unchanged.
 
+## 2026-12-22 · A second agent: the design, and phase 0 · Claude Code
+
+- The chief asked for a design for Grok Build next to Claude Code, with handoff. Facts were read from Grok's GitHub
+  user guide and docs.grok.com (x.ai/cli refused with 403); unconfirmed points are marked. The finding that shaped
+  phase 0: Grok runs Claude Code's hooks from `~/.claude/settings.json` by default, so Nightdesk's hook would have
+  filed Grok sessions as Claude ones.
+- The owner approved it (item 527), with the allow-list per project and no exclusions in the tool. Their answers:
+  Grok ignores Claude's settings, a small budget and no overnight failover yet, reviews mailed only, subscription
+  sign-in on the host screen, the chief Claude only. Design: `docs/SECOND-AGENT.md`.
+- Phase 0: the hook returns at once under `GROK_HOOK_EVENT`; `allow.py` and `projects.agents` (an additive column),
+  written only by `/api/projects/agents` from the card, checked by launch and resume; `agents.toml` lists `[grok]`
+  with `enabled = false` (`registry.known()`). A moved project keeps its choice.
+- Built in a separate worktree, so the live install (which serves the page and runs `nd` from the main working copy)
+  stayed on 0.1.78 and the real database was not migrated before release.
+

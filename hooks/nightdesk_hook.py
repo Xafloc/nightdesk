@@ -242,6 +242,11 @@ def say_once(root, event, asid, source, cwd=None):
 
 
 def main():
+    # Grok Build runs Claude Code's hooks too, by default (its [compat.claude] setting), and always sets
+    # GROK_HOOK_EVENT. Its sessions are not Claude's: until Nightdesk has a Grok adapter they are dropped here,
+    # never filed as Claude sessions (docs/SECOND-AGENT.md, phase 0).
+    if os.environ.get("GROK_HOOK_EVENT"):
+        return
     root = data_dir()
     inbox = os.path.join(root, "inbox")
     try:

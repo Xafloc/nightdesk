@@ -20,7 +20,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from . import auth, control, importer, inbox, liveness, mail, prefs, queries, readings, registry, standing, term, tmuxctl, uploads
-from . import agents, board, cards, clock, floor, looks, news, releases, updates, notify, plugins, prompts, quick, registers, screen, shown, monitor, workspaces
+from . import agents, allow, board, cards, clock, floor, looks, news, releases, updates, notify, plugins, prompts, quick, registers, screen, shown, monitor, workspaces
 from .channels import ntfy as ntfy_channel, webpush
 from .config import Settings
 from .ledger import now_iso as ledger_now
@@ -605,6 +605,11 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         b = await body_of(request)
         return await act(cards.save_note, db, data, str(b.get("cwd") or ""), b.get("note"))
 
+    async def api_project_agents(request: Request):
+        """The owner allows agents besides Claude Code in one project (allow.py). The page is its only writer."""
+        b = await body_of(request)
+        return await act(allow.save, db, data, str(b.get("cwd") or ""), b.get("agents"))
+
     async def api_project_move(request: Request):
         b = await body_of(request)
         return await act(workspaces.assign_project, db, data, str(b.get("cwd") or ""), b.get("workspace_id"))
@@ -1043,6 +1048,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/projects", api_projects, methods=["GET", "POST"]),
         Route("/api/projects/move", api_project_move, methods=["POST"]),
         Route("/api/projects/card", api_project_card, methods=["GET", "POST"]),
+        Route("/api/projects/agents", api_project_agents, methods=["POST"]),
         Route("/api/workspaces", api_workspaces, methods=["GET", "POST"]),
         Route("/api/messages", api_messages),
         Route("/api/board", api_board),

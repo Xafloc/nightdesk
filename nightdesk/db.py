@@ -128,7 +128,8 @@ CREATE TABLE IF NOT EXISTS projects(
   note         TEXT,             -- the owner's words on what the project is (cards.py)
   suggested    TEXT,             -- a session's draft of that note; never the note until the owner saves it
   suggested_by TEXT,
-  suggested_at TEXT
+  suggested_at TEXT,
+  agents       TEXT              -- agents the owner allowed here besides Claude Code, a JSON list (allow.py)
 );
 
 CREATE TABLE IF NOT EXISTS token_days(
@@ -436,6 +437,8 @@ class DB:
         for col in ("suggested", "suggested_by", "suggested_at"):    # a session's draft of the note
             if col not in prcols:
                 self.conn.execute(f"ALTER TABLE projects ADD COLUMN {col} TEXT")
+        if "agents" not in prcols:             # agents the owner allowed in this project (allow.py)
+            self.conn.execute("ALTER TABLE projects ADD COLUMN agents TEXT")
         pcols = {r[1] for r in self.conn.execute("PRAGMA table_info(prompts)")}
         if pcols and "form" not in pcols:
             self.conn.execute("ALTER TABLE prompts ADD COLUMN form TEXT")

@@ -46,6 +46,14 @@ your machine. Treat access to it like SSH access.
   again (once per file change), with `nosniff` and a `default-src 'none'; sandbox` policy. Audio and video play
   inline; anything else is only ever an attachment, and is refused if anything key-shaped is in it.
 
+Which agent sees a project's code is your choice, per project. Claude Code is always allowed; any other agent CLI
+(Grok Build, once Nightdesk runs it) works in a project only after you allow it on that project's card, which says
+that the project's code, and anything its sessions read there, goes to that agent's maker. Only the signed-in page
+writes that setting (`/api/projects/agents`, same origin); no command or mail can. Nightdesk excludes no project by
+itself: keeping sensitive data out of a project you share with a second vendor is up to you. Grok Build also runs
+Claude Code's hooks by default; Nightdesk's hook ignores those runs (`GROK_HOOK_EVENT`), so they never appear as
+Claude sessions.
+
 ## What it does not protect against
 
 - **Your sessions from each other, beyond the `nd` rules.** Every session runs as your Unix
