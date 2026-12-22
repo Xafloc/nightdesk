@@ -152,6 +152,43 @@ class BoardTest(TempCase):
         board.press(self.db, n, "reopen")                                 # taking it back retires the rule
         self.assertEqual(board.rules(self.db), [])
 
+    def test_a_rule_agreed_as_replacing_another_retires_it(self):
+        def agree(summary, detail):
+            n = board.add(self.db, "rule", summary, by=self.chief, detail=detail)
+            board.press(self.db, n, "yes")
+            return n
+        agree("Patch bumps", "Merge patch-level dependency updates when tests pass.")
+        agree("Queued Macs", "Approve while macOS checks are queued 30 minutes.")
+        old = {r["text"][:5]: r["id"] for r in board.rules(self.db)}
+        # a mention later in the text retires nothing: only the start counts
+        agree("Docs", "Docs-only PRs need no approval. This never replaces rule 1 or anything else.")
+        self.assertEqual(len(board.rules(self.db)), 3)
+        n = agree("Nightly Macs", f"Replaces rule {old['Appro']}. PRs no longer run Mac tests; a nightly run does.")
+        ids = [r["id"] for r in board.rules(self.db)]
+        self.assertNotIn(old["Appro"], ids)
+        self.assertIn(old["Merge"], ids)
+        new = max(ids)
+        self.assertEqual([(r["id"], r["retired_by"]) for r in board.retired_rules(self.db)], [(old["Appro"], new)])
+        # taking the new rule back gives the old one back
+        board.press(self.db, n, "reopen")
+        self.assertIn(old["Appro"], [r["id"] for r in board.rules(self.db)])
+        self.assertEqual([(r["id"], r["retired_by"]) for r in board.retired_rules(self.db)], [(new, None)])
+
+    def test_replaced_ids_and_settling_old_agreements(self):
+        self.assertEqual(board.replaced_ids("Replaces rule 4. PRs no longer run Mac tests."), [4])
+        self.assertEqual(board.replaced_ids("Replaces rules 2 and 4."), [2, 4])
+        self.assertEqual(board.replaced_ids("Replaces rules 2, 3, and 4: all of them."), [2, 3, 4])
+        self.assertEqual(board.replaced_ids("Extends rule 1. Replaces rule 4 too."), [])
+        self.assertEqual(board.replaced_ids(""), [])
+        # agreed before replacing was understood: the startup pass settles it, once
+        with self.db as conn:
+            conn.execute("INSERT INTO rules(id, text, item_id, created_at) VALUES (4, 'Queued Macs.', NULL, 'x')")
+            conn.execute("INSERT INTO rules(id, text, item_id, created_at) VALUES (5, 'Replaces rule 4. Nightly.', NULL, 'x')")
+            conn.execute("INSERT INTO rules(id, text, item_id, created_at) VALUES (6, 'Replaces rule 9. No such.', NULL, 'x')")
+        self.assertEqual(board.settle_replaced(self.db), [4])
+        self.assertEqual(board.settle_replaced(self.db), [])
+        self.assertEqual([r["id"] for r in board.rules(self.db)], [5, 6])
+
     def test_notes_and_no_chief(self):
         n = board.add(self.db, "note", "Yes, the cert renews on its own.", by=self.chief)
         board.press(self.db, n, "reply", text="Thanks, and the staging one?")

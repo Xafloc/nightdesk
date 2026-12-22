@@ -1432,3 +1432,16 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - Demo, 1600 and 390: no caption on load, a caption after a takeover, tap opens it with its button, Keep pins
   (seasonal = the scene), Back resumes shuffle, outside click closes, page width unchanged. On a phone the tag
   sat over the tagline with the letters showing through: now a solid pill, centred under the name.
+
+## 2026-12-22 · A rule can replace another · Claude Code
+
+- The owner agreed rule 5 (item 508), which begins "Replaces rule 4.", but rule 4 still showed in `nd rules` and
+  on the board. Rules gain `retired_by`; a YES on a rule whose text starts "Replaces rule(s) N" retires those
+  older rules still in force, and reopening it gives them back. Only the start of the text counts, so "never
+  replaces rule 1" later in a rule retires nothing. `settle_replaced` runs at startup for rules agreed before.
+  On a copy of the real database: rule 4 retired by rule 5, a second pass changes nothing, rules 1, 2, 3, 5 in
+  force.
+- Found: the real database already had the new column before release. The live install runs `nd` from this
+  working copy, so a session's `nd` after the edit ran `_migrate` (an added, empty column; older code ignores it).
+  Branch work in this folder reaches every session's `nd` at once; additive migrations are safe, anything else
+  must not be tried here.

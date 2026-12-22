@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.76
+
+- **A rule can replace another.** When the owner agrees a rule whose text begins "Replaces rule N.", rule N is
+  retired, and `nd rules` shows it as one short line ("retired by rule 5"). Taking the new rule back brings the old
+  one back. Rule 5 (item 508) retires rule 4 on the next start.
+
 ## 0.1.75
 
 - **The scene in the sky has a name.** When Shuffle brings a new scene, its name shows under the sky for a few

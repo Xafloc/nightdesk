@@ -549,11 +549,15 @@ def cmd_show(args):
 @_refusal
 def cmd_rules(args):
     from . import board
-    rows = board.rules(_db())
-    if not rows:
+    db = _db()
+    rows, old = board.rules(db), board.retired_rules(db)
+    if not rows and not old:
         print("No rules yet. Propose one with: nd board rule \"...\" --detail \"the rule in full\" --why \"...\"")
     for r in rows:
         print(f"{r['id']:>3}. {r['text']}  (agreed on the board, item {r['item_id']})")
+    for r in old:   # one short line each: no longer in force
+        why = f"retired by rule {r['retired_by']}" if r["retired_by"] else "taken back on the board"
+        print(f"{r['id']:>3}. ({why}, {r['retired_at'][:10]}; agreed on the board, item {r['item_id']})")
 
 
 @_refusal

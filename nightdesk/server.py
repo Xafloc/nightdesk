@@ -107,6 +107,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         monitor.ensure(data)
         monitor.prune(data)
         cards.sync_files(db, data)
+        board.settle_replaced(db)   # a rule agreed as "Replaces rule N." retires rule N
 
     @contextlib.asynccontextmanager
     async def lifespan(app):
