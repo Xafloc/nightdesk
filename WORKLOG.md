@@ -1419,3 +1419,16 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   picked, until 8:30 AM"; a fresh load (1600, 390) with the hold saved shows it; an expired hold shuffles again.
   `scripts/shot.py` refuses POSTs, so the page's own save was seen leaving (`{"shuffle_hold": ...}`) and the server
   was checked to accept that body. Tests: `tests/test_shuffle_hold.py` (node) and the look API test.
+
+## 2026-12-22 · The scene in the sky has a name · Claude Code
+
+- The owner: a shuffled scene you like cannot be named, and Admin > Look showed nothing in Auto (it named the scene
+  only in a sentence under Shuffle). Owner's yes in this window. `Season.draw` reports each draw
+  (`window.NIGHTDESK_ON_SCENE`); app.js `sceneTag` shows a 4 s caption only when a shuffled draw follows a shuffled
+  draw, so a fresh browser picking up Shuffle from the server (its first draw used the calendar) is no arrival
+  (seen on the demo first, then fixed). A tap on the masthead (hover after 0.7 s where hover exists) opens the
+  name, "until" the slot's end, "pinned" or "today's season", and Keep this one / Back to shuffle (`setLook`,
+  shared with Admin's buttons). A click outside closes it. Admin's Seasons opens with Now showing in every mode.
+- Demo, 1600 and 390: no caption on load, a caption after a takeover, tap opens it with its button, Keep pins
+  (seasonal = the scene), Back resumes shuffle, outside click closes, page width unchanged. On a phone the tag
+  sat over the tagline with the letters showing through: now a solid pill, centred under the name.
