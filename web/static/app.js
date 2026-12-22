@@ -19,6 +19,11 @@ const TABS = [
 // with a tab in it (#sessions, a notification's #q=...) still wins.
 const LANDING = ["chief", "sprint"];
 function landingTab() { const t = localStorage.getItem("nightdesk.tab"); return LANDING.includes(t) ? t : "chief"; }
+// A first visit (no saved tab, no link) lands on Chief, but with no chief and nothing on the board that is an empty
+// page, so the first board read moves it to Now. Not saved: once a chief or a line exists, Chief is the landing again.
+// BOARD_LISTS is every list board.view returns but `days` (a test checks).
+const BOARD_LISTS = ["waiting", "parked", "answered", "signing_in", "yours", "in_process", "waiting_others", "done", "notes", "rules", "following"];
+function emptyBoard(v) { return !v.chief && BOARD_LISTS.every((k) => !(v[k] || []).length); }
 const ICONS = {
   refresh: "M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6",
   plus: "M12 5v14M5 12h14",
@@ -48,7 +53,7 @@ const savedWs = (() => { const v = localStorage.getItem("nightdesk.ws"); return 
 const wsVal = () => state.ws === null ? "" : String(state.ws);
 const wsAmp = () => state.ws === null ? "" : "&ws=" + encodeURIComponent(wsVal());
 const wsById = (id) => state.workspaces.find((w) => w.id === id) || null;
-const state = { ws: savedWs, workspaces: [], unassigned: { live: 0, projects: 0 }, tab: landingTab(), q: "", deep: false, live: false, noise: false, sort: "", desc: true,
+const state = { ws: savedWs, workspaces: [], unassigned: { live: 0, projects: 0 }, tab: landingTab(), firstLook: !LANDING.includes(localStorage.getItem("nightdesk.tab")), q: "", deep: false, live: false, noise: false, sort: "", desc: true,
   digest: null, needsMe: true, shell: null };
 const BUSY = new Set(["working", "waiting"]);   // the states that earn a tint and a glow
 const notYet = (phase) => "Not built yet. Arrives with phase " + phase + ".";
@@ -262,7 +267,7 @@ function dropTarget(node, wsid, kinds) {
     } catch (err) { if (err.message !== "signed out") toast(err.message, true); }
   });
 }
-function goTab(id, q) { if (location.hash !== "#" + id) history.replaceState(null, "", "#" + id); state.tab = id;
+function goTab(id, q) { if (location.hash !== "#" + id) history.replaceState(null, "", "#" + id); state.tab = id; state.firstLook = false;
   if (LANDING.includes(id)) localStorage.setItem("nightdesk.tab", id); state.q = q || ""; $("q").value = state.q; state.deep = false; drawFrame(); load(); }
 function drawUsage(agents) {
   const u = $("usage"); u.textContent = "";
@@ -1297,6 +1302,8 @@ async function refreshBoard() {
   try { const [v, rg] = await Promise.all([api("/api/board?ws=" + wsVal() + (boardState.day ? "&day=" + boardState.day : "")
       + (boardState.done ? "&done_from=" + boardState.done.from + "&done_to=" + boardState.done.to : "")),
       api("/api/registers?ws=" + wsVal()).catch(() => null)]);
+    if (state.firstLook) { state.firstLook = false;
+      if (state.tab === "chief" && emptyBoard(v)) { state.tab = "sprint"; drawFrame(); load(); return; } }
     boardState.regs = rg;
     const sh = state.shell || {}; const key = JSON.stringify([v, sh.switches, sh.routines, rg]); if (key !== boardState.key) { boardState.key = key; drawBoard(v); } } catch (_) {}
 }
@@ -2266,7 +2273,7 @@ function pullToReload(force) {
 pullToReload();
 
 (async function start() {
-  const fromHash = location.hash.slice(1); if (TABS.some((t) => t.id === fromHash)) state.tab = fromHash;
+  const fromHash = location.hash.slice(1); if (TABS.some((t) => t.id === fromHash)) { state.tab = fromHash; state.firstLook = false; }
   const askSid = /^q=([0-9a-f-]{36})$/.exec(fromHash);   // a notification about a question opens that session
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});

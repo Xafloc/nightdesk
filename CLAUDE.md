@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-21 by Claude Code (the Battlestar Galactica theme and scene).
+Last worked on: 2026-12-22 by Claude Code (a first visit opens on Now; the README leads with the demo).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -309,7 +309,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   to-do, not Waiting on others, never a note), or an open loop until a done office task reports the work. `nd board
   done N` (`finish`) also closes an answered decision; its answer and press are kept.
 - The board page never redraws while an inline LATER or CHAT box is open.
-- The page opens on Chief (`landingTab`); a device whose last tab was Now opens there (localStorage
+- The page opens on Chief (`landingTab`), except a first look (no saved tab, no link) with no chief and every board
+  list empty (`emptyBoard`; `BOARD_LISTS` matches `board.view`, a test checks): that opens on Now, unsaved. A device whose last tab was Now opens there (localStorage
   `nightdesk.tab`, only `LANDING` tabs). A tab in the link wins. Waiting on you is oldest first (`ORDER BY id`) and
   each line says how long it has waited (`waitedChip`, from `created_at`). An open decision carries its asker's state
   (`_row`), except a role desk's (idle by design); the page shows it only when the asker is idle or at a question.
