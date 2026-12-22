@@ -173,6 +173,10 @@ Nightdesk is down.
 - **Seasons.** 8-bit scenes for the time of year, from Santa's sleigh to Halloween bats, or Shuffle through them
   all. Tap the sky to see which scene it is and keep the one you like. Star Wars, Star Trek and Battlestar Galactica
   themes too, by permission (pictures below).
+- **A second agent, Grok Build** (optional): in projects whose card allows it, a Grok session works on its own branch
+  in its own git worktree, within a weekly budget you set. When it finishes, the session that asked gets a report
+  Nightdesk builds from git, with the tests it ran, and reruns them before trusting it. You install and sign in to
+  `grok` yourself. Design: [docs/SECOND-AGENT.md](docs/SECOND-AGENT.md).
 - **An office.** Named agents with desks, grouped by workspace, and a message bus between
   sessions (`nd mail`).
 - **Projects that move.** Move or rename a project's folder, then `nd projects NAME --move NEWPATH` and its note,
@@ -256,6 +260,7 @@ Nothing personal is stored in the repository.
 | `nd mail send --to <name> [--item N] [--fyi] "..."`, `nd mail log` | message a session (about board item N; `--fyi`: no answer expected); read the log |
 | `nd launch --name N --cwd DIR "prompt"` | start a session (from inside one: a worker) |
 | `nd agents list`, `nd agents install chief` | named agents from the templates |
+| `nd handoff --to grok "TASK"`, `nd report --tests "CMD"`, `nd review PR [--by AGENT]`, `nd failover SESSION --to grok --item N` | a second agent: hand it a task (its report comes back), run tests so the report can show them, have the other agent review a PR (read-only, mailed); after the owner's YES on item N, continue a session stuck at Claude's limit |
 | `nd desk chief`, `nd desk chief --install` | call a named agent to its desk; `--install` adds the chief from its template first |
 | `nd screen env` | the host screen's display, so a sign-in a session starts opens where you can watch it |
 | `nd board show`, `nd board ask "..." --recommend ... --why ... [--follows N] [--screen] [--yours]`, `nd board todo\|note\|done "..."`, `nd board waiting "..." --on WHO [--chase DAYS]` | read and write the whiteboard (from a project session, `ask` names that session) |

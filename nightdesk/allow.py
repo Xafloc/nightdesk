@@ -29,6 +29,10 @@ def project_of(db: DB, cwd: str) -> str | None:
     p = os.path.normpath(cwd or "")
     if not p or p == ".":
         return None
+    from . import worktrees
+    wt = worktrees.of(db, p)
+    if wt:
+        p = wt["repo"]                # a second agent's worktree belongs to the project it came from
     rows = {r["cwd"] for r in db.query("SELECT cwd FROM projects")}
     while True:
         if p in rows:

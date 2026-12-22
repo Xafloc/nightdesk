@@ -100,6 +100,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/moves.py` | `nd projects NAME --move NEWPATH [--rename NAME]`: every record follows a folder that already moved, in one transaction. `--workspace WS` files it (`workspaces.file_by_name`). |
 | `nightdesk/logins.py` | a session asking for /login: restarted with the token when safe, or one host-screen line. |
 | `nightdesk/claude_token.py`, `with_token.py` | the owner's long-lived Claude token (`<config>/claude-token`, 600): read inside each new session's own process, never passed on a command line. |
+| `nightdesk/grok_runner.py`, `adapters/grok.py` | a Grok Build session: the runner in its pane, and the adapter that reads its files. |
+| `nightdesk/worktrees.py`, `handoff.py`, `budget.py` | a second agent's own worktree, its handoff report (from git, tests Nightdesk ran), its weekly budget. |
 | `nightdesk/allow.py` | which agents may work in a project: Claude Code always, others only by the owner's choice on the project's card (`projects.agents`). Plan: `docs/SECOND-AGENT.md`. |
 | `nightdesk/leaks.py` | key-shaped text (Anthropic, OpenAI, GitHub, AWS, Slack, Google, Stripe, private keys): refused by the board, mail and quick chat. |
 | `nightdesk/prefs.py` | the owner's theme choice, saved on the server (`/api/look`) so every tab and device starts with it. |
@@ -480,8 +482,39 @@ Restart the real server only through systemd. Never kill by matching a name or c
 
 ## Agent rules
 
-- A second agent CLI is planned in `docs/SECOND-AGENT.md` (Grok Build; phase 0 built). `agents.toml` lists it with
-  `enabled = false`: `registry.rows()` (what runs) skips it, `registry.known()` (what the allow-list offers) has it.
+- A second agent: `docs/SECOND-AGENT.md` (Grok Build). `registry.rows()` is what runs, `registry.known()` what the
+  allow-list offers (an agent can be known before it is enabled).
+- A Grok session is `grok_runner.py` (stdlib, `-I`) in a tmux pane: each prompt is one headless `grok -p` turn on the
+  same session id (`-s` until a turn exits 0, then `--resume`). It writes `<data>/grok/run/<pid>.json` (state),
+  `transcripts/<id>.jsonl` (its own format; `adapters/grok.py` scans it) and `done/*.json` (one per turn). The adapter
+  is `typed = False`: nothing is ever typed into its pane; `mail._deliver` calls `adapter.send` (an inbox file) after
+  `budget.check`, and `prompts.refresh` and `standing._live` skip it. It is proved by the runner's command line
+  (`--session-id <id>`), never by a pid alone.
+- A second agent never shares a tree: `control.launch` makes a worktree beside the repository
+  (`worktrees.create`: `<repo>.<agent>-<slug>`, branch `agent/<agent>/<slug>`) and refuses outside git;
+  `allow.project_of` maps a worktree to its repository's project. Nightdesk never removes a worktree by itself.
+- No Claude token on another agent: `claude_token.wrap` is applied only when `adapter.name == "claude"`.
+- `budget.py`: a weekly ceiling per agent, set only from Admin, Agents (`/api/agents/second`). No budget: it does not
+  run. A turn with no reported cost is unknown (NULL in `agent_spend`) and holds new work until the owner's Carry on.
+- `handoff.drain` (clock): each finished turn records its cost and mails a report built from git (branch, base,
+  diff stat, uncommitted files, tests Nightdesk ran via `nd report --tests`), the agent's words last and marked
+  unchecked, to the asker, the parent and the project's desks (`fyi`). The receiver reruns the tests.
+- `_me` knows a second agent's commands by `NIGHTDESK_AGENT` and `NIGHTDESK_AGENT_SESSION_ID` (set by the runner),
+  only for an agent in `agents.toml`. `nd handoff --to grok "TASK"` starts one from a session, which gets its report.
+- `review.start` (`nd review PR`): the other agent reviews, in a worktree at the PR head (`worktrees.create(...,
+  base=, prefix="review")`), read-only: Grok in plan mode with `READ_ONLY_DENY` (remembered in
+  `<data>/grok/readonly/<id>` so a resume stays read-only), Claude Code with `control.READ_ONLY_DISALLOWED`. The
+  review goes to the asker and the chief (`handoff.recipients`), never to GitHub.
+- Failover (`failover.py`): `notice` (clock) mails the chief once per window when Claude's own reading is at 100%
+  (unknown never counts). `start` (`nd failover`) runs only for the chief or the owner at a terminal, and only on a
+  board decision answered YES with a recorded press, about that session (its `session_id` or its name), used once.
+  Never automatic, never at night (owner, item 527).
+- ACP mode (`[grok] mode = "acp"`, `grok_runner.AcpRunner`): one `grok agent stdio`, JSON-RPC lines (ACP v1). The
+  client offers no fs or terminal capability. Agent mode has no --permission-mode or --deny, so Grok asks
+  (`session/request_permission`) and `_rule_match` answers from the same deny rules: `reject_once` or `allow_once`,
+  never "always"; read-only refuses edit/delete/move. `session/load` only when the agent says `loadSession`, and its
+  replay is not counted as a reply. Cost from `usage_update` when sent, taken as reported (over-counts if
+  cumulative); otherwise unknown. Tool calls are `{"type": "tool"}` transcript lines, which `floor.last_action` reads.
 - `allow.save` is the only writer of `projects.agents` and `server.api_project_agents` its only caller (a test
   checks); no CLI or mail path. `control.launch` and `control.resume` call `allow.check`. Nothing is excluded by
   name: never add a rule that refuses an agent for a kind of project; the owner decides, warned on the card.

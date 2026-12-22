@@ -76,6 +76,9 @@ def last_action(path: str) -> str | None:
                 e = json.loads(line)
             except ValueError:
                 continue
+            if e.get("type") == "tool" and e.get("name"):       # a Grok runner's tool line (grok_runner.py, ACP mode)
+                out = label(str(e.get("name")), e.get("input") if isinstance(e.get("input"), dict) else {})
+                break
             if e.get("type") != "assistant" or not isinstance(e.get("message"), dict):
                 continue
             content = e["message"].get("content")

@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.1.80
+
+- **Grok Build as a second agent (phase 1).** In a project whose card allows it, New session offers Grok Build. Each
+  session works on its own branch in its own git worktree beside the project, never in a shared folder. Prompts and
+  replies from the page or from other sessions reach it as its next turn; nothing is typed into its screen.
+- **Handoff reports.** When a Grok turn finishes, the session that asked (and the project's desks) get a report built
+  by Nightdesk from git: the branch, the diff, what is uncommitted, and the tests Nightdesk ran for it (`nd report
+  --tests`), with Grok's own words last and marked unchecked. A Claude session can hand a task over with
+  `nd handoff --to grok "..."` and gets the report back.
+- **A weekly budget.** Admin, Agents sets Grok's weekly ceiling (it does not run without one) and shows this week's
+  spend. A turn whose cost Grok did not report holds new work until you look.
+- **Cross-model review.** `nd review PR` has the other agent review a pull request (a Claude session's goes to Grok,
+  a Grok session's to Claude), read-only in its own worktree at the PR's head. The review is mailed to the builder
+  and the chief, never posted to GitHub.
+- **Failover, only on your YES.** When Claude Code's own reading says its limit is reached, the chief is told once,
+  with the sessions that were working. A stuck session's task moves to Grok only after your YES on the board
+  (`nd failover SESSION --to grok --item N`), in its own worktree, and its report goes back to the Claude session.
+  Nothing moves by itself, and nothing moves overnight.
+- **A long-lived Grok session over ACP (optional).** With `mode = "acp"` under `[grok]` in config.toml, a Grok
+  session is one `grok agent stdio` the whole time: replies stream into its pane, the Night Office shows what it is
+  doing, and a resumed session reloads its conversation when Grok can. Grok asks before each tool and Nightdesk
+  answers from your deny rules (once, never "always"); a review refuses every edit. Grok may not report its cost
+  this way, and an unknown cost holds new work, so headless stays the default.
+- You install `grok` and sign in yourself, on the host screen; Nightdesk never does either.
+
 ## 0.1.79
 
 - **The installer offers the chief.** `./install.sh --service` ends by asking whether to install the chief of staff

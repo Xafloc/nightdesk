@@ -1521,3 +1521,53 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - Built in a separate worktree, so the live install (which serves the page and runs `nd` from the main working copy)
   stayed on 0.1.78 and the real database was not migrated before release.
 
+## 2026-12-22 · Grok Build as a worker (phase 1) · Claude Code
+
+- The owner: "build all phases, let's go". Phase 1 first, built against a stand-in `grok` script written from its
+  user guide, since `grok` is not installed here (installing and signing in are the owner's).
+- Headless turns exit, so a session between turns would have no process and read as ended. The session's process is
+  Nightdesk's own runner instead (`grok_runner.py`), which also keeps a transcript in a format Nightdesk defines,
+  so the importer never depends on Grok's undocumented `updates.jsonl` details. Proof is the runner's command line
+  with the session id.
+- Worktrees beside the repository keep each session under the same launch root and folder checks; `allow.project_of`
+  maps them back to the project. Outside git a second agent is refused.
+- Found while wiring it: `control.launch` passes every argv through `claude_token.wrap`, which would have started a
+  Grok runner with Claude's long-lived token in its environment. Wrapping is now Claude-only.
+- The handoff report's tests are only those Nightdesk itself ran (`nd report --tests`); anything else the agent says
+  is quoted last as unchecked.
+
+## 2026-12-22 · Cross-model review (phase 2) · Claude Code
+
+- `nd review PR [--by AGENT]`: the reviewer works in a worktree at the PR's head commit (fetched with `gh` and
+  `git fetch origin pull/N/head`), read-only. Grok: `--permission-mode plan` plus denied edits, commits and `gh`,
+  kept across a resume by a marker file. Claude Code: the same tools disallowed. The review is mailed to the builder
+  and the chief and never posted (owner). A Claude reviewer in a fresh worktree meets Claude Code's folder-trust
+  question first; it shows on the card like any other.
+
+## 2026-12-22 · Failover by the owner's YES (phase 3) · Claude Code
+
+- `failover.notice` (clock) tells the chief once per limit window when Claude's own usage reading is at 100%, listing
+  the Claude sessions active in the last two hours. `nd failover SESSION --to grok --item N` (chief or owner only)
+  checks the board item itself: a decision, answered YES, with a YES press recorded, about that session, never
+  used before. The new Grok session works in its own worktree from the session's commit, with a handoff of git and the
+  last turns, and reports back to the Claude session. No night-shift failover (owner).
+
+## 2026-12-22 · Grok over ACP (phase 4) · Claude Code
+
+- Read from the ACP spec (agentclientprotocol.com, v1) and Grok's agent-mode page before writing it: newline JSON-RPC;
+  initialize, session/new, session/load (only with `loadSession`, replaying history first), session/prompt
+  (`stopReason`), session/update (`agent_message_chunk`, `tool_call`, `usage_update` with an optional cost) and
+  session/request_permission (answer `{"outcome": {"outcome": "selected", "optionId"}}`).
+- Grok's agent mode has no --permission-mode or --deny. Without --always-approve it asks, so the runner answers from
+  the deny rules: a stronger place to enforce them than a flag. Unconfirmed for Grok: that it asks per tool, that it
+  sends `usage_update` with a cost, that it supports `session/load`. ACP is therefore opt-in; headless is default.
+- The first test run failed inside the stand-in agent (its helper's `kind` parameter clashed with the tool call's
+  `kind` field); the runner reported the dead agent as a failed turn, as it should.
+
+
+## 2026-12-22 · Mac: the Grok runner could not be proved · Claude Code
+
+- The hand-started Mac run on phase 1 failed one test: the runner never showed as live. `procs.cmdline` returned None
+  on macOS by design, and the Grok adapter proves its runner by command line, so on a Mac every Grok session would
+  have read as not running. `cmdline` now asks `ps -ww -o command= -p PID` on macOS. `held.py`'s note of a session's
+  background commands gains them on a Mac too. Found before release; 0.1.80 waits for a Mac run that passes.

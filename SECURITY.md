@@ -52,7 +52,11 @@ that the project's code, and anything its sessions read there, goes to that agen
 writes that setting (`/api/projects/agents`, same origin); no command or mail can. Nightdesk excludes no project by
 itself: keeping sensitive data out of a project you share with a second vendor is up to you. Grok Build also runs
 Claude Code's hooks by default; Nightdesk's hook ignores those runs (`GROK_HOOK_EVENT`), so they never appear as
-Claude sessions.
+Claude sessions. A Grok session runs only in an allowed project, on its own branch in its own git worktree, with the
+permission mode and deny rules in config.toml (`[grok]`; by default it may not push, merge, release or change
+remotes), within a weekly budget only you set. Nightdesk never reads Grok's credentials (`~/.grok/auth.json`) and
+never signs it in; nothing is typed into its screen. Mail and handoff reports from it are framed as coming from that
+session, never from you.
 
 ## What it does not protect against
 

@@ -25,3 +25,11 @@ restore_at_start = true
 # roots = ["~/code", "~/work"]
 # Start sessions with Claude Code's Remote Control on, so the Claude apps can reach them too.
 remote_control = true
+
+# Grok Build sessions (docs/SECOND-AGENT.md). They run only in projects whose card allows Grok, within the weekly
+# budget set in Admin, Agents. Grok ignores Claude Code's permission rules for these sessions, so set its own here.
+# [grok]
+# permission_mode = "acceptEdits"
+# deny = ["Bash(git push*)", "Bash(gh pr merge*)", "Bash(gh release*)", "Bash(git remote*)"]
+# mode = "headless"   # or "acp": one long-lived `grok agent stdio`; Grok asks and Nightdesk answers from deny.
+#                      # Its cost may not be reported in ACP, and an unknown cost holds new work.

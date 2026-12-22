@@ -1,7 +1,7 @@
 # A second coding agent: Grok Build next to Claude Code
 
 Status: **approved by the owner (item 527, 2026-12-22)**, with the allow-list per project instead of per workspace.
-Phase 0 is built (section 8). Nothing has been installed or signed in to.
+All four phases are built (section 8). None has run against the real `grok` yet; the owner installs it. Nothing has been installed or signed in to.
 
 **Goal.** The owner can send a prompt to a Grok Build session. When it finishes, the Claude sessions that need to know get a report of what was done, and the same works the other way.
 
@@ -127,14 +127,21 @@ It holds:
 ## 8. Phases
 
 0. **Guard, plus the allow-list (built).** `hooks/nightdesk_hook.py` returns at once when `GROK_HOOK_EVENT` is set, so Grok's runs of Claude's hooks file nothing. The per-project allow-list (section 5) is on every project's card, off by default. `agents.toml` knows `[grok]` (`enabled = false`; `registry.known()`), so the card can offer it before Nightdesk runs it.
-1. **Grok as a worker (the smallest useful step).**
+1. **Grok as a worker (built, 0.1.80).** As built: the runner `grok_runner.py` is the session's process (headless
+   turns have none between them), with its own transcript format; the budget is required before any turn; the
+   report goes to the asker, the parent and the project's desks.
    - Starting: the owner starts a Grok session in an allowed project, from New session (agent: Grok). It gets its own worktree, and each prompt is a headless turn.
    - Seeing it: its turns appear in Sessions and its window lights in the Night Office.
    - Reporting: when it finishes, the handoff mail reaches the right Claude sessions, which rerun the tests.
    - The other way: `nd handoff --to grok "…"` sends Claude's work to Grok.
-2. **Cross-model review** (`nd review`).
-3. **Failover:** the night shift, then stuck day work by board question.
-4. **Long-lived interactive Grok sessions** over ACP, typing in from the page, and its terminal in the page.
+2. **Cross-model review** (`nd review`; built, 0.1.80). A new Claude worktree is a new folder, so Claude Code
+   asks to trust it first; the question shows on the session's card.
+3. **Failover** (built, 0.1.80): stuck work by board question only (`nd failover`), and a once-per-window notice to
+   the chief. The night shift is left out until the owner says otherwise.
+4. **Long-lived Grok sessions over ACP** (built, 0.1.80; opt-in, `[grok] mode = "acp"`). Typing in from the page and
+   the terminal in the page already worked in phase 1 (inbox, runner pane). Found in the ACP spec and Grok's agent
+   page: agent mode takes no permission flags, so the runner answers Grok's permission requests itself; whether
+   Grok reports cost (`usage_update`) and supports `session/load` is *unconfirmed* and handled both ways.
 
 **What the owner must do:**
 - install `grok` on the host (the URL, from the docs, is *unconfirmed*);
