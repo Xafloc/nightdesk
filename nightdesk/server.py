@@ -22,6 +22,7 @@ from starlette.staticfiles import StaticFiles
 from . import auth, control, importer, inbox, liveness, mail, prefs, queries, readings, registry, standing, term, tmuxctl, uploads
 from . import agents, allow, board, budget, cards, clock, floor, looks, news, releases, updates, notify, plugins, prompts, quick, registers, screen, shown, monitor, workspaces
 from .channels import ntfy as ntfy_channel, webpush
+from .adapters import grok as grok_adapter
 from .config import Settings
 from .ledger import now_iso as ledger_now
 from .db import DB
@@ -649,6 +650,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                 out.append({"agent": name, "display": row.get("display", name), "vendor": row.get("vendor"),
                             "enabled": bool(row.get("enabled", True)), "installed": bool(exe), "path": exe,
                             "budget": budget.status(db, name), "compat_claude": compat, "projects": allowed,
+                            "claude_extras": grok_adapter.claude_extras() if name == "grok" else [],
                             "permission_mode": settings.grok_permission_mode if name == "grok" else None,
                             "deny": list(settings.grok_deny) if name == "grok" else []})
             return {"agents": out}

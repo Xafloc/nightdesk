@@ -1595,3 +1595,10 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   puts one host-screen line on the owner's board, closed by the next turn that works.
 - The real CLI says `grok login --device-code`; its user guide said `--device-auth`. Docs corrected.
 
+## 2026-12-22 · Claude's settings and Grok: a note, not a warning · Claude Code
+
+- The owner asked whether Grok reading Claude Code's settings is a problem. On his machine the only hooks are
+  Nightdesk's own (which ignore Grok's runs), with no permission rules, so it changes almost nothing today. The chief:
+  a plain note, shown only when the settings hold more. `grok.claude_extras` counts other hooks, permission rules and
+  skill folders, by kind only; the rest of settings.json (an `env` block, for one) is never read out.
+
