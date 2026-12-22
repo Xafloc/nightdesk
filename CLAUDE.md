@@ -28,6 +28,17 @@ press rights, the host screen, or a database change that rebuilds or deletes dat
   `nd board ask "Merge and deploy nightdesk PR #N (what it does)?"`, and close it after the deploy.
 - The owner saying "merge and deploy" in this window is always enough.
 
+What CI runs (owner, item 470): pull requests and release PRs run the Linux tests and doc-sync only (`test.yml`).
+The macOS tests and `smoke-macos` run in `mac.yml`: once a night at 08:00 UTC on dev, and by hand
+(`gh workflow run mac.yml --ref BRANCH`, then `gh run list --workflow mac.yml --branch BRANCH`).
+- A release (dev to main) qualifies when its checks pass and the latest Mac run on dev passed on a commit no older
+  than the release's code changes: `.venv/bin/python scripts/mac_gate.py` says yes or names the code changed since.
+  Docs never count; a trivial code change (a sprite, a colour, words) may go without a new run if the release PR
+  says why. Otherwise start the Mac jobs on dev by hand and wait for them.
+- A change that touches install, launch or anything Mac-specific (`install.sh`, `packaging/macos/`, launchd,
+  Homebrew, paths, `procs.py`, `platforms.py`, `tmuxctl.py`, `standing.py`, `control.py`, the hook, the Claude
+  adapter's process reads) gets the Mac jobs by hand on its own branch before release, and the PR links the run.
+
 Commit messages end with the `Co-Authored-By` line only. The owner decided session links
 (`Claude-Session: ...`) stay out of this public history.
 
@@ -144,8 +155,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   first field), Claude Code writes `procStart` as `ps -o lstart` text ("Sat Dec 12 22:42:30 2026",
   local time), so the session file is matched to the second (`adapters.claude._proven_start`). The hook
   has its own copy of the macOS reads and walks parents with one `ps` call. Temp folders live under
-  `/var`, a link to `/private/var`: tests resolve paths. The CI job `smoke-macos` installs for real,
-  restarts through launchd, and proves a real Claude Code session; it is the only Mac this project has.
+  `/var`, a link to `/private/var`: tests resolve paths. The CI job `smoke-macos` (`mac.yml`, nightly and by hand)
+  installs for real, restarts through launchd, and proves a real Claude Code session; it is the only Mac this project has.
 - On macOS never reload `com.nightdesk.tmux` (it holds the sessions); `install.sh --service` reloads
   only `com.nightdesk.server`. Restart: `launchctl kickstart -k gui/$(id -u)/com.nightdesk.server`.
 - Claude Code's transcript format and `~/.claude/sessions/<pid>.json` are undocumented. Read
