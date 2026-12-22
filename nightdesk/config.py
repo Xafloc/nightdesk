@@ -23,6 +23,7 @@ class Settings:
     # Grok Build sessions (docs/SECOND-AGENT.md): Grok ignores Claude Code's permission rules for Nightdesk's
     # sessions (owner), so its own mode and deny rules come from here. Never push, merge or release.
     grok_permission_mode: str = "acceptEdits"
+    grok_mode: str = "headless"         # or "acp": one long-lived `grok agent stdio` (docs/SECOND-AGENT.md, phase 4)
     grok_deny: tuple[str, ...] = ("Bash(git push*)", "Bash(gh pr merge*)", "Bash(gh release*)", "Bash(git remote*)")
 
 
@@ -44,6 +45,8 @@ def load(config: Path) -> Settings:
         s.remote_control = bool(launch.get("remote_control", s.remote_control))
         grok = data.get("grok", {})
         s.grok_permission_mode = str(grok.get("permission_mode", s.grok_permission_mode))
+        if grok.get("mode") in ("headless", "acp"):
+            s.grok_mode = grok["mode"]
         if "deny" in grok:
             s.grok_deny = tuple(str(r) for r in grok["deny"])
     if not s.launch_roots:

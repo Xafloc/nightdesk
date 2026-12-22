@@ -1552,3 +1552,15 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   used before. The new Grok session works in its own worktree from the session's commit, with a handoff of git and the
   last turns, and reports back to the Claude session. No night-shift failover (owner).
 
+## 2026-12-22 · Grok over ACP (phase 4) · Claude Code
+
+- Read from the ACP spec (agentclientprotocol.com, v1) and Grok's agent-mode page before writing it: newline JSON-RPC;
+  initialize, session/new, session/load (only with `loadSession`, replaying history first), session/prompt
+  (`stopReason`), session/update (`agent_message_chunk`, `tool_call`, `usage_update` with an optional cost) and
+  session/request_permission (answer `{"outcome": {"outcome": "selected", "optionId"}}`).
+- Grok's agent mode has no --permission-mode or --deny. Without --always-approve it asks, so the runner answers from
+  the deny rules: a stronger place to enforce them than a flag. Unconfirmed for Grok: that it asks per tool, that it
+  sends `usage_update` with a cost, that it supports `session/load`. ACP is therefore opt-in; headless is default.
+- The first test run failed inside the stand-in agent (its helper's `kind` parameter clashed with the tool call's
+  `kind` field); the runner reported the dead agent as a failed turn, as it should.
+

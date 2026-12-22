@@ -31,3 +31,5 @@ remote_control = true
 # [grok]
 # permission_mode = "acceptEdits"
 # deny = ["Bash(git push*)", "Bash(gh pr merge*)", "Bash(gh release*)", "Bash(git remote*)"]
+# mode = "headless"   # or "acp": one long-lived `grok agent stdio`; Grok asks and Nightdesk answers from deny.
+#                      # Its cost may not be reported in ACP, and an unknown cost holds new work.

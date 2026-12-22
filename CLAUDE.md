@@ -509,6 +509,12 @@ Restart the real server only through systemd. Never kill by matching a name or c
   (unknown never counts). `start` (`nd failover`) runs only for the chief or the owner at a terminal, and only on a
   board decision answered YES with a recorded press, about that session (its `session_id` or its name), used once.
   Never automatic, never at night (owner, item 527).
+- ACP mode (`[grok] mode = "acp"`, `grok_runner.AcpRunner`): one `grok agent stdio`, JSON-RPC lines (ACP v1). The
+  client offers no fs or terminal capability. Agent mode has no --permission-mode or --deny, so Grok asks
+  (`session/request_permission`) and `_rule_match` answers from the same deny rules: `reject_once` or `allow_once`,
+  never "always"; read-only refuses edit/delete/move. `session/load` only when the agent says `loadSession`, and its
+  replay is not counted as a reply. Cost from `usage_update` when sent, taken as reported (over-counts if
+  cumulative); otherwise unknown. Tool calls are `{"type": "tool"}` transcript lines, which `floor.last_action` reads.
 - `allow.save` is the only writer of `projects.agents` and `server.api_project_agents` its only caller (a test
   checks); no CLI or mail path. `control.launch` and `control.resume` call `allow.check`. Nothing is excluded by
   name: never add a rule that refuses an agent for a kind of project; the owner decides, warned on the card.

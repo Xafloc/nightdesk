@@ -1,7 +1,7 @@
 # A second coding agent: Grok Build next to Claude Code
 
 Status: **approved by the owner (item 527, 2026-12-22)**, with the allow-list per project instead of per workspace.
-Phases 0 to 3 are built (section 8). Nothing has been installed or signed in to.
+All four phases are built (section 8). None has run against the real `grok` yet; the owner installs it. Nothing has been installed or signed in to.
 
 **Goal.** The owner can send a prompt to a Grok Build session. When it finishes, the Claude sessions that need to know get a report of what was done, and the same works the other way.
 
@@ -138,7 +138,10 @@ It holds:
    asks to trust it first; the question shows on the session's card.
 3. **Failover** (built, 0.1.80): stuck work by board question only (`nd failover`), and a once-per-window notice to
    the chief. The night shift is left out until the owner says otherwise.
-4. **Long-lived interactive Grok sessions** over ACP, typing in from the page, and its terminal in the page.
+4. **Long-lived Grok sessions over ACP** (built, 0.1.80; opt-in, `[grok] mode = "acp"`). Typing in from the page and
+   the terminal in the page already worked in phase 1 (inbox, runner pane). Found in the ACP spec and Grok's agent
+   page: agent mode takes no permission flags, so the runner answers Grok's permission requests itself; whether
+   Grok reports cost (`usage_update`) and supports `session/load` is *unconfirmed* and handled both ways.
 
 **What the owner must do:**
 - install `grok` on the host (the URL, from the docs, is *unconfirmed*);

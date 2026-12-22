@@ -18,6 +18,11 @@
   with the sessions that were working. A stuck session's task moves to Grok only after your YES on the board
   (`nd failover SESSION --to grok --item N`), in its own worktree, and its report goes back to the Claude session.
   Nothing moves by itself, and nothing moves overnight.
+- **A long-lived Grok session over ACP (optional).** With `mode = "acp"` under `[grok]` in config.toml, a Grok
+  session is one `grok agent stdio` the whole time: replies stream into its pane, the Night Office shows what it is
+  doing, and a resumed session reloads its conversation when Grok can. Grok asks before each tool and Nightdesk
+  answers from your deny rules (once, never "always"); a review refuses every edit. Grok may not report its cost
+  this way, and an unknown cost holds new work, so headless stays the default.
 - You install `grok` and sign in yourself, on the host screen; Nightdesk never does either.
 
 ## 0.1.79
