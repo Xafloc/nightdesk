@@ -65,7 +65,10 @@ def report(db: DB, sid: str, since: str | None, text: str, exit_code: int | None
     s = db.query("SELECT name, cwd, agent FROM sessions WHERE session_id=?", (sid,))
     s = dict(s[0]) if s else {"name": "?", "cwd": "", "agent": "?"}
     display = registry.known().get(s["agent"], {}).get("display", s["agent"])
-    lines = [f"[Handoff report from {display} session {s['name']!r}, built by Nightdesk from git]"]
+    from . import review
+    rv = review.of(db, sid)
+    lines = [f"[Review of pull request #{rv['pr']} by {display} ({rv['url']}); Nightdesk adds the record from git]"
+             if rv else f"[Handoff report from {display} session {s['name']!r}, built by Nightdesk from git]"]
     wt = worktrees.of(db, s["cwd"] or "")
     if wt:
         head = _git(wt["path"], "rev-parse", "HEAD")
@@ -103,6 +106,11 @@ def recipients(db: DB, sid: str, from_session: str | None) -> list[str]:
     for cand in (from_session, prow[0]["parent_session_id"] if prow else None):
         if cand and cand in known and cand != sid and cand not in out:
             out.append(cand)
+    from . import board, review
+    if review.of(db, sid):                       # a review also goes to the chief (owner, item 527)
+        chief = board.chief_session(db)
+        if chief and chief in known and chief not in out and chief != sid:
+            out.append(chief)
     s = db.query("SELECT cwd FROM sessions WHERE session_id=?", (sid,))
     wt = worktrees.of(db, s[0]["cwd"] or "") if s else None
     if wt:

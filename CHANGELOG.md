@@ -11,6 +11,9 @@
   `nd handoff --to grok "..."` and gets the report back.
 - **A weekly budget.** Admin, Agents sets Grok's weekly ceiling (it does not run without one) and shows this week's
   spend. A turn whose cost Grok did not report holds new work until you look.
+- **Cross-model review.** `nd review PR` has the other agent review a pull request (a Claude session's goes to Grok,
+  a Grok session's to Claude), read-only in its own worktree at the PR's head. The review is mailed to the builder
+  and the chief, never posted to GitHub.
 - You install `grok` and sign in yourself, on the host screen; Nightdesk never does either.
 
 ## 0.1.79

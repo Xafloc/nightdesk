@@ -448,6 +448,19 @@ def cmd_handoff(args):
 
 
 @_refusal
+def cmd_review(args):
+    """Another agent reviews a pull request, read-only, in its own worktree; the review is mailed, never posted."""
+    from . import review
+    db = _db()
+    me = _me()
+    settings = config_mod.load(paths.config_dir())
+    out = review.start(db, paths.data_dir(), tmuxctl.Tmux(settings.tmux_socket), registry.adapters(), settings,
+                       pr=args.pr, cwd=os.getcwd(), caller=me, by=args.by)
+    print(f"Review of #{args.pr} started: {out['tmux_session']}, by {out['reviewer']}, read-only in {out['worktree']}. "
+          "It is mailed to you and the chief; answer each point.")
+
+
+@_refusal
 def cmd_board(args):
     """The whiteboard, for sessions (usually the chief). Sessions write lines; only the owner presses."""
     from . import board, mail
@@ -863,6 +876,11 @@ def main(argv=None):
     s.add_argument("--name", help="the new session's name")
     s.add_argument("task", nargs="+")
     s.set_defaults(fn=cmd_handoff)
+
+    s = sub.add_parser("review", help="another agent reviews a pull request, read-only; mailed to you and the chief")
+    s.add_argument("pr", type=int)
+    s.add_argument("--by", help="the reviewing agent (default: the one that did not build it)")
+    s.set_defaults(fn=cmd_review)
 
     s = sub.add_parser("desk", help="call a named agent to its desk")
     s.add_argument("role")

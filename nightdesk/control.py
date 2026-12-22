@@ -72,6 +72,11 @@ def log_action(data: Path, line: str):
         pass
 
 
+# A reviewing Claude session (review.py) may read and run, not change: these tools are refused.
+READ_ONLY_DISALLOWED = ("Edit", "Write", "NotebookEdit", "MultiEdit", "Bash(git commit:*)", "Bash(git push:*)",
+                        "Bash(git reset:*)", "Bash(git checkout:*)", "Bash(gh:*)")
+
+
 def check_folder(cwd: str, settings: Settings) -> str:
     real = os.path.realpath(os.path.expanduser(cwd or ""))
     if not os.path.isdir(real):
@@ -105,7 +110,8 @@ def _clean_name(name: str) -> str:
 def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, *, cwd: str, name: str,
            prompt: str | None = None, model: str | None = None, effort: str | None = None,
            agent_name: str | None = None, parent_session_id: str | None = None,
-           check_root: bool = True, disallowed: list[str] | None = None) -> dict:
+           check_root: bool = True, disallowed: list[str] | None = None, worktree: dict | None = None,
+           read_only: bool = False) -> dict:
     try:
         name = _clean_name(name)
     except ValueError as e:
@@ -139,7 +145,7 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
     if second:
         from . import handoff, worktrees
         from .agents import nd_command
-        wt = worktrees.create(db, cwd, adapter.name, name)          # never the shared tree
+        wt = worktree or worktrees.create(db, cwd, adapter.name, name)          # never the shared tree
         cwd = wt["path"]
         if prompt:
             prompt = handoff.preamble(db, cwd, nd_command()) + "\n\n" + prompt
@@ -153,9 +159,12 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
         conn.execute("INSERT INTO launches(token, agent, agent_session_id, kind, name, cwd, tmux_session,"
                      " requested_at, requested_epoch) VALUES (?,?,?,?,?,?,?,?,?)",
                      (token, adapter.name, asid, "launch", name, cwd, tname, ledger.now_iso(), time.time()))
+    if read_only and not second:            # Claude Code: the tools that change files or the repository are refused
+        disallowed = list(disallowed or []) + list(READ_ONLY_DISALLOWED)
     argv = adapter.launch_argv(asid, name=name, prompt=prompt, model=model, effort=effort,
                                agent_name=agent_name, remote_control=settings.remote_control,
-                               **({"disallowed": disallowed} if disallowed else {}))
+                               **({"disallowed": disallowed} if disallowed else {}),
+                               **({"read_only": True} if read_only and second else {}))
     if second and prompt:
         adapter.send(asid, prompt, from_session=parent_session_id, from_label="prompt")
     try:

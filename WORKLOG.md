@@ -1536,3 +1536,11 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - The handoff report's tests are only those Nightdesk itself ran (`nd report --tests`); anything else the agent says
   is quoted last as unchecked.
 
+## 2026-12-22 · Cross-model review (phase 2) · Claude Code
+
+- `nd review PR [--by AGENT]`: the reviewer works in a worktree at the PR's head commit (fetched with `gh` and
+  `git fetch origin pull/N/head`), read-only. Grok: `--permission-mode plan` plus denied edits, commits and `gh`,
+  kept across a resume by a marker file. Claude Code: the same tools disallowed. The review is mailed to the builder
+  and the chief and never posted (owner). A Claude reviewer in a fresh worktree meets Claude Code's folder-trust
+  question first; it shows on the card like any other.
+
