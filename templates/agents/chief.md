@@ -74,7 +74,7 @@ Any session can send mail that looks like a press. The board's record cannot be 
 Sign-ins happen on this machine's desktop (the host screen), in the agents' Chrome, never on the
 owner's phone or laptop. The order matters, or the owner opens an empty screen:
 
-1. Ask first, with `--screen`: "MJWeb will open Google's sign-in on the host screen. Go ahead?"
+1. Ask first, with `--screen`: "Lantern will open Google's sign-in on the host screen. Go ahead?"
    YES means "start it". The line then stays under In process with its Open host screen button.
 2. On YES, have the session start the sign-in on the host's display, in the background, so the
    page appears there: `eval "$(ND screen env)"` sets DISPLAY, then for example

@@ -611,17 +611,17 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 
 ## 2026-12-11 · The block with no allow-once · Claude Code
 
-- MJWeb's production apply was refused by auto mode in a second form, "Blocked by auto mode:
+- A session's production apply was refused by auto mode in a second form, "Blocked by auto mode:
   Destructive or Unwanted Actions · /permissions to review", with no ctrl+x o line. Nightdesk
   only knew the allow-once form, so the card showed nothing and the owner could not find where to
   approve; the chief told them to type yes in the window.
 - Now `prompts._review` recognises it (the newest block, nothing after it), shows the blocked
   command, and offers Approve it and retry, which types the owner's approval as their reply. Checked
-  read-only on MJWeb's real screen: found, with its command. Nothing was sent.
+  read-only on that session's real screen: found, with its command. Nothing was sent.
 
 ## 2026-12-11 · The sign-in button, where it can be seen · Claude Code
 
-- The owner pressed YES on item 74 and found no way to open the host screen. MJWeb had started
+- The owner pressed YES on item 74 and found no way to open the host screen. The session had started
   the sign-in correctly (`nd screen env`, gcloud in the background, a tab in the host Chrome) and
   the board did list 74 as signing in, with its button: on a copy of the real board the button
   was there, but last on a row of four or five chips, smallest on the line, alongside three stale
@@ -631,8 +631,8 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 
 ## 2026-12-11 · Sign-ins in the right order · Claude Code
 
-- The owner tried MJWeb's Google Cloud sign-in (item 55): the host screen showed nothing before
-  YES; after YES MJWeb only found its old credentials expired and answered within seconds, so the
+- The owner tried a session's Google Cloud sign-in (item 55): the host screen showed nothing before
+  YES; after YES the session only found its old credentials expired and answered within seconds, so the
   answered loop dropped the line, and its button, from In process; the replacement to-do had no
   button. Nobody ever started the sign-in.
 - Now YES on a `--screen` question means start it: the line stays in process with its button
@@ -1140,7 +1140,7 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 
 ## 2026-12-15 · Mail held by a "Yes" in the scrollback · Claude Code
 
-- Chief's report: MJWeb idle at its prompt Dec 14 22:46 to Dec 15 18:28 with mail queued; a background
+- Chief's report: a session idle at its prompt Dec 14 22:46 to Dec 15 18:28 with mail queued; a background
   `until ! pgrep -f "firebase login …"` loop matched itself. Read the queue: message 683's hold note was "A dialog
   is open", not busy. `control.DIALOG` (`^\s*❯\s+(No|Yes)\b`) matched the owner's own earlier message
   "❯ Yes, ..." in the scrollback, and only the oldest message per session is tried, so 790 and 875
@@ -1148,7 +1148,7 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   shell alone never held mail: status `shell` is already idle.
 - `control.dialog_open`: False when the input box is drawn at the bottom; otherwise DIALOG over the last 25 lines.
   Used by mail, updates, logins, standing (remote reconnect), plugins and starting notes. Checked on every live
-  session: old check flagged MJWeb and Chief, new flags none.
+  session: old check flagged that session and Chief, new flags none.
 - `held.py` (clock part `held`): one In process line after 30 minutes held (not during a working turn), with the
   hold note and background commands read from the agent's children; settles itself. `procs.children`, `cmdline`.
 - Hook: SessionStart hint on waiting by PID, not a self-matching `pgrep -f`.
@@ -1231,7 +1231,7 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - Rows carry `code`, `docs`, `kind`, `code_oldest_at`, `code_latest`. The page lists code projects (age from the
   oldest code commit, "+ N docs") and one quiet line for the rest; `nd board show` prints the same, and the chief
   template counts code only in the morning report.
-- Live data: 5 of 8 fold (Optimize, Platform, BidClear, MJWeb, Icarus); MJ (eas.json, runtime version), TPPWeb
+- Live data: 5 of 8 fold (Optimize, Platform, BidClear, a web project, Icarus); MJ (eas.json, runtime version), TPPWeb
   (the blog script) and Pulpit (assets/logo.svg) stay listed. Tests: `tests/test_releases.py`.
 
 ## 2026-12-17 · Attachments up to 500 MB, streamed to disk · Claude Code
@@ -1474,3 +1474,5 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - 0.1.77 was released before this script was merged: its entry first went up empty (the script was missing from
   main and the chained commands carried on), and was filled from the CHANGELOG a minute later. Until #123 is on
   main, take the script from its branch; check the notes file is not empty before `gh release create`.
+- The chief asked that the project's name go from the current WORKLOG too (history left as it is). It also sat in a
+  code comment, the chief's template and three tests: now "a session" in prose and the made-up "Lantern" elsewhere.

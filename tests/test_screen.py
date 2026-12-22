@@ -102,7 +102,7 @@ class ScreenTest(TempCase):
                 self.assertIn("No desktop display", json.loads(ws.receive_text())["error"])
 
     def test_a_sign_in_stays_in_process_with_its_button_until_a_session_closes_it(self):
-        n = board.add(self.db, "decision", "MJWeb will open Google's sign-in on the host screen. Go ahead?", by="owner", screen=True)
+        n = board.add(self.db, "decision", "Lantern will open Google's sign-in on the host screen. Go ahead?", by="owner", screen=True)
         self.assertEqual(board.view(self.db)["signing_in"], [])                # not before YES
         board.press(self.db, n, "yes")
         self.assertEqual(board.view(self.db)["signing_in"], [n])               # YES: under way, button kept
