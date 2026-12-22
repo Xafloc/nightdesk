@@ -7,13 +7,25 @@ tmux, so it survives closed browser tabs, sleeping laptops and restarts. You ope
 from whatever you are holding (a desktop browser or your phone) to see every session, past and
 live, and to find the one where the work happened.
 
-![The chief's whiteboard](docs/screenshots/chief.png)
+![A tour of the demo: the whiteboard, Now, a conversation and the Night Office](docs/screenshots/tour.gif)
 
-**Status: 0.1, early.** All seven phases in [SPEC.md](SPEC.md) work and are used daily on one
-machine. Expect rough edges; read [SECURITY.md](SECURITY.md) before you install it.
+**Status: early, 0.1.x** (each release is in [CHANGELOG.md](CHANGELOG.md)). All seven phases in [SPEC.md](SPEC.md)
+work and are used daily on one machine. Expect rough edges; read [SECURITY.md](SECURITY.md) before you install it.
 
-**How access is protected.** Nightdesk can answer your sessions' permission prompts, so it is built to be reached
-only by you:
+## Try the demo (about a minute)
+
+```sh
+git clone https://github.com/Xafloc/nightdesk && cd nightdesk
+python3 -m venv .venv && .venv/bin/pip install -e .
+.venv/bin/python scripts/demo.py /tmp/nightdesk-demo     # http://127.0.0.1:4790, passphrase nightdesk-demo
+```
+
+It needs Python 3.11+ and nothing else: no tmux, no Claude Code, no service. The demo is filled with made-up
+sessions. It does not read your Claude Code data or touch your sessions.
+
+## How access is protected
+
+Nightdesk can answer your sessions' permission prompts, so it is built to be reached only by you:
 - It listens on this machine only (127.0.0.1) and refuses any other address.
 - From your phone or laptop you reach it over a private network. The setup below uses Tailscale Serve, so it is
   HTTPS and only devices on your own tailnet can reach it. It is never meant to face the public internet.
@@ -22,6 +34,66 @@ only by you:
   origin, and only while the screen still shows the exact question you saw.
 
 Details, and what is not protected, are in [SECURITY.md](SECURITY.md).
+
+## Install
+
+Requirements: Linux or macOS, Python 3.11+, tmux (`brew install tmux` on a Mac), and Claude Code.
+On Windows, use WSL2 (`wsl --install`) and install everything inside it. `./install.sh --service`
+uses systemd on Linux and launchd on macOS. The host screen is Linux only. Details:
+[docs/PLATFORMS.md](docs/PLATFORMS.md).
+
+```sh
+git clone https://github.com/Xafloc/nightdesk && cd nightdesk
+./install.sh
+```
+
+The installer creates a virtual environment, runs the tests, and prints the next steps. It does
+not change your Claude Code settings or start anything without asking. The steps it leaves to
+you:
+
+```sh
+.venv/bin/nd passwd            # set the passphrase for the page
+.venv/bin/nd hooks install     # shows the exact change to settings.json, then asks
+./install.sh --service         # start at boot (systemd on Linux, launchd on macOS)
+.venv/bin/nd doctor            # check everything
+.venv/bin/nd agents install chief   # the chief of staff who keeps your whiteboard
+```
+
+Then open `http://127.0.0.1:4747` on the machine itself, and click Open on the Chief tab to call the chief to its
+desk. Until there is a chief, or something on the whiteboard, the page opens on Now. Settings are optional; see
+[config.example.toml](config.example.toml).
+
+### Reaching it from other devices
+
+Nightdesk refuses to listen on anything but this machine, because it can type into your
+sessions. Put a private network in front of it. With Tailscale:
+
+```sh
+tailscale serve --bg --https=8443 http://127.0.0.1:4747
+```
+
+It is then at `https://<machine>.<tailnet>.ts.net:8443` for devices on your tailnet only. Do not
+expose it to the public internet.
+
+On a Mac, the Tailscale app's `tailscale` command may need turning on first (in the app's
+settings). The host screen is Linux only; to finish a sign-in on a Mac from elsewhere, turn on
+Screen Sharing (System Settings → General → Sharing) and connect over your tailnet.
+
+### Notifications on an iPhone
+
+Web push needs the https address. In Safari, open the page, tap Share, then Add to Home
+Screen. Open Nightdesk from the Home Screen icon, then Admin, Notifications, "Turn on for this
+device", and "Send a test".
+
+### Removing it
+
+```sh
+.venv/bin/nd hooks uninstall
+systemctl --user disable --now nightdesk
+systemctl --user disable --now nightdesk-tmux    # this ends the sessions running in it
+```
+
+Your data stays in `~/.local/share/nightdesk` and `~/.config/nightdesk` until you delete them.
 
 ## The idea
 
@@ -63,7 +135,8 @@ Nightdesk is down.
 
 | | |
 |---|---|
-| ![The Now tab](docs/screenshots/now.png) | ![Phone](docs/screenshots/phone.png) |
+| ![The chief's whiteboard](docs/screenshots/chief.png) | ![The Now tab](docs/screenshots/now.png) |
+| ![A year of prompts](docs/screenshots/heatmap.png) | ![Phone](docs/screenshots/phone.png) |
 
 - **Every session, past and live,** with context bars and usage limits as Claude Code reports
   them. Nothing is estimated; unknown is shown as unknown.
@@ -96,37 +169,15 @@ Nightdesk is down.
 - **Not released yet.** The Chief page lists every project with finished code its release branch
   doesn't have yet, and how long it has waited. Docs-only changes are left off; each project's card shows them.
 - **Seasons.** 8-bit scenes for the time of year, from Santa's sleigh to Halloween bats, or Shuffle through them
-  all. Tap the sky to see which scene it is and keep the one you like.
-
-  ![Christmas in the Night Office](docs/screenshots/seasons.png)
-
-- **A Star Wars theme and season** (used with Lucasfilm's permission): a TIE chasing an X-wing, the Death Star,
-  and Luke and Vader dueling in front of the office every May 4.
-
-  ![May the Fourth in the Night Office](docs/screenshots/starwars.png)
-
-- **A Star Trek theme and season** (used with Skydance's permission): the original Enterprise trading torpedoes and
-  phasers with a Bird-of-Prey, another decloaking, the Next Generation Enterprise going to warp, Deep Space Nine,
-  away teams from three eras beaming in somewhere new, advancing with phasers firing at aliens, tribbles that multiply through the day, the starship panels'
-  colours, and red alert for anything waiting on you. Every September 8, or any day in Admin, Look.
-
-  ![September 8 in the Night Office](docs/screenshots/startrek.png)
-
-- **A Battlestar Galactica theme and season** (used with NBC's permission): the battlestar jumping in under a flak
-  barrage and jumping away, a Viper on a Raider's tail, Raiders swarming, a Raptor jumping, the ragtag fleet, a
-  basestar over the name, Centurions marching with their red eyes sweeping, pilots off to the hangar deck, Marines
-  holding a corridor, a DRADIS sweep, and action stations for anything waiting on you. Every September 17, or any
-  day in Admin, Look.
-
-  ![September 17 in the Night Office](docs/screenshots/galactica.png)
-
+  all. Tap the sky to see which scene it is and keep the one you like. Star Wars, Star Trek and Battlestar Galactica
+  themes too, by permission (pictures below).
 - **An office.** Named agents with desks, grouped by workspace, and a message bus between
   sessions (`nd mail`).
 - **Projects that move.** Move or rename a project's folder, then `nd projects NAME --move NEWPATH` and its note,
   workspace, sessions and history follow. `--workspace WS` files it from the command line.
 - **Sessions you can rename.** `nd session SESSION --rename NAME` gives a session a clearer name, and `--detach` turns
   a worker the chief started into an ordinary session of its project.
-- **The whiteboard first.** The page opens on it, because the question is "what needs me right now". Each
+- **The whiteboard first.** The page opens on it (on Now until there is a chief or a line on it), because the question is "what needs me right now". Each
   decision says how long it has waited, oldest first, and one whose session has stopped (idle, or at a question)
   says so. LATER brings an item back by itself in an hour, tomorrow morning or in a week.
 - **A chief of staff** that keeps the whiteboard: Waiting on you (YES, NO, LATER, CHAT), You said
@@ -152,76 +203,32 @@ Nightdesk is down.
 - **Quick chat** with a small model and no tools, for questions that should not cost the
   chief's context. Themes, motion settings, and a celebration at inbox zero.
 
-![A year of prompts](docs/screenshots/heatmap.png)
+<details>
+<summary><b>Seasons and themes</b>: Christmas, Star Wars, Star Trek, Battlestar Galactica, with pictures</summary>
 
-## Try it without installing anything
+![Christmas in the Night Office](docs/screenshots/seasons.png)
 
-```sh
-git clone https://github.com/Xafloc/nightdesk && cd nightdesk
-python3 -m venv .venv && .venv/bin/pip install -e .
-.venv/bin/python scripts/demo.py /tmp/nightdesk-demo     # http://127.0.0.1:4790, passphrase nightdesk-demo
-```
+- **A Star Wars theme and season** (used with Lucasfilm's permission): a TIE chasing an X-wing, the Death Star,
+  and Luke and Vader dueling in front of the office every May 4.
 
-The demo is filled with made-up sessions. It does not read your Claude Code data or touch your
-sessions.
+  ![May the Fourth in the Night Office](docs/screenshots/starwars.png)
 
-## Install
+- **A Star Trek theme and season** (used with Skydance's permission): the original Enterprise trading torpedoes and
+  phasers with a Bird-of-Prey, another decloaking, the Next Generation Enterprise going to warp, Deep Space Nine,
+  away teams from three eras beaming in somewhere new, advancing with phasers firing at aliens, tribbles that multiply through the day, the starship panels'
+  colours, and red alert for anything waiting on you. Every September 8, or any day in Admin, Look.
 
-Requirements: Linux or macOS, Python 3.11+, tmux (`brew install tmux` on a Mac), and Claude Code.
-On Windows, use WSL2 (`wsl --install`) and install everything inside it. `./install.sh --service`
-uses systemd on Linux and launchd on macOS. The host screen is Linux only. Details:
-[docs/PLATFORMS.md](docs/PLATFORMS.md).
+  ![September 8 in the Night Office](docs/screenshots/startrek.png)
 
-```sh
-git clone https://github.com/Xafloc/nightdesk && cd nightdesk
-./install.sh
-```
+- **A Battlestar Galactica theme and season** (used with NBC's permission): the battlestar jumping in under a flak
+  barrage and jumping away, a Viper on a Raider's tail, Raiders swarming, a Raptor jumping, the ragtag fleet, a
+  basestar over the name, Centurions marching with their red eyes sweeping, pilots off to the hangar deck, Marines
+  holding a corridor, a DRADIS sweep, and action stations for anything waiting on you. Every September 17, or any
+  day in Admin, Look.
 
-The installer creates a virtual environment, runs the tests, and prints the next steps. It does
-not change your Claude Code settings or start anything without asking. The steps it leaves to
-you:
+  ![September 17 in the Night Office](docs/screenshots/galactica.png)
 
-```sh
-.venv/bin/nd passwd            # set the passphrase for the page
-.venv/bin/nd hooks install     # shows the exact change to settings.json, then asks
-./install.sh --service         # start at boot (systemd on Linux, launchd on macOS)
-.venv/bin/nd doctor            # check everything
-```
-
-Then open `http://127.0.0.1:4747` on the machine itself. Settings are optional; see
-[config.example.toml](config.example.toml).
-
-### Reaching it from other devices
-
-Nightdesk refuses to listen on anything but this machine, because it can type into your
-sessions. Put a private network in front of it. With Tailscale:
-
-```sh
-tailscale serve --bg --https=8443 http://127.0.0.1:4747
-```
-
-It is then at `https://<machine>.<tailnet>.ts.net:8443` for devices on your tailnet only. Do not
-expose it to the public internet.
-
-On a Mac, the Tailscale app's `tailscale` command may need turning on first (in the app's
-settings). The host screen is Linux only; to finish a sign-in on a Mac from elsewhere, turn on
-Screen Sharing (System Settings → General → Sharing) and connect over your tailnet.
-
-### Notifications on an iPhone
-
-Web push needs the https address. In Safari, open the page, tap Share, then Add to Home
-Screen. Open Nightdesk from the Home Screen icon, then Admin, Notifications, "Turn on for this
-device", and "Send a test".
-
-### Removing it
-
-```sh
-.venv/bin/nd hooks uninstall
-systemctl --user disable --now nightdesk
-systemctl --user disable --now nightdesk-tmux    # this ends the sessions running in it
-```
-
-Your data stays in `~/.local/share/nightdesk` and `~/.config/nightdesk` until you delete them.
+</details>
 
 ## Where things live
 

@@ -1445,3 +1445,18 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   working copy, so a session's `nd` after the edit ran `_migrate` (an added, empty column; older code ignores it).
   Branch work in this folder reaches every session's `nd` at once; additive migrations are safe, anything else
   must not be tried here.
+
+## 2026-12-22 · A first visit, and a README that starts with trying it · Claude Code
+
+- Feedback from a reader (via the owner and the chief): a fresh install opened on a Chief board saying no chief
+  had a desk; the README never said to install the chief; "Try it without installing anything" needed a clone and
+  a pip install; SPEC.md still opened "Nothing is built" and said Linux only; and Try it and Install sat below four
+  theme pictures.
+- The page: a first look (no saved tab, no link) that finds no chief and every board list empty moves to Now,
+  without saving it (`emptyBoard`, `BOARD_LISTS`; a test keeps that list equal to `board.view`'s lists). A click
+  or a link ends the first look. Demo checks at 1280 and 390: an emptied copy opens on Now, `#chief` stays on
+  Chief, the full demo still opens on Chief, nothing saved, width unchanged.
+- The README: a tour GIF from the demo (five frames, 458 KB) at the top; Try the demo, How access is protected and
+  Install next; the install steps end with `nd agents install chief`; the franchise themes and their pictures in a
+  `<details>` section. The demo was started with no tmux or claude on PATH to check "Python and nothing else".
+

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.77
+
+- **A first visit opens on Now.** With no chief and nothing on the whiteboard, the page opens on Now instead of an
+  empty Chief board. It isn't remembered: once there is a chief or a line on the board, Chief is the landing again.
+  A link to a tab still wins.
+- **The README starts with the demo and the install.** A short tour of the demo at the top; "Try the demo" (it
+  needs Python and nothing else) and Install come right after it, and the theme pictures are folded into a section
+  further down. The install steps end with `nd agents install chief`. SPEC.md says it is built, and that it runs on
+  Linux or a Mac. (Thanks to a reader's feedback.)
+
 ## 0.1.76
 
 - **A rule can replace another.** When the owner agrees a rule whose text begins "Replaces rule N.", rule N is
