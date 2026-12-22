@@ -4,6 +4,7 @@
 [claude]
 display       = "Claude Code"
 display_short = "CLAUDE"
+vendor        = "Anthropic"
 adapter       = "nightdesk.adapters.claude"
 order         = 1
 enabled       = true
@@ -11,3 +12,12 @@ enabled       = true
 # from anything Nightdesk launches, so a launched session does not believe it
 # is nested inside another one. A trailing * matches a prefix.
 env_markers   = ["CLAUDECODE", "CLAUDE_CODE_*", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_JOB_DIR"]
+
+[grok]
+display       = "Grok Build"
+display_short = "GROK"
+vendor        = "xAI"
+adapter       = "nightdesk.adapters.grok"   # phase 1 of docs/SECOND-AGENT.md; not written yet
+order         = 2
+enabled       = false                       # known to the allow-list only; Nightdesk does not run it yet
+env_markers   = ["GROK_HOOK_EVENT", "GROK_HOOK_NAME", "GROK_SESSION_ID", "GROK_WORKSPACE_ROOT"]

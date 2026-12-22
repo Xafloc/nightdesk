@@ -112,6 +112,8 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
         raise Refused(str(e))
     # check_root is False only for Nightdesk's own folders (the office), never for user input.
     cwd = check_folder(cwd, settings) if check_root else os.path.realpath(cwd)
+    from . import allow
+    allow.check(db, cwd, adapter.name)      # an agent other than Claude Code only where the owner allowed it
     prompt = (prompt or "").strip() or None
     if prompt and len(prompt) > MAX_PROMPT_CHARS:
         raise Refused(f"That prompt is over {MAX_PROMPT_CHARS:,} characters. Put the long part in a file "
@@ -159,6 +161,8 @@ def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
     if not rows:
         raise Refused("There is no such session.")
     s = rows[0]
+    from . import allow
+    allow.check(db, s["cwd"] or "", adapter.name)
     if s["status"] in ("live", "starting"):
         raise Refused("That session is already running. Nightdesk never opens a second copy of one conversation.")
     if s["agent_session_id"] in adapter.live():

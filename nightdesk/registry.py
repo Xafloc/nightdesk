@@ -17,6 +17,14 @@ def rows() -> dict[str, dict]:
             if v.get("enabled", True)}
 
 
+def known() -> dict[str, dict]:
+    """Every agent CLI in agents.toml, enabled or not: the per-project allow-list (allow.py) can name an agent
+    before Nightdesk runs it."""
+    with open(REPO / "agents.toml", "rb") as f:
+        data = tomllib.load(f)
+    return dict(sorted(data.items(), key=lambda kv: kv[1].get("order", 99)))
+
+
 def adapters() -> dict[str, object]:
     return {name: importlib.import_module(row["adapter"]).Adapter() for name, row in rows().items()}
 

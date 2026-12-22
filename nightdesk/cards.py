@@ -18,7 +18,7 @@ import os
 import re
 from pathlib import Path
 
-from . import control, ledger, queries, releases, shown
+from . import allow, control, ledger, queries, releases, shown
 from .db import DB
 from .plugins import repo_root
 
@@ -190,7 +190,8 @@ def card(db: DB, name: str | None = None, *, cwd: str | None = None) -> dict:
             "repo": str(root) if root and root != Path(p["cwd"]) else None,
             "git": _git_facts(root) if root else None,
             "sessions": p["sessions"], "live": p["live"], "started": p["started"], "last_worked": p["last_worked"],
-            "files": shown.files_for_project(db, p["cwd"])}
+            "files": shown.files_for_project(db, p["cwd"]),
+            "agents": allow.allowed(db, p["cwd"]), "agent_choices": allow.choices()}
 
 
 def save_note(db: DB, data: Path, cwd: str, text) -> dict:
