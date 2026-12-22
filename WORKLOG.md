@@ -1377,3 +1377,11 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   street sprite has 28 px: 14 rows at scale 2. The Centurion (and the firefight) were 16. Redrawn in 14 (one head row
   and the hips dropped); `tests/test_galactica.py` checks every street sprite of every season and scene. All others
   already fit. Checked on the demo street; README screenshot retaken.
+
+## 2026-12-21 · Room on the street, counting its border · Claude Code
+
+- The owner still saw about two-thirds of the Centurions' heads after 0.1.70. The page is `box-sizing: border-box`,
+  so the street's 2 px top border is inside its 30 px: walkers standing 2 px up had 26 px, and every 28 px sprite
+  (the Centurions, the firefight, Star Wars' duel and stormtrooper) lost its top row. The street is now 32 px. The
+  street-fit test reads height, border and both walker offsets from app.css (it fails at 30 px: 26 != 28). Measured
+  on the demo at 1600 and 390: every street sprite's top is at or below the border, page width unchanged.

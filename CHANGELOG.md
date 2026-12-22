@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.71
+
+- **The street has room for its tallest walkers.** The street's 2 px top border sits inside its 30 px height, so a
+  sprite had 26 px, not 28: the Centurions (and Star Wars' duel and stormtrooper) still lost the top of their heads.
+  The street is now 32 px high, and the test reads the height, the border and where walkers stand from the CSS.
+
 ## 0.1.70
 
 - **Battlestar Galactica: the Centurions' heads are no longer cut off.** The Centurion was 16 rows high (32 px), and
