@@ -461,6 +461,18 @@ def cmd_review(args):
 
 
 @_refusal
+def cmd_failover(args):
+    """After the owner's YES on a board item, a stuck Claude session's task continues on a second agent."""
+    from . import failover
+    db = _db()
+    settings = config_mod.load(paths.config_dir())
+    out = failover.start(db, paths.data_dir(), tmuxctl.Tmux(settings.tmux_socket), registry.adapters(), settings,
+                         session=args.session, to=args.to, item=args.item, caller=_me())
+    print(f"{out['from']}'s task continues on {out['to']} as {out['tmux_session']}, in its own worktree. Its report "
+          f"goes to {out['from']} when Claude is running again.")
+
+
+@_refusal
 def cmd_board(args):
     """The whiteboard, for sessions (usually the chief). Sessions write lines; only the owner presses."""
     from . import board, mail
@@ -881,6 +893,12 @@ def main(argv=None):
     s.add_argument("pr", type=int)
     s.add_argument("--by", help="the reviewing agent (default: the one that did not build it)")
     s.set_defaults(fn=cmd_review)
+
+    s = sub.add_parser("failover", help="after the owner's YES on item N, continue a stuck Claude session on another agent")
+    s.add_argument("session")
+    s.add_argument("--to", required=True)
+    s.add_argument("--item", type=int, required=True, help="the board item the owner answered YES")
+    s.set_defaults(fn=cmd_failover)
 
     s = sub.add_parser("desk", help="call a named agent to its desk")
     s.add_argument("role")

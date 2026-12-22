@@ -505,6 +505,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
   base=, prefix="review")`), read-only: Grok in plan mode with `READ_ONLY_DENY` (remembered in
   `<data>/grok/readonly/<id>` so a resume stays read-only), Claude Code with `control.READ_ONLY_DISALLOWED`. The
   review goes to the asker and the chief (`handoff.recipients`), never to GitHub.
+- Failover (`failover.py`): `notice` (clock) mails the chief once per window when Claude's own reading is at 100%
+  (unknown never counts). `start` (`nd failover`) runs only for the chief or the owner at a terminal, and only on a
+  board decision answered YES with a recorded press, about that session (its `session_id` or its name), used once.
+  Never automatic, never at night (owner, item 527).
 - `allow.save` is the only writer of `projects.agents` and `server.api_project_agents` its only caller (a test
   checks); no CLI or mail path. `control.launch` and `control.resume` call `allow.check`. Nothing is excluded by
   name: never add a rule that refuses an agent for a kind of project; the owner decides, warned on the card.

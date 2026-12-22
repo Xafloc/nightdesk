@@ -14,6 +14,10 @@
 - **Cross-model review.** `nd review PR` has the other agent review a pull request (a Claude session's goes to Grok,
   a Grok session's to Claude), read-only in its own worktree at the PR's head. The review is mailed to the builder
   and the chief, never posted to GitHub.
+- **Failover, only on your YES.** When Claude Code's own reading says its limit is reached, the chief is told once,
+  with the sessions that were working. A stuck session's task moves to Grok only after your YES on the board
+  (`nd failover SESSION --to grok --item N`), in its own worktree, and its report goes back to the Claude session.
+  Nothing moves by itself, and nothing moves overnight.
 - You install `grok` and sign in yourself, on the host screen; Nightdesk never does either.
 
 ## 0.1.79
