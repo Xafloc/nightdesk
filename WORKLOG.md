@@ -528,7 +528,7 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - The owner noticed govkit showed as installed while this repo was never initialised. Installed
   (the plugin is loaded) and set up (its `/govkit-init` has written `govkit.json` here) are now
   shown apart, with "Set up here" typing the plugin's own setup command. govkit and docs-kit are
-  listed. Checked live: nightdesk set up for neither, bidclear for govkit.
+  listed. Checked live: nightdesk set up for neither, another project for govkit.
 
 ## 2026-12-10 · govkit adopted · Claude Code
 
@@ -642,14 +642,14 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 
 ## 2026-12-11 · A long blocked command went unseen · Claude Code
 
-- The owner saw Optimize say it was waiting on them while the board showed nothing. Optimize was
+- The owner saw a session say it was waiting on them while the board showed nothing. It was
   stopped at auto mode's block on a production write; the command (a heredoc script plus the
   write) was about 17 lines, and `extract_blocked` only looked 8 lines below "Blocked" for the
   allow hint, so no prompt was recorded: the card offered no Allow, the window read idle. Also,
   the chief left item 66 waiting after the owner's CHAT had settled it.
 - Fixed: look up to 80 lines, read 140, the same depth when answering; shorten long bodies;
   any prompt turns the window amber. The chief template now closes a line a CHAT settles and
-  points blocked commands to the session's card. Checked read-only on the real Optimize screen:
+  points blocked commands to the session's card. Checked read-only on that session's real screen:
   found as blocked. Nothing was pressed.
 
 ## 2026-12-11 · A character for every project · Claude Code
@@ -679,7 +679,7 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 
 ## 2026-12-11 · You said you'd do · Claude Code
 
-- The owner saw "MJMobile is standing by" under In process and could not tell what it waited
+- The owner saw "<session> is standing by" under In process and could not tell what it waited
   on: it waited on them (items 42 and 45, both YES to doing it themselves). The board had no
   place for the owner's own work, so the chief put it under In process.
 - Now `items.yours`: `nd board todo`, or `ask --yours` then YES, shows under You said you'd do
@@ -708,7 +708,7 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 
 ## 2026-12-11 · The host screen · Claude Code
 
-- MJMobile asked twice for an App Store Connect sign-in and got Apple's sign-in page both times.
+- A mobile-app session asked twice for an App Store Connect sign-in and got Apple's sign-in page both times.
   The browser it drives (Chrome with the Claude extension) runs on this machine's desktop,
   display :1; the owner had no easy way to reach that window, and a YES on the board cannot sign
   in. The owner asked for a way from the page, without breaking Splashtop or the VM's console.
@@ -747,13 +747,13 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 ## 2026-12-11 · Open loops: nothing lost in a session · Claude Code
 
 - The owner pressed YES on "sign in to App Store Connect" and saw nothing come back. In fact
-  MJMobile answered the chief in 30 s and the chief posted a follow-up (item 33) a minute later,
+  The session answered the chief in 30 s and the chief posted a follow-up (item 33) a minute later,
   but nothing tied 33 to 23, item 23 just read "answered YES", and nothing would have noticed
-  had MJMobile said nothing.
+  had the session said nothing.
 - Now: mail from the chief, and the owner's own replies from the page, open a loop that is
   watched for free until the session answers. Finishing without an answer, stopping at a
   question, stopping, or 90 minutes busy sends the chief one `Open loops` message. An answered
-  item stays under In process with "MJMobile: waiting for its answer" (or answered, or finished
+  item stays under In process with "<session>: waiting for its answer" (or answered, or finished
   without answering · chief told) and "→ 33 waiting on you"; the follow-up shows "follows 23".
   The chief template asks for `--item`, `--fyi` and `--follows`.
 - Verified: tests for each outcome, told-once, FYI, broadcasts, queued mail picked up on
@@ -910,7 +910,7 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 
 ## 2026-12-13 · Background shell read as unknown · Claude Code
 
-- The chief found MJMobile shown as unknown in `nd live` and two mails stuck queued, though its pane was
+- The chief found a session shown as unknown in `nd live` and two mails stuck queued, though its pane was
   idle at an empty prompt with "1 shell still running" (an EAS build watcher). Its session file said
   `"status": "shell"`, a word Claude Code 2.1.346 uses for a finished turn with a background shell.
   `STATUS_TO_ACTIVITY` knew only busy, idle and waiting, so activity became NULL and `mail.deliver` held.
@@ -1156,7 +1156,7 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 
 ## 2026-12-16 · Remote Control down: the token became the default · Claude Code
 
-- Chief's report: Icarus, MJMobile and BidClear showed Claude Code's "Remote Control isn't connected. Claude.ai login
+- Chief's report: three sessions showed Claude Code's "Remote Control isn't connected. Claude.ai login
   expired" box; the board called them permission prompts (notes 327-329); `/remote-control` showed "requires a
   full-scope login token" in every desk. Cause: the 04:31 update move resumed all 12 sessions through
   `claude_token.wrap`, so every session ran with `CLAUDE_CODE_OAUTH_TOKEN` (inference only). The stored claude.ai
@@ -1177,7 +1177,7 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 ## 2026-12-16 · Off the token: 11 sessions moved, a reconnect fix · Claude Code
 
 - After 0.1.52, the 11 other sessions were moved off the token (end + resume when `updates.why_not` allowed and the
-  input box was empty). 7 reattached Remote Control; Platform, Pulpit, Support and Optimize showed "Couldn't
+  input box was empty). 7 reattached Remote Control; four others (Support among them) showed "Couldn't
   reconnect", and `reconnect_remote` skipped them: the resumed conversation redraws its history, including the
   morning's "requires a full-scope login" line. `/remote-control` typed once by hand connected all four.
 - `reconnect_remote`: the refusal on screen counts only when `procs.env_has` is None (macOS); on Linux the
@@ -1200,7 +1200,7 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 
 - Chief's report: item 358 (answered YES, work done by 363) stayed in In process; `board done 358` refused it and
   withdraw too. The old rule kept an answered line in process while any follow-up was open: here the owner's
-  to-do 362 and Icarus's note 368, plus an open mail loop.
+  to-do 362 and a project's note 368, plus an open mail loop.
 - `board.follow_pending`: held by open or parked follow-up work only (`_work`: task, decision or rule, not the
   owner's, not Waiting on others; notes never), or by an open loop until a done task by the office follows it.
   `_link` now carries `yours` and `waiting_on`. Checked on the live board: only 358 changes.
@@ -1209,7 +1209,7 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 
 ## 2026-12-16 · Audio, video and other files through nd show; one Files list · Claude Code
 
-- Owner asked how to get a session's outputs (Karaoke's videos) in front of them. Recommended the session hand them
+- Owner asked how to get a session's outputs (a project's videos) in front of them. Recommended the session hand them
   over (`nd show`) rather than a folder watcher (noise, the chief polling, private files); owner agreed.
 - Table `media` (additive; `shared` has a CHECK on its kinds, so it is left alone). `shown.media_kind` from the
   bytes (ftyp brands, ID3/frame sync, RIFF WAVE, OggS, fLaC, EBML), else `file`. `save_media` streams the copy
@@ -1231,12 +1231,12 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - Rows carry `code`, `docs`, `kind`, `code_oldest_at`, `code_latest`. The page lists code projects (age from the
   oldest code commit, "+ N docs") and one quiet line for the rest; `nd board show` prints the same, and the chief
   template counts code only in the morning report.
-- Live data: 5 of 8 fold (Optimize, Platform, BidClear, a web project, Icarus); MJ (eas.json, runtime version), TPPWeb
-  (the blog script) and Pulpit (assets/logo.svg) stay listed. Tests: `tests/test_releases.py`.
+- Live data: 5 of 8 fold; three stay listed, each for a code file (eas.json and a runtime version, a blog
+  script, assets/logo.svg). Tests: `tests/test_releases.py`.
 
 ## 2026-12-17 · Attachments up to 500 MB, streamed to disk · Claude Code
 
-- Chief, for the owner: a 45 MB MP4 for TPPWeb hit the 25 MB upload limit. `api_upload` gathered every chunk in
+- Chief, for the owner: a 45 MB MP4 for a project hit the 25 MB upload limit. `api_upload` gathered every chunk in
   memory and wrote it at the end.
 - `uploads.Incoming`: a private `.incoming-<random>` file (O_EXCL, O_NOFOLLOW, 0600) written chunk by chunk while
   hashing; refused before a byte when the declared size is over `MAX_BYTES` (500 MB) or would leave less than
@@ -1264,7 +1264,7 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 
 ## 2026-12-18 · Single questions reach the page again · Claude Code
 
-- The owner, from Karaoke's Interact window: "Waiting on a permission prompt", but nothing to answer. The screen
+- The owner, from a session's Interact window: "Waiting on a permission prompt", but nothing to answer. The screen
   held an AskUserQuestion (a repo rename) in Claude Code 2.1.352's new form: an "Ask · Repo name" heading, no tabs
   or Submit, and a rule under it with the session's name. `extract` saw the rule after the last option as later
   output and returned None, so no prompt was stored and the page fell back to its generic line.
@@ -1285,14 +1285,14 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 
 ## 2026-12-18 · Moving a project · Claude Code
 
-- Chief, for the owner: Karaoke's folder moved to Projects/suno-karaoke with a link left at Projects/karaoke, and the
+- Chief, for the owner: a project's folder moved to a new name under Projects with a link left at the old one, and the
   project row, sessions and launches still held the old path. `moves.move` (`nd projects NAME --move NEWPATH
   [--rename NAME]`) follows a move in one transaction; it never moves files, and refuses unless the old path is gone
   or a link to the new one. Sessions follow by prefix with substr(), never LIKE (a path may hold `_` or `%`).
 - Claude Code resumes a conversation only from the folder it is saved under ("This conversation is from a different
   directory"); the folder name is the path with every non-alphanumeric as "-", checked on all 51 recorded sessions.
   `Adapter.resume_problem` refuses a resume that would fail, or that would load a copy shorter and older than the
-  transcript last written. Found on the real database: Karaoke had copied its transcripts under the new folder's
+  transcript last written. Found on the real database: the session had copied its transcripts under the new folder's
   name at 15:56 while the live conversation went on writing under the old one, 88 KB behind by 16:23.
 - `nd projects NAME --workspace WS|none` (`workspaces.file_by_name`): the chief found no CLI to file a project.
   Private workspaces only by the owner at a terminal.
@@ -1305,7 +1305,7 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 
 ## 2026-12-18 · The folder-trust question · Claude Code
 
-- Chief: `nd launch` into suno-karaoke stopped at Claude Code's trust question and the page said only "switching
+- Chief: `nd launch` into the moved project stopped at Claude Code's trust question and the page said only "switching
   on…". Captured on a throwaway socket: in 2.1.352 the question shows only for a new git repository, and it is an
   unnumbered list with the cursor on "No, exit" (a bare Enter quits). Nightdesk read numbered dialogs only, and
   questions of live sessions only.
@@ -1317,7 +1317,7 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 
 ## 2026-12-18 · Session rename and detach · Claude Code
 
-- Owner via the chief: the Karaoke session the chief launched at the owner's request sat in the chief's row as its
+- Owner via the chief: the session the chief launched at the owner's request sat in the chief's row as its
   worker, under the launch name. `nd launch --for-owner` (no parent), `nd session SESSION --detach`, and
   `nd session SESSION --rename NAME` (`relabel.py`: name_source user; never a desk's or a running session's name,
   so `mail.resolve` stays unambiguous; a desk keeps its name). Both go to the actions log; the chief's template
@@ -1476,3 +1476,10 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   main, take the script from its branch; check the notes file is not empty before `gh release create`.
 - The chief asked that the project's name go from the current WORKLOG too (history left as it is). It also sat in a
   code comment, the chief's template and three tests: now "a session" in prose and the made-up "Lantern" elsewhere.
+
+## 2026-12-22 · The owner's other project names out of the current docs · Claude Code
+
+- The chief asked for the remaining real project names to go the same way (history left as it is). Scanned every
+  tracked text file against the real database's project, session and workspace names (read only): eight names in
+  WORKLOG.md, one in docs/PROJECT-HUB.md, and a test folder named after one. Prose now says "a session", "a
+  project" or "<session>"; the test folder is "songs". A second scan finds none.
