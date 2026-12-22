@@ -94,6 +94,10 @@ class Adapter:
         if d.is_dir():
             yield from sorted(d.glob("*.jsonl"))
 
+    def transcript_for(self, agent_session_id: str) -> Path:
+        """Known before the session starts, so its turns are read at once (server.import_live, Interact)."""
+        return self.root / "transcripts" / f"{agent_session_id}.jsonl"
+
     def subagent_transcripts(self) -> Iterator[tuple[Path, str]]:
         return iter(())
 

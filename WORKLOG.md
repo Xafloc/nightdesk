@@ -1579,3 +1579,19 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   price each turn at all, so every turn would have been unknown and held. Billing is now a choice: plan (default,
   nothing held, the plan's limit stops it) or pay per use (the weekly cap, as before).
 
+## 2026-12-22 · Rule 6 in the docs · Claude Code
+
+- The owner agreed rule 6 (item 535), replacing rule 5: releases need only the Linux tests and doc-sync; Mac runs
+  are reported afterwards, and a true Mac failure is fixed in the next release. CLAUDE.md's "What CI runs", the
+  README's Contributing note and PROJECT-HUB said a release waited for a Mac run; they now say it does not, and
+  `scripts/mac_gate.py` is information for the report.
+
+## 2026-12-22 · Grok's first real turn · Claude Code
+
+- The owner's first Grok prompt from the page: Interact stayed blank, and the reply (Grok was not signed in) was only
+  in the runner's pane. Two causes: a Grok session had no transcript path until the full import (minutes) found its
+  file, so the live import skipped it; and a turn started by the owner has no session to report to, so the failure
+  went nowhere. The path is now set at launch (and filled in for older sessions by the drain), and a sign-in failure
+  puts one host-screen line on the owner's board, closed by the next turn that works.
+- The real CLI says `grok login --device-code`; its user guide said `--device-auth`. Docs corrected.
+

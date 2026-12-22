@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.82
+
+- **Grok's replies show in its window at once.** A Grok session's turns, errors included, now appear in Interact
+  within seconds; before, they waited for the next full import and the window looked blank.
+- **"Not signed in" reaches you.** When a Grok turn fails because Grok is not signed in, one line on your board says
+  to run `grok login` on the host screen, with the host-screen button; it closes itself once a turn works.
+
 ## 0.1.81
 
 - **Grok on your plan, like Claude.** Admin, Agents now asks how you pay for Grok. On a plan (the default), it runs

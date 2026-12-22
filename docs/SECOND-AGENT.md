@@ -12,7 +12,7 @@ Sources: the user guide in `github.com/xai-org/grok-build` (`crates/codegen/xai-
 | Fact | Source |
 |---|---|
 | A CLI, `grok`, with prebuilt binaries for Linux, macOS and Windows; installed by a curl script. | README, 01-getting-started |
-| Sign-in is browser OAuth, or `grok login --device-auth`. `XAI_API_KEY` also works. The token is stored in `~/.grok/auth.json` (mode 0600). | 02-authentication |
+| Sign-in is browser OAuth, or `grok login --device-code` (the real CLI's word; its guide said `--device-auth`). `XAI_API_KEY` also works. The token is stored in `~/.grok/auth.json` (mode 0600). | 02-authentication |
 | Interactive: `grok` opens a full-screen TUI. `grok --resume <id>`, `grok -c` and `-s <uuid>` let *us* choose the session id. | 17-sessions |
 | Headless: `grok -p "…"` with `--output-format plain/json/streaming-json`, `--max-turns`, `--cwd`, `-m`, `--resume`, `-s`, `--permission-mode`, and `--allow/--deny` rules (`Bash(git *)`). Exit codes 0/1/130/143. JSON output includes usage and `total_cost_usd`, when the server reports it. | 14-headless-mode |
 | Agent mode: `grok agent stdio` speaks ACP (JSON-RPC 2.0 over stdio): `initialize`, `session/new`, `session/load`, `session/prompt`, `session/update`. Also a WebSocket `serve` with a secret. | 15-agent-mode |
@@ -47,7 +47,7 @@ Adding a CLI is already designed for: one table in `agents.toml` (`[grok]`, `ena
 **Typing a message in.** Mail and the owner's replies to a Grok session are queued, as they are for a busy Claude session. Each is delivered as the next headless turn (`--resume <id>`) once the session is idle. No screen is ever typed into, so there are no dialogs to guard against.
 - **Phase 4:** a long-lived session over ACP (`grok agent stdio`, `session/prompt`), with the TUI opened read-only from the terminal button (`grok --resume`).
 
-**Signing in.** `grok login`, done by the owner on the host screen (browser) or with `--device-auth`, follows the same flow as Claude's sign-in on the host screen today. Nightdesk never reads `~/.grok/auth.json`. An API key, if the owner wants one, goes in `<config>/grok-key` (mode 600). It is set by the owner and read inside the session's own process, as `claude-token` is today.
+**Signing in.** `grok login`, done by the owner on the host screen (browser) or with `--device-code`, follows the same flow as Claude's sign-in on the host screen today. Nightdesk never reads `~/.grok/auth.json`. An API key, if the owner wants one, goes in `<config>/grok-key` (mode 600). It is set by the owner and read inside the session's own process, as `claude-token` is today.
 
 **What assumes Claude Code today**, and what each part needs:
 
