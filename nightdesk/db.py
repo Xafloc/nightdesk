@@ -129,7 +129,8 @@ CREATE TABLE IF NOT EXISTS projects(
   suggested    TEXT,             -- a session's draft of that note; never the note until the owner saves it
   suggested_by TEXT,
   suggested_at TEXT,
-  agents       TEXT              -- agents the owner allowed here besides Claude Code, a JSON list (allow.py)
+  agents       TEXT,             -- agents the owner allowed here besides Claude Code, a JSON list (allow.py)
+  primary_agent TEXT             -- the agent that works in the main checkout; NULL is Claude Code (guard.py)
 );
 
 CREATE TABLE IF NOT EXISTS token_days(
@@ -468,6 +469,8 @@ class DB:
                 self.conn.execute(f"ALTER TABLE projects ADD COLUMN {col} TEXT")
         if "agents" not in prcols:             # agents the owner allowed in this project (allow.py)
             self.conn.execute("ALTER TABLE projects ADD COLUMN agents TEXT")
+        if "primary_agent" not in prcols:      # the agent that works in the main checkout (guard.py)
+            self.conn.execute("ALTER TABLE projects ADD COLUMN primary_agent TEXT")
         pcols = {r[1] for r in self.conn.execute("PRAGMA table_info(prompts)")}
         if pcols and "form" not in pcols:
             self.conn.execute("ALTER TABLE prompts ADD COLUMN form TEXT")

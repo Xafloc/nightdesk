@@ -134,6 +134,7 @@ and `backups/`. It must not be inside a synced folder; the installer checks and 
 | Which sessions are standing (restored at boot) | `standing` table |
 | Agent CLIs and their adapters | `agents.toml` in the repo (Claude Code; Grok Build, docs/SECOND-AGENT.md) |
 | Which agents may work in a project | `projects.agents`, the owner's choice on the project's card (`allow.py`); Claude Code always |
+| Which agent works in a project's own folder | `projects.primary_agent`, the owner's choice on the card (`allow.primary`); others are guests in their own worktrees (`guard.py`) |
 | Named agents (roles) | `~/.claude/agents/<name>.md`, installed from templates |
 | Workspaces | `workspaces` table, edited in the page |
 | Projects (folders) and the workspace each is filed in | `projects` table; a folder with no row is an unfiled project |

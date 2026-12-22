@@ -60,6 +60,12 @@ never signs it in; nothing is typed into its screen. Admin, Agents counts what G
 hooks, permission rules, skill folders) by kind only; nothing else in that file is read out or shown. Mail and handoff reports from it are framed as coming from that
 session, never from you.
 
+Each project has one primary agent (Claude Code unless you choose another on its card); every other agent there is a
+guest, confined by rule to its own worktree and branch: no merges, resets, remote changes or service restarts. No
+agent may rewrite history or force-push unless you approve it on the board. These rules are enforced through the
+agents' own permission controls for sessions Nightdesk starts; docs/SECOND-AGENT.md lists plainly what they cannot
+stop (commands hidden in scripts, sessions started elsewhere, anything your Unix user can do).
+
 ## What it does not protect against
 
 - **Your sessions from each other, beyond the `nd` rules.** Every session runs as your Unix

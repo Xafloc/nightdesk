@@ -191,7 +191,8 @@ def card(db: DB, name: str | None = None, *, cwd: str | None = None) -> dict:
             "git": _git_facts(root) if root else None,
             "sessions": p["sessions"], "live": p["live"], "started": p["started"], "last_worked": p["last_worked"],
             "files": shown.files_for_project(db, p["cwd"]),
-            "agents": allow.allowed(db, p["cwd"]), "agent_choices": allow.choices()}
+            "agents": allow.allowed(db, p["cwd"]), "agent_choices": allow.choices(),
+            "primary": allow.primary(db, p["cwd"])}
 
 
 def save_note(db: DB, data: Path, cwd: str, text) -> dict:

@@ -58,6 +58,31 @@ def allowed(db: DB, cwd: str) -> list[str]:
     return [ALWAYS] + sorted(set(extra))
 
 
+def primary(db: DB, cwd: str) -> str:
+    """The agent that works in this project's main checkout (owner, item 549). Claude Code unless the owner chose
+    another one that the project also allows; anything else reads as Claude Code."""
+    proj = project_of(db, cwd)
+    if not proj:
+        return ALWAYS
+    r = db.query("SELECT primary_agent FROM projects WHERE cwd=?", (proj,))
+    p = r[0]["primary_agent"] if r else None
+    return p if p and p in allowed(db, cwd) else ALWAYS
+
+
+def set_primary(db: DB, data: Path, cwd: str, agent) -> dict:
+    """The owner's choice of primary agent for one project. Page only (server.api_project_agents)."""
+    if agent not in [ALWAYS] + [c["id"] for c in choices()]:
+        raise Refused("Choose the primary agent from the list.")
+    if agent != ALWAYS and agent not in allowed(db, cwd):
+        raise Refused("Allow that agent in this project first; then it can be the primary.")
+    if not cwd or not db.query("SELECT 1 FROM projects WHERE cwd=?", (cwd,)):
+        raise Refused("Nightdesk does not know that project.")
+    with db as conn:
+        conn.execute("UPDATE projects SET primary_agent=? WHERE cwd=?", (None if agent == ALWAYS else agent, cwd))
+    control.log_action(data, f"project {cwd!r} primary agent set to {agent}")
+    return {"cwd": cwd, "agents": allowed(db, cwd), "primary": primary(db, cwd)}
+
+
 def check(db: DB, cwd: str, agent: str) -> None:
     """Refuse to start an agent the owner has not allowed in this project."""
     if agent in allowed(db, cwd):
@@ -82,4 +107,4 @@ def save(db: DB, data: Path, cwd: str, agents) -> dict:
         conn.execute("INSERT INTO projects(cwd, agents, created_at) VALUES (?,?,?)"
                      " ON CONFLICT(cwd) DO UPDATE SET agents=excluded.agents", (cwd, value, ledger.now_iso()))
     control.log_action(data, f"project {cwd!r} agents set to {[ALWAYS] + sorted(set(agents))}")
-    return {"cwd": cwd, "agents": allowed(db, cwd)}
+    return {"cwd": cwd, "agents": allowed(db, cwd), "primary": primary(db, cwd)}

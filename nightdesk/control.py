@@ -111,7 +111,7 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
            prompt: str | None = None, model: str | None = None, effort: str | None = None,
            agent_name: str | None = None, parent_session_id: str | None = None,
            check_root: bool = True, disallowed: list[str] | None = None, worktree: dict | None = None,
-           read_only: bool = False) -> dict:
+           read_only: bool = False, allow_rewrite: int | None = None, caller: str | None = None) -> dict:
     try:
         name = _clean_name(name)
     except ValueError as e:
@@ -120,7 +120,13 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
     cwd = check_folder(cwd, settings) if check_root else os.path.realpath(cwd)
     from . import allow
     allow.check(db, cwd, adapter.name)      # an agent other than Claude Code only where the owner allowed it
-    second = getattr(adapter, "typed", True) is False    # a second agent: own worktree, budget, prompts by inbox
+    second = getattr(adapter, "typed", True) is False    # a second agent: budget, prompts by inbox
+    from . import guard
+    # The project's primary agent works in the main checkout; any other is a guest in its own worktree (item 549).
+    # Nightdesk's own folders (the office desks) have no project and are always the primary's.
+    project_cwd = allow.project_of(db, cwd) or cwd
+    guest = worktree is not None or (check_root and adapter.name != allow.primary(db, cwd))
+    rewrite = guard.rewrite_ok(db, allow_rewrite, caller)
     if second:
         from . import budget, registry
         display = registry.known().get(adapter.name, {}).get("display", adapter.name)
@@ -142,13 +148,13 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
     asid = str(uuid.uuid4())
     token = secrets.token_hex(8)
     tname = _free_tmux_name(tmux, name, asid)
-    if second:
+    if guest:
         from . import handoff, worktrees
         from .agents import nd_command
         wt = worktree or worktrees.create(db, cwd, adapter.name, name)          # never the shared tree
         cwd = wt["path"]
         if prompt:
-            prompt = handoff.preamble(db, cwd, nd_command()) + "\n\n" + prompt
+            prompt = handoff.preamble(db, cwd, nd_command(), by_mail=not second) + "\n\n" + prompt
     if prompt:
         (data / "launches" / f"{token}.prompt.txt").write_text(prompt)   # the record of what was asked
     known_path = getattr(adapter, "transcript_for", None)
@@ -164,10 +170,16 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
                      (token, adapter.name, asid, "launch", name, cwd, tname, ledger.now_iso(), time.time()))
     if read_only and not second:            # Claude Code: the tools that change files or the repository are refused
         disallowed = list(disallowed or []) + list(READ_ONLY_DISALLOWED)
+    guard.record(db, sid, guest, allow_rewrite if rewrite else None, project_cwd)
+    if second:
+        extra = {"deny": guard.grok_rules(guest, rewrite), "confine": guest}
+    else:
+        disallowed = list(disallowed or []) + guard.claude_rules(guest, rewrite, project_cwd if guest else None)
+        extra = {}
     argv = adapter.launch_argv(asid, name=name, prompt=prompt, model=model, effort=effort,
                                agent_name=agent_name, remote_control=settings.remote_control,
                                **({"disallowed": disallowed} if disallowed else {}),
-                               **({"read_only": True} if read_only and second else {}))
+                               **({"read_only": True} if read_only and second else {}), **extra)
     if second and prompt:
         adapter.send(asid, prompt, from_session=parent_session_id, from_label="prompt")
     try:
@@ -223,7 +235,15 @@ def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
                      (token, adapter.name, s["agent_session_id"], "resume", name, s["cwd"], tname,
                       ledger.now_iso(), time.time()))
     try:
-        argv = adapter.resume_argv(s["agent_session_id"], name=name, remote_control=settings.remote_control)
+        from . import guard, worktrees
+        g = guard.of(db, sid) or {"guest": worktrees.of(db, s["cwd"]) is not None, "rewrite_item": None,
+                                  "repo": (worktrees.of(db, s["cwd"]) or {}).get("repo")}
+        if getattr(adapter, "typed", True) is False:
+            rules = {"deny": guard.grok_rules(g["guest"], bool(g.get("rewrite_item"))), "confine": g["guest"]}
+        else:
+            rules = {"disallowed": guard.claude_rules(g["guest"], bool(g.get("rewrite_item")),
+                                                      g.get("repo") if g["guest"] else None)}
+        argv = adapter.resume_argv(s["agent_session_id"], name=name, remote_control=settings.remote_control, **rules)
         tmux.new_session(tname, s["cwd"],
                          claude_token.wrap(argv, force=with_token) if adapter.name == "claude" else argv,
                          env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name, **_session_env(db)})
