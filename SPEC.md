@@ -132,7 +132,8 @@ and `backups/`. It must not be inside a synced folder; the installer checks and 
 |---|---|
 | Sessions, runs, events | `nightdesk.sqlite`, changed only through the ledger module |
 | Which sessions are standing (restored at boot) | `standing` table |
-| Agent CLIs and their adapters | `agents.toml` in the repo (one row today: Claude Code) |
+| Agent CLIs and their adapters | `agents.toml` in the repo (Claude Code runs; Grok Build is listed, not run yet) |
+| Which agents may work in a project | `projects.agents`, the owner's choice on the project's card (`allow.py`); Claude Code always |
 | Named agents (roles) | `~/.claude/agents/<name>.md`, installed from templates |
 | Workspaces | `workspaces` table, edited in the page |
 | Projects (folders) and the workspace each is filed in | `projects` table; a folder with no row is an unfiled project |
@@ -511,7 +512,7 @@ home paths, hostnames and tokens.
 
 ## 16. Not in the first version
 
-Other agent CLIs (the adapter boundary and registry exist; only Claude Code is implemented), a
+Running other agent CLIs (planned for Grok Build in docs/SECOND-AGENT.md; only Claude Code runs today), a
 reporter for sessions on other machines, voice, syncing with an outside task tool, Claude Code
 background sessions,
 reading stored credentials, and any public-internet access.
