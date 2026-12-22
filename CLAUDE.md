@@ -265,7 +265,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
   street entry heaps copies of a sprite by the hour (`Pixel.pile`, `Season.heapSize`); `tick` redraws it when it grows.
   Shuffle (`seasonal = shuffle`) walks a fixed shuffled order by time slot (`Season.pickFor`), so every device agrees; the handover battle runs only when visible and
   never with Motion off. A scene picked while shuffling is held, not pinned (owner, item 490): `shuffle_hold` is
-  `<end of the slot, epoch seconds>-<id>` (an end time, so time zones agree), saved with the look, shown until then. A test runs `node` over every pack: palette, sprites, champion, shot.
+  `<end of the slot, epoch seconds>-<id>` (an end time, so time zones agree), saved with the look, shown until then.
+  The scene's name: `Season.draw` calls `window.NIGHTDESK_ON_SCENE` (app.js `sceneTag`): a caption only when a
+  shuffled draw follows a shuffled draw (a load picking up Shuffle is no arrival), tap or hover for Keep this one /
+  Back to shuffle (`setLook`, the one writer of a look setting from the page), signed in only. A test runs `node` over every pack: palette, sprites, champion, shot.
 - A look belongs to a project folder (`looks.key_of`), so every session there shares it. A role desk is
   keyed `role:<role>` instead, so the chief and support have their own windows; the chief keeps the look
   its folder had. New keys get

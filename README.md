@@ -95,7 +95,8 @@ Nightdesk is down.
   their conversation (optional, in Admin).
 - **Not released yet.** The Chief page lists every project with finished code its release branch
   doesn't have yet, and how long it has waited. Docs-only changes are left off; each project's card shows them.
-- **Seasons.** 8-bit scenes for the time of year, from Santa's sleigh to Halloween bats.
+- **Seasons.** 8-bit scenes for the time of year, from Santa's sleigh to Halloween bats, or Shuffle through them
+  all. Tap the sky to see which scene it is and keep the one you like.
 
   ![Christmas in the Night Office](docs/screenshots/seasons.png)
 
