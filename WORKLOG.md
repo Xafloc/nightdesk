@@ -1544,3 +1544,11 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   and the chief and never posted (owner). A Claude reviewer in a fresh worktree meets Claude Code's folder-trust
   question first; it shows on the card like any other.
 
+## 2026-12-22 · Failover by the owner's YES (phase 3) · Claude Code
+
+- `failover.notice` (clock) tells the chief once per limit window when Claude's own usage reading is at 100%, listing
+  the Claude sessions active in the last two hours. `nd failover SESSION --to grok --item N` (chief or owner only)
+  checks the board item itself: a decision, answered YES, with a YES press recorded, about that session, never
+  used before. The new Grok session works in its own worktree from the session's commit, with a handoff of git and the
+  last turns, and reports back to the Claude session. No night-shift failover (owner).
+
