@@ -1292,6 +1292,10 @@ function markChiefTab(n) {   // the tab glows while anything waits on the owner
   t.classList.toggle("glow", n > 0); t.textContent = n > 0 ? "Chief · " + n : "Chief";
 }
 const boardState = { day: null, done: null, doneProject: "", folds: null, open: new Set(), answered: false, key: "", editing: false };
+// Call the chief (owner, item 521): the server installs the chief agent first if there is no desk and no file.
+function callChief() {
+  act(() => post("/api/desks/chief/call", { install: true }), "Calling the chief to its desk. If Claude Code asks to trust its folder, answer on its card under Now.");
+}
 async function refreshBoard() {
   if (boardState.editing || document.querySelector(".chalk .inline")) return;   // never redraw under the owner's typing
   if (state.q.trim()) {          // the search box on the Chief tab searches every line the board ever had
@@ -1516,9 +1520,7 @@ function drawBoard(v) {
   const chief = v.chief;
   right.appendChild(btn("Open", chief && chief.lit ? "primary" : "", () => {
     if (chief && chief.lit) return interact(chief.session_id);
-    const desk = (state.shell && state.shell.office || []).find((d) => d.role === "chief");
-    if (!desk) return goTab("admin");
-    act(() => post("/api/desks/chief/call"), "Calling the chief to its desk.");
+    callChief();
   }));
   const talk = btn("Talk", "", () => quickChat(chief)); talk.title = "A quick question to the small model, or a message to the chief."; right.appendChild(talk);
   if (ap.host_screen) { const sc = btn("Screen", "", () => hostScreen()); sc.title = "The host's desktop, where the agents' browser runs: for sign-ins only you can do."; right.appendChild(sc); }
@@ -1526,8 +1528,9 @@ function drawBoard(v) {
   right.appendChild(btn("Poke", "", () => act(() => post("/api/board/poke"), "Poked. The chief will bring the board up to date.")));
   head.appendChild(right); main.appendChild(head);
   if (boardState.routines) { const holder = el("div"); main.appendChild(holder); drawRoutines(holder); }
-  if (!chief) { const n = el("div", "bnote"); n.appendChild(el("span", "", "No chief has a desk yet. Install the chief in Admin, then click Chief in the office to call it in. Until then the board only shows what sessions put on it."));
-    n.appendChild(btn("Go to Admin", "tiny", () => goTab("admin"))); main.appendChild(n); }
+  if (!chief) { const n = el("div", "bnote nochief");
+    n.appendChild(el("span", "", "No chief yet. The chief keeps this whiteboard: it brings you decisions to answer YES or NO, follows up on your sessions and tells you when one needs you. It runs as a Claude Code session on your plan. Until it comes, the board shows only what sessions put on it."));
+    const call = btn("Call the chief", "tiny primary", () => callChief()); call.title = "Installs the chief agent if it is missing (in Claude Code's agents folder; an existing file is never replaced) and starts its session."; n.appendChild(call); main.appendChild(n); }
   if (v.day !== v.today) { const n = el("div", "bnote"); n.appendChild(el("span", "", "Showing " + v.day + ".")); n.appendChild(btn("Back to today", "tiny", () => { boardState.day = null; loadBoard(); })); main.appendChild(n); }
 
   const chalk = el("div", "chalk"); const col = el("div", "ccol cgrid"); const side = el("div", "cside"); chalk.appendChild(col); chalk.appendChild(side);

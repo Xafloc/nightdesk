@@ -293,6 +293,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - Agent templates are in `templates/agents/`. `{{ND}}` is replaced with the path of this
   install's `nd` when installed. A template must never contain `initialPrompt` (a test checks).
 - A role desk is created once as its agent and only ever resumed; `standing.role` records it.
+- Calling the chief in (owner, item 521) costs the owner's plan, so it is always asked: `./install.sh --service` ends
+  with `offer_chief` (only at a terminal, only with no chief desk; never in CI), and the empty Chief tab has Call the
+  chief. Both use `agents.call_in`, which installs the template only when there is neither a desk nor an agent
+  file, never replacing one. `nd desk chief --install` refuses until the hooks are installed.
 - `mail.framed()` is what a recipient actually sees. The reply hint must use the full path to
   `nd`: sessions do not have it on their PATH.
 - Anything started from inside a session must not inherit `NIGHTDESK_LAUNCH_TOKEN`,

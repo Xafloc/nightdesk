@@ -678,7 +678,9 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         return await act(agents.install, claude, str(b.get("template") or ""), b.get("name") or None)
 
     async def api_desk_call(request: Request):
-        return await act(agents.call, db, data, tmux, adapters["claude"], settings, request.path_params["role"])
+        b = await body_of(request)
+        fn = agents.call_in if b.get("install") is True else agents.call     # Call the chief: install it if missing
+        return await act(fn, db, data, tmux, adapters["claude"], settings, request.path_params["role"])
 
     async def api_board(request: Request):
         ws = ws_param(request)

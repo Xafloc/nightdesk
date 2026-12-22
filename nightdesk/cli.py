@@ -384,9 +384,20 @@ def cmd_agents(args):
 def cmd_desk(args):
     from . import agents
     db = _db()
+    if args.has:                          # for install.sh: does this role have a desk already?
+        sys.exit(0 if agents.has_desk(db, args.role) else 1)
     settings = config_mod.load(paths.config_dir())
-    out = agents.call(db, paths.data_dir(), tmuxctl.Tmux(settings.tmux_socket), registry.adapters()["claude"],
-                      settings, args.role)
+    tmux, adapter = tmuxctl.Tmux(settings.tmux_socket), registry.adapters()["claude"]
+    if args.install:
+        missing = hooks_install.installed(hooks_install.read_settings(_claude_settings()))["missing"]
+        if missing:
+            sys.exit("Install the hooks first (.venv/bin/nd hooks install): without them Nightdesk cannot see the "
+                     "chief's turns. Then run: .venv/bin/nd desk " + args.role + " --install")
+        out = agents.call_in(db, paths.data_dir(), tmux, adapter, settings, args.role)
+    else:
+        out = agents.call(db, paths.data_dir(), tmux, adapter, settings, args.role)
+    if out.get("installed"):
+        print(f"Installed the {args.role} agent at {out['installed']}. Edit that file to make the role your own.")
     print("Already at its desk." if out.get("already") else "Called in. It greets you in one line and waits.")
 
 
@@ -799,6 +810,8 @@ def main(argv=None):
 
     s = sub.add_parser("desk", help="call a named agent to its desk")
     s.add_argument("role")
+    s.add_argument("--install", action="store_true", help="install the agent from its template first if missing")
+    s.add_argument("--has", action="store_true", help="exit 0 if this role has a desk, 1 if not; prints nothing")
     s.set_defaults(fn=cmd_desk)
 
     s = sub.add_parser("board", help="the whiteboard: show, ask, doing, todo, waiting, done, note, rule, withdraw, draft")

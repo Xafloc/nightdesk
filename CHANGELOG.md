@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.79
+
+- **The installer offers the chief.** `./install.sh --service` ends by asking whether to install the chief of staff
+  and call it to its desk (Enter means yes). It runs as a Claude Code session on your plan, so it is never started
+  without that answer. It asks only at a terminal and only while there is no chief. Later: `nd desk chief --install`.
+- **Call the chief from the page.** With no chief, the Chief tab says what the chief does and has a **Call the
+  chief** button: it installs the chief agent if it is missing (an existing file is never replaced) and calls it in.
+  No more detour through Admin.
+- Docs: the owner's project names are gone from the current WORKLOG and PROJECT-HUB.
+
 ## 0.1.78
 
 - **Release entries on GitHub.** Every version tag now has a Release entry with its notes from this file, and each

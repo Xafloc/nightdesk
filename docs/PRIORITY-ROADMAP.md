@@ -33,3 +33,4 @@ last checked 2026-12-22
 | 2026-12-18 | 6 | Checked against 0.1.56-0.1.59: tiers unchanged (owner requests shipped as they came). |
 | 2026-12-21 | 6 | Checked against 0.1.60-0.1.71: tiers unchanged (owner requests shipped as they came). |
 | 2026-12-22 | 6 | Checked against 0.1.72-0.1.77: tiers unchanged (a reader's feedback on the first visit and the README shipped in 0.1.77). |
+| 2026-12-22 | 6 | Checked against 0.1.78-0.1.79: tiers unchanged (the chief offered at install, item 521). |

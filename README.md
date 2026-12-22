@@ -54,14 +54,16 @@ you:
 ```sh
 .venv/bin/nd passwd            # set the passphrase for the page
 .venv/bin/nd hooks install     # shows the exact change to settings.json, then asks
-./install.sh --service         # start at boot (systemd on Linux, launchd on macOS)
+./install.sh --service         # start at boot (systemd on Linux, launchd on macOS), then offers the chief
 .venv/bin/nd doctor            # check everything
-.venv/bin/nd agents install chief   # the chief of staff who keeps your whiteboard
 ```
 
-Then open `http://127.0.0.1:4747` on the machine itself, and click Open on the Chief tab to call the chief to its
-desk. Until there is a chief, or something on the whiteboard, the page opens on Now. Settings are optional; see
-[config.example.toml](config.example.toml).
+The chief of staff keeps your whiteboard: it brings you decisions to answer YES or NO and follows up on your
+sessions. It runs as a Claude Code session on your plan, so `./install.sh --service` asks before calling it in
+(Enter means yes). To add it later: `.venv/bin/nd desk chief --install`, or **Call the chief** on the page's Chief tab.
+
+Then open `http://127.0.0.1:4747` on the machine itself. Until there is a chief, or something on the whiteboard,
+the page opens on Now. Settings are optional; see [config.example.toml](config.example.toml).
 
 ### Reaching it from other devices
 
@@ -254,7 +256,7 @@ Nothing personal is stored in the repository.
 | `nd mail send --to <name> [--item N] [--fyi] "..."`, `nd mail log` | message a session (about board item N; `--fyi`: no answer expected); read the log |
 | `nd launch --name N --cwd DIR "prompt"` | start a session (from inside one: a worker) |
 | `nd agents list`, `nd agents install chief` | named agents from the templates |
-| `nd desk chief` | call a named agent to its desk |
+| `nd desk chief`, `nd desk chief --install` | call a named agent to its desk; `--install` adds the chief from its template first |
 | `nd screen env` | the host screen's display, so a sign-in a session starts opens where you can watch it |
 | `nd board show`, `nd board ask "..." --recommend ... --why ... [--follows N] [--screen] [--yours]`, `nd board todo\|note\|done "..."`, `nd board waiting "..." --on WHO [--chase DAYS]` | read and write the whiteboard (from a project session, `ask` names that session) |
 | `nd press verify N` | the board's record of what the owner pressed on item N |
