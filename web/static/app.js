@@ -1974,11 +1974,61 @@ async function syncLook() {
   if (changed) { T.apply(); drawSeason(); const box = document.querySelector("[data-look-admin]"); if (box) lookAdmin(box); }
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("app").hidden) syncLook(); });
+// One look setting: kept here, drawn at once, saved for every device, and Admin's Look panel redrawn if open.
+function setLook(k, v) {
+  localStorage.setItem("nightdesk." + k, v); T.apply(); drawSeason();
+  if (LOOK_KEYS.includes(k)) post("/api/look", { [k]: v }).catch(() => toast("The theme is set here, but could not be saved for your other devices.", true));
+  const box = document.querySelector("[data-look-admin]"); if (box) lookAdmin(box);
+}
+// The scene in the sky, by name (owner, 2026-12-22): what it is and for how long, or null when none is shown.
+function sceneNow() {
+  const S = window.Season; if (!S || !S.shown) return null;
+  const def = (window.NIGHTDESK_SEASONS || {})[S.shown] || (window.NIGHTDESK_SCENES || {})[S.shown]; if (!def) return null;
+  const mode = localStorage.getItem("nightdesk.seasonal") || "on";
+  const at = (ms) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const how = mode === "shuffle" ? (S.held() === S.shown ? "as you picked, until " : "until ") + at(S.slotEnd(Date.now()))
+    : mode === "on" ? "today's season" : "pinned";
+  return { id: S.shown, label: def.label, how, mode };
+}
+// The scene tag on the sky: a caption for a few seconds when a shuffled scene arrives (not with Motion off), and on a
+// tap or hover over the sky the name with Keep this one (pins it) or Back to shuffle. Signed in only.
+const sceneTag = { prev: "", prevMode: "", timer: null, hover: null, open: false,
+  el() { const head = document.querySelector(".masthead"); if (!head) return null;
+    let t = head.querySelector(".scenetag");
+    if (!t) { t = el("div", "scenetag"); t.setAttribute("role", "status"); head.appendChild(t); }
+    return t; },
+  fill(withButton) {
+    const t = sceneTag.el(), info = sceneNow(); if (!t) return null;
+    t.textContent = ""; if (!info) { sceneTag.hide(); return null; }
+    t.appendChild(el("b", "", info.label)); t.appendChild(el("span", "", "· " + info.how));
+    if (withButton) t.appendChild(info.mode === "shuffle"
+      ? btn("Keep this one", "tiny", (e) => { e.stopPropagation(); setLook("seasonal", info.id); sceneTag.show(true); })
+      : btn(info.mode === "on" ? "Shuffle scenes" : "Back to shuffle", "tiny", (e) => { e.stopPropagation(); setLook("seasonal", "shuffle"); sceneTag.show(true); }));
+    return t; },
+  show(open) { if ($("app").hidden) return; const t = sceneTag.fill(open); if (!t) return;
+    clearTimeout(sceneTag.timer); sceneTag.open = !!open; t.classList.add("show"); t.classList.toggle("open", !!open);
+    if (!open) sceneTag.timer = setTimeout(sceneTag.hide, 4000); },
+  hide() { clearTimeout(sceneTag.timer); sceneTag.open = false; const t = document.querySelector(".masthead .scenetag");
+    if (t) t.classList.remove("show", "open"); },
+  // season.js calls this on every draw: a caption only when shuffling brings a new scene, never on page load.
+  // The draw before must have been a shuffled one too: a page load that picks up Shuffle from the server is no arrival.
+  drawn(id) { const was = sceneTag.prev, wasShuffle = sceneTag.prevMode === "shuffle", mode = localStorage.getItem("nightdesk.seasonal");
+    sceneTag.prev = id; sceneTag.prevMode = mode;
+    if (sceneTag.open) return sceneTag.show(true);
+    if (was && id && id !== was && wasShuffle && mode === "shuffle" && document.documentElement.dataset.motion !== "off") sceneTag.show(false); },
+  init() { const head = document.querySelector(".masthead"); if (!head) return;
+    window.NIGHTDESK_ON_SCENE = sceneTag.drawn;
+    head.addEventListener("click", (e) => { if (e.target.closest(".scenetag")) return; sceneTag.open ? sceneTag.hide() : sceneTag.show(true); });
+    document.addEventListener("click", (e) => { if (sceneTag.open && !e.target.closest(".masthead")) sceneTag.hide(); });
+    if (window.matchMedia && matchMedia("(hover: hover)").matches) {
+      head.addEventListener("mouseenter", () => { sceneTag.hover = setTimeout(() => sceneTag.show(true), 700); });
+      head.addEventListener("mouseleave", () => { clearTimeout(sceneTag.hover); sceneTag.hide(); }); } },
+};
+sceneTag.init();
 function lookAdmin(body) {
   body.dataset.lookAdmin = "1";
   body.textContent = ""; const get = (k, d) => localStorage.getItem("nightdesk." + k) || d;
-  const set = (k, v) => { localStorage.setItem("nightdesk." + k, v); T.apply(); drawSeason(); lookAdmin(body);
-    if (LOOK_KEYS.includes(k)) post("/api/look", { [k]: v }).catch(() => toast("The theme is set here, but could not be saved for your other devices.", true)); };
+  const set = (k, v) => setLook(k, v);
   body.appendChild(el("p", "ftext", "The theme and the seasons follow you to every browser you sign in on. Motion is kept in this browser only. A theme is one CSS file in web/static/themes/."));
   const row = (title, node) => { const r = el("div", "wsrow"); r.appendChild(el("span", "ftitle cl", title)); r.appendChild(node); body.appendChild(r); };
   // Dark and light themes, and Auto: the device's light or dark setting picks between a day and a night theme.
@@ -2003,6 +2053,8 @@ function lookAdmin(body) {
   const today = window.NIGHTDESK_SEASONS[T.season(new Date())] || scenes[T.season(new Date())];   // May 4 and September 8 are scenes
   const seas = el("div", "swatches"); [["on", "Follow the calendar" + (today ? " (" + today.label + ")" : "")], ["shuffle", "Shuffle scenes"], ["off", "Off"]].forEach(([k, t]) =>
     seas.appendChild(btn(t, "tiny" + (seasonal === k ? " primary" : ""), () => set("seasonal", k))));
+  const info = sceneNow();
+  row("Now showing", el("span", "ftext nowshowing", info ? info.label + " · " + info.how : seasonal === "off" ? "Nothing: seasons are off." : "Nothing."));
   row("Seasons", seas);
   if (seasonal === "shuffle") {
     // A new scene every so often, the same on every device; the newcomer fights the old one for the sky.
@@ -2010,11 +2062,7 @@ function lookAdmin(body) {
     [[15, "15 minutes"], [60, "Hourly"], [240, "4 hours"], [1440, "Daily"]].forEach(([m, t]) =>
       ev.appendChild(btn(t, "tiny" + (every === m ? " primary" : ""), () => set("shuffle_every", String(m)))));
     row("New scene every", ev);
-    const now = window.Season && (scenes[window.Season.shown] || window.NIGHTDESK_SEASONS[window.Season.shown]);
-    const held = window.Season && window.Season.held(), until = held && new Date(window.Season.slotEnd(Date.now()));
-    body.appendChild(el("p", "ftext", (now ? "Showing " + now.label + " now" + (held === window.Season.shown ? ", as you picked, until "
-      + until.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "") + ". " : "")
-      + "Pick a scene below to show it until the next change; shuffling carries on. When the time comes, the next scene attacks and takes the sky"
+    body.appendChild(el("p", "ftext", "Pick a scene below to show it until the next change; shuffling carries on. When the time comes, the next scene attacks and takes the sky"
       + (document.documentElement.dataset.motion === "off" ? " (with Motion off it simply changes)." : ".")));
     body.appendChild(btn("Preview a takeover", "tiny", () => { if (window.Season) window.Season.preview(); setTimeout(() => lookAdmin(body), 7200); }));
   }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.75
+
+- **The scene in the sky has a name.** When Shuffle brings a new scene, its name shows under the sky for a few
+  seconds (not with Motion off). Tap the sky (or hover on a computer) for the name and how long it stays, with
+  **Keep this one** to pin it or **Back to shuffle**. Admin > Look starts its Seasons with a Now showing line in
+  every mode.
+
 ## 0.1.74
 
 - **Picking a scene while Shuffle is on no longer turns Shuffle off** (the owner's choice). The scene takes the sky

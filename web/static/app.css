@@ -590,6 +590,17 @@ main { --hcell: 15px; }
 .px.frames { animation: sheet var(--ft) steps(var(--n)) infinite; }
 @keyframes sheet { from { background-position: 0 0; } to { background-position: calc(var(--sw) * -1) 0; } }
 .season { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+/* The scene's name on the sky (app.js sceneTag): a caption when a shuffled scene arrives, or on a tap or hover. */
+.scenetag { position: absolute; left: 10px; bottom: 6px; z-index: 2; display: flex; align-items: center; gap: 8px; min-width: 0;
+  max-width: calc(100% - 20px); padding: 3px 4px 3px 10px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--bg); box-shadow: 0 2px 10px rgba(0, 0, 0, .35); color: var(--ink); font: 10px/1.6 var(--mono);
+  letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .4s; }
+.scenetag:empty { display: none; }
+.scenetag b { font-weight: 600; } .scenetag span { color: var(--dim); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.scenetag .btn { flex: none; } .scenetag:not(:has(.btn)) { padding-right: 10px; }
+.scenetag.show { opacity: 1; } .scenetag.open { pointer-events: auto; }
+[data-motion="off"] .scenetag { transition: none; }
+@media (max-width: 820px) { .scenetag { left: 50%; transform: translateX(-50%); bottom: 4px; } }   /* over the tagline, briefly, not the name */
 .season .deco { bottom: 4px; }
 .season .deco.at-left { left: 3%; } .season .deco.at-left2 { left: calc(3% + 38px); } .season .deco.at-left3 { left: calc(3% + 64px); }
 .season .deco.at-right { right: 4%; top: 8px; bottom: auto; }

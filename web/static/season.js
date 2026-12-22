@@ -492,6 +492,7 @@ const Season = {
   draw(forceId) {
     const root = document.documentElement, id = forceId || Season.resolve(), def = sceneOf(id);
     Season.shown = def ? id : ""; Season.heap = null;
+    if (window.NIGHTDESK_ON_SCENE) window.NIGHTDESK_ON_SCENE(Season.shown);   // app.js names it (the scene tag)
     const sky = document.querySelector(".masthead"), street = document.getElementById("street");
     document.querySelectorAll(".season, .walkers, .lights").forEach((n) => n.remove());
     const tower = document.getElementById("tower"); if (tower) tower.dataset.roof = def && def.roof ? def.roof : "";
