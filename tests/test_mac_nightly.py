@@ -45,6 +45,9 @@ class WorkflowsTest(unittest.TestCase):
         self.assertIn("if: github.event_name == 'schedule'", nightly)
         self.assertIn("actions: write", nightly)
         self.assertIn('gh workflow run mac.yml --ref dev -R "$GITHUB_REPOSITORY"', nightly)
+        self.assertIn('python3 scripts/mac_retry.py "$id" --repo "$GITHUB_REPOSITORY"', nightly)
+        self.assertIn("contents: read", nightly)
+        self.assertIn("timeout-minutes: 240", nightly)
         self.assertNotIn("macos-latest", nightly)
         rest = jobs.split("\n  test:", 1)[1]
         self.assertEqual(rest.count("if: github.event_name == 'workflow_dispatch'"), 2)
@@ -84,6 +87,40 @@ class GateTest(unittest.TestCase):
             self.assertEqual(mac_gate.main(), 2)
         self.assertIn("unknown", out.getvalue())
         self.assertIn("HTTP 404", out.getvalue())
+
+
+spec2 = importlib.util.spec_from_file_location("mac_retry", REPO / "scripts/mac_retry.py")
+mac_retry = importlib.util.module_from_spec(spec2)
+spec2.loader.exec_module(mac_retry)
+
+OK = {"name": "test (3.11)", "conclusion": "success", "steps": [{}] * 11}
+NO_MAC = {"name": "smoke-macos", "conclusion": "cancelled", "steps": []}
+SKIP = {"name": "nightly", "conclusion": "skipped", "steps": []}
+
+
+class RetryTest(unittest.TestCase):
+    """Only a job GitHub never gave a Mac is retried, and only a few times."""
+
+    def test_a_passed_run_passes(self):
+        self.assertEqual(mac_retry.decide("success", [OK, SKIP], 0)[0], "pass")
+
+    def test_a_job_that_never_got_a_mac_is_retried(self):
+        verdict, why = mac_retry.decide("failure", [OK, NO_MAC, SKIP], 0)
+        self.assertEqual(verdict, "retry")
+        self.assertIn("smoke-macos", why)
+
+    def test_retries_stop(self):
+        self.assertEqual(mac_retry.decide("failure", [OK, NO_MAC], mac_retry.RETRIES - 1)[0], "retry")
+        verdict, why = mac_retry.decide("failure", [OK, NO_MAC], mac_retry.RETRIES)
+        self.assertEqual(verdict, "fail")
+        self.assertIn("still no Mac", why)
+
+    def test_a_real_failure_is_never_retried(self):
+        failed = {"name": "test (3.13)", "conclusion": "failure", "steps": [{}] * 8}
+        self.assertEqual(mac_retry.decide("failure", [failed, NO_MAC], 0), ("fail", "failed: test (3.13)"))
+        # cancelled after it started (someone pressed cancel, or a timeout): not a missing Mac
+        started = {"name": "smoke-macos", "conclusion": "cancelled", "steps": [{}] * 3}
+        self.assertEqual(mac_retry.decide("cancelled", [OK, started], 0)[0], "fail")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.73
+
+- **The nightly Mac run retries jobs GitHub never gave a Mac.** GitHub's macOS runners are often short: a job waits
+  15 minutes, is cancelled without running a step, and the run reads as failed. The nightly job now waits for the
+  run and re-runs only such jobs, up to three times (`scripts/mac_retry.py`); a real failure is never retried. Run it
+  on a hand-started run too: `python3 scripts/mac_retry.py RUN_ID`.
+
 ## 0.1.72
 
 - **The Mac tests run once a night, not on every pull request** (the owner's choice). Pull requests run the Linux

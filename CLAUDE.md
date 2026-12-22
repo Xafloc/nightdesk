@@ -35,6 +35,9 @@ The macOS tests and `smoke-macos` run in `mac.yml`: once a night at 08:00 UTC on
   than the release's code changes: `.venv/bin/python scripts/mac_gate.py` says yes or names the code changed since.
   Docs never count; a trivial code change (a sprite, a colour, words) may go without a new run if the release PR
   says why. Otherwise start the Mac jobs on dev by hand and wait for them.
+- A Mac job GitHub never gave a runner (cancelled, no step run) is not a failure, and not a pass either. The nightly
+  run re-runs such jobs itself, up to three times (`scripts/mac_retry.py`); for a hand-started run, run
+  `python3 scripts/mac_retry.py RUN_ID` rather than pressing re-run again and again.
 - A change that touches install, launch or anything Mac-specific (`install.sh`, `packaging/macos/`, launchd,
   Homebrew, paths, `procs.py`, `platforms.py`, `tmuxctl.py`, `standing.py`, `control.py`, the hook, the Claude
   adapter's process reads) gets the Mac jobs by hand on its own branch before release, and the PR links the run.
