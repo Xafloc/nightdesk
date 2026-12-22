@@ -338,7 +338,7 @@ const SEASONS = {
     street: [{ s: "turkey", scale: 2, dur: 32 }] },
 };
 window.NIGHTDESK_SEASONS = SEASONS;
-// Franchise scenes, used with permission (CLAUDE.md): drawn like the seasons and shown on their own day by the
+// Franchise scenes, the owner's exceptions (CLAUDE.md): drawn like the seasons and shown on their own day by the
 // calendar (theme.js), but listed and shuffled with the scene packs, so each has a champion and a shot colour.
 const FRANCHISES = {
   // Star Wars: TIEs chase an X-wing and the Falcon across the masthead, the Death Star hangs over the name,

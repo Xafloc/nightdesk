@@ -272,6 +272,29 @@ class VisibleTest(LaunchBase):
         self.assertEqual(self.db.query("SELECT COUNT(*) FROM items")[0][0], 0)
 
 
+class ClaudeExtrasTest(TempCase):
+    def test_only_what_goes_beyond_nightdesks_hook(self):
+        d = self.tmp / "claudecfg"
+        d.mkdir()
+        self.assertEqual(grok.claude_extras(d), [])
+        ours = {"hooks": [{"command": "/usr/bin/python3 /x/hooks/nightdesk_hook.py || true"}]}
+        (d / "settings.json").write_text(json.dumps({"hooks": {"Stop": [ours], "SessionStart": [ours]},
+                                                     "permissions": {"allow": [], "defaultMode": "auto"}}))
+        self.assertEqual(grok.claude_extras(d), [])                 # only Nightdesk's hook: no note
+        (d / "settings.json").write_text(json.dumps({"hooks": {"Stop": [ours, {"hooks": [{"command": "other.sh"}]}]},
+                                                     "permissions": {"allow": ["Bash(ls)", "Read"], "deny": ["Bash(rm*)"]},
+                                                     "env": {"SECRET": "never-read"}}))
+        (d / "skills" / "one").mkdir(parents=True)
+        out = grok.claude_extras(d)
+        self.assertEqual(out, ["1 other hook", "2 allow rules", "1 deny rule", "1 skill folder"])
+        self.assertNotIn("never-read", " ".join(out))
+
+    def test_the_page_shows_a_plain_note_only_with_extras(self):
+        js = (REPO / "web/static/app.js").read_text()
+        self.assertIn('if (a.installed && !off && (a.claude_extras || []).length)', js)
+        self.assertNotIn("Grok still reads Claude Code's settings", js)
+
+
 class BudgetTest(TempCase):
     def test_a_plan_is_the_default_and_holds_nothing(self):
         self.assertEqual(budget.mode(self.db, "grok"), "plan")

@@ -104,7 +104,7 @@ class GalacticaTest(unittest.TestCase):
     def test_the_exception_names_battlestar_galactica(self):
         rules = (REPO / "CLAUDE.md").read_text()
         self.assertIn("Battlestar Galactica", rules)
-        self.assertIn("NBC", rules)
+        self.assertIn("`galactica` theme and season, September 17", rules)
 
 
 if __name__ == "__main__":

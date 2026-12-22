@@ -1249,7 +1249,7 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 
 ## 2026-12-18 · The Star Wars theme and season · Claude Code
 
-- The owner drew a Star Wars theme and season (with Lucasfilm's permission) and asked for a better look. The ships
+- The owner drew a Star Wars theme and season and asked for a better look. The ships
   were hard to read (the X-wing read as a skull and crossbones), the masthead had Christmas lights, and the pure
   #fff200 accent made every live card and window glow.
 - Redrawn in `season.js`, generated on a grid and checked on a contact sheet before going in: a TIE with hexagon
@@ -1343,7 +1343,7 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 
 ## 2026-12-18 · The Star Trek theme and season · Claude Code
 
-- The owner has Skydance's permission; recorded beside Star Wars as the second exception in CLAUDE.md. Every sprite
+- The owner's decision; recorded beside Star Wars as the second exception in CLAUDE.md. Every sprite
   drawn here: the original and Next Generation Enterprises, a Bird-of-Prey, the Defiant, a Borg cube, Deep Space
   Nine, officers in three eras' uniforms, and tribbles.
 - New pieces any scene can use: `warp` and `cloak` sky flags (CSS only), `ft` per sprite, away teams (`awayTeam` frames played by `Season.away`: a
@@ -1362,7 +1362,7 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 
 ## 2026-12-21 · The Battlestar Galactica theme and scene · Claude Code
 
-- The owner has NBC's permission for a Battlestar Galactica theme and asked for ships, people, technology and
+- The owner asked for a Battlestar Galactica theme, with ships, people, technology and
   battles. Drawn here: the battlestar (flak frames), Viper, Raider, a dogfight, Raptor, the fleet, a basestar,
   Centurions, a Marines' firefight and pilots. A new sky flag, `ftl` (`.fly.ftl`): a flash in partway across, a
   crossing, a flash out. Theme `galactica.css`; calendar day September 17 (the first broadcast, 1978).
@@ -1595,3 +1595,15 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   puts one host-screen line on the owner's board, closed by the next turn that works.
 - The real CLI says `grok login --device-code`; its user guide said `--device-auth`. Docs corrected.
 
+## 2026-12-22 · Claude's settings and Grok: a note, not a warning · Claude Code
+
+- The owner asked whether Grok reading Claude Code's settings is a problem. On his machine the only hooks are
+  Nightdesk's own (which ignore Grok's runs), with no permission rules, so it changes almost nothing today. The chief:
+  a plain note, shown only when the settings hold more. `grok.claude_extras` counts other hooks, permission rules and
+  skill folders, by kind only; the rest of settings.json (an `env` block, for one) is never read out.
+
+
+## 2026-12-22 · Franchise themes recorded as the owner's decision · Claude Code
+
+- At the owner's request, the docs record the three franchise themes only as the owner's own exceptions; CLAUDE.md
+  says not to name anyone outside the project in connection with them, anywhere public.
