@@ -396,10 +396,25 @@ const Season = {
     for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
     return ids[((slot % ids.length) + ids.length) % ids.length];
   },
+  // The end of the slot `now` is in: the next shuffle change.
+  slotEnd(now) { const ms = Season.every() * 60000, off = new Date(now).getTimezoneOffset() * 60000; return (Season.slot(now) + 1) * ms + off; },
+  // A scene the owner picked while shuffling (`shuffle_hold`, saved for every device): "<until, epoch s>-<id>".
+  // It shows until the next change, then shuffling carries on. An end time, not a slot, so time zones agree.
+  held(now) {
+    const m = /^(\d{1,12})-([a-z0-9][a-z0-9-]*)$/.exec(localStorage.getItem("nightdesk.shuffle_hold") || "");
+    return m && (now || Date.now()) < Number(m[1]) * 1000 && sceneOf(m[2]) ? m[2] : "";
+  },
+  holdFor(id, now) { return Math.ceil(Season.slotEnd(now || Date.now()) / 1000) + "-" + id; },
   resolve(now) {
     const id = document.documentElement.dataset.season; if (id !== "shuffle") return id;
-    const slot = Season.slot(now || Date.now());
-    return Season.hold && Season.hold.slot === slot ? Season.hold.id : Season.pickFor(slot);
+    const t = now || Date.now(), slot = Season.slot(t);
+    return Season.hold && Season.hold.slot === slot ? Season.hold.id : Season.held(t) || Season.pickFor(slot);
+  },
+  // The owner picked a scene while shuffling: it takes the sky now (a takeover, unless Motion is off).
+  take(id) {
+    if (Season.fighting || id === Season.shown) return Season.draw();
+    Season.hold = null;
+    if (Season.shown && document.documentElement.dataset.motion !== "off") Season.battle(Season.shown, id, true); else Season.draw(id);
   },
   // Called every 20 s: when the slot turns over, the incoming pack fights the sky away from the old one.
   tick() {

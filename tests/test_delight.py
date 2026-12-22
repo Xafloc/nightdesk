@@ -236,6 +236,10 @@ class RoutesTest(TempCase):
         r = self.client.post("/api/look", json={"seasonal": "shuffle", "shuffle_every": "240"}, headers=ORIGIN)
         self.assertEqual(r.json()["look"]["seasonal"], "shuffle")
         self.assertEqual(r.json()["look"]["shuffle_every"], "240")
+        # A scene picked while shuffling: "<until, epoch seconds>-<id>", the same for every device.
+        r = self.client.post("/api/look", json={"shuffle_hold": "1798000000-galactica"}, headers=ORIGIN)
+        self.assertEqual(r.json()["look"]["shuffle_hold"], "1798000000-galactica")
+        self.assertEqual(self.client.post("/api/look", json={"shuffle_hold": "1798000000-<b>"}, headers=ORIGIN).status_code, 409)
 
     def test_pull_to_reload_only_in_the_installed_app_and_never_over_a_draft(self):
         js = (REPO / "web/static/app.js").read_text()
@@ -250,7 +254,7 @@ class RoutesTest(TempCase):
 
     def test_the_page_follows_the_saved_theme_and_keeps_a_local_copy(self):
         js = (REPO / "web/static/app.js").read_text()
-        self.assertIn('const LOOK_KEYS = ["theme", "theme_light", "theme_dark", "seasonal", "shuffle_every"]', js)
+        self.assertIn('const LOOK_KEYS = ["theme", "theme_light", "theme_dark", "seasonal", "shuffle_every", "shuffle_hold"]', js)
         self.assertIn('api("/api/look")', js)
         self.assertIn("syncLook(); drawFrame()", js)                 # on every sign-in and page load
         self.assertIn('localStorage.getItem("nightdesk." + k)', (REPO / "web/static/theme.js").read_text())   # drawn before the answer
