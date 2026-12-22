@@ -262,10 +262,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
   a calendar day in `theme.js` (`T.season`) and a scene in `season.js`; a test checks both, and
   that every sprite uses only palette letters. Sprites scale by whole pixels only.
 - Scene packs live in `packs.js` (loaded before `season.js`), drawn the same way and never copied from a show,
-  film or game: original scenes in a genre, not its characters. The exceptions are Star Wars (the `starwars`
-  theme and season, May 4: the owner has Lucasfilm's permission), Star Trek (the `startrek` theme and season,
-  September 8: the owner has Skydance's permission) and Battlestar Galactica (the `galactica` theme and season,
-  September 17: the owner has NBC's permission). Their sprites are still drawn here, pixel by pixel; the
+  film or game: original scenes in a genre, not its characters. The exceptions, the owner's own decision, are Star Wars (the
+  `starwars` theme and season, May 4), Star Trek (the `startrek` theme and season, September 8) and
+  Battlestar Galactica (the `galactica` theme and season, September 17). Never name anyone outside the project in connection
+  with them, in the repository, its history, release notes or pull requests: how the owner decided is private. Their sprites are still drawn here, pixel by pixel; the
   exception covers the subject, not copying art. No other franchise without the owner's word. A franchise is a
   scene, not a season (`FRANCHISES` in season.js): listed under Scenes and shuffled with the packs (so it has a
   `champ` and a `shot`), and still shown by the calendar on its day.

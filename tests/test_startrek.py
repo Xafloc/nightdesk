@@ -110,7 +110,7 @@ class StarTrekTest(unittest.TestCase):
     def test_the_exception_names_star_trek(self):
         rules = (REPO / "CLAUDE.md").read_text()
         self.assertIn("Star Trek", rules)
-        self.assertIn("Skydance", rules)
+        self.assertIn("`startrek` theme and season, September 8", rules)
 
 
 if __name__ == "__main__":
