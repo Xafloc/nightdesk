@@ -11,8 +11,8 @@ last checked 2026-12-21
 ## Current Status
 
 - **Stage:** live. v0.1.54 released and deployed (Done on screen); 0.1.55 (answered asks leave In process) in review. Public at github.com/Xafloc/nightdesk; used daily on one machine.
-- **Health:** tests 368 passing (`unittest`), privacy check clean, CI (`test.yml`, Python 3.11 and 3.13) and doc-sync green on main.
-- **Now:** small owner requests as they come (themes, scene packs, dependency updates). Every platform: Linux and macOS done (macOS proven by the `smoke-macos` CI job); WSL2 waits for someone with a real Windows PC. Plan in `docs/PLATFORMS.md`.
+- **Health:** tests 368 passing (`unittest`), privacy check clean, CI (`test.yml`, Linux, Python 3.11 and 3.13) and doc-sync on every PR; the macOS jobs (`mac.yml`) nightly on dev and by hand.
+- **Now:** small owner requests as they come (themes, scene packs, dependency updates). Every platform: Linux and macOS done (macOS proven by the nightly `smoke-macos` CI job); WSL2 waits for someone with a real Windows PC. Plan in `docs/PLATFORMS.md`.
 
 ## Key Decisions Log
 
@@ -34,10 +34,11 @@ last checked 2026-12-21
 
 > One entry per working session (most recent first): what shipped, test/build state, and the next step. Keeps continuity across sessions.
 
-### Session 6 — 2026-12-21 — 0.1.59 to 0.1.71
+### Session 6 — 2026-12-21 — 0.1.59 to 0.1.72
 - Shipped (0.1.60–0.1.67): single-question dialogs, the Falcon, `nd projects --move`, the folder-trust question, session rename and detach, the whiteboard first, Not released yet code only, the Star Trek theme and September 8 season (Skydance's permission, the second exception to the never-copied rule), the franchises as scenes (0.1.68), and the Battlestar Galactica theme and September 17 scene (0.1.69, NBC's permission, the third exception), and room on the street for 14-row sprites (0.1.70-0.1.71: the street is 32 px, its border counted).
 - Shipped (0.1.59): the Star Wars theme and May 4 season (the owner's draft, redrawn: TIE chasing an X-wing, Death Star, stormtrooper, droid, Luke and Vader's duel), with Lucasfilm's permission recorded as the one exception to the never-copied rule; README screenshots retaken from the demo. Port 8443 kept on the tailnet beside 443 (owner's YES on 406).
-- State: 434 tests pass.
+- Shipped (0.1.72): the Mac tests nightly on dev and by hand, not on every PR (owner, item 470); `scripts/mac_gate.py` for releases.
+- State: 441 tests pass.
 - Next: the weekly autonomy retro; WSL2 still needs a real Windows PC.
 
 ### Session 5 — 2026-12-15 to 2026-12-17 — 0.1.39 to 0.1.58

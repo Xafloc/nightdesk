@@ -17,7 +17,7 @@ The page itself works in any browser on any device.
 | Claude Code version (`updates.py`) | `/proc/<pid>/exe` | `proc_pidpath` | WSL2 |
 
 How the Mac version is tested: every test runs on GitHub's macOS machines (free for public
-repositories), and the `smoke-macos` job installs for real, restarts through launchd with a session
+repositories) once a night on dev and by hand (`mac.yml`), not on every pull request, and the `smoke-macos` job installs for real, restarts through launchd with a session
 running, and starts a real Claude Code session (with a dummy key: it never answers) to check that
 Nightdesk proves its process.
 

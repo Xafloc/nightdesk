@@ -1385,3 +1385,13 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   (the Centurions, the firefight, Star Wars' duel and stormtrooper) lost its top row. The street is now 32 px. The
   street-fit test reads height, border and both walker offsets from app.css (it fails at 30 px: 26 != 28). Measured
   on the demo at 1600 and 390: every street sprite's top is at or below the border, page width unchanged.
+
+## 2026-12-21 · Mac tests nightly, not on every PR · Claude Code
+
+- The owner chose (item 470) to stop waiting on GitHub's Mac queue: the free macOS runners often cancelled jobs
+  after 15 minutes in the queue with no step run, and each PR and release was re-run by hand. `test.yml` is now Linux
+  only. `mac.yml` holds the macOS tests and `smoke-macos`; its 08:00 UTC schedule only runs
+  `gh workflow run mac.yml --ref dev` (GITHUB_TOKEN may start a workflow_dispatch), because a scheduled run is
+  recorded against main's commit, so each real run is recorded against the dev commit it tested. `scripts/mac_gate.py`
+  reads the latest finished run on dev and lists code (not `releases.is_docs`) changed since. The schedule and hand runs work only
+  once mac.yml is on main (GitHub answers 404 before); the gate reports that as unknown (exit 2), never a pass. `tests/test_mac_nightly.py` reads the workflows as text (no YAML parser in the project).
