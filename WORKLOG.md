@@ -1564,3 +1564,10 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - The first test run failed inside the stand-in agent (its helper's `kind` parameter clashed with the tool call's
   `kind` field); the runner reported the dead agent as a failed turn, as it should.
 
+
+## 2026-12-22 · Mac: the Grok runner could not be proved · Claude Code
+
+- The hand-started Mac run on phase 1 failed one test: the runner never showed as live. `procs.cmdline` returned None
+  on macOS by design, and the Grok adapter proves its runner by command line, so on a Mac every Grok session would
+  have read as not running. `cmdline` now asks `ps -ww -o command= -p PID` on macOS. `held.py`'s note of a session's
+  background commands gains them on a Mac too. Found before release; 0.1.80 waits for a Mac run that passes.
