@@ -1395,3 +1395,14 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   recorded against main's commit, so each real run is recorded against the dev commit it tested. `scripts/mac_gate.py`
   reads the latest finished run on dev and lists code (not `releases.is_docs`) changed since. The schedule and hand runs work only
   once mac.yml is on main (GitHub answers 404 before); the gate reports that as unknown (exit 2), never a pass. `tests/test_mac_nightly.py` reads the workflows as text (no YAML parser in the project).
+
+## 2026-12-22 · The nightly Mac run retries a missing Mac · Claude Code
+
+- The first hand-started Mac run on dev (51052737276, 0.1.72): both test jobs passed, `smoke-macos` was cancelled
+  three times without a step. GitHub's annotation: "The job was not acquired by Runner of type hosted even after
+  multiple attempts", and macOS arm64 runners are under capacity constraints. The chief asked that a busy night not
+  block a release. The nightly job now checks out the repository, takes the run id from `gh workflow run`'s link
+  (or the newest dispatch run on dev), and runs `scripts/mac_retry.py`: it waits for the run and re-runs failed
+  jobs only when every one was cancelled with no step run, at most three times; a real failure, or a job cancelled
+  after it started, ends it. Not moved to another runner: which Mac labels GitHub has more of could not be
+  checked from here. `mac_gate.py` is unchanged: a run that never got its Mac is not a pass.

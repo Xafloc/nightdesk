@@ -5,7 +5,8 @@ name: mac
 # for a change that touches install, launch or anything Mac-specific. A release qualifies when the latest
 # nightly run on dev passed on a commit no older than the release's code changes (CLAUDE.md, "Who approves").
 # A schedule runs on the default branch (main) and would be recorded against main's commit, so the nightly job
-# only starts this workflow on dev: every test run is then recorded against the commit it tested.
+# only starts this workflow on dev: every test run is then recorded against the commit it tested. It then waits
+# for that run and re-runs any job GitHub never gave a Mac (scripts/mac_retry.py), up to three times.
 
 on:
   schedule:
@@ -23,13 +24,26 @@ jobs:
   nightly:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
+    # Waiting is cheap (Linux, a public repository); each try can sit 15 minutes in GitHub's Mac queue.
+    timeout-minutes: 240
     permissions:
       actions: write
+      contents: read
     steps:
-      - name: Start the Mac jobs on dev
+      - uses: actions/checkout@v4
+      - name: Start the Mac jobs on dev, and retry any job GitHub never gave a Mac
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run mac.yml --ref dev -R "$GITHUB_REPOSITORY"
+        run: |
+          url=$(gh workflow run mac.yml --ref dev -R "$GITHUB_REPOSITORY")
+          id=${url##*/}
+          case "$id" in ''|*[!0-9]*)   # an older gh prints no link: take the newest run on dev
+            sleep 15
+            id=$(gh run list --workflow mac.yml --branch dev --event workflow_dispatch --limit 1 \
+                   --json databaseId -q '.[0].databaseId' -R "$GITHUB_REPOSITORY") ;;
+          esac
+          echo "Mac run $id"
+          python3 scripts/mac_retry.py "$id" --repo "$GITHUB_REPOSITORY"
 
   test:
     if: github.event_name == 'workflow_dispatch'
