@@ -1460,3 +1460,14 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   Install next; the install steps end with `nd agents install chief`; the franchise themes and their pictures in a
   `<details>` section. The demo was started with no tmux or claude on PATH to check "Python and nothing else".
 
+
+## 2026-12-22 · Release entries on GitHub · Claude Code
+
+- The owner pressed YES on item 514 (verified). `scripts/release_notes.py` prints a version's CHANGELOG section;
+  `--repo` points links to files at that version's tag (0.1.0's links to SPEC.md and SECURITY.md). 0.1.37 has notes
+  but was never tagged, so it has no entry.
+- Before publishing, the 76 notes were scanned for emails, tailnet names, home paths, IP addresses, outside links,
+  and every project, session and workspace name in the real database (read only). One hit: a real project's name
+  in 0.1.51, now "one session" in the CHANGELOG and in CLAUDE.md. All 76 entries are published, oldest first,
+  with 0.1.76 marked Latest; three were compared with their files and none of the 76 holds that name.
+- The repository's WORKLOG still names that project in older entries; that history was left as it is.
