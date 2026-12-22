@@ -1483,3 +1483,17 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   tracked text file against the real database's project, session and workspace names (read only): eight names in
   WORKLOG.md, one in docs/PROJECT-HUB.md, and a test folder named after one. Prose now says "a session", "a
   project" or "<session>"; the test folder is "songs". A second scan finds none.
+
+## 2026-12-22 · The installer offers the chief; Call the chief on the page · Claude Code
+
+- The owner asked whether the chief should be called in on install, since the board is thin without it; YES on
+  item 521. Starting it spends the owner's plan, so it is asked, never assumed. `install.sh`'s `offer_chief` runs at
+  the end of both `--service` endings (after the tmux service is up), only when stdin and stdout are a terminal
+  and `nd desk chief --has` finds no desk; Enter means yes. Without a terminal it prints the later command, so CI's
+  smoke install never waits.
+- `agents.call_in` installs the template only when there is neither a desk nor an agent file, then calls. The page's
+  Open and Call the chief buttons post `install: true`; `nd desk chief --install` does the same and refuses until
+  the hooks are installed (without them Nightdesk cannot see the chief's turns).
+- Tests run `offer_chief` itself under a pseudo-terminal with a fake `nd` and `claude`: Enter installs and calls, n
+  calls nothing, no terminal never asks, an existing desk skips the question.
+

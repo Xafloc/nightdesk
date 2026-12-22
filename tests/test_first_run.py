@@ -68,7 +68,8 @@ class ReadmeTest(unittest.TestCase):
 
     def test_the_install_steps_include_the_chief(self):
         steps = self.readme[self.readme.index("## Install"):self.readme.index("### Reaching it")]
-        self.assertIn("nd agents install chief", steps)
+        self.assertIn("nd desk chief --install", steps)
+        self.assertIn("then offers the chief", steps)
 
     def test_try_and_install_come_before_the_theme_pictures(self):
         first_theme = self.readme.index("docs/screenshots/seasons.png")
