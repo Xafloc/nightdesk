@@ -38,7 +38,7 @@ class SaveTest(TempCase):
     def setUp(self):
         super().setUp()
         with self.db as conn:
-            self.sid, _ = ledger.ensure_session(conn, "claude", "song-conv", cwd=str(self.tmp / "karaoke"), name="Songs",
+            self.sid, _ = ledger.ensure_session(conn, "claude", "song-conv", cwd=str(self.tmp / "songs"), name="Songs",
                                                 name_source="user", turns=1)
 
     def put(self, name, data):
@@ -107,7 +107,7 @@ class ServeTest(TempCase):
         self.db.close()
         self.db = DB(self.data / "nightdesk.sqlite")
         with self.db as conn:
-            self.sid, _ = ledger.ensure_session(conn, "claude", "song-conv", cwd=str(self.tmp / "karaoke"), name="Songs",
+            self.sid, _ = ledger.ensure_session(conn, "claude", "song-conv", cwd=str(self.tmp / "songs"), name="Songs",
                                                 name_source="user", turns=1)
         (self.tmp / "song.m4a").write_bytes(M4A)
         (self.tmp / "notes.zip").write_bytes(b"PK\x03\x04" + b"z" * 50)
@@ -145,7 +145,7 @@ class ServeTest(TempCase):
         self.login()
         files = self.c.get("/api/files").json()["files"]
         self.assertEqual([(f["type"], f["name"], f["session_name"], f["project"]) for f in files],
-                         [("media", "notes.zip", "Songs", "karaoke"), ("media", "song.m4a", "Songs", "karaoke")])
+                         [("media", "notes.zip", "Songs", "songs"), ("media", "song.m4a", "Songs", "songs")])
         t = self.c.get(f"/api/sessions/{self.sid}/turns").json()
         self.assertEqual([m["name"] for m in t["media"]], ["song.m4a", "notes.zip"])
 
