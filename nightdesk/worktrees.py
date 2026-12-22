@@ -35,18 +35,19 @@ def slug(name: str) -> str:
     return s or "task"
 
 
-def create(db: DB, cwd: str, agent: str, name: str) -> dict:
-    """A fresh worktree for one session. Refuses outside git: a second agent never works in a shared folder."""
+def create(db: DB, cwd: str, agent: str, name: str, *, base: str | None = None, prefix: str = "agent") -> dict:
+    """A fresh worktree for one session, from `base` (default: the repository's current commit). Refuses outside
+    git: a second agent never works in a shared folder."""
     repo = repo_of(cwd)
     if not repo:
         raise Refused(f"{os.path.basename(cwd) or cwd} is not a git repository. A second agent works on its own branch "
                       "in its own worktree, so it needs one.")
-    base = _git(repo, "rev-parse", "HEAD")
+    base = _git(repo, "rev-parse", "--verify", (base or "HEAD") + "^{commit}")
     parent, stem = os.path.dirname(repo), os.path.basename(repo)
     s = slug(name)
     for n in range(1, 100):
         tail = s if n == 1 else f"{s}-{n}"
-        path, branch = os.path.join(parent, f"{stem}.{agent}-{tail}"), f"agent/{agent}/{tail}"
+        path, branch = os.path.join(parent, f"{stem}.{agent}-{tail}"), f"{prefix}/{agent}/{tail}"
         if os.path.exists(path):
             continue
         if subprocess.run(["git", "-C", repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"],

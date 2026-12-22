@@ -501,6 +501,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
   unchecked, to the asker, the parent and the project's desks (`fyi`). The receiver reruns the tests.
 - `_me` knows a second agent's commands by `NIGHTDESK_AGENT` and `NIGHTDESK_AGENT_SESSION_ID` (set by the runner),
   only for an agent in `agents.toml`. `nd handoff --to grok "TASK"` starts one from a session, which gets its report.
+- `review.start` (`nd review PR`): the other agent reviews, in a worktree at the PR head (`worktrees.create(...,
+  base=, prefix="review")`), read-only: Grok in plan mode with `READ_ONLY_DENY` (remembered in
+  `<data>/grok/readonly/<id>` so a resume stays read-only), Claude Code with `control.READ_ONLY_DISALLOWED`. The
+  review goes to the asker and the chief (`handoff.recipients`), never to GitHub.
 - `allow.save` is the only writer of `projects.agents` and `server.api_project_agents` its only caller (a test
   checks); no CLI or mail path. `control.launch` and `control.resume` call `allow.check`. Nothing is excluded by
   name: never add a rule that refuses an agent for a kind of project; the owner decides, warned on the card.

@@ -22,6 +22,8 @@ from ..paths import data_dir
 from .claude import LiveInfo, Scan
 
 RUNNER = Path(__file__).resolve().parent.parent / "grok_runner.py"
+# A review (review.py): Grok may read and run tests, not change the tree or reach GitHub. Rule syntax from its guide.
+READ_ONLY_DENY = ("Edit", "Write", "Bash(git commit*)", "Bash(git reset*)", "Bash(git checkout*)", "Bash(gh *)")
 SID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
@@ -154,30 +156,39 @@ class Adapter:
 
     # ---- starting and resuming ---------------------------------------------
 
-    def _argv(self, agent_session_id: str, name: str) -> list[str]:
+    def _argv(self, agent_session_id: str, name: str, read_only: bool = False) -> list[str]:
         from ..config import load
         from ..paths import config_dir
         s = load(config_dir())
         exe = self.executable() or "grok"
         argv = [sys.executable, "-I", str(RUNNER), "--data", str(self.data or data_dir()),
                 "--session-id", agent_session_id, "--grok", exe, f"--name={name}"]   # the folder: where tmux starts it
-        if s.grok_permission_mode:
-            argv += ["--permission-mode", s.grok_permission_mode]
-        for rule in s.grok_deny:
+        mode = "plan" if read_only else s.grok_permission_mode
+        if mode:
+            argv += ["--permission-mode", mode]
+        for rule in list(s.grok_deny) + (list(READ_ONLY_DENY) if read_only else []):
             argv += [f"--deny={rule}"]
+        if read_only:
+            argv += ["--read-only"]          # the runner keeps it across a resume
         return argv
 
     def launch_argv(self, agent_session_id: str, *, name: str, prompt: str | None = None, model: str | None = None,
                     effort: str | None = None, agent_name: str | None = None, remote_control: bool = True,
-                    disallowed: list[str] | None = None) -> list[str]:
-        """The runner; the first prompt goes to its inbox (control.launch calls `send` before starting it)."""
-        argv = self._argv(agent_session_id, name)
+                    disallowed: list[str] | None = None, read_only: bool = False) -> list[str]:
+        """The runner; the first prompt goes to its inbox (control.launch calls `send` before starting it).
+        `read_only` (a review): plan mode, and edits, commits, pushes and GitHub refused, on top of config.toml's."""
+        if read_only:                        # remembered, so a resume is read-only too
+            d = self.root / "readonly"
+            d.mkdir(parents=True, exist_ok=True, mode=0o700)
+            (d / agent_session_id).touch()
+        argv = self._argv(agent_session_id, name, read_only=read_only)
         if model:
             argv += ["--model", model]
         return argv
 
     def resume_argv(self, agent_session_id: str, *, name: str | None = None, remote_control: bool = True) -> list[str]:
-        return self._argv(agent_session_id, name or "Grok")
+        ro = SID.match(agent_session_id) is not None and (self.root / "readonly" / agent_session_id).exists()
+        return self._argv(agent_session_id, name or "Grok", read_only=ro)
 
     def send(self, agent_session_id: str, text: str, *, from_session: str | None = None, msg_id: int | None = None,
              from_label: str | None = None) -> None:

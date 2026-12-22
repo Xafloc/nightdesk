@@ -169,7 +169,8 @@ class Runner:
         signal.signal(signal.SIGTERM, self.stop)
         signal.signal(signal.SIGHUP, self.stop)
         self.set("idle")
-        print(f"Nightdesk · Grok Build session {self.a.name} in {self.a.cwd}. Prompts arrive from Nightdesk.", flush=True)
+        print(f"Nightdesk · Grok Build session {self.a.name} in {self.a.cwd}. Prompts arrive from Nightdesk."
+              + (" Read-only: a review." if self.a.read_only else ""), flush=True)
         while True:
             nxt = self.next_prompt()
             if nxt:
@@ -188,6 +189,7 @@ def main(argv=None) -> None:
     p.add_argument("--model")
     p.add_argument("--permission-mode")
     p.add_argument("--deny", action="append", default=[])
+    p.add_argument("--read-only", action="store_true", help="a review: shown in the pane; the rules are in --deny")
     a = p.parse_args(argv)
     a.cwd = os.path.realpath(a.cwd or os.getcwd())
     try:

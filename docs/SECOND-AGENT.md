@@ -1,7 +1,7 @@
 # A second coding agent: Grok Build next to Claude Code
 
 Status: **approved by the owner (item 527, 2026-12-22)**, with the allow-list per project instead of per workspace.
-Phases 0 and 1 are built (section 8). Nothing has been installed or signed in to.
+Phases 0, 1 and 2 are built (section 8). Nothing has been installed or signed in to.
 
 **Goal.** The owner can send a prompt to a Grok Build session. When it finishes, the Claude sessions that need to know get a report of what was done, and the same works the other way.
 
@@ -134,7 +134,8 @@ It holds:
    - Seeing it: its turns appear in Sessions and its window lights in the Night Office.
    - Reporting: when it finishes, the handoff mail reaches the right Claude sessions, which rerun the tests.
    - The other way: `nd handoff --to grok "…"` sends Claude's work to Grok.
-2. **Cross-model review** (`nd review`).
+2. **Cross-model review** (`nd review`; built, 0.1.80). A new Claude worktree is a new folder, so Claude Code
+   asks to trust it first; the question shows on the session's card.
 3. **Failover:** the night shift, then stuck day work by board question.
 4. **Long-lived interactive Grok sessions** over ACP, typing in from the page, and its terminal in the page.
 
