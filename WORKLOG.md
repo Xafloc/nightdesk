@@ -1586,3 +1586,12 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   README's Contributing note and PROJECT-HUB said a release waited for a Mac run; they now say it does not, and
   `scripts/mac_gate.py` is information for the report.
 
+## 2026-12-22 · Grok's first real turn · Claude Code
+
+- The owner's first Grok prompt from the page: Interact stayed blank, and the reply (Grok was not signed in) was only
+  in the runner's pane. Two causes: a Grok session had no transcript path until the full import (minutes) found its
+  file, so the live import skipped it; and a turn started by the owner has no session to report to, so the failure
+  went nowhere. The path is now set at launch (and filled in for older sessions by the drain), and a sign-in failure
+  puts one host-screen line on the owner's board, closed by the next turn that works.
+- The real CLI says `grok login --device-code`; its user guide said `--device-auth`. Docs corrected.
+
