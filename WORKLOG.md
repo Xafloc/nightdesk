@@ -1406,3 +1406,16 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   jobs only when every one was cancelled with no step run, at most three times; a real failure, or a job cancelled
   after it started, ends it. Not moved to another runner: which Mac labels GitHub has more of could not be
   checked from here. `mac_gate.py` is unchanged: a run that never got its Mac is not a pass.
+
+## 2026-12-22 · A scene picked while shuffling is held, not pinned · Claude Code
+
+- The owner had Auto and Shuffle on, clicked Battlestar Galactica, and saw no rotation for hours: `seasonal` holds one
+  value, so the click replaced `shuffle` with `galactica` (and Auto only switches day and night themes). The owner
+  chose (item 490): while shuffling, a pick shows until the next change and shuffling carries on; colours stay
+  separate from scenes. New look key `shuffle_hold` (`<slot end, epoch s>-<id>`, matches `prefs._ID`);
+  `Season.resolve` takes the preview hold, then the saved hold, then `pickFor`. The pick runs the takeover
+  (`Season.take`), so the page saves the key itself rather than through `set()`, which redraws at once.
+- Checked on the demo: the click starts the takeover, Galactica shows with Shuffle still on, the note reads "as you
+  picked, until 8:30 AM"; a fresh load (1600, 390) with the hold saved shows it; an expired hold shuffles again.
+  `scripts/shot.py` refuses POSTs, so the page's own save was seen leaving (`{"shuffle_hold": ...}`) and the server
+  was checked to accept that body. Tests: `tests/test_shuffle_hold.py` (node) and the look API test.

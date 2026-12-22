@@ -1963,7 +1963,7 @@ function celebrate() {
 }
 // The theme is saved on the server so every tab and device starts with it; localStorage is the copy that
 // draws the page before this answers. A server that has no choice yet takes this browser's, if it made one.
-const LOOK_KEYS = ["theme", "theme_light", "theme_dark", "seasonal", "shuffle_every"];
+const LOOK_KEYS = ["theme", "theme_light", "theme_dark", "seasonal", "shuffle_every", "shuffle_hold"];
 async function syncLook() {
   let saved; try { saved = await api("/api/look"); } catch (_) { return; }
   const mine = {}; let changed = false;
@@ -2010,17 +2010,31 @@ function lookAdmin(body) {
     [[15, "15 minutes"], [60, "Hourly"], [240, "4 hours"], [1440, "Daily"]].forEach(([m, t]) =>
       ev.appendChild(btn(t, "tiny" + (every === m ? " primary" : ""), () => set("shuffle_every", String(m)))));
     row("New scene every", ev);
-    const now = window.Season && scenes[window.Season.shown];
-    body.appendChild(el("p", "ftext", (now ? "Showing " + now.label + " now. " : "") + "When the time comes, the next scene attacks and takes the sky"
+    const now = window.Season && (scenes[window.Season.shown] || window.NIGHTDESK_SEASONS[window.Season.shown]);
+    const held = window.Season && window.Season.held(), until = held && new Date(window.Season.slotEnd(Date.now()));
+    body.appendChild(el("p", "ftext", (now ? "Showing " + now.label + " now" + (held === window.Season.shown ? ", as you picked, until "
+      + until.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "") + ". " : "")
+      + "Pick a scene below to show it until the next change; shuffling carries on. When the time comes, the next scene attacks and takes the sky"
       + (document.documentElement.dataset.motion === "off" ? " (with Motion off it simply changes)." : ".")));
     body.appendChild(btn("Preview a takeover", "tiny", () => { if (window.Season) window.Season.preview(); setTimeout(() => lookAdmin(body), 7200); }));
   }
+  // While shuffling, a pick is held until the next change (`shuffle_hold`) and shuffling carries on (owner, item 490).
+  // Otherwise it pins that scene, and the page says so.
+  const shuffling = seasonal === "shuffle", shown = window.Season ? window.Season.shown : "";
+  const pick = (k) => { if (!shuffling) return set("seasonal", k);
+    if (!window.Season) return;
+    const v = window.Season.holdFor(k); localStorage.setItem("nightdesk.shuffle_hold", v);
+    post("/api/look", { shuffle_hold: v }).catch(() => toast("Shown here, but could not be saved for your other devices.", true));
+    window.Season.take(k); lookAdmin(body); };   // not set(): it would redraw at once, with no takeover
+  const on = (k) => (shuffling ? (window.Season && window.Season.held()) || shown : seasonal) === k;
   const all = el("div", "swatches"); Object.entries(window.NIGHTDESK_SEASONS).forEach(([k, s]) =>
-    all.appendChild(btn(s.label, "tiny" + (seasonal === k ? " primary" : ""), () => set("seasonal", k))));
+    all.appendChild(btn(s.label, "tiny" + (on(k) ? " primary" : ""), () => pick(k))));
   row("Show one now", all);
   const packs = el("div", "swatches"); Object.entries(scenes).forEach(([k, s]) =>
-    packs.appendChild(btn(s.label, "tiny" + (seasonal === k ? " primary" : ""), () => set("seasonal", k))));
+    packs.appendChild(btn(s.label, "tiny" + (on(k) ? " primary" : ""), () => pick(k))));
   row("Scenes", packs);
+  const pinned = window.NIGHTDESK_SEASONS[seasonal] || scenes[seasonal];
+  if (pinned) body.appendChild(el("p", "ftext", pinned.label + " stays until you change it: shuffling is off. Choose Shuffle scenes to rotate again."));
   body.appendChild(el("p", "ftext", "Clearing the whiteboard's Waiting on you is celebrated, more with Lively motion and not at all with Off."));
   body.appendChild(btn("Preview the celebration", "tiny", () => celebrate()));
 }
