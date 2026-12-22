@@ -258,7 +258,8 @@ CREATE TABLE IF NOT EXISTS rules(
   text       TEXT NOT NULL,
   item_id    INTEGER REFERENCES items(id),
   created_at TEXT NOT NULL,
-  retired_at TEXT
+  retired_at TEXT,
+  retired_by INTEGER           -- the rule that replaced it ("Replaces rule N." at the start of its agreed text)
 );
 
 CREATE TABLE IF NOT EXISTS drafts(
@@ -418,6 +419,9 @@ class DB:
 
     def _migrate(self):
         """Small additive changes to tables that already exist in someone's database."""
+        rcols = {r[1] for r in self.conn.execute("PRAGMA table_info(rules)")}
+        if rcols and "retired_by" not in rcols:   # a rule another rule replaced (board.retire_replaced)
+            self.conn.execute("ALTER TABLE rules ADD COLUMN retired_by INTEGER")
         scols = {r[1] for r in self.conn.execute("PRAGMA table_info(sessions)")}
         if "workspace_id" not in scols:   # set only when one session was moved on its own
             self.conn.execute("ALTER TABLE sessions ADD COLUMN workspace_id INTEGER REFERENCES workspaces(id)")
