@@ -181,6 +181,19 @@ def call(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, ro
     return {**out, "created": True}
 
 
+def has_desk(db: DB, role: str) -> bool:
+    return any(r["role"] == role for r in standing.rows(db))
+
+
+def call_in(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, role: str) -> dict:
+    """Call (owner, item 521): the agent file is installed from its template first when there is neither a desk nor
+    a file, so a new install gets its chief in one step. An existing file is never replaced."""
+    installed = None
+    if not has_desk(db, role) and role not in adapter.named_agents():
+        installed = install(adapter, role)["path"]
+    return {**call(db, data, tmux, adapter, settings, role), "installed": installed}
+
+
 def ledger_id(adapter, asid: str) -> str:
     from .ids import session_id
     return session_id(adapter.name, asid)

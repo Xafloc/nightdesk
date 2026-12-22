@@ -1,0 +1,151 @@
+# A second coding agent: Grok Build next to Claude Code
+
+Status: **approved by the owner (item 527, 2026-12-22)**, with the allow-list per project instead of per workspace.
+Phase 0 is built (section 8). Nothing has been installed or signed in to.
+
+**Goal.** The owner can send a prompt to a Grok Build session. When it finishes, the Claude sessions that need to know get a report of what was done, and the same works the other way.
+
+## What Grok Build is (checked against its own docs, 2026-12-22)
+
+Sources: the user guide in `github.com/xai-org/grok-build` (`crates/codegen/xai-grok-pager/docs/user-guide/`), and `docs.grok.com/build`, where `docs.x.ai/build` redirects. `x.ai/cli` refused the request (403) and was not read.
+
+| Fact | Source |
+|---|---|
+| A CLI, `grok`, with prebuilt binaries for Linux, macOS and Windows; installed by a curl script. | README, 01-getting-started |
+| Sign-in is browser OAuth, or `grok login --device-auth`. `XAI_API_KEY` also works. The token is stored in `~/.grok/auth.json` (mode 0600). | 02-authentication |
+| Interactive: `grok` opens a full-screen TUI. `grok --resume <id>`, `grok -c` and `-s <uuid>` let *us* choose the session id. | 17-sessions |
+| Headless: `grok -p "…"` with `--output-format plain/json/streaming-json`, `--max-turns`, `--cwd`, `-m`, `--resume`, `-s`, `--permission-mode`, and `--allow/--deny` rules (`Bash(git *)`). Exit codes 0/1/130/143. JSON output includes usage and `total_cost_usd`, when the server reports it. | 14-headless-mode |
+| Agent mode: `grok agent stdio` speaks ACP (JSON-RPC 2.0 over stdio): `initialize`, `session/new`, `session/load`, `session/prompt`, `session/update`. Also a WebSocket `serve` with a secret. | 15-agent-mode |
+| Hooks: `~/.grok/hooks/*.json`, project `.grok/hooks/` (needs trust), or `[[hooks.<Event>]]` in `~/.grok/config.toml`. Events: SessionStart/End, UserPromptSubmit, Pre/PostToolUse, Stop, StopFailure, StopCancelled, Notification, Subagent*, Pre/PostCompact. JSON on stdin (camelCase); reserved environment variables `GROK_HOOK_EVENT`, `GROK_SESSION_ID`, `GROK_WORKSPACE_ROOT`, `CLAUDE_PROJECT_DIR`. Hooks fail open. | 10-hooks |
+| Busy or idle: the docs say "a complete busy and idle indicator takes five registrations" (UserPromptSubmit; Stop, StopFailure and StopCancelled; Notification `idle_prompt` about a minute later). There is **no status, lock or pid file**. | 10-hooks, 17-sessions |
+| Stop hook input: `lastAssistantMessage` (up to 32 KB), `reason`, `backgroundTasks`. No transcript path. | 10-hooks |
+| Transcripts: `~/.grok/sessions/<encoded-cwd>/<id>/updates.jsonl` (the authoritative log), `chat_history.jsonl`, `summary.json`. `GROK_HOME` moves `~/.grok`. `grok usage <id>` prints JSON totals. | 17-sessions |
+| **It reads Claude Code's files:** CLAUDE.md, `~/.claude/skills`, `~/.claude/settings.json` permission rules, and **Claude Code's hooks, by default** (`[compat.claude]`, every setting on unless turned off). | 01, 05, 10, 22 |
+| Updates: `grok update`, `[cli] auto_update`, `--no-auto-update`, `GROK_DISABLE_AUTOUPDATER=1`. Its doctor offers to change `~/.tmux.conf` but never reloads tmux. | 05, 14, 21 |
+| Plans: part of the X subscription, with a weekly usage pool (Free/Plus/Premium/Super/Ultra; Teams, Enterprise). Usage shows at grok.com/dashboard. | docs.grok.com pricing |
+
+**Not confirmed** (each marked *unconfirmed* where it is used below):
+- whether it is labelled beta (no label found);
+- the install URL, because two pages give different ones;
+- the environment variable that sets `[compat.claude] hooks = false`;
+- whether the Plus plan allows the CLI with `XAI_API_KEY` (its pricing row says no "own API keys");
+- the TUI overview page on docs.grok.com (not read).
+
+## 1. An adapter, and what assumes Claude Code today
+
+Adding a CLI is already designed for: one table in `agents.toml` (`[grok]`, `enabled = false` until phase 1), one module `nightdesk/adapters/grok.py`, one hook install.
+
+**Starting a session.** Nightdesk picks the session id (`-s <uuid>`), so the id is known before the process starts. Claude Code gives no such option, which is why the hook exists today.
+- Each turn runs as `grok -p --output-format json -s <id> --cwd <worktree> --permission-mode <mode>`, plus the allow/deny rules, inside tmux on the `nightdesk` socket.
+- The process is proved the usual way: `(pid, start time, boot id)` of the pane we launched (`launches`).
+- Sessions get `GROK_DISABLE_AUTOUPDATER=1` (updates are a routine, see section 7).
+
+**Working or idle.** A session works while its headless turn's process lives, and is idle once that process exits with code 0. It is waiting while a turn ended on a permission refusal. The hooks (UserPromptSubmit, Stop*, PreToolUse) give the Night Office its working light and "doing". The process stays the proof; a hook is a hint, as SessionEnd is for Claude.
+
+**Reading turns.** `adapter.scan()` reads `updates.jsonl` incrementally, by offset, the way the importer reads Claude's jsonl. Token figures come from the vendor's own usage fields, counted once per message, and unknown stays unknown. The format is undocumented in detail (*unconfirmed*), so the scanner reads defensively and the import version gets bumped when it learns more.
+
+**Typing a message in.** Mail and the owner's replies to a Grok session are queued, as they are for a busy Claude session. Each is delivered as the next headless turn (`--resume <id>`) once the session is idle. No screen is ever typed into, so there are no dialogs to guard against.
+- **Phase 4:** a long-lived session over ACP (`grok agent stdio`, `session/prompt`), with the TUI opened read-only from the terminal button (`grok --resume`).
+
+**Signing in.** `grok login`, done by the owner on the host screen (browser) or with `--device-auth`, follows the same flow as Claude's sign-in on the host screen today. Nightdesk never reads `~/.grok/auth.json`. An API key, if the owner wants one, goes in `<config>/grok-key` (mode 600). It is set by the owner and read inside the session's own process, as `claude-token` is today.
+
+**What assumes Claude Code today**, and what each part needs:
+
+| Part | Today | Needs |
+|---|---|---|
+| The hook (`hooks/nightdesk_hook.py`) | `session_id = uuid5("claude:<id>")`, Claude's payload | **A guard first (phase 0).** Grok runs Claude's hooks by default, so Nightdesk's hook would fire in Grok sessions and file them as Claude ones. The hook checks `GROK_HOOK_EVENT` (always set by Grok) and files the event as `grok:<id>`, or drops it until phase 1. Separately, a `~/.grok/hooks/nightdesk.json` registers the events above. |
+| Liveness | `~/.claude/sessions/<pid>.json` statuses | Process plus hooks, as above. |
+| Importer, counting | Claude jsonl, sub-agent files | `scan()` per adapter; Grok's `subagents/` folder. |
+| Context and usage bars | Claude's status line (5 h / 7 d) | Grok reports cost per turn, not a percentage of its weekly pool. Show spend against the budget (section 6), and the pool as unknown. |
+| Prompts, dialogs, input box | Claude's TUI drawings, auto mode blocks, the trust question | None in phases 1–3: headless runs have no dialog. A refused tool ends the turn, and the report says so. |
+| Mail delivery | Typed into an idle Claude pane | Queued, delivered as the next turn. |
+| The clock: autopilot, night shift, checkpoints | `claude` argv, `--disallowedTools` | Night work per adapter, with deny rules (`--deny 'Bash(git push*)'`). No checkpoints: Grok compacts itself (Pre/PostCompact hooks). |
+| Updates, logins, token, plugins, quick chat, news | `claude` only | Updates generalised in section 7. The rest stays Claude-only. |
+| Agent templates, the chief | Claude agent files | The chief stays a Claude desk. Grok gets no desks in phases 1–3. |
+
+## 2. Handoff
+
+**One tree per agent.** A Grok session never shares a working tree with a Claude session.
+- Nightdesk creates a worktree for each task: `git worktree add <repo>/../<repo>.agents/<agent>-<slug> -b agent/<agent>/<slug> <base>`.
+- It is only ever created inside a launch root (the same rule as project folders), and removed after merge or on the owner's word.
+- The worktree is part of the session's record, so `prove()`, End and the Files list all work.
+
+**The report is built by Nightdesk, not written by the agent.** When a session reports a task done, or a headless turn exits 0 with commits on its branch, Nightdesk mails a `handoff` message to the sessions that need to know:
+- the session that asked (its open loop);
+- the project's desk;
+- any session subscribed to the branch.
+
+It holds:
+- the branch, base and commit range, with `git diff --stat` and the diff (or a link to the PR), computed by Nightdesk from git;
+- the tests run: command, exit code and the last lines of output, from the agent's `nd report --tests "CMD"` (Nightdesk runs the command itself and records the result, so it is not the agent's word);
+- open questions and anything refused: from the agent's report, marked as the agent's words.
+
+**The receiver reruns the tests.** The mail's framing says: check out the branch in your own tree, run these commands, and report what you got. The receiver's result is mailed back, closing the loop. A summary is never treated as a pass. The reverse direction (Claude to Grok) uses the same message and the same rule.
+
+## 3. Cross-model review
+
+`nd review PR --by grok` (or `--by claude`) starts the reviewer in its own worktree at the PR's head commit.
+- It runs with a read-only permission mode (`plan`, with Edit, Write and push denied) and the same rerun-the-tests rule.
+- The review goes to the builder by mail and to the chief. It is never posted to GitHub (owner).
+- The builder answers each point. Where the two models disagree, the chief puts one line on the owner's board.
+- Default pairing: the agent that did not build reviews.
+
+## 4. Failover when the Claude plan hits its limit
+
+- **Night shift (not yet; the owner said no overnight failover for now).** A queued job may say `failover: grok`. When Claude's reading says the weekly or 5-hour limit is reached (a known reading only; unknown never triggers it), the clock may run that job on Grok instead, if all of these hold:
+  - the project allows Grok;
+  - Grok's budget has room;
+  - the job's deny rules apply.
+
+  The morning report says which jobs moved.
+- **Stuck day work.** A Claude session stopped at its usage limit is never moved by itself. The chief asks on the board: "Continue <task> on Grok until Claude resets?" On YES, Nightdesk builds the handoff from git plus the session's last turns, and Grok continues on its own branch. When Claude resets, the report goes back to the Claude session, which reruns the tests.
+
+## 5. Which agents each project allows (built in phase 0)
+
+- **The setting.** Each project has its own list of allowed agents, kept in `projects.agents` (a JSON list; `nightdesk/allow.py`). Claude Code is always allowed, and every other agent starts off.
+- **Who sets it.** Only the owner, from the project's card on the page (signed in, same origin): `server.api_project_agents` is the one writer, and no CLI or mail path exists (a test checks). Sub-folders follow their project, and a moved project keeps its choice (`moves.PROJECT_FIELDS`).
+- **The warning.** Each box on the card always shows what allowing it means: the project's code, and anything its sessions read in that folder, goes to the agent's maker (xAI for Grok Build).
+- **No exclusions in the tool.** Nightdesk hardcodes none, by name or by kind of project. Whether a project can go to a second vendor is the owner's call: someone with a sensitive project can allow Grok and keep sensitive data out of that folder.
+- **Where it is checked.** Launch and resume check it today (`control.launch`, `control.resume`), refusing with "<agent> is not allowed in this project". Handoff, review and failover will check it too as they arrive.
+- **Ready or not.** An agent listed in `agents.toml` but not yet run by Nightdesk (Grok, until phase 1) can be allowed ahead of time; the card says that sessions aren't started yet.
+
+## 6. Trust
+
+- **Mail from any agent is not the owner,** Grok or Claude. Mail is framed with the sending agent's name, and a Grok session's `nd` identifies it like any session. Only `board.press` from the page records an answer, and `nd press verify` still governs.
+- **Grok's board lines and handoffs carry its name.** `leaks.refuse_secrets` runs on all of them.
+- **Signing in is the owner's job, done on the host screen.** API keys go in only by the owner, into a 600 file Nightdesk never shows, logs or copies.
+- **A usage budget per agent.** A weekly spend ceiling per agent, set by the owner. Nightdesk adds up `total_cost_usd` and `grok usage`, and stops starting new Grok turns at the ceiling, with one board line. Cost the server did not report counts as unknown, not zero, and holds new work.
+- **Grok ignores Claude's settings (owner).** By default Grok reads `~/.claude/settings.json` permission rules, Claude's hooks and skills. Nightdesk's Grok sessions must not: they run with their own `--permission-mode` and deny list, and with `[compat.claude]` off. Grok's environment variable for that is *unconfirmed*. If there is none, the owner sets it in `~/.grok/config.toml`, a file Nightdesk never edits. Phase 0's hook guard already keeps Grok's runs of Claude's hooks out of Nightdesk's records.
+
+## 7. Keeping up with a fast-moving CLI
+
+- **A contract test in CI** (Linux, nightly), using recorded samples: hook payloads, `updates.jsonl` lines and `--output-format json` results, written here with made-up content. Then `grok --version` and `grok -p --help` on an installed binary, with no sign-in, checking that every flag the adapter uses still exists.
+- **An update routine**, generalised from `updates.py`: once a night, `grok update`, but only when no Grok turn is running. Sessions then pick it up on their next turn, since headless turns restart anyway. The routine posts one Done line with the old and new version.
+- **A smoke turn on the host after an update:** one headless turn on the smallest model in a scratch folder, with `--max-turns 1`, counted against the budget. A failure pins the old version and puts a line on the board.
+- **Watch the docs:** the adapter records the user-guide commit it was checked against. A weekly routine diffs those pages and mails Support when they change.
+
+## 8. Phases
+
+0. **Guard, plus the allow-list (built).** `hooks/nightdesk_hook.py` returns at once when `GROK_HOOK_EVENT` is set, so Grok's runs of Claude's hooks file nothing. The per-project allow-list (section 5) is on every project's card, off by default. `agents.toml` knows `[grok]` (`enabled = false`; `registry.known()`), so the card can offer it before Nightdesk runs it.
+1. **Grok as a worker (the smallest useful step).**
+   - Starting: the owner starts a Grok session in an allowed project, from New session (agent: Grok). It gets its own worktree, and each prompt is a headless turn.
+   - Seeing it: its turns appear in Sessions and its window lights in the Night Office.
+   - Reporting: when it finishes, the handoff mail reaches the right Claude sessions, which rerun the tests.
+   - The other way: `nd handoff --to grok "…"` sends Claude's work to Grok.
+2. **Cross-model review** (`nd review`).
+3. **Failover:** the night shift, then stuck day work by board question.
+4. **Long-lived interactive Grok sessions** over ACP, typing in from the page, and its terminal in the page.
+
+**What the owner must do:**
+- install `grok` on the host (the URL, from the docs, is *unconfirmed*);
+- sign in on the host screen, and choose the plan;
+- allow Grok on the projects they choose, on each project's card;
+- set Grok's weekly budget (small, to start).
+
+**The owner's answers (item 527):**
+1. **Allowed where:** per project, the owner's choice on the card. Default Claude only; no exclusions in the tool.
+2. **Claude's settings:** Grok sessions ignore them.
+3. **Budget:** a small weekly budget, and no overnight failover yet.
+4. **Reviews:** mailed only, never posted to GitHub.
+5. **Sign-in:** the subscription sign-in, on the host screen.
+6. **The chief:** stays Claude only.

@@ -18,7 +18,7 @@ last checked 2026-12-22
   - **Every platform** (owner YES, item 178, 2026-12-12). Linux and macOS are done; macOS is proven nightly on dev (and by hand before a Mac-specific release) by the `smoke-macos` CI job. Windows through WSL2 is next and must be tried on a real install, which needs someone with a Windows PC. Plan: `docs/PLATFORMS.md`.
 - **Tier 3 — later:**
   - A separate live install (its own checkout pinned to a release tag) so unreleased `dev` code never reaches the running Nightdesk. The owner chose to keep running from the working copy until most features are done; whiteboard item 57.
-  - Adapters for other agent CLIs (the registry and boundary exist; only Claude Code is implemented).
+  - Adapters for other agent CLIs: Grok Build is designed (`docs/SECOND-AGENT.md`, owner approved item 527). Phase 0 is built; phase 1 (Grok as a worker with handoff reports) comes next when the owner asks.
   - A reporter for sessions on other machines.
 
 ## Revision History
@@ -33,3 +33,5 @@ last checked 2026-12-22
 | 2026-12-18 | 6 | Checked against 0.1.56-0.1.59: tiers unchanged (owner requests shipped as they came). |
 | 2026-12-21 | 6 | Checked against 0.1.60-0.1.71: tiers unchanged (owner requests shipped as they came). |
 | 2026-12-22 | 6 | Checked against 0.1.72-0.1.77: tiers unchanged (a reader's feedback on the first visit and the README shipped in 0.1.77). |
+| 2026-12-22 | 6 | Checked against 0.1.78-0.1.79: tiers unchanged (the chief offered at install, item 521). |
+| 2026-12-22 | 6 | A second agent designed (item 527); phase 0 built. Tiers unchanged. |

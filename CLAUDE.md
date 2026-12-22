@@ -100,6 +100,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/moves.py` | `nd projects NAME --move NEWPATH [--rename NAME]`: every record follows a folder that already moved, in one transaction. `--workspace WS` files it (`workspaces.file_by_name`). |
 | `nightdesk/logins.py` | a session asking for /login: restarted with the token when safe, or one host-screen line. |
 | `nightdesk/claude_token.py`, `with_token.py` | the owner's long-lived Claude token (`<config>/claude-token`, 600): read inside each new session's own process, never passed on a command line. |
+| `nightdesk/allow.py` | which agents may work in a project: Claude Code always, others only by the owner's choice on the project's card (`projects.agents`). Plan: `docs/SECOND-AGENT.md`. |
 | `nightdesk/leaks.py` | key-shaped text (Anthropic, OpenAI, GitHub, AWS, Slack, Google, Stripe, private keys): refused by the board, mail and quick chat. |
 | `nightdesk/prefs.py` | the owner's theme choice, saved on the server (`/api/look`) so every tab and device starts with it. |
 | `web/sw.js`, `web/static/themes/` | the service worker (push only, caches nothing); one CSS file per theme. |
@@ -252,6 +253,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   last written (None if unknown, never 0), `doing` is the last tool call in a few words, read
   from the transcript's last 96 KB only while working and cached on mtime and size. Windows are
   updated in place, never redrawn, so their flicker does not restart on each poll.
+- The Night Office folds to name plates (`data-size="compact"`, kept per browser): a small pane and the name per
+  session, never bare lights. The street's summary is the fold button (`#towersize`, ▾ / ▸, `aria-expanded`).
 - Sprites are drawn here as rows of palette letters; never copy art from elsewhere. A season has
   a calendar day in `theme.js` (`T.season`) and a scene in `season.js`; a test checks both, and
   that every sprite uses only palette letters. Sprites scale by whole pixels only.
@@ -293,6 +296,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - Agent templates are in `templates/agents/`. `{{ND}}` is replaced with the path of this
   install's `nd` when installed. A template must never contain `initialPrompt` (a test checks).
 - A role desk is created once as its agent and only ever resumed; `standing.role` records it.
+- Calling the chief in (owner, item 521) costs the owner's plan, so it is always asked: `./install.sh --service` ends
+  with `offer_chief` (only at a terminal, only with no chief desk; never in CI), and the empty Chief tab has Call the
+  chief. Both use `agents.call_in`, which installs the template only when there is neither a desk nor an agent
+  file, never replacing one. `nd desk chief --install` refuses until the hooks are installed.
 - `mail.framed()` is what a recipient actually sees. The reply hint must use the full path to
   `nd`: sessions do not have it on their PATH.
 - Anything started from inside a session must not inherit `NIGHTDESK_LAUNCH_TOKEN`,
@@ -470,6 +477,16 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - The hook hands a new conversation (`startup`, `clear`) its project's note from `<data>/cards/<key>.txt`, nearest
   parent folder first. `cards.key_of` and the hook's `card_key` must agree (a test checks); `cards.sync_files`
   rewrites the copies on every start. A remote URL is shown without any user name or token in it.
+
+## Agent rules
+
+- A second agent CLI is planned in `docs/SECOND-AGENT.md` (Grok Build; phase 0 built). `agents.toml` lists it with
+  `enabled = false`: `registry.rows()` (what runs) skips it, `registry.known()` (what the allow-list offers) has it.
+- `allow.save` is the only writer of `projects.agents` and `server.api_project_agents` its only caller (a test
+  checks); no CLI or mail path. `control.launch` and `control.resume` call `allow.check`. Nothing is excluded by
+  name: never add a rule that refuses an agent for a kind of project; the owner decides, warned on the card.
+- Grok Build runs Claude Code's hooks by default. `nightdesk_hook.py` returns at once when `GROK_HOOK_EVENT` is set;
+  keep that line first in `main()` until a Grok adapter files those events itself.
 
 ## Move rules
 

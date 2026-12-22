@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.79
+
+- **The installer offers the chief.** `./install.sh --service` ends by asking whether to install the chief of staff
+  and call it to its desk (Enter means yes). It runs as a Claude Code session on your plan, so it is never started
+  without that answer. It asks only at a terminal and only while there is no chief. Later: `nd desk chief --install`.
+- **Call the chief from the page.** With no chief, the Chief tab says what the chief does and has a **Call the
+  chief** button: it installs the chief agent if it is missing (an existing file is never replaced) and calls it in.
+  No more detour through Admin.
+- **The Night Office folds to name plates.** Folded, each session is one line with a small lit window and its
+  name, coloured by state, not a row of unlabelled lights. The building's summary line ("▾ 2 working · 1 waiting on
+  you") is the fold switch now, like a board panel's title, and the walkers pass behind its words.
+- **Which agents may work in a project.** Each project's card has an Agents section: Claude Code always, and any
+  other agent only if you allow it there, with a plain warning that the project's code goes to that agent's maker.
+  Off by default; only the page can change it. Grok Build is listed ahead of time; Nightdesk does not run it yet
+  (the plan is in `docs/SECOND-AGENT.md`).
+- **Grok Build's runs of Claude Code's hooks are ignored.** Grok runs Claude's hooks by default; Nightdesk's hook now
+  drops those, so a Grok session never shows up as a Claude one.
+- Docs: the owner's project names are gone from the current WORKLOG and PROJECT-HUB.
+
 ## 0.1.78
 
 - **Release entries on GitHub.** Every version tag now has a Release entry with its notes from this file, and each

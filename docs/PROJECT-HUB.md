@@ -34,11 +34,11 @@ last checked 2026-12-22
 
 > One entry per working session (most recent first): what shipped, test/build state, and the next step. Keeps continuity across sessions.
 
-### Session 6 — 2026-12-21 — 0.1.59 to 0.1.78
+### Session 6 — 2026-12-21 — 0.1.59 to 0.1.79
 - Shipped (0.1.60–0.1.67): single-question dialogs, the Falcon, `nd projects --move`, the folder-trust question, session rename and detach, the whiteboard first, Not released yet code only, the Star Trek theme and September 8 season (Skydance's permission, the second exception to the never-copied rule), the franchises as scenes (0.1.68), and the Battlestar Galactica theme and September 17 scene (0.1.69, NBC's permission, the third exception), and room on the street for 14-row sprites (0.1.70-0.1.71: the street is 32 px, its border counted).
 - Shipped (0.1.59): the Star Wars theme and May 4 season (the owner's draft, redrawn: TIE chasing an X-wing, Death Star, stormtrooper, droid, Luke and Vader's duel), with Lucasfilm's permission recorded as the one exception to the never-copied rule; README screenshots retaken from the demo. Port 8443 kept on the tailnet beside 443 (owner's YES on 406).
-- Shipped (0.1.72): the Mac tests nightly on dev and by hand, not on every PR (owner, item 470); `scripts/mac_gate.py` for releases. The nightly run retries jobs GitHub never gave a Mac (0.1.73, `scripts/mac_retry.py`). A scene picked while shuffling shows until the next change, and shuffling carries on (0.1.74, item 490); the scene's name on the sky, Keep this one, and Now showing in Admin (0.1.75). A rule can replace another (0.1.76: rule 5 retires rule 4). A first visit opens on Now until there is a chief, and the README leads with the demo and the install (0.1.77, a reader's feedback). Every version has a GitHub Release entry (0.1.78, item 514).
-- State: 470 tests pass.
+- Shipped (0.1.72): the Mac tests nightly on dev and by hand, not on every PR (owner, item 470); `scripts/mac_gate.py` for releases. The nightly run retries jobs GitHub never gave a Mac (0.1.73, `scripts/mac_retry.py`). A scene picked while shuffling shows until the next change, and shuffling carries on (0.1.74, item 490); the scene's name on the sky, Keep this one, and Now showing in Admin (0.1.75). A rule can replace another (0.1.76: rule 5 retires rule 4). A first visit opens on Now until there is a chief, and the README leads with the demo and the install (0.1.77, a reader's feedback). Every version has a GitHub Release entry (0.1.78, item 514). The installer offers the chief, and an empty Chief tab has Call the chief (0.1.79, item 521). A second agent is designed (`docs/SECOND-AGENT.md`, item 527); phase 0 (the hook guard and a per-project agent allow-list) is in 0.1.79.
+- State: 498 tests pass.
 - Next: the weekly autonomy retro; WSL2 still needs a real Windows PC.
 
 ### Session 5 — 2026-12-15 to 2026-12-17 — 0.1.39 to 0.1.58
@@ -62,7 +62,7 @@ last checked 2026-12-22
 - Shipped: decision registers on the Chief page (0.1.1, PR #3); open loops (0.1.2, PR #4): mail from the chief and the owner's replies are watched until answered, the chief is told when a session finishes, stops or goes quiet, answered items show what happened next and follow-ups link back. Details in WORKLOG.md.
 - State: 171 tests pass; CI green; v0.1.2 tagged on main and deployed; installed chief agent updated (old copy in the data folder's backups).
 - Then: the host screen (0.1.3, on `dev`, PR to main awaiting the owner's yes): x11vnc per viewer on a unix socket, an RFB client in the page, Splashtop and the VM console untouched.
-- Next: merge 0.1.3 and turn the host screen on in Admin; sign in for MJMobile through it; watch the chief through a day of loop alerts; owner to protect `main` and `v*` tags; `npm i -D tsx` so the release gate runs.
+- Next: merge 0.1.3 and turn the host screen on in Admin; sign in for a mobile-app session through it; watch the chief through a day of loop alerts; owner to protect `main` and `v*` tags; `npm i -D tsx` so the release gate runs.
 
 ### Session 1 — 2026-12-10 — Phases 1 to 7, release, and govkit
 - Shipped: all seven phases of SPEC.md section 13; security review fixes; v0.1.0 published; questions and auto-mode blocks surface on the page; the Plugins window; govkit initialised. Details in WORKLOG.md.

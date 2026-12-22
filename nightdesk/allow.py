@@ -1,0 +1,81 @@
+"""Which agents may work in a project (owner, item 527; docs/SECOND-AGENT.md).
+
+Claude Code is always allowed. Any other agent only where the owner allowed it, per project, from the project's card
+on the page (signed in, same origin): `server.api_project_agents` is the only caller of `save`, and no CLI or mail
+path writes it (a test checks). Nightdesk excludes nothing by name: what a project may share with which vendor is the
+owner's call, and the page says plainly where the code goes.
+"""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+from . import control, ledger, registry
+from .control import Refused
+from .db import DB
+
+ALWAYS = "claude"
+
+
+def choices() -> list[dict]:
+    """The agents an owner can allow: every one in agents.toml but Claude Code, ready or not."""
+    return [{"id": k, "display": v.get("display", k), "vendor": v.get("vendor"), "ready": bool(v.get("enabled", True))}
+            for k, v in registry.known().items() if k != ALWAYS]
+
+
+def project_of(db: DB, cwd: str) -> str | None:
+    """The project folder a path belongs to: the folder itself, else its nearest parent with a project row."""
+    p = os.path.normpath(cwd or "")
+    if not p or p == ".":
+        return None
+    rows = {r["cwd"] for r in db.query("SELECT cwd FROM projects")}
+    while True:
+        if p in rows:
+            return p
+        parent = os.path.dirname(p)
+        if parent == p:
+            return None
+        p = parent
+
+
+def allowed(db: DB, cwd: str) -> list[str]:
+    """Claude Code, plus whatever the owner allowed for this folder's project. Unknown or unreadable is Claude only."""
+    extra: list[str] = []
+    proj = project_of(db, cwd)
+    if proj:
+        raw = db.query("SELECT agents FROM projects WHERE cwd=?", (proj,))[0]["agents"]
+        try:
+            val = json.loads(raw) if raw else []
+        except ValueError:
+            val = []
+        names = {c["id"] for c in choices()}
+        extra = [a for a in val if isinstance(a, str) and a in names] if isinstance(val, list) else []
+    return [ALWAYS] + sorted(set(extra))
+
+
+def check(db: DB, cwd: str, agent: str) -> None:
+    """Refuse to start an agent the owner has not allowed in this project."""
+    if agent in allowed(db, cwd):
+        return
+    display = registry.known().get(agent, {}).get("display", agent)
+    raise Refused(f"{display} is not allowed in this project. Only the owner can allow it, on the project's card.")
+
+
+def save(db: DB, data: Path, cwd: str, agents) -> dict:
+    """The owner's choice for one project. Page only."""
+    if not isinstance(agents, list) or not all(isinstance(a, str) for a in agents):
+        raise Refused("Choose agents from the list.")
+    names = {c["id"] for c in choices()}
+    bad = [a for a in agents if a not in names]
+    if bad:
+        raise Refused("Nightdesk does not know an agent called " + ", ".join(sorted(bad)) + ".")
+    if not cwd or not (db.query("SELECT 1 FROM projects WHERE cwd=?", (cwd,))
+                       or db.query("SELECT 1 FROM sessions WHERE cwd=? LIMIT 1", (cwd,))):
+        raise Refused("Nightdesk does not know that project.")
+    value = json.dumps(sorted(set(agents))) if agents else None
+    with db as conn:
+        conn.execute("INSERT INTO projects(cwd, agents, created_at) VALUES (?,?,?)"
+                     " ON CONFLICT(cwd) DO UPDATE SET agents=excluded.agents", (cwd, value, ledger.now_iso()))
+    control.log_action(data, f"project {cwd!r} agents set to {[ALWAYS] + sorted(set(agents))}")
+    return {"cwd": cwd, "agents": allowed(db, cwd)}

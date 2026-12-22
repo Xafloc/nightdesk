@@ -901,11 +901,33 @@ async function projectCard(cwd) {
     m.body.appendChild(el("div", "pabout", [g.branch && "on " + g.branch, g.last_tag ? "last tag " + g.last_tag : "no tags",
       g.working && g.release && "flow " + g.working + " → " + g.release, g.unreleased ? g.unreleased + " unreleased" + (g.unreleased_code === 0 ? ", docs only" : g.unreleased_docs ? " (" + g.unreleased_code + " code, " + g.unreleased_docs + " docs)" : "") : null,
       g.register && "decision register #" + g.register].filter(Boolean).join(" · "))); }
+  projectAgents(m.body, c);
   m.foot.appendChild(btn("Close", "", () => m.close()));
   m.foot.appendChild(btn("Save note", "primary", async () => {
     try { await post("/api/projects/card", { cwd: c.cwd, note: note.value }); m.close(); toast(note.value.trim() ? "Note saved." : "Note cleared."); }
     catch (e) { if (e.message !== "signed out") toast(e.message, true); } }));
   note.focus();
+}
+// Agents allowed in a project besides Claude Code (owner, item 527; allow.py). Off by default; each box saves at once,
+// and its warning always shows: the project's code goes to that agent's maker. Nothing is excluded by name.
+function projectAgents(body, c) {
+  const choices = c.agent_choices || [];
+  if (!choices.length) return;
+  body.appendChild(el("div", "label flabel", "Agents"));
+  body.appendChild(el("div", "cmeta", "Claude Code always works here. Another agent works here only if you allow it, for this project only."));
+  let on = new Set((c.agents || []).filter((a) => a !== "claude"));
+  choices.forEach((a) => {
+    const row = el("label", "pagent"); const box = el("input"); box.type = "checkbox"; box.checked = on.has(a.id);
+    row.appendChild(box); row.appendChild(el("span", "", "Allow " + a.display)); body.appendChild(row);
+    body.appendChild(el("div", "cmeta pwarn", "Allowing it sends this project's code, and anything its sessions read in this folder, to "
+      + (a.vendor || "its maker") + "." + (a.ready ? "" : " Nightdesk does not start " + a.display + " sessions yet; this records your choice for when it does.")));
+    box.addEventListener("change", async () => {
+      const next = new Set(on); if (box.checked) next.add(a.id); else next.delete(a.id);
+      try { const r = await post("/api/projects/agents", { cwd: c.cwd, agents: [...next] }); on = new Set((r.agents || []).filter((x) => x !== "claude"));
+        toast(box.checked ? a.display + " allowed in " + c.project + "." : a.display + " is no longer allowed in " + c.project + "."); }
+      catch (e) { box.checked = !box.checked; if (e.message !== "signed out") toast(e.message, true); }
+    });
+  });
 }
 async function newProject(known) {
   const m = modal("New project", "narrow"); let wsPick = typeof state.ws === "number" ? state.ws : null, mode = "new";
@@ -1292,6 +1314,10 @@ function markChiefTab(n) {   // the tab glows while anything waits on the owner
   t.classList.toggle("glow", n > 0); t.textContent = n > 0 ? "Chief · " + n : "Chief";
 }
 const boardState = { day: null, done: null, doneProject: "", folds: null, open: new Set(), answered: false, key: "", editing: false };
+// Call the chief (owner, item 521): the server installs the chief agent first if there is no desk and no file.
+function callChief() {
+  act(() => post("/api/desks/chief/call", { install: true }), "Calling the chief to its desk. If Claude Code asks to trust its folder, answer on its card under Now.");
+}
 async function refreshBoard() {
   if (boardState.editing || document.querySelector(".chalk .inline")) return;   // never redraw under the owner's typing
   if (state.q.trim()) {          // the search box on the Chief tab searches every line the board ever had
@@ -1516,9 +1542,7 @@ function drawBoard(v) {
   const chief = v.chief;
   right.appendChild(btn("Open", chief && chief.lit ? "primary" : "", () => {
     if (chief && chief.lit) return interact(chief.session_id);
-    const desk = (state.shell && state.shell.office || []).find((d) => d.role === "chief");
-    if (!desk) return goTab("admin");
-    act(() => post("/api/desks/chief/call"), "Calling the chief to its desk.");
+    callChief();
   }));
   const talk = btn("Talk", "", () => quickChat(chief)); talk.title = "A quick question to the small model, or a message to the chief."; right.appendChild(talk);
   if (ap.host_screen) { const sc = btn("Screen", "", () => hostScreen()); sc.title = "The host's desktop, where the agents' browser runs: for sign-ins only you can do."; right.appendChild(sc); }
@@ -1526,8 +1550,9 @@ function drawBoard(v) {
   right.appendChild(btn("Poke", "", () => act(() => post("/api/board/poke"), "Poked. The chief will bring the board up to date.")));
   head.appendChild(right); main.appendChild(head);
   if (boardState.routines) { const holder = el("div"); main.appendChild(holder); drawRoutines(holder); }
-  if (!chief) { const n = el("div", "bnote"); n.appendChild(el("span", "", "No chief has a desk yet. Install the chief in Admin, then click Chief in the office to call it in. Until then the board only shows what sessions put on it."));
-    n.appendChild(btn("Go to Admin", "tiny", () => goTab("admin"))); main.appendChild(n); }
+  if (!chief) { const n = el("div", "bnote nochief");
+    n.appendChild(el("span", "", "No chief yet. The chief keeps this whiteboard: it brings you decisions to answer YES or NO, follows up on your sessions and tells you when one needs you. It runs as a Claude Code session on your plan. Until it comes, the board shows only what sessions put on it."));
+    const call = btn("Call the chief", "tiny primary", () => callChief()); call.title = "Installs the chief agent if it is missing (in Claude Code's agents folder; an existing file is never replaced) and starts its session."; n.appendChild(call); main.appendChild(n); }
   if (v.day !== v.today) { const n = el("div", "bnote"); n.appendChild(el("span", "", "Showing " + v.day + ".")); n.appendChild(btn("Back to today", "tiny", () => { boardState.day = null; loadBoard(); })); main.appendChild(n); }
 
   const chalk = el("div", "chalk"); const col = el("div", "ccol cgrid"); const side = el("div", "cside"); chalk.appendChild(col); chalk.appendChild(side);

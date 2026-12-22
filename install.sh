@@ -41,6 +41,27 @@ fi
 echo "Running tests..."
 .venv/bin/python -W ignore -m unittest discover -s tests -t . 2>&1 | tail -3
 
+# The chief of staff (owner, item 521): offered once at the end of --service, after the tmux service is up. Asked
+# only at a terminal (CI and scripts never wait on it) and only while there is no chief desk; Enter means yes.
+# Calling it starts a Claude Code session, so it is never done without this answer.
+offer_chief() {
+  .venv/bin/nd desk chief --has 2>/dev/null && return 0
+  later="Later: .venv/bin/nd desk chief --install, or Call the chief on the page's Chief tab."
+  if [ ! -t 0 ] || [ ! -t 1 ]; then echo "$later"; return 0; fi
+  command -v claude >/dev/null 2>&1 || { echo "The chief needs the 'claude' command on PATH. $later"; return 0; }
+  printf "Install the chief of staff and call it to its desk now? It keeps your whiteboard and runs as a Claude Code session on your plan. [Y/n] "
+  answer=n; read -r answer || answer=n
+  case "$answer" in
+    ""|y|Y|yes|Yes|YES)
+      if .venv/bin/nd desk chief --install; then
+        echo "If Claude Code asks to trust the chief's folder, answer on its card on the page (Now tab)."
+      else
+        echo "$later"
+      fi ;;
+    *) echo "$later" ;;
+  esac
+}
+
 if [ "${1:-}" = "--service" ] && [ "$OS" = Darwin ]; then
   # launchd agents, the macOS twins of the systemd units below.
   agents="$HOME/Library/LaunchAgents"
@@ -65,6 +86,7 @@ if [ "${1:-}" = "--service" ] && [ "$OS" = Darwin ]; then
   done
   echo "Service started. It starts again when you log in. Logs: $logs"
   echo "Restart: launchctl kickstart -k gui/$(id -u)/com.nightdesk.server"
+  offer_chief
   exit 0
 fi
 
@@ -90,6 +112,7 @@ if [ "${1:-}" = "--service" ]; then
   if command -v loginctl >/dev/null 2>&1 && [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" != "yes" ]; then
     echo "To start at boot without logging in, run: sudo loginctl enable-linger $(id -un)"
   fi
+  offer_chief
   exit 0
 fi
 
@@ -98,6 +121,6 @@ cat <<MSG
 Installed. Next:
   .venv/bin/nd passwd            set the passphrase for the page
   .venv/bin/nd hooks install     shows the change to Claude Code's settings, then asks
-  ./install.sh --service         start at boot
+  ./install.sh --service         start at boot; then offers to call the chief of staff
   .venv/bin/nd doctor            check everything
 MSG

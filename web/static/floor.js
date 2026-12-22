@@ -130,10 +130,12 @@
     tab(n.working + n.starting, n.waiting);
   };
 
-  // Full building or a compact strip of lights; kept per browser.
+  // The building or its name plates (one line per session); kept per browser. The street's summary is the fold
+  // control, like a board panel's title: ▾ open, ▸ folded (owner: the old strip of bare lights was unreadable).
   const size = () => localStorage.getItem("nightdesk.tower") || "full";
-  function applySize() { const t = $("tower"), b = $("towersize"); if (!t || !b) return; t.dataset.size = size();
-    b.textContent = size() === "full" ? "smaller" : "bigger"; b.title = size() === "full" ? "Show the sessions as a strip of lights" : "Show the building"; }
+  function applySize() { const t = $("tower"), b = $("towersize"); if (!t || !b) return; const full = size() === "full"; t.dataset.size = size();
+    b.firstChild.textContent = full ? "\u25BE" : "\u25B8"; b.setAttribute("aria-expanded", String(full));
+    b.title = full ? "Fold the building to name plates, one line per session" : "Open the building"; }
   const b = $("towersize"); if (b) b.addEventListener("click", () => { localStorage.setItem("nightdesk.tower", size() === "full" ? "compact" : "full"); applySize(); });
   applySize();
 })();
