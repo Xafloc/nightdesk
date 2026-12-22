@@ -245,6 +245,10 @@ def _me() -> str:
     asid = os.environ.get("CLAUDE_CODE_SESSION_ID")
     if asid:
         return session_id("claude", asid)
+    # A second agent's commands: its runner sets these for Grok (grok_runner.py), like Claude Code's own id above.
+    agent, other = os.environ.get("NIGHTDESK_AGENT"), os.environ.get("NIGHTDESK_AGENT_SESSION_ID")
+    if agent and other and agent != "claude" and agent in registry.known():
+        return session_id(agent, other)
     if _at_terminal():
         return "owner"
     # Not a session we can name, and not a person at a terminal: never assume the owner.
@@ -253,7 +257,8 @@ def _me() -> str:
 
 def _at_terminal() -> bool:
     """A person at a terminal. A session's tool calls never have one."""
-    return not os.environ.get("CLAUDE_CODE_SESSION_ID") and os.isatty(2)
+    return (not os.environ.get("CLAUDE_CODE_SESSION_ID") and not os.environ.get("NIGHTDESK_AGENT_SESSION_ID")
+            and os.isatty(2))
 
 
 def _owner_only(what: str) -> None:
@@ -399,6 +404,47 @@ def cmd_desk(args):
     if out.get("installed"):
         print(f"Installed the {args.role} agent at {out['installed']}. Edit that file to make the role your own.")
     print("Already at its desk." if out.get("already") else "Called in. It greets you in one line and waits.")
+
+
+@_refusal
+def cmd_report(args):
+    """A session runs its tests through Nightdesk, which keeps the result for the handoff report (handoff.py)."""
+    from . import handoff
+    db = _db()
+    me = _me()
+    if me == "owner":
+        sys.exit("nd report is for sessions: it records a session's test runs for its handoff report.")
+    row = db.query("SELECT cwd FROM sessions WHERE session_id=?", (me,))
+    cwd = (row[0]["cwd"] if row else None) or os.getcwd()
+    out = handoff.run_tests(db, me, os.getcwd() if os.path.isdir(os.getcwd()) else cwd, args.tests)
+    sys.stdout.write(out["output"])
+    print(f"\n[nd report] exit {out['exit']} after {out['seconds']} s; recorded for your handoff report.")
+    sys.exit(out["exit"] if 0 <= out["exit"] < 256 else 1)
+
+
+@_refusal
+def cmd_handoff(args):
+    """A Claude session hands a task to a second agent in the same project: its own worktree, its report back."""
+    from . import control, handoff, registry
+    db = _db()
+    me = _me()
+    adapters = registry.adapters()
+    if args.to not in adapters or args.to == "claude":
+        sys.exit("Hand off to one of: " + ", ".join(a for a in adapters if a != "claude") + ".")
+    row = db.query("SELECT name, cwd FROM sessions WHERE session_id=?", (me,)) if me != "owner" else []
+    cwd = (row[0]["cwd"] if row else None) or os.getcwd()
+    who = (row[0]["name"] if row else None) or "the owner"
+    task = " ".join(args.task).strip()
+    if not task:
+        sys.exit("Say what the task is.")
+    settings = config_mod.load(paths.config_dir())
+    display = registry.known()[args.to].get("display", args.to)
+    out = control.launch(db, paths.data_dir(), tmuxctl.Tmux(settings.tmux_socket), adapters[args.to], settings,
+                         cwd=cwd, name=args.name or f"{display}: {task[:40]}",
+                         prompt=handoff.nd_handoff_prompt(task, who, cwd),
+                         parent_session_id=me if me != "owner" else None)
+    print(f"Handed to {display} as {out['tmux_session']}. Its report comes back to you by mail; rerun its tests "
+          "before relying on it.")
 
 
 @_refusal
@@ -807,6 +853,16 @@ def main(argv=None):
     s.add_argument("template", nargs="?")
     s.add_argument("--name")
     s.set_defaults(fn=cmd_agents)
+
+    s = sub.add_parser("report", help="run a test command and record the result for your handoff report")
+    s.add_argument("--tests", required=True, help="the test command, run in your folder")
+    s.set_defaults(fn=cmd_report)
+
+    s = sub.add_parser("handoff", help="hand a task to a second agent (its own worktree; its report comes back)")
+    s.add_argument("--to", required=True, help="the agent, e.g. grok")
+    s.add_argument("--name", help="the new session's name")
+    s.add_argument("task", nargs="+")
+    s.set_defaults(fn=cmd_handoff)
 
     s = sub.add_parser("desk", help="call a named agent to its desk")
     s.add_argument("role")

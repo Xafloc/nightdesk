@@ -20,7 +20,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from . import auth, control, importer, inbox, liveness, mail, prefs, queries, readings, registry, standing, term, tmuxctl, uploads
-from . import agents, allow, board, cards, clock, floor, looks, news, releases, updates, notify, plugins, prompts, quick, registers, screen, shown, monitor, workspaces
+from . import agents, allow, board, budget, cards, clock, floor, looks, news, releases, updates, notify, plugins, prompts, quick, registers, screen, shown, monitor, workspaces
 from .channels import ntfy as ntfy_channel, webpush
 from .config import Settings
 from .ledger import now_iso as ledger_now
@@ -305,8 +305,12 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
 
     async def api_options(request: Request):
         def build():
+            known = registry.known()
             return {"agents": [{"name": name, "models": a.models(), "efforts": a.efforts(),
-                                "named_agents": a.named_agents()} for name, a in adapters.items()],
+                                "named_agents": a.named_agents(), "display": known.get(name, {}).get("display", name),
+                                "vendor": known.get(name, {}).get("vendor"), "second": getattr(a, "typed", True) is False,
+                                "installed": bool(a.executable()) if hasattr(a, "executable") else None}
+                               for name, a in adapters.items()],
                     "roots": list(settings.launch_roots), "folders": queries.folders(db, ws_param(request))}
         return JSONResponse(await asyncio.to_thread(build))
 
@@ -609,6 +613,44 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         """The owner allows agents besides Claude Code in one project (allow.py). The page is its only writer."""
         b = await body_of(request)
         return await act(allow.save, db, data, str(b.get("cwd") or ""), b.get("agents"))
+
+    async def api_second_agents(request: Request):
+        """Admin, Agents: each second agent's install, budget, spend and settings. Budget changes are the owner's."""
+        if request.method == "POST":
+            b = await body_of(request)
+            agent = str(b.get("agent") or "")
+            if agent not in registry.known() or agent == "claude":
+                return JSONResponse({"error": "No such agent."}, 400)
+            if b.get("carry_on") is True:
+                return await act(budget.carry_on, db, agent)
+            return await act(budget.set_budget, db, agent, b.get("usd"))
+
+        def build():
+            out = []
+            for name, row in registry.known().items():
+                if name == "claude":
+                    continue
+                a = adapters.get(name)
+                exe = a.executable() if a is not None and hasattr(a, "executable") else None
+                compat = None
+                cfg = getattr(a, "config_dir", None)
+                if cfg is not None:
+                    import tomllib
+                    try:
+                        with open(Path(cfg) / "config.toml", "rb") as f:
+                            c = tomllib.load(f).get("compat", {}).get("claude", {})
+                        compat = {k: c.get(k) for k in ("hooks", "skills", "settings") if k in c}
+                    except (OSError, ValueError):
+                        compat = None
+                allowed = sum(1 for r in db.query("SELECT cwd FROM projects WHERE agents IS NOT NULL")
+                              if name in allow.allowed(db, r["cwd"]))
+                out.append({"agent": name, "display": row.get("display", name), "vendor": row.get("vendor"),
+                            "enabled": bool(row.get("enabled", True)), "installed": bool(exe), "path": exe,
+                            "budget": budget.status(db, name), "compat_claude": compat, "projects": allowed,
+                            "permission_mode": settings.grok_permission_mode if name == "grok" else None,
+                            "deny": list(settings.grok_deny) if name == "grok" else []})
+            return {"agents": out}
+        return JSONResponse(await asyncio.to_thread(build))
 
     async def api_project_move(request: Request):
         b = await body_of(request)
@@ -1049,6 +1091,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/projects/move", api_project_move, methods=["POST"]),
         Route("/api/projects/card", api_project_card, methods=["GET", "POST"]),
         Route("/api/projects/agents", api_project_agents, methods=["POST"]),
+        Route("/api/agents/second", api_second_agents, methods=["GET", "POST"]),
         Route("/api/workspaces", api_workspaces, methods=["GET", "POST"]),
         Route("/api/messages", api_messages),
         Route("/api/board", api_board),

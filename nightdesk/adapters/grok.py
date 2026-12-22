@@ -1,0 +1,205 @@
+"""Grok Build (xAI's `grok` CLI), docs/SECOND-AGENT.md phase 1.
+
+A Grok session is `nightdesk/grok_runner.py` in a tmux pane: it runs each prompt as a headless `grok -p` turn on one
+session id, and writes its state, transcript and finished turns under <data>/grok/. This adapter reads those files;
+it never reads Grok's own credentials, and it never types into a screen (`typed = False`: mail is handed over with
+`send`). Facts about Grok come from its user guide; anything unconfirmed is marked there and read defensively here.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import sys
+import time
+import uuid
+from pathlib import Path
+from typing import Iterator
+
+from .. import procs
+from ..paths import data_dir
+from .claude import LiveInfo, Scan
+
+RUNNER = Path(__file__).resolve().parent.parent / "grok_runner.py"
+SID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
+def _iso_day(ts: str | None) -> str:
+    return (ts or "")[:10] or time.strftime("%Y-%m-%d")
+
+
+class Adapter:
+    name = "grok"
+    typed = False          # nothing is typed into its pane; `send` writes to the runner's inbox
+    worktree = True        # each session works in its own git worktree (worktrees.py)
+
+    def __init__(self, data: str | os.PathLike | None = None, config_dir: str | os.PathLike | None = None):
+        self.data = Path(data) if data else None
+        self.config_dir = Path(config_dir) if config_dir else Path(os.environ.get("GROK_HOME") or Path.home() / ".grok")
+
+    @property
+    def root(self) -> Path:
+        return (self.data or data_dir()) / "grok"
+
+    def executable(self) -> str | None:
+        for c in (shutil.which("grok"), str(Path.home() / ".local/bin/grok"), str(self.config_dir / "bin/grok")):
+            if c and os.path.isfile(c) and os.access(c, os.X_OK):
+                return c
+        return None
+
+    def is_agent_process(self, pid: int) -> bool:
+        """The runner: Nightdesk's own script, so it is proved by its command line."""
+        cmd = procs.cmdline(pid) or ""
+        return str(RUNNER) in cmd
+
+    # ---- live sessions ---------------------------------------------------
+
+    def live(self) -> dict[str, LiveInfo]:
+        out: dict[str, LiveInfo] = {}
+        try:
+            entries = list(os.scandir(self.root / "run"))
+        except OSError:
+            return out
+        for e in entries:
+            if not e.name.endswith(".json"):
+                continue
+            try:
+                with open(e.path) as f:
+                    d = json.load(f)
+                pid, asid = int(d["pid"]), str(d["sessionId"])
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            cmd = procs.cmdline(pid) or ""
+            start = procs.proc_start(pid)
+            # Proof: that pid is this runner, for this session id. A stale file from a dead pid is removed.
+            if start is None or str(RUNNER) not in cmd or f"--session-id {asid}" not in cmd:
+                if start is None:
+                    try:
+                        os.unlink(e.path)
+                    except OSError:
+                        pass
+                continue
+            out[asid] = LiveInfo(agent_session_id=asid, pid=pid, proc_start=start, cwd=d.get("cwd"),
+                                 name=None, activity={"busy": "working", "idle": "idle"}.get(d.get("status")),
+                                 remote_control=False)
+        return out
+
+    # ---- transcripts -----------------------------------------------------
+
+    def transcripts(self) -> Iterator[Path]:
+        d = self.root / "transcripts"
+        if d.is_dir():
+            yield from sorted(d.glob("*.jsonl"))
+
+    def subagent_transcripts(self) -> Iterator[tuple[Path, str]]:
+        return iter(())
+
+    def scan(self, path: Path, offset: int = 0, *, last_msg: str | None = None,
+             tokens_only_as: str | None = None) -> Scan:
+        """The runner's own transcript: {"type": "user"|"assistant", uuid, ts, text, usage, costUsd}."""
+        s = Scan(offset=offset, last_msg=last_msg)
+        with open(path, "rb") as f:
+            f.seek(offset)
+            for line in f:
+                if not line.endswith(b"\n"):
+                    break
+                s.offset += len(line)
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    s.skipped["unparseable"] = s.skipped.get("unparseable", 0) + 1
+                    continue
+                if not isinstance(d, dict) or d.get("type") not in ("user", "assistant"):
+                    continue
+                s.agent_session_id = s.agent_session_id or d.get("sessionId")
+                s.cwd = s.cwd or d.get("cwd")
+                ts, text = d.get("ts"), str(d.get("text") or "")
+                s.first_ts = s.first_ts or ts
+                s.last_ts = ts or s.last_ts
+                if d["type"] == "assistant":
+                    if d.get("model"):
+                        s.model = d["model"]
+                    u = d.get("usage") if isinstance(d.get("usage"), dict) else None
+                    if u and d.get("uuid") != s.last_msg:
+                        n = lambda k: int(u.get(k) or 0) if isinstance(u.get(k), (int, float)) else 0
+                        row = s.tokens.setdefault((_iso_day(ts), tokens_only_as or "main"), [0, 0, 0, 0, 0])
+                        row[0] += n("input_tokens")
+                        row[1] += n("output_tokens")
+                        row[2] += n("cache_read_input_tokens")
+                        row[3] += n("cache_creation_input_tokens")
+                        row[4] += 1
+                        s.last_msg = d.get("uuid")
+                if tokens_only_as:
+                    continue
+                if d["type"] == "user":
+                    s.prompts += 1
+                    s.first_message = s.first_message or text[:500]
+                s.turns.append({"uuid": d.get("uuid") or str(uuid.uuid4()), "role": d["type"], "ts": ts, "text": text})
+        return s
+
+    # ---- options ---------------------------------------------------------
+
+    def models(self) -> list[dict]:
+        return []           # Grok has no catalogue Nightdesk can read; "Default" adds no flag
+
+    def efforts(self) -> list[str]:
+        return []
+
+    def named_agents(self) -> list[str]:
+        return []
+
+    def folder_trusted(self, cwd: str) -> bool | None:
+        return None         # headless turns need no folder trust (only project hooks do, and those are not used)
+
+    # ---- starting and resuming ---------------------------------------------
+
+    def _argv(self, agent_session_id: str, name: str) -> list[str]:
+        from ..config import load
+        from ..paths import config_dir
+        s = load(config_dir())
+        exe = self.executable() or "grok"
+        argv = [sys.executable, "-I", str(RUNNER), "--data", str(self.data or data_dir()),
+                "--session-id", agent_session_id, "--grok", exe, f"--name={name}"]   # the folder: where tmux starts it
+        if s.grok_permission_mode:
+            argv += ["--permission-mode", s.grok_permission_mode]
+        for rule in s.grok_deny:
+            argv += [f"--deny={rule}"]
+        return argv
+
+    def launch_argv(self, agent_session_id: str, *, name: str, prompt: str | None = None, model: str | None = None,
+                    effort: str | None = None, agent_name: str | None = None, remote_control: bool = True,
+                    disallowed: list[str] | None = None) -> list[str]:
+        """The runner; the first prompt goes to its inbox (control.launch calls `send` before starting it)."""
+        argv = self._argv(agent_session_id, name)
+        if model:
+            argv += ["--model", model]
+        return argv
+
+    def resume_argv(self, agent_session_id: str, *, name: str | None = None, remote_control: bool = True) -> list[str]:
+        return self._argv(agent_session_id, name or "Grok")
+
+    def send(self, agent_session_id: str, text: str, *, from_session: str | None = None, msg_id: int | None = None,
+             from_label: str | None = None) -> None:
+        """Hand one prompt to the runner: a file in its inbox, written whole and renamed into place."""
+        if not SID.match(agent_session_id):
+            raise ValueError("not a session id")
+        d = self.root / "inbox" / agent_session_id
+        d.mkdir(parents=True, exist_ok=True, mode=0o700)
+        name = f"{time.time_ns()}-{msg_id or 0}.json"
+        tmp = d / (name + ".tmp")
+        tmp.write_text(json.dumps({"text": text, "from_session": from_session, "msg_id": msg_id,
+                                   "from_label": from_label}))
+        os.replace(tmp, d / name)
+
+    # These keep the Claude-shaped callers working.
+    def conversation_dir(self, cwd: str) -> Path:
+        return self.root / "transcripts"
+
+    def resume_problem(self, cwd: str, agent_session_id: str, transcript_path: str | None) -> str | None:
+        if not self.executable():
+            return "The grok command is not installed on this machine (docs/SECOND-AGENT.md: the owner installs it)."
+        return None
+
+    def resume_hint(self, agent_session_id: str) -> str:
+        return f"grok --resume {agent_session_id}"

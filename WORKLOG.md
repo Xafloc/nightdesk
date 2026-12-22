@@ -1521,3 +1521,18 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - Built in a separate worktree, so the live install (which serves the page and runs `nd` from the main working copy)
   stayed on 0.1.78 and the real database was not migrated before release.
 
+## 2026-12-22 · Grok Build as a worker (phase 1) · Claude Code
+
+- The owner: "build all phases, let's go". Phase 1 first, built against a stand-in `grok` script written from its
+  user guide, since `grok` is not installed here (installing and signing in are the owner's).
+- Headless turns exit, so a session between turns would have no process and read as ended. The session's process is
+  Nightdesk's own runner instead (`grok_runner.py`), which also keeps a transcript in a format Nightdesk defines,
+  so the importer never depends on Grok's undocumented `updates.jsonl` details. Proof is the runner's command line
+  with the session id.
+- Worktrees beside the repository keep each session under the same launch root and folder checks; `allow.project_of`
+  maps them back to the project. Outside git a second agent is refused.
+- Found while wiring it: `control.launch` passes every argv through `claude_token.wrap`, which would have started a
+  Grok runner with Claude's long-lived token in its environment. Wrapping is now Claude-only.
+- The handoff report's tests are only those Nightdesk itself ran (`nd report --tests`); anything else the agent says
+  is quoted last as unchecked.
+

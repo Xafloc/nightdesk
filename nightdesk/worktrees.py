@@ -1,0 +1,72 @@
+"""One git worktree per session of a second agent (docs/SECOND-AGENT.md, section 2): never a shared tree.
+
+A worktree is made beside its repository, `<parent>/<repo>.<agent>-<slug>`, on a new branch `agent/<agent>/<slug>`
+from the repository's current commit, so it sits under the same launch root and passes the same folder checks.
+Its record (table `worktrees`) ties it to its project (allow.py) and keeps the base for the handoff report's diff.
+Nightdesk never removes one by itself: the branch may hold work nobody has merged.
+"""
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+
+from . import ledger
+from .control import Refused
+from .db import DB
+
+
+def _git(cwd: str, *args: str, timeout: int = 30) -> str:
+    p = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, timeout=timeout)
+    if p.returncode != 0:
+        raise Refused("git said: " + ((p.stderr or p.stdout).strip().splitlines() or ["(nothing)"])[-1])
+    return p.stdout.strip()
+
+
+def repo_of(cwd: str) -> str | None:
+    try:
+        return _git(cwd, "rev-parse", "--show-toplevel")
+    except (Refused, OSError, subprocess.SubprocessError):
+        return None
+
+
+def slug(name: str) -> str:
+    s = re.sub(r"[^a-z0-9]+", "-", (name or "").lower()).strip("-")[:30].strip("-")
+    return s or "task"
+
+
+def create(db: DB, cwd: str, agent: str, name: str) -> dict:
+    """A fresh worktree for one session. Refuses outside git: a second agent never works in a shared folder."""
+    repo = repo_of(cwd)
+    if not repo:
+        raise Refused(f"{os.path.basename(cwd) or cwd} is not a git repository. A second agent works on its own branch "
+                      "in its own worktree, so it needs one.")
+    base = _git(repo, "rev-parse", "HEAD")
+    parent, stem = os.path.dirname(repo), os.path.basename(repo)
+    s = slug(name)
+    for n in range(1, 100):
+        tail = s if n == 1 else f"{s}-{n}"
+        path, branch = os.path.join(parent, f"{stem}.{agent}-{tail}"), f"agent/{agent}/{tail}"
+        if os.path.exists(path):
+            continue
+        if subprocess.run(["git", "-C", repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"],
+                          capture_output=True).returncode == 0:
+            continue
+        break
+    else:
+        raise Refused("Too many worktrees with that name already. Choose another session name.")
+    _git(repo, "worktree", "add", "-b", branch, path, base, timeout=120)
+    path = os.path.realpath(path)
+    with db as conn:
+        conn.execute("INSERT INTO worktrees(path, repo, branch, base_sha, agent, created_at) VALUES (?,?,?,?,?,?)",
+                     (path, os.path.realpath(repo), branch, base, agent, ledger.now_iso()))
+    return {"path": path, "repo": os.path.realpath(repo), "branch": branch, "base": base}
+
+
+def of(db: DB, cwd: str) -> dict | None:
+    """The worktree record for a folder inside one, or None."""
+    p = os.path.realpath(cwd or "")
+    for r in db.query("SELECT * FROM worktrees"):
+        if p == r["path"] or p.startswith(r["path"] + os.sep):
+            return dict(r)
+    return None

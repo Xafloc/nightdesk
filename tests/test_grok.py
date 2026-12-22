@@ -1,0 +1,306 @@
+"""Grok Build as a worker (docs/SECOND-AGENT.md, phase 1). `grok` itself is a stand-in script here, written from
+its user guide: it prints the headless JSON result and records the arguments it was given."""
+import json
+import os
+import subprocess
+import sys
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from nightdesk import allow, budget, control, handoff, ledger, mail, worktrees
+from nightdesk.adapters import grok
+from nightdesk.config import Settings
+from nightdesk.control import Refused
+from nightdesk.ids import session_id
+from tests.util import TempCase
+
+REPO = Path(__file__).resolve().parent.parent
+FAKE_GROK = r'''#!/usr/bin/env python3
+import json, os, sys
+with open(os.environ["FAKE_GROK_LOG"], "a") as f:
+    f.write(json.dumps({"argv": sys.argv[1:], "auto": os.environ.get("GROK_DISABLE_AUTOUPDATER"),
+                        "agent": os.environ.get("NIGHTDESK_AGENT"), "cwd": os.getcwd()}) + "\n")
+p = sys.argv[sys.argv.index("-p") + 1]
+if "FAIL" in p:
+    print("boom", file=sys.stderr); sys.exit(3)
+print(json.dumps({"type": "result", "result": "done: " + p[-20:], "usage": {"input_tokens": 10, "output_tokens": 5},
+                  "total_cost_usd": None if "NOCOST" in p else 0.25, "model": "grok-test"}))
+'''
+
+
+def git(cwd, *a):
+    subprocess.run(["git", "-C", str(cwd), *a], check=True, capture_output=True)
+
+
+class Base(TempCase):
+    def setUp(self):
+        super().setUp()
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        g = self.bin / "grok"
+        g.write_text(FAKE_GROK)
+        g.chmod(0o755)
+        self.log = self.tmp / "grok.log"
+        os.environ["FAKE_GROK_LOG"] = str(self.log)
+        self.addCleanup(os.environ.pop, "FAKE_GROK_LOG", None)
+        self.a = grok.Adapter(data=self.data, config_dir=self.tmp / "dotgrok")
+        self.a.executable = lambda: str(g)
+
+    def calls(self):
+        return [json.loads(l) for l in self.log.read_text().splitlines()] if self.log.exists() else []
+
+
+class RunnerTest(Base):
+    def start(self, sid, cwd):
+        p = subprocess.Popen([sys.executable, "-I", str(grok.RUNNER), "--data", str(self.data), "--session-id", sid,
+                              "--grok", str(self.bin / "grok"), "--name=Trial", "--permission-mode", "acceptEdits",
+                              "--deny=Bash(git push*)"], cwd=cwd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(lambda: (p.poll() is None and p.terminate(), p.wait(5)))
+        return p
+
+    def wait(self, pred, secs=10):
+        end = time.time() + secs
+        while time.time() < end:
+            if pred():
+                return True
+            time.sleep(0.1)
+        return False
+
+    def test_turns_run_on_one_session_and_are_recorded(self):
+        sid = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+        work = self.tmp / "work"
+        work.mkdir()
+        p = self.start(sid, work)
+        self.assertTrue(self.wait(lambda: sid in self.a.live()))
+        self.assertEqual(self.a.live()[sid].activity, "idle")
+        self.assertTrue(self.a.is_agent_process(p.pid))
+        self.a.send(sid, "first task", from_session="asker-1", msg_id=7)
+        self.assertTrue(self.wait(lambda: len(list((self.data / "grok/done").glob("*.json"))) == 1))
+        self.a.send(sid, "second task")
+        self.assertTrue(self.wait(lambda: len(list((self.data / "grok/done").glob("*.json"))) == 2))
+        c = self.calls()
+        self.assertIn("-s", c[0]["argv"])                     # the first turn creates the session
+        self.assertIn("--resume", c[1]["argv"])               # later turns continue it
+        self.assertIn(sid, c[1]["argv"])
+        self.assertEqual(c[0]["argv"][c[0]["argv"].index("--permission-mode") + 1], "acceptEdits")
+        self.assertIn("Bash(git push*)", c[0]["argv"])
+        self.assertEqual((c[0]["auto"], c[0]["agent"], c[0]["cwd"]), ("1", "grok", str(work.resolve())))
+        done = sorted((self.data / "grok/done").glob("*.json"))
+        d = json.loads(done[0].read_text())
+        self.assertEqual((d["fromSession"], d["msgId"], d["exit"], d["costUsd"]), ("asker-1", 7, 0, 0.25))
+        s = self.a.scan(next(self.a.transcripts()))
+        self.assertEqual(s.agent_session_id, sid)
+        self.assertEqual([t["role"] for t in s.turns], ["user", "assistant", "user", "assistant"])
+        self.assertEqual(s.prompts, 2)
+        self.assertEqual(s.model, "grok-test")
+        self.assertEqual(sum(v[0] for v in s.tokens.values()), 20)
+        p.terminate()
+        p.wait(5)
+        self.assertTrue(self.wait(lambda: sid not in self.a.live()))
+
+    def test_a_failed_turn_is_reported_and_the_next_starts_again(self):
+        sid = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c"
+        self.start(sid, self.tmp)
+        self.a.send(sid, "please FAIL")
+        self.assertTrue(self.wait(lambda: len(list((self.data / "grok/done").glob("*.json"))) == 1))
+        d = json.loads(next((self.data / "grok/done").glob("*.json")).read_text())
+        self.assertEqual(d["exit"], 3)
+        self.assertIn("[grok exited with code 3]", d["text"])
+        self.a.send(sid, "again")
+        self.assertTrue(self.wait(lambda: len(self.calls()) == 2))
+        self.assertIn("-s", self.calls()[1]["argv"])           # nothing finished cleanly yet
+
+    def test_a_state_file_for_another_process_proves_nothing(self):
+        (self.data / "grok/run").mkdir(parents=True)
+        (self.data / "grok/run/1.json").write_text(json.dumps({"pid": os.getpid(), "sessionId": "x", "status": "idle"}))
+        self.assertEqual(self.a.live(), {})
+
+
+class FakeTmux:
+    def __init__(self):
+        self.started = []
+
+    def has(self, name):
+        return False
+
+    def new_session(self, name, cwd, argv, env=None):
+        self.started.append((name, cwd, argv, env))
+
+
+class LaunchBase(Base):
+    def setUp(self):
+        super().setUp()
+        (self.data / "launches").mkdir(exist_ok=True)
+        self.root = self.tmp / "code"
+        self.repo = self.root / "alpha"
+        self.repo.mkdir(parents=True)
+        git(self.repo, "init", "-q", "-b", "main")
+        (self.repo / "a.txt").write_text("a\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-qm", "one")
+        with self.db as conn:
+            conn.execute("INSERT INTO projects(cwd, created_at) VALUES (?, '2026-12-22T00:00:00Z')", (str(self.repo.resolve()),))
+        self.settings = Settings(launch_roots=(str(self.root),), remote_control=False)
+        self.tmux = FakeTmux()
+
+    def launch(self, **kw):
+        return control.launch(self.db, self.data, self.tmux, self.a, self.settings, cwd=str(self.repo), name="Fix it",
+                              prompt="Fix the bug", **kw)
+
+
+class LaunchTest(LaunchBase):
+    def test_refused_until_allowed_installed_and_budgeted(self):
+        with self.assertRaisesRegex(Refused, "not allowed in this project"):
+            self.launch()
+        allow.save(self.db, self.data, str(self.repo.resolve()), ["grok"])
+        with self.assertRaisesRegex(Refused, "no weekly budget"):
+            self.launch()
+        self.a.executable = lambda: None
+        with self.assertRaisesRegex(Refused, "not installed"):
+            self.launch()
+        self.assertEqual(self.tmux.started, [])
+
+    def test_a_worktree_the_prompt_in_the_inbox_and_no_claude_token(self):
+        allow.save(self.db, self.data, str(self.repo.resolve()), ["grok"])
+        budget.set_budget(self.db, "grok", 5)
+        out = self.launch()
+        name, cwd, argv, env = self.tmux.started[0]
+        self.assertEqual(cwd, str((self.root / "alpha.grok-fix-it").resolve()))
+        self.assertEqual(argv[:3], [sys.executable, "-I", str(grok.RUNNER)])
+        self.assertNotIn("with_token", " ".join(argv))
+        wt = worktrees.of(self.db, cwd)
+        self.assertEqual(wt["branch"], "agent/grok/fix-it")
+        self.assertEqual(allow.project_of(self.db, cwd), str(self.repo.resolve()))   # the worktree is the project's
+        inbox = list((self.data / "grok/inbox" / out["agent_session_id"]).glob("*.json"))
+        item = json.loads(inbox[0].read_text())
+        self.assertTrue(item["text"].startswith("[Nightdesk] You are working in " + cwd))
+        self.assertIn("report --tests", item["text"])
+        self.assertTrue(item["text"].endswith("Fix the bug"))
+        self.launch()                                                    # a second one gets its own tree
+        self.assertEqual(self.tmux.started[1][1], str((self.root / "alpha.grok-fix-it-2").resolve()))
+
+    def test_outside_git_is_refused(self):
+        plain = self.root / "plain"
+        plain.mkdir()
+        with self.db as conn:
+            conn.execute("INSERT INTO projects(cwd, agents, created_at) VALUES (?, '[\"grok\"]', '2026-12-22T00:00:00Z')",
+                         (str(plain.resolve()),))
+        budget.set_budget(self.db, "grok", 5)
+        with self.assertRaisesRegex(Refused, "not a git repository"):
+            control.launch(self.db, self.data, self.tmux, self.a, self.settings, cwd=str(plain), name="X", prompt="y")
+
+
+class DeliverTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.asid = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5d"
+        with self.db as conn:
+            self.sid, _ = ledger.ensure_session(conn, "grok", self.asid, status_if_new="live", cwd=str(self.tmp))
+            conn.execute("UPDATE sessions SET activity='idle' WHERE session_id=?", (self.sid,))
+            self.asker, _ = ledger.ensure_session(conn, "claude", "c-1", status_if_new="live", name="Asker",
+                                                  name_source="user")
+        row = dict(self.db.query("SELECT * FROM sessions WHERE session_id=?", (self.sid,))[0])
+        p = mock.patch.object(control, "prove", lambda db, tmux, adapter, sid: (row, object()))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def inbox(self):
+        return sorted((self.data / "grok/inbox" / self.asid).glob("*.json"))
+
+    def test_mail_goes_to_the_inbox_not_the_screen(self):
+        budget.set_budget(self.db, "grok", 5)
+        mid = mail.send(self.db, self.sid, "Please add a test", sender=self.asker, kind="mail")
+        self.assertEqual(mail.deliver(self.db, None, {"grok": self.a}), 1)
+        item = json.loads(self.inbox()[0].read_text())
+        self.assertEqual((item["from_session"], item["msg_id"]), (self.asker, mid))
+        self.assertIn("[Nightdesk mail from Asker]", item["text"])
+        self.assertEqual(self.db.query("SELECT activity FROM sessions WHERE session_id=?", (self.sid,))[0][0], "working")
+
+    def test_no_budget_holds_it(self):
+        mail.send(self.db, self.sid, "Please add a test", sender=self.asker, kind="mail")
+        self.assertEqual(mail.deliver(self.db, None, {"grok": self.a}), 0)
+        self.assertEqual(self.inbox(), [])
+        self.assertIn("no weekly budget", self.db.query("SELECT note FROM messages")[0][0])
+
+
+class BudgetTest(TempCase):
+    def test_none_set_spent_and_unknown(self):
+        with self.assertRaisesRegex(Refused, "no weekly budget"):
+            budget.check(self.db, "grok", "Grok Build")
+        budget.set_budget(self.db, "grok", 1)
+        budget.check(self.db, "grok")
+        budget.record(self.db, "grok", "s", ledger.now_iso(), 0.6)
+        budget.check(self.db, "grok")
+        budget.record(self.db, "grok", "s", ledger.now_iso(), None)
+        with self.assertRaisesRegex(Refused, "did not report their cost"):
+            budget.check(self.db, "grok")
+        budget.carry_on(self.db, "grok")
+        budget.check(self.db, "grok")
+        budget.record(self.db, "grok", "s", ledger.now_iso(), 0.5)
+        with self.assertRaisesRegex(Refused, "used this week's budget"):
+            budget.check(self.db, "grok")
+        self.assertEqual(budget.status(self.db, "grok")["spent"], 1.1)
+        for bad in ("x", -1, 0, 20000):
+            with self.assertRaises(Refused):
+                budget.set_budget(self.db, "grok", bad)
+
+
+class HandoffTest(LaunchBase):
+    def test_the_report_comes_from_git_and_reaches_the_asker(self):
+        allow.save(self.db, self.data, str(self.repo.resolve()), ["grok"])
+        budget.set_budget(self.db, "grok", 5)
+        with self.db as conn:
+            asker, _ = ledger.ensure_session(conn, "claude", "c-2", status_if_new="live", name="Asker", name_source="user")
+        out = self.launch(parent_session_id=asker)
+        wt = self.tmux.started[0][1]
+        (Path(wt) / "b.txt").write_text("b\n")
+        git(wt, "add", ".")
+        git(wt, "-c", "user.name=G", "-c", "user.email=g@example.invalid", "commit", "-qm", "two")
+        gsid = out["session_id"]
+        handoff.run_tests(self.db, gsid, wt, "true")
+        done = self.data / "grok/done"
+        done.mkdir(parents=True)
+        (done / "1-x.json").write_text(json.dumps({"sessionId": out["agent_session_id"], "fromSession": None, "exit": 0,
+                                                    "text": "All fixed, trust me.", "costUsd": 0.3, "ts": ledger.now_iso()}))
+        self.assertEqual(handoff.drain(self.db, self.data), 1)
+        m = self.db.query("SELECT * FROM messages")[0]
+        self.assertEqual((m["to_session_id"], m["sender"]), (asker, gsid))
+        for need in ("built by Nightdesk from git", "agent/grok/fix-it", "1 commit(s)", "b.txt",
+                     "passed (exit 0): true", "Its own words (not checked by Nightdesk):", "All fixed, trust me.",
+                     "run the tests yourself"):
+            self.assertIn(need, m["text"])
+        self.assertEqual(budget.status(self.db, "grok")["spent"], 0.3)
+        self.assertEqual(list(done.glob("*.json")), [])                  # handled once
+
+
+class IdentityTest(unittest.TestCase):
+    def test_a_grok_session_is_known_by_its_runner_variables(self):
+        from nightdesk import cli
+        with mock.patch.dict(os.environ, {"NIGHTDESK_AGENT": "grok", "NIGHTDESK_AGENT_SESSION_ID": "g-9"}, clear=False):
+            os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+            self.assertEqual(cli._me(), session_id("grok", "g-9"))
+            self.assertFalse(cli._at_terminal())
+        with mock.patch.dict(os.environ, {"NIGHTDESK_AGENT": "nobody", "NIGHTDESK_AGENT_SESSION_ID": "g-9"}):
+            os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+            with mock.patch.object(cli, "_at_terminal", lambda: False), self.assertRaises(SystemExit):
+                cli._me()
+
+
+class ScreensTest(unittest.TestCase):
+    def test_grok_panes_are_never_read_as_dialogs(self):
+        p = (REPO / "nightdesk/prompts.py").read_text()
+        self.assertIn('getattr(adapter, "typed", True) is False', p)
+        s = (REPO / "nightdesk/standing.py").read_text()
+        self.assertIn('getattr(adapter, "typed", True) is not False', s)
+
+    def test_the_page_hides_claude_options_for_grok(self):
+        js = (REPO / "web/static/app.js").read_text()
+        self.assertIn("copts.hidden = second;", js)
+        self.assertIn('m.foot.querySelectorAll(".claudeonly")', js)
+        self.assertIn("async function secondAgentsAdmin(body)", js)
+
+
+if __name__ == "__main__":
+    unittest.main()

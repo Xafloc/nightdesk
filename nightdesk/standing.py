@@ -114,9 +114,10 @@ def rc_dialog(screen: str) -> bool:
 
 
 def _live(adapters: dict):
-    """(agent_session_id, info) for every live session the adapters report."""
+    """(agent_session_id, info) for every live session of an agent whose screen Nightdesk reads (Claude Code)."""
     for adapter in adapters.values():
-        yield from adapter.live().items()
+        if getattr(adapter, "typed", True) is not False:
+            yield from adapter.live().items()
 
 
 def close_rc_dialogs(tmux: tmuxctl.Tmux, adapters: dict, now: float | None = None) -> list[str]:

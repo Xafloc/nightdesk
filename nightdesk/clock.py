@@ -774,6 +774,11 @@ def _monitor():
     return monitor
 
 
+def _handoff():
+    from . import handoff
+    return handoff
+
+
 def _loops():
     from . import loops
     return loops
@@ -796,6 +801,7 @@ def tick(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
                      ("night", lambda: night_shift(db, data, tmux, adapters, settings_, now)),
                      ("loops", lambda: _loops().run(db, now)),
                      ("monitor", lambda: _monitor().drain(db, data)),
+                     ("handoffs", lambda: _handoff().drain(db, data)),
                      ("asks", lambda: _asks().scan(db, now)),
                      ("updates", lambda: _updates().tick(db, data, tmux, adapters, settings_, now)),
                      ("logins", lambda: _logins().tick(db, data, tmux, adapters, settings_, now)),

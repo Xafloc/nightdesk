@@ -884,3 +884,7 @@ main { --hcell: 15px; }
 .pagent input { accent-color: var(--accent); }
 .pwarn { color: var(--wait); }
 
+/* Admin, Agents: one box per second agent (docs/SECOND-AGENT.md). */
+.secagent { border-top: 1px solid var(--line); padding: 10px 0 4px; }
+.secagent .brow { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+.secagent .bnum { width: 140px; }

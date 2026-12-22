@@ -114,6 +114,13 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
     cwd = check_folder(cwd, settings) if check_root else os.path.realpath(cwd)
     from . import allow
     allow.check(db, cwd, adapter.name)      # an agent other than Claude Code only where the owner allowed it
+    second = getattr(adapter, "typed", True) is False    # a second agent: own worktree, budget, prompts by inbox
+    if second:
+        from . import budget, registry
+        display = registry.known().get(adapter.name, {}).get("display", adapter.name)
+        if not adapter.executable():
+            raise Refused(f"{display} is not installed on this machine. The owner installs and signs it in.")
+        budget.check(db, adapter.name, display)
     prompt = (prompt or "").strip() or None
     if prompt and len(prompt) > MAX_PROMPT_CHARS:
         raise Refused(f"That prompt is over {MAX_PROMPT_CHARS:,} characters. Put the long part in a file "
@@ -129,6 +136,13 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
     asid = str(uuid.uuid4())
     token = secrets.token_hex(8)
     tname = _free_tmux_name(tmux, name, asid)
+    if second:
+        from . import handoff, worktrees
+        from .agents import nd_command
+        wt = worktrees.create(db, cwd, adapter.name, name)          # never the shared tree
+        cwd = wt["path"]
+        if prompt:
+            prompt = handoff.preamble(db, cwd, nd_command()) + "\n\n" + prompt
     if prompt:
         (data / "launches" / f"{token}.prompt.txt").write_text(prompt)   # the record of what was asked
     with db as conn:
@@ -142,8 +156,10 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
     argv = adapter.launch_argv(asid, name=name, prompt=prompt, model=model, effort=effort,
                                agent_name=agent_name, remote_control=settings.remote_control,
                                **({"disallowed": disallowed} if disallowed else {}))
+    if second and prompt:
+        adapter.send(asid, prompt, from_session=parent_session_id, from_label="prompt")
     try:
-        tmux.new_session(tname, cwd, claude_token.wrap(argv), env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name,
+        tmux.new_session(tname, cwd, claude_token.wrap(argv) if adapter.name == "claude" else argv, env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name,
                                                 **_session_env(db)})
     except Exception as e:
         with db as conn:
@@ -178,6 +194,9 @@ def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
     why = problem(s["cwd"], s["agent_session_id"], s["transcript_path"]) if problem else None
     if why:
         raise Refused(why)
+    if getattr(adapter, "typed", True) is False:
+        from . import budget, registry
+        budget.check(db, adapter.name, registry.known().get(adapter.name, {}).get("display", adapter.name))
     name = s["name"] if s["name_source"] == "user" and s["name"] else os.path.basename(s["cwd"].rstrip("/")) or "session"
     try:
         name = _clean_name(name)
@@ -192,10 +211,9 @@ def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
                      (token, adapter.name, s["agent_session_id"], "resume", name, s["cwd"], tname,
                       ledger.now_iso(), time.time()))
     try:
+        argv = adapter.resume_argv(s["agent_session_id"], name=name, remote_control=settings.remote_control)
         tmux.new_session(tname, s["cwd"],
-                         claude_token.wrap(adapter.resume_argv(s["agent_session_id"], name=name,
-                                                               remote_control=settings.remote_control),
-                                           force=with_token),
+                         claude_token.wrap(argv, force=with_token) if adapter.name == "claude" else argv,
                          env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name, **_session_env(db)})
     except Exception as e:
         with db as conn:

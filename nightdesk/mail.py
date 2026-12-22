@@ -168,13 +168,37 @@ def _deliver(db: DB, tmux: tmuxctl.Tmux, adapters: dict) -> int:
             _hold(db, m["id"], "The session is busy or waiting on a prompt. It will be delivered when it is idle.")
             continue
         try:
-            _, pane = control.prove(db, tmux, adapters[m["agent"]], sid)
+            srow, pane = control.prove(db, tmux, adapters[m["agent"]], sid)
         except (control.Refused, KeyError) as e:
             why = str(e)
             if "not running inside Nightdesk" in why:
                 why = ("This session runs outside Nightdesk, so nothing can be typed into it. "
                        "Move it into Nightdesk and the message will be delivered.")
             _hold(db, m["id"], why)
+            continue
+        adapter = adapters[m["agent"]]
+        if getattr(adapter, "typed", True) is False:
+            # A second agent: nothing is typed. Its budget is checked, then the message goes to its runner's inbox.
+            from . import budget, registry
+            try:
+                budget.check(db, adapter.name, registry.known().get(adapter.name, {}).get("display", adapter.name))
+            except control.Refused as e:
+                _hold(db, m["id"], str(e))
+                continue
+            if not _claim(db, m["id"]):
+                continue
+            try:
+                adapter.send(srow.get("agent_session_id") or "", framed(db, m), msg_id=m["id"],
+                             from_session=m["sender"] if m["sender"] not in ("owner", "monitor") else None,
+                             from_label="the owner" if m["sender"] == "owner" else label(db, m["sender"]))
+            except (OSError, ValueError) as e:
+                with db as conn:
+                    conn.execute("UPDATE messages SET state='queued', delivered_at=NULL WHERE id=?", (m["id"],))
+                _hold(db, m["id"], f"Nightdesk could not hand it over: {e}")
+                continue
+            with db as conn:
+                ledger.set_activity(conn, sid, "working", ledger.now_iso())
+            delivered += 1
             continue
         if control.dialog_open(tmux.capture(pane.pane_id, 30)):
             _hold(db, m["id"], "A dialog is open in the session. It will be delivered when the dialog is closed.")
