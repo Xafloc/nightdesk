@@ -172,7 +172,7 @@ Nightdesk is down.
   doesn't have yet, and how long it has waited. Docs-only changes are left off; each project's card shows them.
 - **Seasons.** 8-bit scenes for the time of year, from Santa's sleigh to Halloween bats, or Shuffle through them
   all. Tap the sky to see which scene it is and keep the one you like. Star Wars, Star Trek and Battlestar Galactica
-  themes too, by permission (pictures below).
+  themes too (pictures below).
 - **A second agent, Grok Build** (optional): in projects whose card allows it, a Grok session works on its own branch
   in its own git worktree, on your Grok plan (or a weekly dollar cap if you pay per use). When it finishes, the session that asked gets a report
   Nightdesk builds from git, with the tests it ran, and reruns them before trusting it. You install and sign in to
@@ -214,19 +214,19 @@ Nightdesk is down.
 
 ![Christmas in the Night Office](docs/screenshots/seasons.png)
 
-- **A Star Wars theme and season** (used with Lucasfilm's permission): a TIE chasing an X-wing, the Death Star,
+- **A Star Wars theme and season**: a TIE chasing an X-wing, the Death Star,
   and Luke and Vader dueling in front of the office every May 4.
 
   ![May the Fourth in the Night Office](docs/screenshots/starwars.png)
 
-- **A Star Trek theme and season** (used with Skydance's permission): the original Enterprise trading torpedoes and
+- **A Star Trek theme and season**: the original Enterprise trading torpedoes and
   phasers with a Bird-of-Prey, another decloaking, the Next Generation Enterprise going to warp, Deep Space Nine,
   away teams from three eras beaming in somewhere new, advancing with phasers firing at aliens, tribbles that multiply through the day, the starship panels'
   colours, and red alert for anything waiting on you. Every September 8, or any day in Admin, Look.
 
   ![September 8 in the Night Office](docs/screenshots/startrek.png)
 
-- **A Battlestar Galactica theme and season** (used with NBC's permission): the battlestar jumping in under a flak
+- **A Battlestar Galactica theme and season**: the battlestar jumping in under a flak
   barrage and jumping away, a Viper on a Raider's tail, Raiders swarming, a Raptor jumping, the ragtag fleet, a
   basestar over the name, Centurions marching with their red eyes sweeping, pilots off to the hangar deck, Marines
   holding a corridor, a DRADIS sweep, and action stations for anything waiting on you. Every September 17, or any

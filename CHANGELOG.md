@@ -125,7 +125,7 @@
 
 ## 0.1.69
 
-- **A Battlestar Galactica theme and scene**, with NBC's permission, drawn here pixel by pixel. In the sky: the
+- **A Battlestar Galactica theme and scene**, drawn here pixel by pixel. In the sky: the
   battlestar jumps in with a flash, crosses under its flak barrage and jumps away; a Viper chases a Raider with
   tracers, Raiders swarm with their eyes sweeping, Vipers patrol, a Raptor jumps, and the ragtag fleet crawls along
   the top. A basestar hangs over the name. On the street: Centurions march in step with their red eyes sweeping,
@@ -142,7 +142,7 @@
 
 ## 0.1.67
 
-- **A Star Trek theme and season**, with Skydance's permission, drawn here pixel by pixel. In the sky: the original
+- **A Star Trek theme and season**, drawn here pixel by pixel. In the sky: the original
   Enterprise and a Bird-of-Prey trading torpedoes and phasers, a second Bird-of-Prey that decloaks and cloaks again,
   the Next Generation Enterprise going to warp with the stars streaking, the Defiant, and a slow Borg cube. Deep
   Space Nine hangs over the name. On the street: away teams from the original series, The Next Generation and Deep
@@ -208,7 +208,7 @@ From feedback on the Reddit post:
 ## 0.1.59
 
 - **A Star Wars theme.** Deep-space black with the opening crawl's yellow and a starfield over the name. Pick it in
-  Admin, Look. Used with the owner's permission from Lucasfilm.
+  Admin, Look.
 - **A Star Wars season, every May 4.** A TIE fighter chases an X-wing across the sky, the Death Star hangs at the
   right, a stormtrooper and a droid walk the street, and Luke and Vader duel in front of the office. It can also be
   picked in Admin, Look, any day.
