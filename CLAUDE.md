@@ -497,6 +497,12 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - A second agent's transcript path is known before it starts (`adapter.transcript_for`), so `control.launch` records
   it and `import_live` reads its turns at once. `handoff.signin`: a turn that failed for want of a sign-in posts one
   `screen` task line (kv `signin_item_<agent>`); the next turn that works finishes it.
+- Primary and guests (item 549): `allow.primary` (Claude Code unless the owner chose another allowed agent; only
+  `allow.set_primary`, from the page). `control.launch` makes any non-primary agent a guest: own worktree, guest rules;
+  everyone gets the no-rewrite rules unless `--allow-rewrite N` passes `guard.rewrite_ok`. `guard.record` keeps the
+  choice per session (kv `guard_<sid>`) and `control.resume` reapplies it. Grok: `--deny` plus the ACP runner's own
+  answers (`grok_runner.refuse`, `--confine`); Claude Code: `--disallowedTools`. What this cannot stop is listed in
+  docs/SECOND-AGENT.md; keep that list honest when adding a rule. Never add a blocking hook for it.
 - No Claude token on another agent: `claude_token.wrap` is applied only when `adapter.name == "claude"`.
 - `budget.py`: how the owner pays, set only from Admin, Agents (`/api/agents/second`). `plan` (default; owner: "it
   just spends until I get blocked, kind of like claude"): `check` holds nothing; the plan's own limit stops it.

@@ -31,12 +31,17 @@ def _git(cwd: str, *args: str) -> str:
         return ""
 
 
-def preamble(db: DB, cwd: str, nd: str) -> str:
+def preamble(db: DB, cwd: str, nd: str, by_mail: bool = False) -> str:
     """Said once, at the start of a second agent's session: where it works and how its work is reported."""
     wt = worktrees.of(db, cwd)
     where = (f"You are working in {wt['path']}, a git worktree on branch {wt['branch']}, made for this task from "
              f"{wt['base_sha'][:9]}. Other agents work in their own trees; stay in "
              "this one.") if wt else f"You are working in {cwd}."
+    if by_mail:                   # a guest Claude Code session: it reports by mail itself
+        return (f"[Nightdesk] {where} You are a guest here: commit on this branch only; never merge, reset, rewrite "
+                "history, change remotes, push or restart services, and never change the main checkout. When you finish, "
+                f"mail whoever asked (`{nd} mail send --to NAME \"...\"`) the branch, what changed, the tests you ran and "
+                "their results, and any open questions.")
     return (f"[Nightdesk] {where} Commit your work on this branch; never push, merge or release. "
             f"Run each test command through `{nd} report --tests \"COMMAND\"` so Nightdesk runs it and records the "
             "result for the handoff report. When you finish, your last reply goes to whoever asked, with Nightdesk's "

@@ -938,6 +938,23 @@ function projectAgents(body, c) {
       catch (e) { box.checked = !box.checked; if (e.message !== "signed out") toast(e.message, true); }
     });
   });
+  // The primary agent works in the main checkout; every other agent is a guest in its own worktree (item 549).
+  body.appendChild(el("div", "label flabel", "Primary agent"));
+  body.appendChild(el("div", "cmeta", "It works in the project's own folder. Any other agent is a guest: it works on its own branch in its own worktree, cannot merge, reset or rewrite history, change remotes or restart services, and hands back a branch with a report."));
+  const prow = el("div", "picker"); body.appendChild(prow);
+  const drawPrimary = (cur, allowedNow) => { prow.textContent = "";
+    [{ id: "claude", display: "Claude Code" }].concat(choices).forEach((a) => {
+      const c = el("button", "pchip", a.display); c.setAttribute("aria-pressed", String(cur === a.id));
+      const ok = a.id === "claude" || allowedNow.includes(a.id);
+      c.disabled = !ok; if (!ok) c.title = "Allow " + a.display + " above first.";
+      c.addEventListener("click", async () => { try { const r = await post("/api/projects/agents", { cwd: c_cwd, primary: a.id });
+        drawPrimary(r.primary, r.agents || []); toast(a.display + " is the primary agent in " + c.project + "."); }
+        catch (e) { if (e.message !== "signed out") toast(e.message, true); } });
+      prow.appendChild(c); }); };
+  const c_cwd = c.cwd;
+  drawPrimary(c.primary || "claude", c.agents || []);
+  body.addEventListener("change", () => setTimeout(async () => { try { const r = (await api("/api/projects/card?cwd=" + encodeURIComponent(c_cwd))).card;
+    drawPrimary(r.primary || "claude", r.agents || []); } catch (_) {} }, 400));
 }
 // Second agents (docs/SECOND-AGENT.md): install state, how the owner pays (plan or a weekly cap), this week's turns, settings.
 async function secondAgentsAdmin(body) {

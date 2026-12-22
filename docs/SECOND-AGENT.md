@@ -156,3 +156,38 @@ It holds:
 4. **Reviews:** mailed only, never posted to GitHub.
 5. **Sign-in:** the subscription sign-in, on the host screen.
 6. **The chief:** stays Claude only.
+
+## Primary and guests (owner, item 549; replaces the Grok-only guard)
+
+Each project has a **primary agent**, Claude Code unless the owner chooses another on the project's card (only the
+page sets it; `allow.set_primary`, `projects.primary_agent`; it must be an agent the project allows). The primary
+works in the project's own folder. **Every other agent is a guest**: Nightdesk starts it on a new branch in its own
+worktree, and it hands back a branch plus a report. A guest may commit on its branch; it may not merge, rebase,
+reset, switch to main or dev, aim git at another folder (`-C`, `--git-dir`, `--work-tree`), change remotes or
+worktrees, or restart services (`systemctl`, `launchctl`).
+
+**For every agent, primary included:** no history rewrites (`filter-repo`, `filter-branch`, `reflog expire`, BFG) and no
+force-pushes, unless the owner approved one for that session on the board: `nd launch --allow-rewrite N` (the chief or
+the owner at a terminal; item N a decision answered YES with a press, used once).
+
+**Enforced where Nightdesk holds the controls** (rules in `guard.py`, recorded per session and reapplied on resume):
+- Grok, ACP mode (the owner's setting): the runner answers every permission request itself, from the rules, matched
+  against the whole command (`cd elsewhere && git merge` is caught), and refuses a guest's edits outside its worktree
+  (`--confine`). `tests/test_guard.py` replays the afternoon of 2026-12-22 step by step through a real runner.
+- Grok, headless: the same rules as `--deny` on each turn, matched by Grok itself.
+- Claude Code: the rules as `--disallowedTools` on every session Nightdesk starts or resumes.
+- GitHub: `main` and the `v*` tags are protected by rulesets, so a force-push there is refused by GitHub itself.
+
+**What this cannot stop**, plainly:
+- A command run some other way than its own text: a script, an alias, a Makefile target, `sh -c`, a program that
+  calls git. The rules read the command, not what it does.
+- Claude Code's disallowed rules match the start of a command, so `cd elsewhere && git merge` gets past them. Claude
+  Code's absolute-path form for refusing edits in the main checkout is unconfirmed.
+- Headless Grok: whether Grok's `--deny` matches a leading `*` is unconfirmed, and a guest's edits outside its worktree
+  are refused only in ACP mode.
+- A session Nightdesk did not start (Claude Code or Grok in the owner's own terminal) has none of these rules.
+- Every agent runs as the owner's Unix user. A shell can do whatever that user can; real confinement needs a sandbox
+  or a separate user, which this does not build.
+- Nightdesk's hook never blocks a tool call (the owner's rule: hooks never block or break a session), so there is no
+  hook-level backstop for Claude Code.
+

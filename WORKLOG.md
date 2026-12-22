@@ -1607,3 +1607,17 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 
 - At the owner's request, the docs record the three franchise themes only as the owner's own exceptions; CLAUDE.md
   says not to name anyone outside the project in connection with them, anywhere public.
+
+## 2026-12-22 · Primary and guest agents (item 549) · Claude Code
+
+- After a Grok session, on the owner's word in its window, merged into the main checkout, restarted the service and
+  later rewrote the whole local history, the owner agreed (549): one primary agent per project works in the main
+  checkout; every other is a guest in its own worktree; nobody rewrites history or force-pushes without a board YES.
+- `guard.py` holds the rules in both agents' syntaxes. Grok in ACP mode is enforced by the runner's own answers
+  (whole-command globs, `--confine` for paths); Claude Code by `--disallowedTools`, which only matches a command's
+  start. The replay test runs the afternoon's steps through a real guest runner: commit in its worktree allowed;
+  `git -C` commit, merge, checkout main, filter-repo, remote remove, systemctl restart, force-push and an edit in the
+  main checkout all refused.
+- Not enforceable, and written down as such: scripts and aliases, sessions not started by Nightdesk, the shared Unix
+  user, and no blocking hook (the owner's rule).
+

@@ -1,0 +1,84 @@
+"""Primary and guest agents (owner, item 549; docs/SECOND-AGENT.md, "Primary and guests").
+
+Each project has one primary agent (`allow.primary`, Claude Code unless the owner chose another), which works in the
+main checkout. Every other agent there is a guest: Nightdesk starts it in its own worktree, and it may not touch other
+trees, rewrite history, change remotes or restart services. It hands back a branch and a report (handoff.py).
+
+For every agent, primary included: no history rewrites and no force-pushes, unless the owner approved one on the
+board for that session (`nd launch --allow-rewrite N`, checked by `rewrite_ok`).
+
+The rules are given in each agent's own syntax and enforced where Nightdesk has a hand on the controls:
+- Grok: `--deny` rules on each headless turn; in ACP mode the runner itself answers each permission request from the
+  same rules (`grok_runner._rule_match`), and refuses a guest's edits outside its worktree (`--confine`).
+- Claude Code: `--disallowedTools` on every session Nightdesk starts or resumes.
+What this cannot stop is written down in docs/SECOND-AGENT.md: a command hidden in a script, a session Nightdesk did
+not start, anything an agent's shell can do as the owner's Unix user.
+"""
+from __future__ import annotations
+
+import json
+
+from . import ledger
+from .control import Refused
+from .db import DB
+
+# Grok's rule syntax, a glob over the whole command. A leading * catches `cd elsewhere && git ...`.
+GROK_REWRITE = ("Bash(*git filter-repo*)", "Bash(*git filter-branch*)", "Bash(*git push*--force*)",
+                "Bash(*git push* -f*)", "Bash(*git push* +*)", "Bash(*git reflog expire*)", "Bash(*bfg *)")
+GROK_GUEST = ("Bash(*git merge*)", "Bash(*git rebase*)", "Bash(*git reset*)", "Bash(*git checkout main*)",
+              "Bash(*git checkout dev*)", "Bash(*git switch*)", "Bash(*git branch -f*)", "Bash(*git branch -D*)",
+              "Bash(*git -C *)", "Bash(*git --git-dir*)", "Bash(*git --work-tree*)", "Bash(*git remote*)",
+              "Bash(*git worktree*)", "Bash(*git update-ref*)", "Bash(*systemctl*)", "Bash(*launchctl*)")
+
+# Claude Code's `--disallowedTools` form (as the night shift uses): a command prefix.
+CLAUDE_REWRITE = ("Bash(git filter-repo *)", "Bash(git filter-branch *)", "Bash(git push --force *)",
+                  "Bash(git push -f *)", "Bash(git push --force-with-lease *)", "Bash(git reflog expire *)")
+CLAUDE_GUEST = ("Bash(git merge *)", "Bash(git rebase *)", "Bash(git reset *)", "Bash(git checkout main *)",
+                "Bash(git checkout dev *)", "Bash(git switch *)", "Bash(git branch -f *)", "Bash(git branch -D *)",
+                "Bash(git -C *)", "Bash(git --git-dir *)", "Bash(git --work-tree *)", "Bash(git remote *)",
+                "Bash(git worktree *)", "Bash(git update-ref *)", "Bash(systemctl *)", "Bash(launchctl *)")
+
+
+def grok_rules(guest: bool, rewrite_ok: bool = False) -> list[str]:
+    return ([] if rewrite_ok else list(GROK_REWRITE)) + (list(GROK_GUEST) if guest else [])
+
+
+def claude_rules(guest: bool, rewrite_ok: bool = False, repo: str | None = None) -> list[str]:
+    out = ([] if rewrite_ok else list(CLAUDE_REWRITE)) + (list(CLAUDE_GUEST) if guest else [])
+    if guest and repo:            # no edits in the main checkout (Claude Code's absolute-path form; not confirmed)
+        out += [f"Edit(/{repo}/**)", f"Write(/{repo}/**)"]
+    return out
+
+
+def rewrite_ok(db: DB, item_id: int | None, caller: str | None) -> bool:
+    """An owner-approved rewrite: a board decision answered YES with a press recorded, used once, asked for by the chief
+    or the owner. None means no approval asked for."""
+    if item_id is None:
+        return False
+    from . import board
+    if caller not in ("owner", board.chief_session(db)):
+        raise Refused("Only the chief, or the owner at a terminal, starts a session allowed to rewrite history.")
+    it = db.query("SELECT kind, state, answer FROM items WHERE id=?", (item_id,))
+    pressed = db.query("SELECT 1 FROM presses WHERE item_id=? AND action='yes'", (item_id,))
+    if not it or it[0]["kind"] != "decision" or it[0]["state"] != "answered" or it[0]["answer"] != "yes" or not pressed:
+        raise Refused(f"A history rewrite needs the owner's YES on board item {item_id}, pressed on the board.")
+    if db.query("SELECT 1 FROM kv WHERE key=?", (f"rewrite_item_{item_id}",)):
+        raise Refused(f"Board item {item_id} has already been used for a rewrite.")
+    return True
+
+
+def record(db: DB, sid: str, guest: bool, rewrite_item: int | None, repo: str | None) -> None:
+    with db as conn:
+        conn.execute("INSERT INTO kv(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                     (f"guard_{sid}", json.dumps({"guest": guest, "rewrite_item": rewrite_item, "repo": repo,
+                                                  "at": ledger.now_iso()})))
+        if rewrite_item is not None:
+            conn.execute("INSERT OR IGNORE INTO kv(key, value) VALUES (?, ?)", (f"rewrite_item_{rewrite_item}", sid))
+
+
+def of(db: DB, sid: str) -> dict | None:
+    r = db.query("SELECT value FROM kv WHERE key=?", (f"guard_{sid}",))
+    try:
+        return json.loads(r[0]["value"]) if r else None
+    except ValueError:
+        return None

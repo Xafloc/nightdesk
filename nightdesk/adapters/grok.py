@@ -189,7 +189,8 @@ class Adapter:
 
     # ---- starting and resuming ---------------------------------------------
 
-    def _argv(self, agent_session_id: str, name: str, read_only: bool = False) -> list[str]:
+    def _argv(self, agent_session_id: str, name: str, read_only: bool = False, deny: list[str] | None = None,
+              confine: bool = False) -> list[str]:
         from ..config import load
         from ..paths import config_dir
         s = load(config_dir())
@@ -201,29 +202,33 @@ class Adapter:
         mode = "plan" if read_only else s.grok_permission_mode
         if mode:
             argv += ["--permission-mode", mode]
-        for rule in list(s.grok_deny) + (list(READ_ONLY_DENY) if read_only else []):
+        for rule in list(s.grok_deny) + (list(READ_ONLY_DENY) if read_only else []) + list(deny or []):
             argv += [f"--deny={rule}"]
+        if confine:
+            argv += ["--confine"]           # a guest: no edits outside its own worktree (ACP mode)
         if read_only:
             argv += ["--read-only"]          # the runner keeps it across a resume
         return argv
 
     def launch_argv(self, agent_session_id: str, *, name: str, prompt: str | None = None, model: str | None = None,
                     effort: str | None = None, agent_name: str | None = None, remote_control: bool = True,
-                    disallowed: list[str] | None = None, read_only: bool = False) -> list[str]:
+                    disallowed: list[str] | None = None, read_only: bool = False, deny: list[str] | None = None,
+                    confine: bool = False) -> list[str]:
         """The runner; the first prompt goes to its inbox (control.launch calls `send` before starting it).
         `read_only` (a review): plan mode, and edits, commits, pushes and GitHub refused, on top of config.toml's."""
         if read_only:                        # remembered, so a resume is read-only too
             d = self.root / "readonly"
             d.mkdir(parents=True, exist_ok=True, mode=0o700)
             (d / agent_session_id).touch()
-        argv = self._argv(agent_session_id, name, read_only=read_only)
+        argv = self._argv(agent_session_id, name, read_only=read_only, deny=deny, confine=confine)
         if model:
             argv += ["--model", model]
         return argv
 
-    def resume_argv(self, agent_session_id: str, *, name: str | None = None, remote_control: bool = True) -> list[str]:
+    def resume_argv(self, agent_session_id: str, *, name: str | None = None, remote_control: bool = True,
+                    deny: list[str] | None = None, confine: bool = False) -> list[str]:
         ro = SID.match(agent_session_id) is not None and (self.root / "readonly" / agent_session_id).exists()
-        return self._argv(agent_session_id, name or "Grok", read_only=ro)
+        return self._argv(agent_session_id, name or "Grok", read_only=ro, deny=deny, confine=confine)
 
     def send(self, agent_session_id: str, text: str, *, from_session: str | None = None, msg_id: int | None = None,
              from_label: str | None = None) -> None:
