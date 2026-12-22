@@ -275,6 +275,14 @@ class HandoffTest(LaunchBase):
         self.assertEqual(list(done.glob("*.json")), [])                  # handled once
 
 
+class OwnerOnlyTest(unittest.TestCase):
+    def test_only_the_page_sets_a_budget(self):
+        import re
+        callers = sorted(f.name for f in (REPO / "nightdesk").rglob("*.py")
+                         if f.name != "budget.py" and re.search(r"\bbudget\.(set_budget|carry_on)\b", f.read_text()))
+        self.assertEqual(callers, ["server.py"])
+
+
 class IdentityTest(unittest.TestCase):
     def test_a_grok_session_is_known_by_its_runner_variables(self):
         from nightdesk import cli
