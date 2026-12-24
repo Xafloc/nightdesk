@@ -1688,6 +1688,10 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   enough, and 450 lines without Grok allowed says so instead of starting one.
 - After release, `nd agents update` installs the new chief template only if the installed copy is unchanged;
   otherwise it writes `chief.md.new` beside it.
+- Under rule 7 (item 570), #155's own code review found six; all fixed with tests (`test_d_*`): an older head's
+  running review no longer blocks the new head's, a refused start is reported alongside the other, a plain Claude review
+  is not the code review, an unknown size is said, reviews start from the main repository, and the chief's template
+  covers a partly checked PR and a failed verify.
 
 ## 2026-12-24 · Upkeep phase E: Sunday worktree survey and block roundup · Claude Code
 

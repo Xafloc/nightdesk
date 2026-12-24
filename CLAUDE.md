@@ -575,7 +575,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
   common git folder) and never edited. `nd review PR --code-review` is Claude Code running /code-review medium,
   read-only, whoever built the PR; never with --fix or --comment. `nd checks PR` counts only records on the PR's
   current head, and says when it is over `GROK_REVIEW_LINES` (400, owner item 562) without a Grok review.
-  `--start` (`checks.start_missing`) starts only what the head lacks and nothing already running; `--project NAME`
+  `--start` (`checks.start_missing`) starts only what the current head lacks (a /code-review counts, a plain Claude
+  review does not) and nothing already running on that head; a refused start is reported, never hides the other, and
+  `review._unused_worktree` reuses the worktree it left; `--project NAME`
   lets the chief read it from its own folder. The chief's template checks it before approving; the checks gate
   nothing until the owner agrees a rule that says so (decision 1).
 

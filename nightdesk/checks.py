@@ -236,26 +236,34 @@ def start_missing(db: DB, data, tmux, adapters: dict, settings, cwd: str, pr: in
     from . import allow, review
     s = status(db, cwd, pr)
     repo = repo_of(cwd)
-    running = running_reviews(db, pr, repo)
+    running = [r for r in running_reviews(db, pr, repo) if r.get("head") == s["head"]]   # an older head's review is not this one's
     said = []
+
+    def start(**kw) -> str | None:
+        try:                                     # one refused start never hides what the other did
+            return review.start(db, data, tmux, adapters, settings, pr=pr, cwd=repo, caller=caller, **kw)["tmux_session"]
+        except Refused as e:
+            said.append(f"Not started: {e}")
+            return None
     if any(r.get("code_review") for r in running):
-        said.append("A code review of this PR is already running.")
-    elif any(r["agent"] == "claude" for r in s["reviews"]):
-        said.append("A Claude Code review is already recorded on the head commit.")
-    else:
-        out = review.start(db, data, tmux, adapters, settings, pr=pr, cwd=cwd, caller=caller, code_review=True)
-        said.append(f"Started a code review ({out['tmux_session']}), read-only in {out['worktree']}.")
-    if s["grok_review_needed"]:
+        said.append("A code review of this PR's head is already running.")
+    elif any(r["code_review"] for r in s["reviews"]):
+        said.append("A code review is already recorded on the head commit.")
+    elif (t := start(code_review=True)):
+        said.append(f"Started a code review ({t}), read-only.")
+    if s["lines"] is None:
+        said.append(f"The PR's size is unknown, so whether it needs a Grok review too (over {GROK_REVIEW_LINES} lines) is "
+                    "unknown: say so when you ask for the go.")
+    elif s["grok_review_needed"]:
         if any(r.get("by") == "grok" for r in running):
-            said.append("A Grok review of this PR is already running.")
+            said.append("A Grok review of this PR's head is already running.")
         elif any(r["agent"] == "grok" for r in s["reviews"]):
             said.append("A Grok review is already recorded on the head commit.")
         elif "grok" not in adapters or "grok" not in allow.allowed(db, repo):
             said.append(f"Over {GROK_REVIEW_LINES} changed lines, but Grok is not enabled or not allowed in this project, "
                         "so there is no second-model review: say so when you ask for the go.")
-        else:
-            out = review.start(db, data, tmux, adapters, settings, pr=pr, cwd=cwd, caller=caller, by="grok")
-            said.append(f"Over {GROK_REVIEW_LINES} changed lines: started a Grok review too ({out['tmux_session']}).")
+        elif (t := start(by="grok")):
+            said.append(f"Over {GROK_REVIEW_LINES} changed lines: started a Grok review too ({t}).")
     return said
 
 
@@ -271,7 +279,9 @@ def status(db: DB, cwd: str, pr: int) -> dict:
     lines = size(repo, info["base_sha"], head)
     skills = verify_skills_at(repo, head)
     return {"pr": pr, "title": info["title"], "head": head, "lines": lines, "verify_skills": skills,
-            "verify": [c for c in got if c["kind"] == "verify"], "reviews": [c for c in got if c["kind"] == "review"],
+            "verify": [c for c in got if c["kind"] == "verify"],
+            "reviews": [{**c, "code_review": bool((review.of(db, c["session_id"]) or {}).get("code_review"))}
+                        for c in got if c["kind"] == "review"],
             "grok_review_needed": lines is not None and lines > GROK_REVIEW_LINES}
 
 
@@ -289,7 +299,8 @@ def status_lines(s: dict) -> list[str]:
     if not s["reviews"]:
         out.append("Review: nothing recorded on the head commit.")
     for r in s["reviews"]:
-        out.append(f"Review by {r['agent'] or '?'} at {r['at'][:16]}: {r['findings']} finding(s). {r['text']}")
+        what = "Code review (/code-review)" if r.get("code_review") else "Review"
+        out.append(f"{what} by {r['agent'] or '?'} at {r['at'][:16]}: {r['findings']} finding(s). {r['text']}")
     if s["lines"] is None:
         out.append(f"Size unknown, so whether it is over {GROK_REVIEW_LINES} lines and needs a Grok review too is unknown.")
     if s["grok_review_needed"]:
