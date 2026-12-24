@@ -241,42 +241,36 @@ def verify_skills_at(repo: str, sha: str) -> list[str] | None:
 
 
 def start_missing(db: DB, data, tmux, adapters: dict, settings, cwd: str, pr: int, caller: str) -> list[str]:
-    """`nd checks PR --start`: the reviews the PR's head still lacks, started now. A code review by Claude Code when
-    none is recorded or running; a Grok review too above GROK_REVIEW_LINES, when the project allows Grok. Returns what
-    it started or why not, one sentence each."""
-    from . import allow, review
+    """`nd checks PR --start`: queue the reviews the PR's current head still lacks for the reviewer desks
+    (reviewq.py): a code review when none is recorded, and a Grok review too above GROK_REVIEW_LINES (or when the size
+    is unknown), where the project allows Grok. Returns one sentence per review."""
+    from . import allow, reviewq
     s = status(db, cwd, pr)
-    repo = repo_of(cwd)
-    running = [r for r in running_reviews(db, pr, repo) if r.get("head") == s["head"]]   # an older head's review is not this one's
+    repo = project_repo(cwd) or repo_of(cwd)
     said = []
 
-    def start(**kw) -> str | None:
-        try:                                     # one refused start never hides what the other did
-            return review.start(db, data, tmux, adapters, settings, pr=pr, cwd=cwd, caller=caller, **kw)["tmux_session"]
+    def queue(kind: str) -> None:
+        try:                                     # one refusal never hides the other
+            it = reviewq.enqueue(db, cwd, pr, kind, caller)
+            said.append(("" if it["new"] else "Already queued. ") + reviewq.waiting_line(db, it))
         except Refused as e:
-            said.append(f"Not started: {e}")
-            return None
-    if any(r.get("code_review") for r in running):
-        said.append("A code review of this PR's head is already running.")
-    elif any(r["code_review"] for r in s["reviews"]):
+            said.append(f"Not queued: {e}")
+    if any(r["code_review"] for r in s["reviews"]):
         said.append("A code review is already recorded on the head commit.")
-    elif (t := start(code_review=True)):
-        said.append(f"Started a code review ({t}), read-only.")
-    if s["lines"] is None:
-        said.append(f"The PR's size is unknown, so whether it needs a Grok review too (over {GROK_REVIEW_LINES} lines) is "
-                    "unknown: say so when you ask for the go.")
-    elif s["grok_review_needed"]:
-        if any(r.get("by") == "grok" for r in running):
-            said.append("A Grok review of this PR's head is already running.")
-        elif any(r["agent"] == "grok" for r in s["reviews"]):
-            said.append("A Grok review is already recorded on the head commit.")
-        elif "grok" not in adapters or "grok" not in allow.allowed(db, project_repo(cwd) or repo):
-            said.append(f"Over {GROK_REVIEW_LINES} changed lines, but Grok is not enabled or not allowed in this project, "
-                        "so there is no second-model review: say so when you ask for the go.")
-        elif (t := start(by="grok")):
-            said.append(f"Over {GROK_REVIEW_LINES} changed lines: started a Grok review too ({t}).")
+    else:
+        queue("code-review")
+    need_grok = s["lines"] is None or s["grok_review_needed"]
+    if need_grok:
+        why = ("The PR's size is unknown, so a Grok review is needed too" if s["lines"] is None
+               else f"Over {GROK_REVIEW_LINES} changed lines, so a Grok review is needed too")
+        if any(r["agent"] == "grok" for r in s["reviews"]):
+            said.append(why + ", and one is already recorded on the head commit.")
+        elif "grok" not in adapters or "grok" not in allow.allowed(db, repo):
+            said.append(why + ", but Grok is not enabled or not allowed in this project: say so when you ask for the go.")
+        else:
+            said.append(why + ".")
+            queue("grok")
     return said
-
 
 def status(db: DB, cwd: str, pr: int) -> dict:
     """What is recorded on the PR's head commit, for the chief (`nd checks PR`)."""
@@ -291,11 +285,13 @@ def status(db: DB, cwd: str, pr: int) -> dict:
     got = [c for c in on(db, repo, head) if c["kind"] == "verify" or c["pr"] == int(pr)]
     lines = size(repo, info["base_sha"], head)
     skills = verify_skills_at(repo, head)
-    return {"pr": pr, "title": info["title"], "head": head, "lines": lines, "verify_skills": skills,
+    from . import reviewq
+    queued = [q for q in reviewq.items(db) if q["pr"] == int(pr) and q["head"] == head]
+    return {"pr": pr, "title": info["title"], "head": head, "queued": queued, "lines": lines, "verify_skills": skills,
             "verify": [c for c in got if c["kind"] == "verify"],
             "reviews": [{**c, "code_review": bool((review.of(db, c["session_id"]) or {}).get("code_review"))}
                         for c in got if c["kind"] == "review"],
-            "grok_review_needed": lines is not None and lines > GROK_REVIEW_LINES}
+            "grok_review_needed": lines is None or lines > GROK_REVIEW_LINES}
 
 
 def status_lines(s: dict) -> list[str]:
@@ -315,7 +311,10 @@ def status_lines(s: dict) -> list[str]:
         what = "Code review (/code-review)" if r.get("code_review") else "Review"
         out.append(f"{what} by {r['agent'] or '?'} at {r['at'][:16]}: {r['findings']} finding(s). {r['text']}")
     if s["lines"] is None:
-        out.append(f"Size unknown, so whether it is over {GROK_REVIEW_LINES} lines and needs a Grok review too is unknown.")
+        out.append("Size unknown, so a Grok review is needed too (rule 7 reads an unknown size as over the line).")
+    for q in s.get("queued", []):
+        out.append(f"{'Code review' if q['kind'] == 'code-review' else 'Grok review'} {q['state']} for the head commit"
+                   + (f" since {q['started_at'][:16]}" if q["started_at"] else "") + ".")
     if s["grok_review_needed"]:
         have = any(r["agent"] == "grok" for r in s["reviews"])
         out.append(f"Over {GROK_REVIEW_LINES} changed lines: a Grok review is needed too"

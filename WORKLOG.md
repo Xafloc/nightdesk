@@ -1702,3 +1702,16 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   checkout's commit. Fixed (`test_d4_*`): the base is the caller's commit, the worktree is made beside the caller as
   before (inside the launch roots), and only its record names the project's checkout (`checks.project_repo`, the main
   checkout or, for bare clones and submodules, the folder's own top). The background-review race stays deferred.
+
+## 2026-12-24 · The review queue and the Reviewer desks · Claude Code
+
+- The owner, through the chief: every review had opened its own card (seven at once). Now one queue and two slots
+  (`reviewq.py`): `nd review` and `nd checks --start` enqueue; the clock runs one fresh read-only review session per
+  slot, named Reviewer or Grok Reviewer, ends it and removes its worktree once it has recorded, and gives up (mail to
+  the chief) on one that ends, idles 30 minutes after replying, or runs over two hours. A long-lived desk session that
+  /clears between reviews was the first design; a session's folder and read-only rules are fixed at start, so a fresh
+  session per review is the way to a fresh worktree and a fresh context.
+- **Verified** by tests: waiting until called in, one review at a time per slot, done ends the session and removes the
+  worktree (caches cleared, nothing else), the next starts, an idle reviewer is ended and the chief told, no duplicate
+  items, Grok only where allowed, only the owner or the chief calls the desks in.
+- This PR is reviewed the old way once (the desks cannot review their own PR before release), on the chief's word.

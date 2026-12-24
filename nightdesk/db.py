@@ -327,6 +327,24 @@ CREATE TABLE IF NOT EXISTS jobs(
   created_at  TEXT NOT NULL
 );
 
+-- Reviews waiting for, or done by, the two reviewer desk slots (reviewq.py).
+CREATE TABLE IF NOT EXISTS review_queue(
+  id         INTEGER PRIMARY KEY,
+  pr         INTEGER NOT NULL,
+  repo       TEXT NOT NULL,
+  cwd        TEXT,
+  head       TEXT NOT NULL,
+  kind       TEXT NOT NULL CHECK(kind IN ('code-review','grok')),
+  caller     TEXT NOT NULL,
+  state      TEXT NOT NULL CHECK(state IN ('queued','running','done','failed','cancelled')),
+  session_id TEXT,
+  worktree   TEXT,
+  note       TEXT,
+  created_at TEXT NOT NULL,
+  started_at TEXT,
+  ended_at   TEXT
+);
+
 -- Verify runs and reviews recorded on a commit (checks.py). Facts about who said what on which commit; never edited.
 CREATE TABLE IF NOT EXISTS checks(
   id         INTEGER PRIMARY KEY,

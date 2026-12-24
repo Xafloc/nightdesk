@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-24 by Claude Code (upkeep phase D: the chief checks recorded reviews before approving).
+Last worked on: 2026-12-24 by Claude Code (the review queue and the Reviewer desks).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -107,6 +107,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/worktrees.py`, `handoff.py`, `budget.py` | a second agent's own worktree, its handoff report (from git, tests Nightdesk ran), its weekly budget. |
 | `nightdesk/upkeep.py`, `templates/upkeep.json` | weekly upkeep: routines the owner ticks on a project's card (`upkeep` table, page only), armed as night tasks on the chosen day, reported as a Done line or a branch for the chief to hand on. Plan: `docs/UPKEEP.md`. |
 | `nightdesk/checks.py` | verify runs and reviews recorded on a commit (`checks` table): `nd verify`, `nd reviewed`, `nd checks PR` for the chief. Plan: `docs/UPKEEP.md`. |
+| `nightdesk/reviewq.py` | the review queue and its two desk slots, Reviewer (Claude's /code-review) and Grok Reviewer: one card per slot, one fresh read-only session per review, ended and its worktree removed once it has recorded. |
 | `nightdesk/allow.py` | which agents may work in a project: Claude Code always, others only by the owner's choice on the project's card (`projects.agents`). Plan: `docs/SECOND-AGENT.md`. |
 | `nightdesk/leaks.py` | key-shaped text (Anthropic, OpenAI, GitHub, AWS, Slack, Google, Stripe, private keys): refused by the board, mail and quick chat. |
 | `nightdesk/prefs.py` | the owner's theme choice, saved on the server (`/api/look`) so every tab and device starts with it. |
@@ -567,6 +568,13 @@ Restart the real server only through systemd. Never kill by matching a name or c
   `review._unused_worktree` reuses the worktree it left; `--project NAME`
   lets the chief read it from its own folder. The chief's template checks it before approving; the checks gate
   nothing until the owner agrees a rule that says so (decision 1).
+- Reviews go through the queue (`reviewq.py`, owner via the chief, 2026-12-24): `nd review` and `nd checks --start`
+  only enqueue (one item per PR head and kind, never a duplicate). `reviewq.dispatch` (clock) runs one review per slot
+  at a time as `review.start(..., name=<slot name>)`, so the board shows one card per reviewer. It ends the session and
+  removes the review worktree (no --force; only `__pycache__` is cleared first; the review/... branch is deleted only
+  while it still points at the reviewed head) once a review is recorded on that head; it ends and marks failed one that
+  ends, sits idle `IDLE_GIVE_UP` after replying, or runs past `MAX_RUN`, and mails the chief. A slot runs only once
+  called in (`nd reviewers on`, the owner or the chief: it costs the plan). An unknown PR size counts as over the line.
 
 ## Move rules
 

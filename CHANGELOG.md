@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.90
+
+- **One card per reviewer.** Reviews no longer open a card each. `nd review` and `nd checks PR --start` add the review
+  to a queue for one of two desks: Reviewer (Claude Code's /code-review) and Grok Reviewer (where Grok is allowed).
+  Each desk works through its queue one review at a time, in a fresh read-only session in a fresh worktree, so one
+  review never colours the next. Once a review is recorded and mailed, Nightdesk ends that session and removes its
+  worktree. A review that stalls is ended and the chief told. The desks start only once called in with
+  `nd reviewers on`, which costs your plan. A PR whose size is unknown now counts as needing the Grok review too.
+
 ## 0.1.89
 
 - **Reviews before the chief's go.** `nd checks PR --start` starts what a pull request's head still lacks: a Claude

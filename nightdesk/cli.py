@@ -451,14 +451,27 @@ def cmd_handoff(args):
 @_refusal
 def cmd_review(args):
     """Another agent reviews a pull request, read-only, in its own worktree; the review is mailed, never posted."""
-    from . import review
+    from . import reviewq
     db = _db()
     me = _me()
-    settings = config_mod.load(paths.config_dir())
-    out = review.start(db, paths.data_dir(), tmuxctl.Tmux(settings.tmux_socket), registry.adapters(), settings,
-                       pr=args.pr, cwd=os.getcwd(), caller=me, by=args.by, code_review=args.code_review)
-    print(f"Review of #{args.pr} started: {out['tmux_session']}, by {out['reviewer']}, read-only in {out['worktree']}. "
-          "It is mailed to you and the chief; answer each point.")
+    kind = "code-review" if args.code_review or args.by == "claude" else "grok"
+    if args.by not in (None, "claude", "grok"):
+        sys.exit("Review by claude (a /code-review) or grok.")
+    it = reviewq.enqueue(db, os.getcwd(), args.pr, kind, me)
+    print(("" if it["new"] else "Already queued. ") + reviewq.waiting_line(db, it)
+          + " The review is mailed to you and the chief; answer each point.")
+
+
+@_refusal
+def cmd_reviewers(args):
+    """The two reviewer desks: called in or out (the owner or the chief), and their queue."""
+    from . import reviewq
+    db = _db()
+    if args.action in ("on", "off"):
+        kinds = reviewq.set_slots(db, paths.data_dir(), args.action == "on", _me(), args.kind or None)
+        print(f"Reviewer desk(s) {', '.join(kinds)} {'called in' if args.action == 'on' else 'called out'}.")
+    for ln in reviewq.lines(db):
+        print(ln)
 
 
 @_refusal
@@ -930,8 +943,13 @@ def main(argv=None):
     s = sub.add_parser("review", help="another agent reviews a pull request, read-only; mailed to you and the chief")
     s.add_argument("pr", type=int)
     s.add_argument("--by", help="the reviewing agent (default: the one that did not build it)")
-    s.add_argument("--code-review", action="store_true", help="Claude Code runs /code-review medium on it, read-only")
+    s.add_argument("--code-review", action="store_true", help="queue a /code-review by the Reviewer desk (the default for --by claude)")
     s.set_defaults(fn=cmd_review)
+
+    s = sub.add_parser("reviewers", help="the reviewer desks and their queue; on/off calls them in or out (owner or chief)")
+    s.add_argument("action", nargs="?", choices=["show", "on", "off"], default="show")
+    s.add_argument("--kind", action="append", choices=["code-review", "grok"])
+    s.set_defaults(fn=cmd_reviewers)
 
     s = sub.add_parser("verify", help="record a verify run on this folder's commit: pass or fail, and what it saw")
     s.add_argument("result", choices=["pass", "fail"])

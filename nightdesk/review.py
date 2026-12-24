@@ -154,7 +154,7 @@ def _unused_worktree(db: DB, repo: str, reviewer: str, pr: int, head: str) -> di
 
 
 def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, caller: str, by: str | None = None,
-          code_review: bool = False) -> dict:
+          code_review: bool = False, name: str | None = None) -> dict:
     """`code_review`: Claude Code runs its own /code-review medium on the PR (docs/UPKEEP.md section 3), whoever built it."""
     repo = worktrees.repo_of(cwd)
     if not repo:
@@ -186,7 +186,7 @@ def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, ca
                       f"({mail.label(db, r0['session_id'])}). It is mailed to {' and '.join(x for x in to if x)}; "
                       "a new head commit gets a new review. If it is stuck, end that session and ask again.")
     display = registry.known().get(reviewer, {}).get("display", reviewer)
-    name = f"{'Code review' if code_review else 'Review'} #{pr} ({display})"
+    name = name or f"{'Code review' if code_review else 'Review'} #{pr} ({display})"
     wt = _unused_worktree(db, project_repo(cwd) or repo, reviewer, pr, info["headRefOid"]) or \
         worktrees.create(db, repo, reviewer, f"pr-{pr}", base=info["headRefOid"], prefix="review")
     from .agents import nd_command
