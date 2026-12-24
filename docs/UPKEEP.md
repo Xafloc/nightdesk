@@ -286,7 +286,8 @@ What to do instead:
 | E | Worktree survey and prune-on-YES; the `blocks` table and the weekly allow-rule roundup (section 5) | medium |
 | F | Only if the owner asks (decision 7): a one-project trial of a Claude Code Project with local threads. | owner |
 
-Built so far: **A** (0.1.85), **B** (0.1.86), **C** (0.1.87).
+Built so far: **A** (0.1.85), **B** (0.1.86), **C** (0.1.87), **D** (0.1.89: template and `nd checks --start`; the rule text
+waits for the owner on the board).
 
 Each phase ships on its own release through the usual rules. A and B touch nothing excluded by rule 1. D changes the
 approval rules themselves, so it needs the owner's YES on the board, not the chief's.

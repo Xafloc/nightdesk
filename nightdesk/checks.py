@@ -44,6 +44,17 @@ def repo_of(cwd: str) -> str | None:
     return os.path.realpath(common)
 
 
+def project_repo(cwd: str) -> str | None:
+    """The checkout a folder's project is: the main repository's working tree when it has one (from any of its
+    worktrees), else the folder's own top (a bare clone's worktree, a submodule). What the allow-list and the
+    worktree records are keyed by; `repo_of` is only the key of the checks themselves."""
+    main = repo_of(cwd)
+    if main and os.path.exists(os.path.join(main, ".git")):
+        return main
+    top = _git(cwd, "rev-parse", "--show-toplevel")
+    return os.path.realpath(top) if top else None
+
+
 def _text(text) -> str:
     t = " ".join(str(text or "").split())
     if not t:
@@ -228,6 +239,45 @@ def verify_skills_at(repo: str, sha: str) -> list[str] | None:
         return None
     return sorted(found, key=lambda p: (p.count("/"), p))
 
+
+def start_missing(db: DB, data, tmux, adapters: dict, settings, cwd: str, pr: int, caller: str) -> list[str]:
+    """`nd checks PR --start`: the reviews the PR's head still lacks, started now. A code review by Claude Code when
+    none is recorded or running; a Grok review too above GROK_REVIEW_LINES, when the project allows Grok. Returns what
+    it started or why not, one sentence each."""
+    from . import allow, review
+    s = status(db, cwd, pr)
+    repo = repo_of(cwd)
+    running = [r for r in running_reviews(db, pr, repo) if r.get("head") == s["head"]]   # an older head's review is not this one's
+    said = []
+
+    def start(**kw) -> str | None:
+        try:                                     # one refused start never hides what the other did
+            return review.start(db, data, tmux, adapters, settings, pr=pr, cwd=cwd, caller=caller, **kw)["tmux_session"]
+        except Refused as e:
+            said.append(f"Not started: {e}")
+            return None
+    if any(r.get("code_review") for r in running):
+        said.append("A code review of this PR's head is already running.")
+    elif any(r["code_review"] for r in s["reviews"]):
+        said.append("A code review is already recorded on the head commit.")
+    elif (t := start(code_review=True)):
+        said.append(f"Started a code review ({t}), read-only.")
+    if s["lines"] is None:
+        said.append(f"The PR's size is unknown, so whether it needs a Grok review too (over {GROK_REVIEW_LINES} lines) is "
+                    "unknown: say so when you ask for the go.")
+    elif s["grok_review_needed"]:
+        if any(r.get("by") == "grok" for r in running):
+            said.append("A Grok review of this PR's head is already running.")
+        elif any(r["agent"] == "grok" for r in s["reviews"]):
+            said.append("A Grok review is already recorded on the head commit.")
+        elif "grok" not in adapters or "grok" not in allow.allowed(db, project_repo(cwd) or repo):
+            said.append(f"Over {GROK_REVIEW_LINES} changed lines, but Grok is not enabled or not allowed in this project, "
+                        "so there is no second-model review: say so when you ask for the go.")
+        elif (t := start(by="grok")):
+            said.append(f"Over {GROK_REVIEW_LINES} changed lines: started a Grok review too ({t}).")
+    return said
+
+
 def status(db: DB, cwd: str, pr: int) -> dict:
     """What is recorded on the PR's head commit, for the chief (`nd checks PR`)."""
     from . import cards, review
@@ -236,11 +286,15 @@ def status(db: DB, cwd: str, pr: int) -> dict:
         raise Refused("Run it from inside the repository the pull request belongs to.")
     info = review.pr_info(repo, pr)
     head = info["headRefOid"]
-    got = on(db, repo, head)
+    # a verify run is about the commit; a review is about this PR's change, so another PR's review of the same
+    # commit (a feature PR whose head a release PR shares) does not count here
+    got = [c for c in on(db, repo, head) if c["kind"] == "verify" or c["pr"] == int(pr)]
     lines = size(repo, info["base_sha"], head)
     skills = verify_skills_at(repo, head)
     return {"pr": pr, "title": info["title"], "head": head, "lines": lines, "verify_skills": skills,
-            "verify": [c for c in got if c["kind"] == "verify"], "reviews": [c for c in got if c["kind"] == "review"],
+            "verify": [c for c in got if c["kind"] == "verify"],
+            "reviews": [{**c, "code_review": bool((review.of(db, c["session_id"]) or {}).get("code_review"))}
+                        for c in got if c["kind"] == "review"],
             "grok_review_needed": lines is not None and lines > GROK_REVIEW_LINES}
 
 
@@ -258,7 +312,8 @@ def status_lines(s: dict) -> list[str]:
     if not s["reviews"]:
         out.append("Review: nothing recorded on the head commit.")
     for r in s["reviews"]:
-        out.append(f"Review by {r['agent'] or '?'} at {r['at'][:16]}: {r['findings']} finding(s). {r['text']}")
+        what = "Code review (/code-review)" if r.get("code_review") else "Review"
+        out.append(f"{what} by {r['agent'] or '?'} at {r['at'][:16]}: {r['findings']} finding(s). {r['text']}")
     if s["lines"] is None:
         out.append(f"Size unknown, so whether it is over {GROK_REVIEW_LINES} lines and needs a Grok review too is unknown.")
     if s["grok_review_needed"]:

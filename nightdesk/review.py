@@ -129,6 +129,30 @@ def prompt_for(pr: dict, reviewer: str, caller: tuple | None, nd: str, code_revi
             "did not. Do not edit files, commit, or post anything to GitHub. " + tail + record)
 
 
+def _unused_worktree(db: DB, repo: str, reviewer: str, pr: int, head: str) -> dict | None:
+    """A review worktree for this PR and reviewer, made at this head, that no session ever ran in (an earlier start
+    was refused after making it) and that is still clean: used again rather than making another."""
+    import os
+    for w in db.query("SELECT * FROM worktrees WHERE repo=? AND agent=? AND base_sha=? AND branch LIKE ?",
+                      (os.path.realpath(repo), reviewer, head, f"review/{reviewer}/pr-{pr}%")):
+        p = w["path"]
+        # (a start refused at launch leaves a 'starting' row with no turns; the duplicate check runs before this, so
+        # a review really starting here right now has already been refused)
+        if not os.path.isdir(p):
+            continue
+        # used: a live session, one with turns, or one still starting that Nightdesk recorded as a review (another
+        # kind of review by the same agent may be at its first question there)
+        if db.query("SELECT 1 FROM sessions s WHERE s.cwd=? AND (s.status='live' OR EXISTS (SELECT 1 FROM turns t WHERE"
+                    " t.session_id=s.session_id) OR (s.status='starting' AND EXISTS (SELECT 1 FROM kv k WHERE"
+                    " k.key='review_' || s.session_id))) LIMIT 1", (p,)):
+            continue
+        st = subprocess.run(["git", "-C", p, "status", "--porcelain"], capture_output=True, text=True)
+        at = subprocess.run(["git", "-C", p, "rev-parse", "HEAD"], capture_output=True, text=True)
+        if st.returncode == 0 and st.stdout == "" and at.returncode == 0 and at.stdout.strip() == head:
+            return dict(w)
+    return None
+
+
 def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, caller: str, by: str | None = None,
           code_review: bool = False) -> dict:
     """`code_review`: Claude Code runs its own /code-review medium on the PR (docs/UPKEEP.md section 3), whoever built it."""
@@ -145,7 +169,8 @@ def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, ca
     if code_review and by not in (None, "claude"):
         raise Refused("/code-review is Claude Code's: leave out --by, or use --by claude.")
     reviewer = "claude" if code_review else reviewer_for(caller_agent, by, adapters)
-    allow.check(db, repo, reviewer)
+    from .checks import project_repo
+    allow.check(db, project_repo(cwd) or repo, reviewer)   # the project's own choice, from any worktree of it
     info = pr_info(repo, pr)
     if not info.get("base_sha"):
         raise Refused(f"Could not work out what #{pr} changes (its range is empty or unknown), so there is nothing to "
@@ -162,7 +187,8 @@ def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, ca
                       "a new head commit gets a new review. If it is stuck, end that session and ask again.")
     display = registry.known().get(reviewer, {}).get("display", reviewer)
     name = f"{'Code review' if code_review else 'Review'} #{pr} ({display})"
-    wt = worktrees.create(db, repo, reviewer, f"pr-{pr}", base=info["headRefOid"], prefix="review")
+    wt = _unused_worktree(db, project_repo(cwd) or repo, reviewer, pr, info["headRefOid"]) or \
+        worktrees.create(db, repo, reviewer, f"pr-{pr}", base=info["headRefOid"], prefix="review")
     from .agents import nd_command
     adapter = adapters[reviewer]
     out = control.launch(db, data, tmux, adapter, settings, cwd=wt["path"], name=name,

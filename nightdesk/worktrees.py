@@ -17,7 +17,12 @@ from .db import DB
 
 
 def _git(cwd: str, *args: str, timeout: int = 30) -> str:
-    p = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, timeout=timeout)
+    try:
+        p = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise Refused(f"git {args[0] if args else ''} took longer than {timeout} seconds; nothing was started. Try again.")
+    except (OSError, subprocess.SubprocessError) as e:
+        raise Refused(f"git could not run: {e}")
     if p.returncode != 0:
         raise Refused("git said: " + ((p.stderr or p.stdout).strip().splitlines() or ["(nothing)"])[-1])
     return p.stdout.strip()
@@ -42,7 +47,12 @@ def create(db: DB, cwd: str, agent: str, name: str, *, base: str | None = None, 
     if not repo:
         raise Refused(f"{os.path.basename(cwd) or cwd} is not a git repository. A second agent works on its own branch "
                       "in its own worktree, so it needs one.")
+    # The base is the caller's own commit (a handoff from a builder's worktree carries the builder's work). The new
+    # worktree is made beside the caller's checkout, as always (inside the folders sessions may start in), and
+    # recorded as belonging to the project's main checkout, so allow.project_of finds the project from it too.
     base = _git(repo, "rev-parse", "--verify", (base or "HEAD") + "^{commit}")
+    from .checks import project_repo
+    owner = project_repo(cwd) or os.path.realpath(repo)
     parent, stem = os.path.dirname(repo), os.path.basename(repo)
     s = slug(name)
     for n in range(1, 100):
@@ -60,8 +70,8 @@ def create(db: DB, cwd: str, agent: str, name: str, *, base: str | None = None, 
     path = os.path.realpath(path)
     with db as conn:
         conn.execute("INSERT INTO worktrees(path, repo, branch, base_sha, agent, created_at) VALUES (?,?,?,?,?,?)",
-                     (path, os.path.realpath(repo), branch, base, agent, ledger.now_iso()))
-    return {"path": path, "repo": os.path.realpath(repo), "branch": branch, "base": base}
+                     (path, owner, branch, base, agent, ledger.now_iso()))
+    return {"path": path, "repo": owner, "branch": branch, "base": base}
 
 
 def of(db: DB, cwd: str) -> dict | None:
