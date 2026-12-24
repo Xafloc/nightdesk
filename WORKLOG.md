@@ -1698,3 +1698,7 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - Its third review: on the chief's word, a worktree made from a builder's worktree now belongs to (and sits beside)
   the main repository, so a Grok review starts from where PRs are built, and git timeouts are refusals (`test_d3_*`).
   Two start races are deferred to the follow-up.
+- Its fourth review caught a regression from that change: a handoff from a worktree would have started from the main
+  checkout's commit. Fixed (`test_d4_*`): the base is the caller's commit, the worktree is made beside the caller as
+  before (inside the launch roots), and only its record names the project's checkout (`checks.project_repo`, the main
+  checkout or, for bare clones and submodules, the folder's own top). The background-review race stays deferred.

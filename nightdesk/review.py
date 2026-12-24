@@ -169,8 +169,8 @@ def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, ca
     if code_review and by not in (None, "claude"):
         raise Refused("/code-review is Claude Code's: leave out --by, or use --by claude.")
     reviewer = "claude" if code_review else reviewer_for(caller_agent, by, adapters)
-    from .checks import repo_of as main_repo_of
-    allow.check(db, main_repo_of(cwd) or repo, reviewer)   # the project's own choice, from any worktree of it
+    from .checks import project_repo
+    allow.check(db, project_repo(cwd) or repo, reviewer)   # the project's own choice, from any worktree of it
     info = pr_info(repo, pr)
     if not info.get("base_sha"):
         raise Refused(f"Could not work out what #{pr} changes (its range is empty or unknown), so there is nothing to "
@@ -187,7 +187,7 @@ def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, ca
                       "a new head commit gets a new review. If it is stuck, end that session and ask again.")
     display = registry.known().get(reviewer, {}).get("display", reviewer)
     name = f"{'Code review' if code_review else 'Review'} #{pr} ({display})"
-    wt = _unused_worktree(db, repo, reviewer, pr, info["headRefOid"]) or \
+    wt = _unused_worktree(db, project_repo(cwd) or repo, reviewer, pr, info["headRefOid"]) or \
         worktrees.create(db, repo, reviewer, f"pr-{pr}", base=info["headRefOid"], prefix="review")
     from .agents import nd_command
     adapter = adapters[reviewer]
