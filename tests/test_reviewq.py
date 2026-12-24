@@ -277,3 +277,15 @@ class ReviewQueueTest(ChecksBase):
         reviewq.enqueue(self.db, str(self.repo), 7, "code-review", self.builder, level="low")
         self.tick()
         self.assertIn("Run /code-review low on pull request #7", self.rec.kw["prompt"])
+
+    def test_c6_a_reviewer_whose_agent_is_not_loaded_keeps_its_worktree(self):
+        reviewq.set_slots(self.db, self.data, True, "owner", ["code-review"])
+        reviewq.enqueue(self.db, str(self.repo), 7, "code-review", self.builder)
+        self.tick()
+        it = self.db.query("SELECT * FROM review_queue WHERE pr=7")[0]
+        checks.record_review(self.db, self.data, it["session_id"], it["worktree"], 7, 0, "ok")
+        self.idle(it["session_id"])
+        reviewq.dispatch(self.db, self.data, self.tmux, {}, self.settings)     # claude not loaded
+        self.assertTrue(os.path.isdir(it["worktree"]))
+        self.assertEqual(self.ended, [])
+        self.assertIn("its agent is not loaded", self.db.query("SELECT note FROM review_queue WHERE pr=7")[0]["note"])

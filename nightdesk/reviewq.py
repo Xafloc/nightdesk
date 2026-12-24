@@ -160,7 +160,14 @@ def _finish(db: DB, data, tmux, adapters, it: dict, state: str, note: str) -> No
     sid = it["session_id"]
     unended = False
     row = db.query("SELECT agent, cwd, status FROM sessions WHERE session_id=?", (sid,)) if sid else []
-    if row and row[0]["status"] in ("live", "starting") and row[0]["agent"] in adapters:
+    if row and row[0]["status"] in ("live", "starting") and row[0]["agent"] not in adapters:
+        # its agent is not loaded here (disabled, or not started yet after a restart): it cannot be ended, so its
+        # worktree stays, as for a refused end
+        note = (note + " Its session could not be ended (its agent is not loaded), so its worktree was kept: end it "
+                "by hand.").strip()
+        unended = True
+        it = {**it, "worktree": None}
+    elif row and row[0]["status"] in ("live", "starting"):
         try:
             control.end(db, data, tmux, adapters[row[0]["agent"]], sid)
         except Refused as e:
