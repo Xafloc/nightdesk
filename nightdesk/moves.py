@@ -91,6 +91,7 @@ def move(db: DB, data, name: str, new: str | None = None, rename: str | None = N
             # checks follow by the project folder they were recorded for, as everything else does, and then take the
             # new folder's repository key (checks.repo_of, a real path); whatever links the old place went through.
             counts["checks"] = _swap(conn, "checks", "project", old, folder)
+            counts["reviews"] = _swap(conn, "review_queue", "repo", old, folder) + _swap(conn, "review_queue", "cwd", old, folder)
             from .checks import repo_of
             new_key = repo_of(folder)
             if new_key:

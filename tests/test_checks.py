@@ -297,7 +297,9 @@ class ReviewFindingsTest(ChecksBase):
         self.info["base_sha"] = None
         s = checks.status(self.db, str(self.repo), 7)
         self.assertIsNone(s["lines"])
-        self.assertIn("Size unknown", "\n".join(checks.status_lines(s)))
+        text = "\n".join(checks.status_lines(s))
+        self.assertIn("Size unknown (its base cannot be read here): a Grok review is not possible", text)
+        self.assertNotIn("Over 400", text)
         with self.assertRaisesRegex(Refused, "range is empty or unknown"):
             self.code_review()
 
@@ -495,72 +497,8 @@ class ReviewFindingsTest(ChecksBase):
         self.assertEqual(len(self.tmux.started), 2)
 
 
-ORIGINAL_PR_INFO = review.pr_info
-
-
-class StartMissingTest(ChecksBase):
-    def test_start_adds_a_code_review_once_and_says_when_grok_cannot_review(self):
-        rec = Recorder()
-        ad = {"claude": rec}
-        said = checks.start_missing(self.db, self.data, self.tmux, ad, self.settings, str(self.repo), 7, self.builder)
-        self.assertTrue(said[0].startswith("Started a code review"), said)
-        self.assertIn("Grok is not enabled or not allowed", said[1])           # 450 lines, no Grok here
-        self.assertIn("/code-review medium", rec.kw["prompt"])
-        again = checks.start_missing(self.db, self.data, self.tmux, ad, self.settings, str(self.repo), 7, self.builder)
-        self.assertEqual(again[0], "A code review of this PR's head is already running.")
-        self.assertEqual(len(self.tmux.started), 1)
-
-    def test_a_recorded_review_on_the_head_is_enough(self):
-        _, out = self.code_review()
-        checks.record_review(self.db, self.data, out["session_id"], out["worktree"], 7, 0, "No findings.")
-        with self.db as conn:
-            conn.execute("UPDATE sessions SET status='ended' WHERE session_id=?", (out["session_id"],))
-        said = checks.start_missing(self.db, self.data, self.tmux, {"claude": Recorder()}, self.settings,
-                                    str(self.repo), 7, self.builder)
-        self.assertEqual(said[0], "A code review is already recorded on the head commit.")
-
-    def test_d_1_a_review_of_an_older_head_does_not_count_as_running(self):
-        ad = {"claude": Recorder()}
-        checks.start_missing(self.db, self.data, self.tmux, ad, self.settings, str(self.repo), 7, self.builder)
-        commit(self.repo, "g.txt", "g\n", "a new head")
-        self.info["headRefOid"] = head(self.repo)
-        said = checks.start_missing(self.db, self.data, self.tmux, ad, self.settings, str(self.repo), 7, self.builder)
-        self.assertTrue(said[0].startswith("Started a code review"), said)
-        self.assertEqual(len(self.tmux.started), 2)
-
-    def test_d_2_a_refused_start_does_not_hide_the_other(self):
-        from nightdesk import allow
-        allow.save(self.db, self.data, str(self.repo.resolve()), ["grok"])
-        class NoGrok(Recorder):
-            name = "grok"
-            def launch_argv(self, asid, **kw):
-                raise Refused("Grok is not signed in.")
-        ad = {"claude": Recorder(), "grok": NoGrok()}
-        said = checks.start_missing(self.db, self.data, self.tmux, ad, self.settings, str(self.repo), 7, self.builder)
-        self.assertTrue(said[0].startswith("Started a code review"), said)
-        self.assertTrue(any(x.startswith("Not started:") for x in said[1:]), said)
-        before = self.db.query("SELECT COUNT(*) n FROM worktrees")[0]["n"]
-        checks.start_missing(self.db, self.data, self.tmux, ad, self.settings, str(self.repo), 7, self.builder)
-        self.assertEqual(self.db.query("SELECT COUNT(*) n FROM worktrees")[0]["n"], before)   # the unused one is reused
-
-    def test_d_3_a_plain_claude_review_is_not_the_code_review(self):
-        rec = Recorder()
-        out = review.start(self.db, self.data, self.tmux, {"claude": rec, "grok": object()}, self.settings,
-                           pr=7, cwd=str(self.repo), caller=self.builder, by="claude")
-        checks.record_review(self.db, self.data, out["session_id"], out["worktree"], 7, 0, "Fine.")
-        s = checks.status(self.db, str(self.repo), 7)
-        self.assertFalse(s["reviews"][0]["code_review"])
-        self.assertIn("Review by claude", "\n".join(checks.status_lines(s)))
-        said = checks.start_missing(self.db, self.data, self.tmux, {"claude": Recorder()}, self.settings,
-                                    str(self.repo), 7, self.builder)
-        self.assertTrue(said[0].startswith("Started a code review"), said)
-
-    def test_d_4_an_unknown_size_is_said(self):
-        self.info["base_sha"] = None
-        said = checks.start_missing(self.db, self.data, self.tmux, {"claude": Recorder()}, self.settings,
-                                    str(self.repo), 7, self.builder)
-        self.assertTrue(any("size is unknown" in x for x in said), said)
-
+class ReviewStartTest(ChecksBase):
+    """review.start, worktrees.create and checks.project_repo, as the queue's dispatcher uses them."""
     def test_d2_1_a_starting_review_of_another_kind_keeps_its_worktree(self):
         out = review.start(self.db, self.data, self.tmux, {"claude": Recorder(), "grok": object()}, self.settings,
                            pr=7, cwd=str(self.repo), caller=self.builder, by="claude")       # still 'starting'
@@ -592,6 +530,16 @@ class StartMissingTest(ChecksBase):
         self.assertEqual(worktrees.of(self.db, out["worktree"])["repo"], str(self.repo.resolve()))
         self.assertEqual(allow.project_of(self.db, out["worktree"]), str(self.repo.resolve()))
 
+    def test_d3_2_a_git_timeout_is_a_refusal_not_a_traceback(self):
+        real = subprocess.run
+        def slow(argv, *a, **kw):
+            if "worktree" in argv and "add" in argv:
+                raise subprocess.TimeoutExpired(argv, 120)
+            return real(argv, *a, **kw)
+        with mock.patch.object(worktrees.subprocess, "run", slow):
+            with self.assertRaisesRegex(Refused, "git worktree took longer than 120 seconds"):
+                self.code_review()
+
     def test_d4_1_a_worktree_made_from_a_builders_worktree_starts_from_the_builders_commit(self):
         b = worktrees.create(self.db, str(self.repo), "claude", "feature")
         commit(Path(b["path"]), "work.txt", "w\n", "the builder's work")
@@ -620,16 +568,53 @@ class StartMissingTest(ChecksBase):
         self.assertEqual(review._unused_worktree(self.db, checks.project_repo(b["path"]), "claude", 7, self.head)["path"],
                          left["path"])
 
-    def test_d3_2_a_git_timeout_is_a_refusal_not_a_traceback(self):
-        real = subprocess.run
-        def slow(argv, *a, **kw):
-            if "worktree" in argv and "add" in argv:
-                raise subprocess.TimeoutExpired(argv, 120)
-            return real(argv, *a, **kw)
-        with mock.patch.object(worktrees.subprocess, "run", slow):
-            said = checks.start_missing(self.db, self.data, self.tmux, {"claude": Recorder()}, self.settings,
-                                        str(self.repo), 7, self.builder)
-        self.assertTrue(said[0].startswith("Not started: git worktree took longer than 120 seconds"), said)
+
+ORIGINAL_PR_INFO = review.pr_info
+
+
+class StartMissingTest(ChecksBase):
+    """`nd checks --start` queues for the reviewer desks (reviewq.py); it never starts a session itself."""
+    def test_start_queues_a_code_review_once_and_says_when_grok_cannot_review(self):
+        said = checks.start_missing(self.db, self.data, self.tmux, {"claude": Recorder()}, self.settings,
+                                    str(self.repo), 7, self.builder)
+        self.assertIn("Queued for the Reviewer desk, which is not called in yet", said[0])
+        self.assertIn("Grok is not enabled or not allowed", said[1])           # 450 lines, no Grok here
+        again = checks.start_missing(self.db, self.data, self.tmux, {"claude": Recorder()}, self.settings,
+                                     str(self.repo), 7, self.builder)
+        self.assertTrue(again[0].startswith("Already queued."), again)
+        self.assertEqual(self.tmux.started, [])
+        self.assertEqual(len(self.db.query("SELECT * FROM review_queue")), 1)
+
+    def test_a_new_head_gets_its_own_item(self):
+        checks.start_missing(self.db, self.data, self.tmux, {"claude": Recorder()}, self.settings, str(self.repo), 7, self.builder)
+        commit(self.repo, "g.txt", "g\n", "a new head")
+        self.info["headRefOid"] = head(self.repo)
+        checks.start_missing(self.db, self.data, self.tmux, {"claude": Recorder()}, self.settings, str(self.repo), 7, self.builder)
+        self.assertEqual(len(self.db.query("SELECT * FROM review_queue")), 2)
+
+    def test_a_recorded_code_review_on_the_head_is_enough(self):
+        _, out = self.code_review()
+        checks.record_review(self.db, self.data, out["session_id"], out["worktree"], 7, 0, "No findings.")
+        said = checks.start_missing(self.db, self.data, self.tmux, {"claude": Recorder()}, self.settings,
+                                    str(self.repo), 7, self.builder)
+        self.assertEqual(said[0], "A code review is already recorded on the head commit.")
+
+    def test_an_unknown_size_with_a_known_base_queues_grok(self):
+        from nightdesk import allow
+        allow.save(self.db, self.data, str(self.repo.resolve()), ["grok"])
+        with mock.patch.object(checks, "size", lambda *a: None):          # the diff could not be counted
+            said = checks.start_missing(self.db, self.data, self.tmux, {"claude": Recorder(), "grok": self.a},
+                                        self.settings, str(self.repo), 7, self.builder)
+        self.assertTrue(any("size is unknown, so a Grok review is needed too" in x for x in said), said)
+        self.assertEqual(sorted(r["kind"] for r in self.db.query("SELECT kind FROM review_queue")), ["code-review", "grok"])
+
+    def test_an_unknown_base_goes_to_the_owner_and_queues_nothing(self):
+        self.info["base_sha"] = None
+        said = checks.start_missing(self.db, self.data, self.tmux, {"claude": Recorder()}, self.settings,
+                                    str(self.repo), 7, self.builder)
+        self.assertEqual(len(said), 1)
+        self.assertIn("no review can be queued", said[0])
+        self.assertEqual(self.db.query("SELECT COUNT(*) n FROM review_queue")[0]["n"], 0)
 
     def test_the_chief_template_checks_before_approving(self):
         from nightdesk.paths import REPO

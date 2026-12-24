@@ -69,6 +69,10 @@ def run_tests(db: DB, sid: str, cwd: str, cmd: str, timeout: int = TEST_TIMEOUT)
     return {"exit": code, "tail": tail, "seconds": round(time.time() - t0, 1), "output": out}
 
 
+WORDS_MAX = 14_000             # under mail.MAX_CHARS with room for the git record
+CMD_MAX = 200                  # a listed test command, shortened
+
+
 def report(db: DB, sid: str, since: str | None, text: str, exit_code: int | None) -> str:
     s = db.query("SELECT name, cwd, agent FROM sessions WHERE session_id=?", (sid,))
     s = dict(s[0]) if s else {"name": "?", "cwd": "", "agent": "?"}
@@ -95,12 +99,14 @@ def report(db: DB, sid: str, since: str | None, text: str, exit_code: int | None
     if runs:
         lines.append("Tests Nightdesk ran for it (nd report --tests):")
         for r in runs:
-            lines.append(f"  {'passed' if r['exit'] == 0 else 'FAILED'} (exit {r['exit']}): {r['cmd']}")
+            cmd = r["cmd"] if len(r["cmd"]) <= CMD_MAX else r["cmd"][:CMD_MAX - 1] + "…"
+            lines.append(f"  {'passed' if r['exit'] == 0 else 'FAILED'} (exit {r['exit']}): {cmd}")
     else:
         lines.append("Tests: none were run through nd report, so nothing here is tested.")
     if exit_code not in (0, None):
         lines.append(f"The turn ended with an error (exit {exit_code}).")
-    lines += ["", f"Its own words (not checked by Nightdesk):", (text or "(no reply)").strip()[:4000]]
+    words = (text or "(no reply)").strip()
+    tail = []
     if wt:
         from .agents import nd_command
         from .checks import verify_skills_at
@@ -114,7 +120,14 @@ def report(db: DB, sid: str, since: str | None, text: str, exit_code: int | None
                          "\"WHAT IT SAW\"` from that checkout, " if verify else "")
                       + ("" if verify is not None else "(whether that commit has a verify skill could not be read), ")
                       + "and reply with what you got."]
-    return "\n".join(lines)
+        tail, lines = lines[-2:], lines[:-2]
+    # The record is built first; the agent's words get what is left under the mail limit, so they are never dropped.
+    from .mail import MAX_CHARS
+    room = MAX_CHARS - len("\n".join(lines + tail)) - 200
+    room = max(1000, min(WORDS_MAX, room))
+    if len(words) > room:                        # a long review was once cut off here and its findings lost
+        words = words[:room] + f"\n[… cut at {room:,} characters: the rest is in its window]"
+    return "\n".join(lines + ["", "Its own words (not checked by Nightdesk):", words] + tail)
 
 
 def recipients(db: DB, sid: str, from_session: str | None) -> list[str]:

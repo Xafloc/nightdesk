@@ -794,6 +794,11 @@ def _monitor():
     return monitor
 
 
+def _reviewq():
+    from . import reviewq
+    return reviewq
+
+
 def _upkeep():
     from . import upkeep
     return upkeep
@@ -833,6 +838,7 @@ def tick(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
                      ("loops", lambda: _loops().run(db, now)),
                      ("monitor", lambda: _monitor().drain(db, data)),
                      ("handoffs", lambda: _handoff().drain(db, data)),
+                     ("reviews", lambda: _reviewq().dispatch(db, data, tmux, adapters, settings_, now)),
                      ("failover", lambda: _failover().notice(db, now)),
                      ("asks", lambda: _asks().scan(db, now)),
                      ("updates", lambda: _updates().tick(db, data, tmux, adapters, settings_, now)),
