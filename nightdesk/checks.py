@@ -55,6 +55,11 @@ def _text(text) -> str:
     return t
 
 
+def _project(db: DB, cwd: str) -> str | None:
+    from .allow import project_of
+    return project_of(db, cwd)
+
+
 def _agent(db: DB, sid: str) -> str | None:
     r = db.query("SELECT agent FROM sessions WHERE session_id=?", (sid,))
     return r[0]["agent"] if r else None
@@ -75,9 +80,9 @@ def record_verify(db: DB, data, caller: str, cwd: str, result: str, text) -> dic
         raise Refused("This folder has uncommitted changes, so a verify run here proves no commit. Commit, verify the "
                       "commit, then record it.")
     with db as conn:
-        cur = conn.execute("INSERT INTO checks(kind, repo, sha, pr, result, findings, text, session_id, agent, at)"
-                           " VALUES ('verify',?,?,NULL,?,NULL,?,?,?,?)",
-                           (repo, sha, result, t, caller, _agent(db, caller), ledger.now_iso()))
+        cur = conn.execute("INSERT INTO checks(kind, repo, sha, pr, result, findings, text, session_id, agent, at, project)"
+                           " VALUES ('verify',?,?,NULL,?,NULL,?,?,?,?,?)",
+                           (repo, sha, result, t, caller, _agent(db, caller), ledger.now_iso(), _project(db, cwd)))
     control.log_action(data, f"verify {result} recorded on {sha[:9]} in {repo!r} by {caller}")
     return {"id": cur.lastrowid, "sha": sha, "repo": repo, "result": result}
 
@@ -105,10 +110,10 @@ def record_review(db: DB, data, caller: str, cwd: str, pr: int, findings, text) 
     if not repo:
         raise Refused("The review's worktree is gone.")
     with db as conn:
-        cur = conn.execute("INSERT INTO checks(kind, repo, sha, pr, result, findings, text, session_id, agent, at)"
-                           " VALUES ('review',?,?,?,?,?,?,?,?,?)",
+        cur = conn.execute("INSERT INTO checks(kind, repo, sha, pr, result, findings, text, session_id, agent, at, project)"
+                           " VALUES ('review',?,?,?,?,?,?,?,?,?,?)",
                            (repo, sha, int(pr), "pass" if n == 0 else "findings", n, t, caller,
-                            rv.get("by") or _agent(db, caller), ledger.now_iso()))
+                            rv.get("by") or _agent(db, caller), ledger.now_iso(), _project(db, where)))
     control.log_action(data, f"review of #{pr} recorded on {sha[:9]} by {caller}: {n} finding(s)")
     return {"id": cur.lastrowid, "sha": sha, "repo": repo, "findings": n}
 
@@ -129,7 +134,7 @@ def running_reviews(db: DB, pr: int, repo: str) -> list[dict]:
     """Review sessions Nightdesk started for this PR in this repository that are still running."""
     import json
     out = []
-    for r in db.query("SELECT s.session_id, k.value, s.cwd FROM kv k JOIN sessions s ON k.key = 'review_' || s.session_id"
+    for r in db.query("SELECT s.session_id, s.activity, k.value, s.cwd FROM kv k JOIN sessions s ON k.key = 'review_' || s.session_id"
                       " WHERE k.key LIKE 'review_%' AND s.status IN ('starting', 'live')"):
         try:
             v = json.loads(r["value"])
@@ -137,11 +142,15 @@ def running_reviews(db: DB, pr: int, repo: str) -> list[dict]:
             continue
         if int(v.get("pr") or 0) != int(pr) or repo_of(r["cwd"] or v.get("worktree") or "") != repo:
             continue
-        # A reviewer stays open after it has done its work; one that recorded its review is finished.
+        # A reviewer stays open after its work: one that recorded its review, or whose turn is over (idle after a
+        # reply, or ended its turn in failure), is not running a review any more.
         if v.get("head") and db.query("SELECT 1 FROM checks WHERE kind='review' AND session_id=? AND pr=? AND sha=?",
                                       (r["session_id"], int(pr), v["head"])):
             continue
-        out.append(v)
+        if r["activity"] == "idle" and db.query("SELECT 1 FROM turns WHERE session_id=? AND role='assistant' LIMIT 1",
+                                                (r["session_id"],)):
+            continue
+        out.append({**v, "session_id": r["session_id"]})
     return out
 
 
@@ -159,14 +168,18 @@ def size(repo: str, base: str | None, head: str) -> int | None:
 
 
 def verify_skills_at(repo: str, sha: str) -> list[str] | None:
-    """The verify skills in a commit's tree (not the checkout's files), as `cards.verify_skills` finds them on disk.
-    None when git could not read the tree: unknown, never "none"."""
+    """The verify skills in a commit's tree (not the checkout's files), as `cards.verify_skills` finds them on disk:
+    into submodules (nested too), never through a link. A submodule is read from the git folder that holds its
+    objects (`<common git folder>/modules/<path>`), so it works from a worktree where it was never checked out. One
+    never initialised here has nothing on disk either, so it adds nothing. None when the tree, or a submodule that
+    exists here, cannot be read and nothing was found: unknown, never "none"."""
     from .cards import VERIFY_DEPTH, VERIFY_REL, VERIFY_SKIP
     tail = VERIFY_REL.as_posix()
 
-    def entries(where: str, at: str):
+    def entries(gitdir: str, at: str):
         try:
-            res = subprocess.run(["git", "-C", where, "ls-tree", "-r", "-z", at], capture_output=True, timeout=20)
+            res = subprocess.run(["git", f"--git-dir={gitdir}", "ls-tree", "-r", "-z", at], capture_output=True,
+                                 timeout=20)
         except (OSError, subprocess.SubprocessError):
             return None
         if res.returncode != 0:
@@ -179,36 +192,43 @@ def verify_skills_at(repo: str, sha: str) -> list[str] | None:
                 out.append((mode, rest.split(" ")[-1], path))
         return out
 
-    def ok(prefix_parts: list[str]) -> bool:
-        return len(prefix_parts) <= VERIFY_DEPTH and not any(x in VERIFY_SKIP or x == ".claude" for x in prefix_parts)
+    def ok(parts: list[str]) -> bool:
+        return len(parts) <= VERIFY_DEPTH and not any(x in VERIFY_SKIP or x == ".claude" for x in parts)
 
-    top = entries(repo, sha)
-    if top is None:
+    common = _git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if not common:
         return None
     found, unread = [], False
-    for mode, obj, path in top:
-        parts = path.split("/")
-        if mode == "160000":                    # a submodule: the disk walk goes into it, so this does too
-            if not ok(parts):
-                continue
-            sub = entries(os.path.join(repo, path), obj)
-            if sub is None:
-                unread = True
-                continue
-            for m, _, p in sub:
-                if m == "120000" or (p != tail and not p.endswith("/" + tail)):
+
+    def walk(gitdir: str, at: str, prefix: list[str]) -> bool:
+        nonlocal unread
+        listing = entries(gitdir, at)
+        if listing is None:
+            return False
+        for mode, obj, path in listing:
+            parts = [x for x in path.split("/") if x]
+            if mode == "160000":                         # a submodule
+                if not ok(prefix + parts):
                     continue
-                inner = [x for x in p[: -len(tail)].strip("/").split("/") if x]
-                if ok(parts + inner):
-                    found.append(f"{path}/{p}")
-            continue
-        if mode == "120000" or (path != tail and not path.endswith("/" + tail)):
-            continue                            # a link is not followed on disk either
-        if ok([x for x in path[: -len(tail)].strip("/").split("/") if x]):
-            found.append(path)
+                sub = os.path.join(gitdir, "modules", path)
+                if not os.path.isdir(sub):
+                    continue                             # never initialised here: nothing on disk either
+                if not walk(sub, obj, prefix + parts):
+                    unread = True
+                continue
+            if mode == "120000" or (path != tail and not path.endswith("/" + tail)):
+                continue                                 # a link is not followed on disk either
+            if ok(prefix + [x for x in path[: -len(tail)].split("/") if x]):
+                found.append("/".join(prefix + parts))
+        return True
+
+    if not walk(common, sha, []):
+        return None
     if unread and not found:
-        return None                             # a submodule could not be read: unknown, not "none"
+        return None
     return sorted(found, key=lambda p: (p.count("/"), p))
+
+
 def start_missing(db: DB, data, tmux, adapters: dict, settings, cwd: str, pr: int, caller: str) -> list[str]:
     """`nd checks PR --start`: the reviews the PR's head still lacks, started now. A code review by Claude Code when
     none is recorded or running; a Grok review too above GROK_REVIEW_LINES, when the project allows Grok. Returns what

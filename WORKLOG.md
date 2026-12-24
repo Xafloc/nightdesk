@@ -1675,6 +1675,9 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   skill from the main checkout, the commit lookup missed submodule skills and followed links, and unquoted `nd` paths.
   Its first test run failed only because tests inherited `NIGHTDESK_AGENT`; `TempCase` now clears it. Fixed with tests
   (`test_grok_*`). **Verified:** the suite passes normally and with a Grok session's environment set.
+- The chief's last cycle on d77128f6c, Claude and Grok in parallel: seven findings between them (two overlapping),
+  fixed with tests (`test_r4_*`): submodule skills read from the superproject's modules folder (worktrees, nested), a
+  `project` column on `checks` so moves carry records through any link, and finished reviewers not counted as running.
 
 ## 2026-12-24 · Upkeep phase D: checks before the chief's go · Claude Code
 

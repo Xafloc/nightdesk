@@ -154,8 +154,12 @@ def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, ca
     same = [r for r in running_reviews(db, pr, repo_of(repo) or repo)
             if r.get("head") == info["headRefOid"] and bool(r.get("code_review")) == code_review and r.get("by") == reviewer]
     if same:
-        raise Refused(f"A review of #{pr} at {info['headRefOid'][:9]} by {reviewer} is already running. Wait for its mail; "
-                      "a new head commit gets a new review.")
+        from . import mail
+        r0 = same[0]
+        to = [mail.label(db, r0["caller"]) if r0.get("caller") not in (None, "owner") else None, "the chief"]
+        raise Refused(f"A review of #{pr} at {info['headRefOid'][:9]} by {reviewer} is already running "
+                      f"({mail.label(db, r0['session_id'])}). It is mailed to {' and '.join(x for x in to if x)}; "
+                      "a new head commit gets a new review. If it is stuck, end that session and ask again.")
     display = registry.known().get(reviewer, {}).get("display", reviewer)
     name = f"{'Code review' if code_review else 'Review'} #{pr} ({display})"
     wt = worktrees.create(db, repo, reviewer, f"pr-{pr}", base=info["headRefOid"], prefix="review")

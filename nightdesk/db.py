@@ -351,7 +351,8 @@ CREATE TABLE IF NOT EXISTS checks(
   text       TEXT NOT NULL,
   session_id TEXT NOT NULL,
   agent      TEXT,
-  at         TEXT NOT NULL
+  at         TEXT NOT NULL,
+  project    TEXT              -- the project folder as Nightdesk knows it, so a move carries the row
 );
 CREATE INDEX IF NOT EXISTS checks_sha ON checks(repo, sha);
 
@@ -498,6 +499,9 @@ class DB:
         wcols = {r[1] for r in self.conn.execute("PRAGMA table_info(workspaces)")}
         if "allow_push" not in wcols:          # night work may push its own branch
             self.conn.execute("ALTER TABLE workspaces ADD COLUMN allow_push INTEGER NOT NULL DEFAULT 0")
+        ccols = {r[1] for r in self.conn.execute("PRAGMA table_info(checks)")}
+        if ccols and "project" not in ccols:   # checks follow a moved project by its folder (0.1.88)
+            self.conn.execute("ALTER TABLE checks ADD COLUMN project TEXT")
         prcols = {r[1] for r in self.conn.execute("PRAGMA table_info(projects)")}
         if "note" not in prcols:               # the owner's note on a project's card
             self.conn.execute("ALTER TABLE projects ADD COLUMN note TEXT")
