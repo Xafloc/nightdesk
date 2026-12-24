@@ -61,44 +61,108 @@ def remote_url(url: str | None) -> str | None:
     return _USERINFO.sub(r"\1", url) if url else url
 
 
+def _opening(raw: str) -> str:
+    """The opening section's first paragraphs of a markdown file, short. Headings, comments, badges,
+    tables, code and 'Last worked on' lines are skipped."""
+    raw = re.sub(r"<!--.*?-->", "", raw, flags=re.S)
+    paras, cur, fence = [], [], False
+    for ln in raw.splitlines():
+        s = ln.strip()
+        if s.startswith("```"):
+            fence = not fence
+            continue
+        if fence:
+            continue
+        if (not s or s.startswith(("#", "|", "![", "[![", ">")) or _IMPORT.match(s)      # "@AGENTS.md": an import
+                or s.lower().startswith("last worked on")):
+            if cur:
+                paras.append(" ".join(cur))
+                cur = []
+            if s.startswith("#") and paras:
+                break                        # the opening section only
+            continue
+        cur.append(_LINK.sub(r"\1", s))
+    if cur:
+        paras.append(" ".join(cur))
+    text = ""
+    for p in paras:
+        if len(text) + len(p) > ABOUT_MAX and text:
+            break
+        text = (text + "\n\n" + p).strip()
+    return text[:ABOUT_MAX].rstrip() + ("…" if len(text) > ABOUT_MAX else "") if text else ""
+
+
 def about(root: Path | None) -> list[dict]:
     """The opening prose of README.md (what the project is) and CLAUDE.md (how to work there), each
-    as {"from", "text"}. Headings, comments, badges, tables, code and 'Last worked on' lines are
-    skipped; the opening section's first paragraphs are kept, short."""
+    as {"from", "text"}."""
     found = []
     if not root:
         return found
     for name in ("README.md", "CLAUDE.md"):
         raw = _read(root, name)
-        if raw is None:
-            continue
-        raw = re.sub(r"<!--.*?-->", "", raw, flags=re.S)
-        paras, cur, fence = [], [], False
-        for ln in raw.splitlines():
-            s = ln.strip()
-            if s.startswith("```"):
-                fence = not fence
-                continue
-            if fence:
-                continue
-            if (not s or s.startswith(("#", "|", "![", "[![", ">")) or _IMPORT.match(s)      # "@AGENTS.md": an import
-                    or s.lower().startswith("last worked on")):
-                if cur:
-                    paras.append(" ".join(cur))
-                    cur = []
-                if s.startswith("#") and paras:
-                    break                        # the opening section only
-                continue
-            cur.append(_LINK.sub(r"\1", s))
-        if cur:
-            paras.append(" ".join(cur))
-        text = ""
-        for p in paras:
-            if len(text) + len(p) > ABOUT_MAX and text:
-                break
-            text = (text + "\n\n" + p).strip()
+        text = _opening(raw) if raw is not None else ""
         if text:
-            found.append({"from": name, "text": text[:ABOUT_MAX].rstrip() + ("…" if len(text) > ABOUT_MAX else "")})
+            found.append({"from": name, "text": text})
+    return found
+
+
+# The project's own product, design and security documents (upkeep design, docs/UPKEEP.md section 4): docs/<NAME>.md,
+# else <NAME>.md at the top. A missing one is shown as missing, never as empty.
+PROJECT_DOCS = ("PRODUCT", "DESIGN", "SECURITY")
+# A threat model is a SECURITY.md heading that names threats or what is not protected. Presence only: the card never
+# rates one.
+THREAT_HEADING = re.compile(r"^#{1,6}\s+.*\b(threat|threats|threat model|attack|attacker|"
+                            r"what (it|this|we) (does|do) not protect|not protected|out of scope)\b", re.I | re.M)
+
+
+def project_docs(root: Path | None) -> dict:
+    """{"docs": [{"name", "path" or None, "text"}], "threat_model": True/False/None (None: no SECURITY.md)}."""
+    out, threat = [], None
+    for name in PROJECT_DOCS:
+        path, raw = None, None
+        if root:
+            for rel in (f"docs/{name}.md", f"{name}.md"):
+                raw = _read(root, rel)
+                if raw is not None:
+                    path = rel
+                    break
+        out.append({"name": name, "path": path, "text": _opening(raw) if raw else ""})
+        if name == "SECURITY":
+            threat = bool(THREAT_HEADING.search(raw)) if raw is not None else None
+    return {"docs": out, "threat_model": threat}
+
+
+# Verify skills (docs/UPKEEP.md section 1): `.claude/skills/verify/SKILL.md` at the top or in any folder below it,
+# as Claude Code finds nested skills. The walk is bounded and skips folders that are never the project's own.
+VERIFY_REL = Path(".claude") / "skills" / "verify" / "SKILL.md"
+VERIFY_SKIP = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", "target", "vendor", ".next",
+               ".cache", "Pods", "DerivedData", ".tox", ".mypy_cache", ".pytest_cache", "coverage"}
+VERIFY_DEPTH = 4
+VERIFY_MAX_DIRS = 4000
+
+
+def verify_skills(root: Path | None) -> list[str]:
+    """The project's verify skills as paths relative to the repository, the top one first. Links are not followed."""
+    if not root:
+        return []
+    found, seen, todo = [], 0, [(Path(root), 0)]
+    while todo and seen < VERIFY_MAX_DIRS:
+        d, depth = todo.pop(0)
+        seen += 1
+        f = d / VERIFY_REL
+        try:
+            if f.is_file() and not f.is_symlink():
+                found.append(str(f.relative_to(root)))
+        except OSError:
+            pass
+        if depth >= VERIFY_DEPTH:
+            continue
+        try:
+            kids = sorted(e for e in d.iterdir() if e.is_dir() and not e.is_symlink()
+                          and e.name not in VERIFY_SKIP and e.name != ".claude")
+        except OSError:
+            continue
+        todo += [(k, depth + 1) for k in kids]
     return found
 
 
@@ -192,7 +256,8 @@ def card(db: DB, name: str | None = None, *, cwd: str | None = None) -> dict:
             "sessions": p["sessions"], "live": p["live"], "started": p["started"], "last_worked": p["last_worked"],
             "files": shown.files_for_project(db, p["cwd"]),
             "agents": allow.allowed(db, p["cwd"]), "agent_choices": allow.choices(),
-            "primary": allow.primary(db, p["cwd"])}
+            "primary": allow.primary(db, p["cwd"]),
+            "verify": verify_skills(root), **project_docs(root)}
 
 
 def save_note(db: DB, data: Path, cwd: str, text) -> dict:
@@ -275,4 +340,14 @@ def lines(c: dict) -> list[str]:
         out += ["", "Git: " + "; ".join(b for b in bits if b) + "."]
     elif c["exists"]:
         out += ["", "Git: not a repository."]
+    v = c.get("verify")
+    if v is not None and c["exists"]:
+        out += ["", "Verify skill: " + (", ".join(v) if v else "none (.claude/skills/verify/SKILL.md)") + "."]
+    if c.get("docs") and c["exists"]:
+        have = [f"{d['name']} ({d['path']})" for d in c["docs"] if d["path"]]
+        miss = [d["name"] for d in c["docs"] if not d["path"]]
+        out.append("Docs: " + ("; ".join(have) if have else "none") + (f"; missing {', '.join(miss)}" if miss else "") + ".")
+        if c.get("threat_model") is not True:
+            out.append("No threat model: " + ("there is no SECURITY.md." if c.get("threat_model") is None
+                       else "SECURITY.md has no section on threats or what it does not protect against."))
     return out

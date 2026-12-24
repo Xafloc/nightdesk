@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-22 by Claude Code (a first visit opens on Now; the README leads with the demo).
+Last worked on: 2026-12-24 by Claude Code (upkeep phase A: verify skills and product, design and security docs on the card).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -96,7 +96,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/prompts.py` | the question a waiting session has on screen; one notification; answering by key. |
 | `nightdesk/news.py` | the morning brief: web-only `claude -p`, posted as a note. |
 | `nightdesk/quick.py` | quick chat: `claude -p`, small model, no tools, no settings, nothing saved. |
-| `nightdesk/cards.py` | project cards: the owner's note (`projects.note`, page only) plus README/CLAUDE.md openings, git and govkit, read when asked (`nd projects NAME`). |
+| `nightdesk/cards.py` | project cards: the owner's note (`projects.note`, page only) plus README/CLAUDE.md openings, git and govkit, verify skills, PRODUCT/DESIGN/SECURITY and the threat-model flag, read when asked (`nd projects NAME`). Plan: `docs/UPKEEP.md`. |
 | `nightdesk/relabel.py` | `nd session SESSION --rename NAME / --detach`: Nightdesk's name for a session (never a desk's or a running session's), and clearing a worker's parent. `nd launch --for-owner` starts one with no parent. |
 | `nightdesk/moves.py` | `nd projects NAME --move NEWPATH [--rename NAME]`: every record follows a folder that already moved, in one transaction. `--workspace WS` files it (`workspaces.file_by_name`). |
 | `nightdesk/logins.py` | a session asking for /login: restarted with the token when safe, or one host-screen line. |
@@ -480,6 +480,11 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - The hook hands a new conversation (`startup`, `clear`) its project's note from `<data>/cards/<key>.txt`, nearest
   parent folder first. `cards.key_of` and the hook's `card_key` must agree (a test checks); `cards.sync_files`
   rewrites the copies on every start. A remote URL is shown without any user name or token in it.
+- Checks on a card (docs/UPKEEP.md, owner item 562) are read from disk when the card is read, never stored, and say
+  only whether a thing is there: `verify_skills` (`.claude/skills/verify/SKILL.md` at the top or nested, a bounded walk
+  that follows no links and skips `VERIFY_SKIP`), `project_docs` (PRODUCT, DESIGN, SECURITY from `docs/` then the top;
+  a missing one is missing, never empty) and `threat_model` (a SECURITY.md heading naming threats or what is not
+  protected; None when there is no SECURITY.md). The card never rates a document. The flag is never a board line.
 
 ## Agent rules
 

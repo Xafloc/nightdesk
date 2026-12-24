@@ -911,12 +911,28 @@ async function projectCard(cwd) {
     m.body.appendChild(el("div", "pabout", [g.branch && "on " + g.branch, g.last_tag ? "last tag " + g.last_tag : "no tags",
       g.working && g.release && "flow " + g.working + " → " + g.release, g.unreleased ? g.unreleased + " unreleased" + (g.unreleased_code === 0 ? ", docs only" : g.unreleased_docs ? " (" + g.unreleased_code + " code, " + g.unreleased_docs + " docs)" : "") : null,
       g.register && "decision register #" + g.register].filter(Boolean).join(" · "))); }
+  projectChecks(m.body, c);
   projectAgents(m.body, c);
   m.foot.appendChild(btn("Close", "", () => m.close()));
   m.foot.appendChild(btn("Save note", "primary", async () => {
     try { await post("/api/projects/card", { cwd: c.cwd, note: note.value }); m.close(); toast(note.value.trim() ? "Note saved." : "Note cleared."); }
     catch (e) { if (e.message !== "signed out") toast(e.message, true); } }));
   note.focus();
+}
+// What the project has for checking its own work and saying what it is (docs/UPKEEP.md sections 1 and 4): its verify
+// skills, its PRODUCT, DESIGN and SECURITY documents, and whether SECURITY.md has a threat model. Presence only.
+function projectChecks(body, c) {
+  if (!c.exists || !c.docs) return;
+  (c.docs || []).filter((d) => d.path && d.text).forEach((d) => {
+    body.appendChild(el("div", "label flabel", "From " + d.path)); body.appendChild(el("div", "pabout", d.text)); });
+  body.appendChild(el("div", "label flabel", "Checks"));
+  const v = c.verify || [];
+  body.appendChild(el("div", "pabout", v.length ? "Verify skill: " + v.join(", ")
+    : "No verify skill (.claude/skills/verify/SKILL.md): nothing tells a session how to check its work end to end."));
+  const miss = (c.docs || []).filter((d) => !d.path).map((d) => d.name + ".md");
+  if (miss.length) body.appendChild(el("div", "pabout", "Missing: " + miss.join(", ") + " (in docs/ or at the top)."));
+  if (c.threat_model !== true) body.appendChild(el("div", "pabout pflag", c.threat_model === null
+    ? "No threat model: there is no SECURITY.md." : "No threat model: SECURITY.md has no section on threats or what it does not protect against."));
 }
 // Agents allowed in a project besides Claude Code (owner, item 527; allow.py). Off by default; each box saves at once,
 // and its warning always shows: the project's code goes to that agent's maker. Nothing is excluded by name.
