@@ -25,6 +25,8 @@
   - A PR whose base cannot be read has an unknown size, and `nd review` refuses it; it no longer reads as 0 lines.
   - Commands in a review prompt are shell-quoted.
   - `nd review` will not start a second review of the same head commit while one is running.
+  - A release PR whose head is a merge commit is sized on everything it brings, and a reviewer that has recorded
+    its review no longer blocks a new one.
 
 ## 0.1.87
 
