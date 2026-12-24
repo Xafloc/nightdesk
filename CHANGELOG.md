@@ -7,6 +7,8 @@
   already recorded or running is started again. The chief's instructions now say to run `nd checks` before approving
   a merge under a rule and to say what was recorded. The checks are information until you agree a rule that requires
   them; the chief will propose its wording on your board.
+- **A merged pull request's review covers its own change.** `nd review` and `nd checks` on a PR already merged into
+  its base used to see an empty range; they now start from its first commit's parent.
 
 ## 0.1.87
 

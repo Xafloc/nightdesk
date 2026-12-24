@@ -141,3 +141,27 @@ class StartMissingTest(ChecksBase):
         t = (REPO / "templates" / "agents" / "chief.md").read_text()
         self.assertIn("Before you approve a merge or release under a rule, run `ND checks PR --project NAME`", t)
         self.assertIn("run `ND press verify N` and act only if it shows that press", t)
+
+
+class MergedRangeTest(LaunchBase):
+    def test_a_merged_pr_reviews_its_own_commits_not_an_empty_range(self):
+        base = head(self.repo)
+        commit(self.repo, "d.txt", "d\n", "the PR")
+        tip = head(self.repo)
+        calls = []
+
+        def fake_run(repo, *argv, timeout=60):
+            calls.append(argv)
+            if argv[:3] == ("gh", "pr", "view"):
+                import json
+                return json.dumps({"number": 9, "title": "t", "url": "u", "headRefOid": tip, "baseRefName": "main",
+                                   "author": {}, "commits": [{"oid": tip}]})
+            if argv[:2] == ("git", "fetch"):
+                return ""
+            if argv[:2] == ("git", "merge-base"):
+                return tip                                  # the base branch already contains the head
+            return subprocess.run(list(argv), cwd=repo, capture_output=True, text=True).stdout.strip()
+        with mock.patch.object(review, "_run", fake_run):
+            info = review.pr_info(str(self.repo), 9)        # main already holds the PR: merge-base is its head
+        self.assertEqual(info["base_sha"], base)
+        self.assertNotIn("commits", info)

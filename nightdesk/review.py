@@ -28,9 +28,18 @@ def _run(cwd: str, *argv: str, timeout: int = 60) -> str:
 
 def pr_info(repo: str, pr: int) -> dict:
     """The PR's title, head and base, read with gh (the owner's login), then fetched so git has the commits."""
-    d = json.loads(_run(repo, "gh", "pr", "view", str(pr), "--json", "number,title,url,headRefOid,baseRefName,author"))
+    d = json.loads(_run(repo, "gh", "pr", "view", str(pr), "--json",
+                        "number,title,url,headRefOid,baseRefName,author,commits"))
     _run(repo, "git", "fetch", "--quiet", "origin", f"pull/{pr}/head", d["baseRefName"], timeout=180)
     d["base_sha"] = _run(repo, "git", "merge-base", f"origin/{d['baseRefName']}", d["headRefOid"])
+    first = ((d.pop("commits", None) or [{}])[0] or {}).get("oid")
+    if d["base_sha"] == d["headRefOid"] and first:
+        # Already merged: the base branch now contains the head, so the merge base is the head and the range is
+        # empty. The PR's own change starts at its first commit's parent.
+        try:
+            d["base_sha"] = _run(repo, "git", "rev-parse", f"{first}^")
+        except Refused:
+            pass
     return d
 
 
