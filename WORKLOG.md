@@ -1680,3 +1680,14 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   enough, and 450 lines without Grok allowed says so instead of starting one.
 - After release, `nd agents update` installs the new chief template only if the installed copy is unchanged;
   otherwise it writes `chief.md.new` beside it.
+
+## 2026-12-24 · Upkeep phase E: Sunday worktree survey and block roundup · Claude Code
+
+- `weekly.py` (Sunday-from-noon, once a week; YES-once), `cleanup.py` (survey, prune on YES), `blocks.py` (record,
+  roundup, apply on YES), the `blocks` table, two clock parts, `nd worktrees` and `nd blocks`.
+- **Verified** by tests on scratch repositories: only clean, merged, unused, idle worktrees offered, with reasons for
+  the rest; nothing removed without a pressed YES, a YES used once, work added after the listing kept; block commands
+  read from both block screens; rules proposed only for blocks allowed every time, never for shells, interpreters,
+  compound commands, key-shaped commands (stored withheld) or anything Nightdesk denies; the YES not used up when
+  there is no session to mail; blocks dropped after 30 days.
+- **Assumed:** the block screens' wording is as in Claude Code 2.1 (the same text `prompts.extract_blocked` reads).

@@ -210,6 +210,11 @@ def refresh(db: DB, tmux: tmuxctl.Tmux, adapters: dict, now: float | None = None
                          (s["session_id"], p["text"], json.dumps(p["options"]), p["hash"], now,
                           form))
         new.append(s["session_id"])
+        try:
+            from . import blocks
+            blocks.record(db, s["session_id"], p, now)     # the weekly roundup's record (docs/UPKEEP.md section 5)
+        except Exception:
+            pass
     with db as conn:
         for r in conn.execute("SELECT session_id FROM prompts").fetchall():
             if r[0] not in seen:
@@ -263,6 +268,12 @@ def press(db: DB, tmux: tmuxctl.Tmux, adapter, sid: str, key: str, seen: str) ->
             raise control.Refused("Could not move to that answer. Answer it in the terminal.")
         tmux.send_key(pane.pane_id, "Enter")
         key = None
+    if key in ("allow", "approve"):
+        try:
+            from . import blocks
+            blocks.mark_allowed(db, sid, p["hash"])
+        except Exception:
+            pass
     if key == "approve":
         # No key approves this block: the owner's approval goes into the conversation as their
         # own reply, typed now (the session is idle, no dialog is open), and the session retries.

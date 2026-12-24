@@ -327,6 +327,18 @@ CREATE TABLE IF NOT EXISTS jobs(
   created_at  TEXT NOT NULL
 );
 
+-- Auto-mode blocks Nightdesk saw on a session's screen (blocks.py), the command shortened, kept 30 days.
+CREATE TABLE IF NOT EXISTS blocks(
+  id         INTEGER PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  cwd        TEXT,
+  command    TEXT NOT NULL,
+  hash       TEXT NOT NULL,
+  seen_at    REAL NOT NULL,
+  allowed_at REAL,
+  UNIQUE(session_id, hash)
+);
+
 -- Verify runs and reviews recorded on a commit (checks.py). Facts about who said what on which commit; never edited.
 CREATE TABLE IF NOT EXISTS checks(
   id         INTEGER PRIMARY KEY,

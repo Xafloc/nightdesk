@@ -177,7 +177,8 @@ The board line, as an `ask`, reads: "Remove 4 worktrees (all clean, merged, idle
 with the press verified, `nd worktrees prune --item N` runs `git worktree remove` on exactly the listed paths. It never
 uses `--force`.
 - A worktree with work in it is never offered. It is listed under "kept, has work" instead.
-- Branches are deleted only with `git branch -d` (merged only), and only when the owner ticks that in the same line.
+- Branches are deleted only with `git branch -d` (merged only). The board has no ticks, so the one YES covers both,
+  and the line says so; `-d` refuses anything unmerged anyway.
 - Old review worktrees (`prefix="review"`) qualify after 2 days, since they are read-only by construction.
 
 ### Auto-mode roundup
@@ -287,7 +288,7 @@ What to do instead:
 | F | Only if the owner asks (decision 7): a one-project trial of a Claude Code Project with local threads. | owner |
 
 Built so far: **A** (0.1.85), **B** (0.1.86), **C** (0.1.87), **D** (0.1.89: template and `nd checks --start`; the rule text
-waits for the owner on the board).
+waits for the owner on the board), **E** (0.1.90).
 
 Each phase ships on its own release through the usual rules. A and B touch nothing excluded by rule 1. D changes the
 approval rules themselves, so it needs the owner's YES on the board, not the chief's.

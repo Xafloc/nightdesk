@@ -1,0 +1,211 @@
+"""Sunday-night chores (docs/UPKEEP.md section 5): the worktree survey, removing only on the owner's YES, and the
+auto-mode block roundup, proposing allow rules a project's session adds itself."""
+import json
+import os
+import subprocess
+import time
+from datetime import datetime, timedelta
+
+from nightdesk import blocks, board, cleanup, ledger, prompts, standing, weekly, worktrees
+from nightdesk.control import Refused
+from tests.test_prompts import BLOCKED, REVIEW
+from tests.util import TempCase
+
+ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+       "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+
+
+def git(cwd, *a):
+    return subprocess.run(["git", "-C", str(cwd), *a], check=True, capture_output=True, text=True, env=ENV).stdout.strip()
+
+
+def sunday(hour=13, weeks=0):
+    now = datetime.now().replace(minute=0, second=0, microsecond=0)
+    return (now + timedelta(days=6 - now.weekday(), weeks=weeks)).replace(hour=hour).timestamp()
+
+
+def press_yes(db, item):
+    with db as conn:
+        conn.execute("UPDATE items SET state='answered', answer='yes' WHERE id=?", (item,))
+        conn.execute("INSERT INTO presses(item_id, action, ts) VALUES (?, 'yes', ?)", (item, ledger.now_iso()))
+
+
+class WeeklyTest(TempCase):
+    def test_due_once_a_week_on_sunday_from_noon(self):
+        self.assertFalse(weekly.due(self.db, "x", sunday(9)))
+        self.assertFalse(weekly.due(self.db, "x", sunday(13) - 86400))          # Saturday
+        self.assertTrue(weekly.due(self.db, "x", sunday(13)))
+        self.assertFalse(weekly.due(self.db, "x", sunday(22)))
+        self.assertTrue(weekly.due(self.db, "x", sunday(13, weeks=1)))
+        self.assertTrue(weekly.due(self.db, "y", sunday(13)))                  # each chore its own week
+
+    def test_yes_once_needs_a_pressed_yes_from_chief_or_owner_and_is_used_once(self):
+        item = board.add(self.db, "decision", "Do it?", by="board")
+        with self.assertRaisesRegex(Refused, "Only the chief"):
+            weekly.yes_once(self.db, item, "someone", "k", "does it")
+        with self.assertRaisesRegex(Refused, "needs the owner's YES"):
+            weekly.yes_once(self.db, item, "owner", "k", "does it")
+        with self.db as conn:                                                  # answered, but no press recorded
+            conn.execute("UPDATE items SET state='answered', answer='yes' WHERE id=?", (item,))
+        with self.assertRaisesRegex(Refused, "needs the owner's YES"):
+            weekly.yes_once(self.db, item, "owner", "k", "does it")
+        press_yes(self.db, item)
+        weekly.yes_once(self.db, item, "owner", "k", "does it")
+        with self.assertRaisesRegex(Refused, "already been used"):
+            weekly.yes_once(self.db, item, "owner", "k", "does it")
+
+
+class CleanupTest(TempCase):
+    def setUp(self):
+        super().setUp()
+        self.repo = self.tmp / "orchard"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q", "-b", "dev")
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "one")
+        with self.db as conn:
+            conn.execute("INSERT INTO projects(cwd, created_at) VALUES (?,?)", (str(self.repo.resolve()), ledger.now_iso()))
+        self.old = time.time() + 8 * 86400                                      # a week from now: all idle
+
+    def wt(self, name, **kw):
+        w = worktrees.create(self.db, str(self.repo), "grok", name, **kw)
+        return w
+
+    def test_only_clean_merged_unused_worktrees_are_offered(self):
+        merged = self.wt("merged")
+        ahead = self.wt("ahead")
+        git(ahead["path"], "commit", "-q", "--allow-empty", "-m", "work")
+        dirty = self.wt("dirty")
+        open(os.path.join(dirty["path"], "notes.txt"), "w").write("unsaved")
+        busy = self.wt("busy")
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "s1", status_if_new="live", cwd=busy["path"])
+        s = cleanup.survey(self.db, self.old)
+        self.assertEqual([w["path"] for w in s["remove"]], [merged["path"]])
+        why = {os.path.basename(k["path"]): k["why"] for k in s["kept"]}
+        self.assertIn("commit(s) not in dev", why[os.path.basename(ahead["path"])])
+        self.assertEqual(why[os.path.basename(dirty["path"])], "has uncommitted or untracked work")
+        self.assertEqual(why[os.path.basename(busy["path"])], "a session is running in it")
+        now = {k["path"]: k["why"] for k in cleanup.survey(self.db)["kept"]}
+        self.assertEqual(now[merged["path"]], "changed in the last 7 days")                       # not idle yet
+
+    def test_a_review_worktree_goes_after_two_days(self):
+        r = self.wt("pr-3", prefix="review")
+        self.assertEqual([w["path"] for w in cleanup.survey(self.db, time.time() + 3 * 86400)["remove"]], [r["path"]])
+
+    def test_posted_on_sunday_and_removed_only_on_yes(self):
+        merged = self.wt("merged")
+        self.assertIsNone(cleanup.post(self.db, self.old if datetime.fromtimestamp(self.old).weekday() != 6 else self.old - 86400))
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        self.assertIsNotNone(item)
+        self.assertIn("Remove 1 old worktree", board.get(self.db, item)["summary"])
+        with self.assertRaisesRegex(Refused, "needs the owner's YES"):
+            cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertTrue(os.path.isdir(merged["path"]))
+        press_yes(self.db, item)
+        said = cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertEqual(said, [f"Removed {merged['path']} and branch {merged['branch']}."])
+        self.assertFalse(os.path.exists(merged["path"]))
+        self.assertEqual(self.db.query("SELECT COUNT(*) n FROM worktrees")[0]["n"], 0)
+        with self.assertRaisesRegex(Refused, "already been used"):
+            cleanup.prune(self.db, self.data, item, "owner", self.old)
+
+    def test_work_added_after_the_listing_is_kept(self):
+        merged = self.wt("merged")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        press_yes(self.db, item)
+        open(os.path.join(merged["path"], "new.txt"), "w").write("started after the survey")
+        said = cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertEqual(said, [f"Kept {merged['path']}: has uncommitted or untracked work."])
+        self.assertTrue(os.path.isdir(merged["path"]))
+
+
+class BlocksTest(TempCase):
+    def setUp(self):
+        super().setUp()
+        self.repo = self.tmp / "orchard"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q", "-b", "dev")
+        with self.db as conn:
+            self.sid, _ = ledger.ensure_session(conn, "claude", "s1", status_if_new="live", name="Orchard",
+                                                name_source="user", cwd=str(self.repo))
+
+    def block(self, cmd, allowed=True, n=0):
+        p = {"kind": "blocked", "text": f"Blocked by auto mode: Reason\n{cmd}\nctrl+x o to allow once and retry",
+             "hash": f"h{n}-{cmd}"}
+        blocks.record(self.db, self.sid, p)
+        if allowed:
+            blocks.mark_allowed(self.db, self.sid, p["hash"])
+
+    def test_commands_are_read_from_both_block_screens(self):
+        self.assertEqual(blocks.command_of(prompts.extract_any(BLOCKED)),
+                         "cd ~/code/site && git push -q origin main && git log --oneline -1 origin/main")
+        self.assertEqual(blocks.command_of(prompts.extract_any(REVIEW)), "timeout 300 node ./dedupe-apply.js 2>&1 | tail -30")
+
+    def test_patterns_are_narrow_and_never_for_arbitrary_code(self):
+        self.assertEqual(blocks.pattern("npm run build"), "Bash(npm run *)")
+        self.assertEqual(blocks.pattern("pytest -q tests"), "Bash(pytest *)")
+        for cmd in ("bash -c 'x'", "python3 script.py", "sudo apt update", "FOO=1 make", "cd x && make", "make | tee x",
+                    "./run.sh", "rm -rf build", "curl https://example.invalid", "(withheld: it looked like it held a key)"):
+            self.assertIsNone(blocks.pattern(cmd), cmd)
+
+    def test_never_a_rule_that_covers_something_nightdesk_denies(self):
+        self.assertEqual(blocks.denied_by("Bash(git push *)"), "Bash(git push *)")
+        self.assertTrue(blocks.denied_by("Bash(gh pr *)"))                    # broader than gh pr merge
+        self.assertTrue(blocks.denied_by("Bash(git merge *)"))
+        self.assertIsNone(blocks.denied_by("Bash(npm run *)"))
+
+    def test_a_key_shaped_command_is_withheld(self):
+        key = "sk-ant-" + "api03-" + "A" * 40
+        self.block(f"deploy --token {key}")
+        self.assertEqual(self.db.query("SELECT command FROM blocks")[0]["command"], "(withheld: it looked like it held a key)")
+
+    def test_proposed_only_when_allowed_every_time_and_often_enough(self):
+        for i in range(3):
+            self.block("npm run build", n=i)
+        for i in range(3):
+            self.block("make deploy", allowed=(i != 1), n=i)
+        for i in range(2):
+            self.block("cargo test", n=i)
+        for i in range(4):
+            self.block("git push origin dev", n=i)
+        props = blocks.proposals(self.db)
+        self.assertEqual(list(props), [str(self.repo.resolve())])
+        self.assertEqual([r["rule"] for r in props[str(self.repo.resolve())]], ["Bash(npm run *)"])
+
+    def test_roundup_posts_once_on_sunday_and_apply_mails_the_projects_session_on_yes(self):
+        for i in range(3):
+            self.block("npm run build", n=i)
+        now = time.time()
+        self.assertEqual(blocks.roundup(self.db, sunday(9)), [])
+        items = blocks.roundup(self.db, max(sunday(13), now))
+        if not items:                                                          # this week's Sunday has passed
+            items = blocks.roundup(self.db, sunday(13, weeks=1))
+        self.assertEqual(len(items), 1)
+        it = board.get(self.db, items[0])
+        self.assertEqual(it["summary"], "Add 1 allow rule to orchard's Claude Code settings?")
+        self.assertIn("`Bash(npm run *)`: blocked 3 times, allowed 3", it["detail"])
+        with self.assertRaisesRegex(Refused, "needs the owner's YES"):
+            blocks.apply(self.db, self.data, items[0], "owner")
+        press_yes(self.db, items[0])
+        out = blocks.apply(self.db, self.data, items[0], "owner")
+        self.assertIn("Mailed Orchard", out)
+        m = self.db.query("SELECT * FROM messages ORDER BY id DESC LIMIT 1")[0]
+        self.assertEqual(m["to_session_id"], self.sid)
+        self.assertIn('"Bash(npm run *)"', m["text"])
+        self.assertIn("do not touch settings.local.json", m["text"])
+
+    def test_nobody_to_tell_keeps_the_yes_unused(self):
+        for i in range(3):
+            self.block("npm run build", n=i)
+        item = (blocks.roundup(self.db, sunday(13)) or blocks.roundup(self.db, sunday(13, weeks=1)))[0]
+        press_yes(self.db, item)
+        with self.db as conn:
+            conn.execute("UPDATE sessions SET status='ended'")
+        with self.assertRaisesRegex(Refused, "No live session or desk"):
+            blocks.apply(self.db, self.data, item, "owner")
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key=?", (f"allow_applied_{item}",)))
+
+    def test_old_blocks_are_dropped_after_thirty_days(self):
+        self.block("npm run build")
+        blocks.roundup(self.db, time.time() + 31 * 86400)
+        self.assertEqual(self.db.query("SELECT COUNT(*) n FROM blocks")[0]["n"], 0)

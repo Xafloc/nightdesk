@@ -497,6 +497,45 @@ def cmd_checks(args):
 
 
 @_refusal
+def cmd_worktrees(args):
+    """The weekly worktree survey: list what could go, or remove it after the owner's YES on its board line."""
+    from . import cleanup
+    db = _db()
+    if args.action == "prune":
+        if args.item is None:
+            sys.exit("Say which board line: --item N.")
+        for ln in cleanup.prune(db, paths.data_dir(), args.item, _me()):
+            print(ln)
+        return
+    s = cleanup.survey(db)
+    for w in s["remove"]:
+        print(f"could go: {w['path']} ({w['branch'] or 'detached'})")
+    for w in s["kept"]:
+        print(f"kept:     {w['path']}: {w['why']}")
+    if not s["remove"] and not s["kept"]:
+        print("No linked worktrees.")
+
+
+@_refusal
+def cmd_blocks(args):
+    """Auto-mode blocks Nightdesk saw this week, the allow rules they suggest, or passing those on after a YES."""
+    from . import blocks
+    db = _db()
+    if args.action == "apply":
+        if args.item is None:
+            sys.exit("Say which board line: --item N.")
+        print(blocks.apply(db, paths.data_dir(), args.item, _me()))
+        return
+    props = blocks.proposals(db)
+    if not props:
+        print("No allow rules to suggest: nothing was blocked and allowed by hand often enough this week.")
+    for where, rules in props.items():
+        print(where)
+        for r in rules:
+            print(f"  {r['rule']}  (blocked {r['times']} times, allowed every time)")
+
+
+@_refusal
 def cmd_failover(args):
     """After the owner's YES on a board item, a stuck Claude session's task continues on a second agent."""
     from . import failover
@@ -943,6 +982,16 @@ def main(argv=None):
     s.add_argument("--findings", required=True)
     s.add_argument("text", nargs="+")
     s.set_defaults(fn=cmd_reviewed)
+
+    s = sub.add_parser("worktrees", help="worktrees that could go (show), or remove them after the owner's YES (prune --item N)")
+    s.add_argument("action", nargs="?", choices=["show", "prune"], default="show")
+    s.add_argument("--item", type=int)
+    s.set_defaults(fn=cmd_worktrees)
+
+    s = sub.add_parser("blocks", help="allow rules suggested by this week's auto-mode blocks (show), or pass them on after a YES (apply --item N)")
+    s.add_argument("action", nargs="?", choices=["show", "apply"], default="show")
+    s.add_argument("--item", type=int)
+    s.set_defaults(fn=cmd_blocks)
 
     s = sub.add_parser("checks", help="verify runs and reviews recorded on a pull request's head commit")
     s.add_argument("pr", type=int)

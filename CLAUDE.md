@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-24 by Claude Code (upkeep phase D: the chief checks recorded reviews before approving).
+Last worked on: 2026-12-24 by Claude Code (upkeep phase E: Sunday worktree survey and auto-mode block roundup).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -107,6 +107,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/worktrees.py`, `handoff.py`, `budget.py` | a second agent's own worktree, its handoff report (from git, tests Nightdesk ran), its weekly budget. |
 | `nightdesk/upkeep.py`, `templates/upkeep.json` | weekly upkeep: routines the owner ticks on a project's card (`upkeep` table, page only), armed as night tasks on the chosen day, reported as a Done line or a branch for the chief to hand on. Plan: `docs/UPKEEP.md`. |
 | `nightdesk/checks.py` | verify runs and reviews recorded on a commit (`checks` table): `nd verify`, `nd reviewed`, `nd checks PR` for the chief. Plan: `docs/UPKEEP.md`. |
+| `nightdesk/weekly.py`, `cleanup.py`, `blocks.py` | Sunday-night chores: the worktree survey (removal only on the owner's YES) and the auto-mode block roundup (allow rules proposed on the board, mailed to the project's session on YES; Nightdesk edits no settings file). Plan: `docs/UPKEEP.md`. |
 | `nightdesk/allow.py` | which agents may work in a project: Claude Code always, others only by the owner's choice on the project's card (`projects.agents`). Plan: `docs/SECOND-AGENT.md`. |
 | `nightdesk/leaks.py` | key-shaped text (Anthropic, OpenAI, GitHub, AWS, Slack, Google, Stripe, private keys): refused by the board, mail and quick chat. |
 | `nightdesk/prefs.py` | the owner's theme choice, saved on the server (`/api/look`) so every tab and device starts with it. |
@@ -371,6 +372,17 @@ Restart the real server only through systemd. Never kill by matching a name or c
   to hand a branch with commits to the project's session for a PR. A routine's text never asks to push, open a PR,
   merge or deploy (a test checks); the night blocks stop them anyway. A drafting routine (verify skill, threat model)
   is offered and armed only while there is nothing to keep.
+- Sunday-night chores (owner item 562, decision 4) run through `weekly.due` (once per ISO week, Sunday from noon,
+  compare-and-set) and act only through `weekly.yes_once`: a board decision answered YES with a recorded press, from
+  the chief or the owner, used once. `cleanup.post` lists worktrees that are clean (no uncommitted or untracked file),
+  merged (no commits beyond the working branch), unused (no live session inside) and idle 7 days (2 for `review/`);
+  `cleanup.prune` checks each again and never passes `--force`; branches go only with `git branch -d`.
+- Blocks (`blocks.py`): `prompts.refresh` records each auto-mode block it reads (`blocks.record`, the command
+  shortened and leak-checked; a key-shaped one is stored as withheld), `prompts.press` marks it allowed. Kept 30 days
+  (decision 5). `blocks.roundup` proposes `Bash(<program> <word> *)` only when every one of 3 or more blocks was allowed,
+  never for a program in `NEVER`, a compound command, or anything `denied_by` finds in the night blocks or guard.py.
+  On YES, `nd blocks apply --item N` mails the project's own session the lines for its `.claude/settings.json`; the
+  session's next YES is not taken if there is nobody to mail. Nightdesk never writes a settings file.
 
 ## Delight rules
 
@@ -510,7 +522,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   (`--session-id <id>`), never by a pid alone.
 - A second agent never shares a tree: `control.launch` makes a worktree beside the repository
   (`worktrees.create`: `<repo>.<agent>-<slug>`, branch `agent/<agent>/<slug>`) and refuses outside git;
-  `allow.project_of` maps a worktree to its repository's project. Nightdesk never removes a worktree by itself.
+  `allow.project_of` maps a worktree to its repository's project. Nightdesk never removes a worktree by itself:
+  only `nd worktrees prune --item N` does, after the owner's YES on the Sunday survey's line (`cleanup.py`).
 - A second agent's transcript path is known before it starts (`adapter.transcript_for`), so `control.launch` records
   it and `import_live` reads its turns at once. `handoff.signin`: a turn that failed for want of a sign-in posts one
   `screen` task line (kv `signin_item_<agent>`); the next turn that works finishes it.

@@ -1,0 +1,46 @@
+"""Sunday-night chores (docs/UPKEEP.md section 5; owner, item 562, decision 4): the worktree survey and the
+auto-mode block roundup share one schedule and one way of acting: a board decision, then a command that runs only
+on the owner's recorded YES, once."""
+from __future__ import annotations
+
+import time
+from datetime import datetime
+
+from .control import Refused
+from .db import DB
+
+DAY = 6                    # Sunday
+FROM_HOUR = 12             # from noon, so the lines wait for Monday morning
+
+
+def due(db: DB, what: str, now: float | None = None) -> bool:
+    """True once per ISO week, on Sunday from noon, for one chore; claims the week (compare-and-set) when it says so."""
+    from .clock import get
+    now = time.time() if now is None else now
+    t = datetime.fromtimestamp(now)
+    if t.weekday() != DAY or t.hour < FROM_HOUR:
+        return False
+    y, w, _ = t.isocalendar()
+    week, key = f"{y}-W{w:02d}", f"weekly_{what}"
+    prev = get(db, key)
+    if prev == week:
+        return False
+    with db as conn:
+        cur = conn.execute("UPDATE kv SET value=? WHERE key=? AND value=?", (week, key, prev)) if prev else \
+            conn.execute("INSERT OR IGNORE INTO kv(key, value) VALUES (?,?)", (key, week))
+        return cur.rowcount == 1
+
+
+def yes_once(db: DB, item_id: int, caller: str, used_key: str, what: str) -> None:
+    """The owner's YES on a board decision, pressed on the board, from the chief or the owner, not used before."""
+    from . import board
+    if caller not in ("owner", board.chief_session(db)):
+        raise Refused(f"Only the chief, or the owner at a terminal, {what}, after the owner's YES.")
+    it = db.query("SELECT kind, state, answer FROM items WHERE id=?", (item_id,))
+    pressed = db.query("SELECT 1 FROM presses WHERE item_id=? AND action='yes'", (item_id,))
+    if not it or it[0]["kind"] != "decision" or it[0]["state"] != "answered" or it[0]["answer"] != "yes" or not pressed:
+        raise Refused(f"That needs the owner's YES on board item {item_id}, pressed on the board.")
+    with db as conn:
+        cur = conn.execute("INSERT OR IGNORE INTO kv(key, value) VALUES (?, ?)", (used_key, caller))
+        if cur.rowcount != 1:
+            raise Refused(f"Board item {item_id} has already been used.")

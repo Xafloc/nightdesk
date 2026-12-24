@@ -794,6 +794,16 @@ def _monitor():
     return monitor
 
 
+def _cleanup():
+    from . import cleanup
+    return cleanup
+
+
+def _blocks():
+    from . import blocks
+    return blocks
+
+
 def _upkeep():
     from . import upkeep
     return upkeep
@@ -829,6 +839,8 @@ def tick(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
                      ("due", lambda: fire_due(db, data, tmux, adapters, settings_, now)),
                      ("commands", lambda: reap_commands(db, now)),
                      ("upkeep", lambda: _upkeep().arm(db, now)),
+                     ("worktrees", lambda: _cleanup().post(db, now)),
+                     ("blocks", lambda: _blocks().roundup(db, now)),
                      ("night", lambda: night_shift(db, data, tmux, adapters, settings_, now)),
                      ("loops", lambda: _loops().run(db, now)),
                      ("monitor", lambda: _monitor().drain(db, data)),

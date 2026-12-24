@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.90
+
+- **Sunday-night tidying, on your word.** Once a week a board line lists old worktrees that are clean, merged and
+  unused for a week. On your YES the chief removes exactly those (never forced), each checked again first.
+- **Allow rules from auto-mode blocks.** Nightdesk now keeps each auto-mode block it sees, with the command shortened,
+  for 30 days. A command you allowed by hand every time, three or more times in a week, becomes a proposed allow rule:
+  one board line per project. On your YES the project's own session adds it to its `.claude/settings.json` through a
+  pull request. Rules for shells, interpreters, compound commands, or anything Nightdesk already blocks are never
+  proposed, and Nightdesk itself edits no settings file.
+
 ## 0.1.89
 
 - **Reviews before the chief's go.** `nd checks PR --start` starts what a pull request's head still lacks: a Claude
