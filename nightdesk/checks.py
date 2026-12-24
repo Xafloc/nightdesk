@@ -145,6 +145,48 @@ def verify_skills_at(repo: str, sha: str) -> list[str]:
         if len(parts) <= VERIFY_DEPTH and not any(x in VERIFY_SKIP or x == ".claude" for x in parts):
             found.append(p)
     return sorted(found, key=lambda p: (p.count("/"), p))
+def _running_reviews(db: DB, pr: int, repo: str) -> list[dict]:
+    """Review sessions Nightdesk started for this PR that are still running."""
+    out = []
+    for r in db.query("SELECT k.key, k.value, s.status, s.cwd FROM kv k JOIN sessions s ON k.key = 'review_' || s.session_id"
+                      " WHERE k.key LIKE 'review_%' AND s.status IN ('starting', 'live')"):
+        try:
+            v = __import__("json").loads(r["value"])
+        except ValueError:
+            continue
+        if int(v.get("pr") or 0) == int(pr) and repo_of(r["cwd"] or "") == repo:
+            out.append(v)
+    return out
+
+
+def start_missing(db: DB, data, tmux, adapters: dict, settings, cwd: str, pr: int, caller: str) -> list[str]:
+    """`nd checks PR --start`: the reviews the PR's head still lacks, started now. A code review by Claude Code when
+    none is recorded or running; a Grok review too above GROK_REVIEW_LINES, when the project allows Grok. Returns what
+    it started or why not, one sentence each."""
+    from . import allow, review
+    s = status(db, cwd, pr)
+    repo = repo_of(cwd)
+    running = _running_reviews(db, pr, repo)
+    said = []
+    if any(r.get("code_review") for r in running):
+        said.append("A code review of this PR is already running.")
+    elif any(r["agent"] == "claude" for r in s["reviews"]):
+        said.append("A Claude Code review is already recorded on the head commit.")
+    else:
+        out = review.start(db, data, tmux, adapters, settings, pr=pr, cwd=cwd, caller=caller, code_review=True)
+        said.append(f"Started a code review ({out['tmux_session']}), read-only in {out['worktree']}.")
+    if s["grok_review_needed"]:
+        if any(r.get("by") == "grok" for r in running):
+            said.append("A Grok review of this PR is already running.")
+        elif any(r["agent"] == "grok" for r in s["reviews"]):
+            said.append("A Grok review is already recorded on the head commit.")
+        elif "grok" not in adapters or "grok" not in allow.allowed(db, repo):
+            said.append(f"Over {GROK_REVIEW_LINES} changed lines, but Grok is not enabled or not allowed in this project, "
+                        "so there is no second-model review: say so when you ask for the go.")
+        else:
+            out = review.start(db, data, tmux, adapters, settings, pr=pr, cwd=cwd, caller=caller, by="grok")
+            said.append(f"Over {GROK_REVIEW_LINES} changed lines: started a Grok review too ({out['tmux_session']}).")
+    return said
 
 
 def status(db: DB, cwd: str, pr: int) -> dict:

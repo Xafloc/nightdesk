@@ -1664,3 +1664,12 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - All eleven fixed in one follow-up, each with a test (`ReviewFindingsTest`). 1 to 3 were the serious ones, since they
   could make `nd checks` tell the chief something false: a merged PR sized 0 lines, a review filed on a commit nobody
   reviewed, and a failed `git status` read as clean.
+## 2026-12-24 · Upkeep phase D: checks before the chief's go · Claude Code
+
+- `nd checks PR --start` (`checks.start_missing`) and `--project NAME`; the chief template's paragraph before
+  approving, next to the unchanged `ND press verify` sentence. Rules 1, 3 and 6 are unchanged: the chief proposes the
+  rule text on the board (decision 1).
+- **Verified** by tests: one code review started, a second call finds it running, a recorded review on the head is
+  enough, and 450 lines without Grok allowed says so instead of starting one.
+- After release, `nd agents update` installs the new chief template only if the installed copy is unchanged;
+  otherwise it writes `chief.md.new` beside it.

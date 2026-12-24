@@ -209,3 +209,32 @@ class ReviewFindingsTest(ChecksBase):
 
 
 ORIGINAL_PR_INFO = review.pr_info
+        self.assertIn("then run /verify (the project has a verify skill)", text)
+
+
+class StartMissingTest(ChecksBase):
+    def test_start_adds_a_code_review_once_and_says_when_grok_cannot_review(self):
+        rec = Recorder()
+        ad = {"claude": rec}
+        said = checks.start_missing(self.db, self.data, self.tmux, ad, self.settings, str(self.repo), 7, self.builder)
+        self.assertTrue(said[0].startswith("Started a code review"), said)
+        self.assertIn("Grok is not enabled or not allowed", said[1])           # 450 lines, no Grok here
+        self.assertIn("/code-review medium", rec.kw["prompt"])
+        again = checks.start_missing(self.db, self.data, self.tmux, ad, self.settings, str(self.repo), 7, self.builder)
+        self.assertEqual(again[0], "A code review of this PR is already running.")
+        self.assertEqual(len(self.tmux.started), 1)
+
+    def test_a_recorded_review_on_the_head_is_enough(self):
+        _, out = self.code_review()
+        checks.record_review(self.db, self.data, out["session_id"], out["worktree"], 7, 0, "No findings.")
+        with self.db as conn:
+            conn.execute("UPDATE sessions SET status='ended' WHERE session_id=?", (out["session_id"],))
+        said = checks.start_missing(self.db, self.data, self.tmux, {"claude": Recorder()}, self.settings,
+                                    str(self.repo), 7, self.builder)
+        self.assertEqual(said[0], "A Claude Code review is already recorded on the head commit.")
+
+    def test_the_chief_template_checks_before_approving(self):
+        from nightdesk.paths import REPO
+        t = (REPO / "templates" / "agents" / "chief.md").read_text()
+        self.assertIn("Before you approve a merge or release under a rule, run `ND checks PR --project NAME`", t)
+        self.assertIn("run `ND press verify N` and act only if it shows that press", t)
