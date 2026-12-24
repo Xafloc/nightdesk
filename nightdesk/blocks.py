@@ -35,7 +35,8 @@ NEVER = {"bash", "sh", "zsh", "fish", "dash", "eval", "exec", "source", ".", "su
          "ssh", "scp", "rsync", "rm", "dd", "chmod", "chown", "curl", "wget", "nc", "osascript",
          # programs that run whatever they are given (a package's script, a file, another program)
          "command", "builtin", "uv", "uvx", "npx", "pnpx", "bunx", "pipx", "find", "docker", "podman", "awk", "gawk",
-         "sed", "tee", "parallel", "script", "expect", "lua", "Rscript", "julia", "java", "dotnet", "go", "cargo-script"}
+         "sed", "tee", "parallel", "script", "expect", "lua", "rscript", "julia", "java", "dotnet", "go", "cargo-script",
+         "setsid", "poetry", "pdm", "hatch", "conda", "mamba"}
 _COMPOUND = re.compile(r"&|\|\||[;|`]|\$\(|>|<|\n|…")   # a single & runs two commands; … is a cut-off command
 _ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
@@ -43,7 +44,8 @@ _ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 def command_of(p: dict) -> str:
     """The blocked command from a prompt `prompts.extract_any` read."""
     if p.get("kind") == "review":
-        return (p.get("command") or "").strip()
+        cmd = (p.get("command") or "").strip()
+        return cmd + ("\n…" if p.get("continued") else "")       # the rest of a long command was not read
     lines = (p.get("text") or "").splitlines()
     return "\n".join(l.strip() for l in lines[1:-1] if l.strip()).strip()     # line breaks kept: they split commands
 
@@ -77,7 +79,9 @@ def mark_allowed(db: DB, sid: str, hash_: str, now: float | None = None) -> None
 
 
 def pattern(cmd: str) -> str | None:
-    """`Bash(<program> <word> *)` for a plain command, or None when no safe rule fits it."""
+    """`Bash(<the exact command>)` for a plain one-line command, or None. Exact, never a wildcard: a proposed rule
+    allows only what the owner already allowed by hand, so no list of dangerous programs has to be complete. The
+    checks below still refuse what should never become a standing rule at all."""
     if not cmd or cmd.startswith("(withheld") or _COMPOUND.search(cmd):
         return None
     try:
@@ -89,9 +93,9 @@ def pattern(cmd: str) -> str | None:
     prog = words[0]
     if "/" in prog or os.path.basename(prog).lower() in NEVER or prog.lower().startswith("python"):
         return None
-    if len(words) > 1 and re.fullmatch(r"[A-Za-z][A-Za-z0-9:._-]*", words[1]):
-        return f"Bash({prog} {words[1]} *)"
-    return None                              # no plain subcommand to narrow it: never the whole program
+    if len(words) > 1 and words[1] == "api" and os.path.basename(prog) == "gh":
+        return None                              # gh api can do anything gh can, merges included
+    return f"Bash({' '.join(cmd.split())})"
 
 
 def _prefix(rule: str) -> str | None:
@@ -102,7 +106,7 @@ def _prefix(rule: str) -> str | None:
 def denied_by(rule: str) -> str | None:
     """A rule Nightdesk denies that this allow rule would cover or overlap."""
     from . import clock, guard
-    p = _prefix(rule)
+    p = _prefix(rule) if rule.rstrip(")").endswith("*") else (rule[5:-1] if rule.startswith("Bash(") else None)
     for d in [*clock.NIGHT_BLOCK, *guard.CLAUDE_REWRITE, *guard.CLAUDE_GUEST]:
         q = _prefix(d.replace(":*)", " *)"))
         if p is None or q is None:
@@ -116,7 +120,9 @@ def _repo(cwd: str | None) -> str | None:
     if not cwd:
         return None
     from .checks import project_repo
-    return project_repo(cwd) if os.path.isdir(cwd) else None
+    if not os.path.isdir(cwd):
+        return None
+    return project_repo(cwd) or os.path.realpath(cwd)          # a folder outside git is its own project
 
 
 def proposals(db: DB, now: float | None = None) -> dict[str, list[dict]]:
@@ -163,8 +169,9 @@ def roundup(db: DB, now: float | None = None) -> list[int]:
                   + "\n".join(f"- `{r['rule']}`: blocked {r['times']} times, allowed {r['times']}; e.g. `{r['sample']}`"
                               for r in rules))
         n = len(rules)
+        from .cleanup import _one_workspace
         item = board.add(db, "decision", f"Add {n} allow rule{'s' if n != 1 else ''} to {name}'s Claude Code settings?",
-                         by="board", detail=detail, session_id=rules[-1]["session_id"],   # files it in its workspace
+                         by="board", detail=detail, workspace_id=_one_workspace(db, [where]),   # private names stay out
                          recommendation="Yes, if these are commands you are always happy for it to run there",
                          reasoning="You allowed every one of them by hand this week.")
         with db as conn:
@@ -182,7 +189,9 @@ def _project_session(db: DB, repo: str) -> str | None:
     from .ids import session_id
     for d in db.query("SELECT agent, agent_session_id, cwd FROM standing WHERE role IS NULL"):
         if d["cwd"] and os.path.isdir(d["cwd"]) and _repo(d["cwd"]) == repo:
-            return session_id(d["agent"], d["agent_session_id"])
+            sid = session_id(d["agent"], d["agent_session_id"])
+            if db.query("SELECT 1 FROM sessions WHERE session_id=? AND status='live'", (sid,)):
+                return sid                               # a stopped desk would leave the mail waiting
     rows = db.query("SELECT session_id, cwd, name FROM sessions WHERE status='live' AND agent='claude'"
                     " ORDER BY COALESCE(activity_at, '') DESC")
     for r in rows:                       # a session in a subfolder or a worktree of the project counts too
@@ -195,6 +204,7 @@ def _project_session(db: DB, repo: str) -> str | None:
 def apply(db: DB, data, item: int, caller: str) -> str:
     """`nd blocks apply --item N`: after the owner's YES, mail the project's session the exact lines to add."""
     from . import mail, weekly
+    from .agents import nd_command
     r = db.query("SELECT value FROM kv WHERE key=?", (f"allow_proposal_{item}",))
     if not r:
         raise Refused(f"Board item {item} is not an allow-rule proposal.")
@@ -210,7 +220,8 @@ def apply(db: DB, data, item: int, caller: str) -> str:
             "every entry already there, `deny` and every other setting unchanged; do not replace the array:\n\n"
             + lines + "\n\n"
             "Do this on a branch and open a pull request through the usual rules. Do not touch settings.local.json or the "
-            f"user's ~/.claude/settings.json. Reply with the PR number, and Nightdesk's chief closes item {item}.")
+            f"user's ~/.claude/settings.json. Then tell the chief the PR number: `{shlex.quote(nd_command())} mail send "
+            f"--to {shlex.quote((board.chief_session(db) or 'Chief')[:12])} \"Allow rules for item {item}: PR #N\"`.")
     mail.send(db, to, text, sender="board", kind="board", item_id=item)
     weekly.mark_used(db, f"allow_applied_{item}", caller)     # used only once the mail is on its way
     control.log_action(data, f"allow rules for {p['cwd']!r} mailed to {to} (board item {item}, by {caller})")

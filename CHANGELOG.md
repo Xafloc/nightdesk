@@ -2,15 +2,15 @@
 
 ## 0.1.90
 
-- **Sunday-night tidying, on your word.** Once a week a board line lists old worktrees that are clean, merged and
+- **Sunday-night tidying, on your word.** Once a week a board line lists old worktrees Nightdesk made that are clean, merged and
   unused for a week, with no ignored files (an `.env`) and no desk in them. On your YES the chief removes exactly
   those (never forced), each checked again first; a removal git refuses does not use up your YES.
 - **Allow rules from auto-mode blocks.** Nightdesk now keeps each auto-mode block it sees, with the command shortened,
-  for 30 days. A command you allowed by hand every time, three or more times in a week, becomes a proposed allow rule:
+  for 30 days. A command you allowed by hand every time, three or more times in a week, becomes a proposed allow rule
+  for exactly that command, never a wildcard:
   one board line per project. On your YES the project's own session adds it to its `.claude/settings.json` through a
-  pull request. A rule is proposed only for a program and a plain subcommand (`npm run`), never for shells,
-  interpreters, tools that run whatever they are given, compound or cut-off commands, or anything Nightdesk already
-  blocks, and Nightdesk itself edits no settings file.
+  pull request. Shells, interpreters, tools that run whatever they are given, `gh api`, compound or cut-off commands,
+  and anything Nightdesk already blocks are never proposed, and Nightdesk itself edits no settings file.
 
 ## 0.1.89
 

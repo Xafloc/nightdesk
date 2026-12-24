@@ -167,7 +167,7 @@ The flag is one line on the card. It is never on the board: it is information, n
 
 Nightdesk never removes a worktree by itself (Agent rules), and this design keeps that rule. A weekly clock part,
 `worktrees.survey`, lists cleanup candidates and posts one board line when there are any. A candidate is a worktree
-beside a repository that matches every condition below:
+Nightdesk made itself (its `worktrees` table), beside a repository, that matches every condition below:
 - no live session's folder is inside it;
 - it is clean, with no uncommitted or untracked files;
 - its branch is merged into the working branch, or has no commits of its own;
@@ -195,8 +195,9 @@ prompt per session.
 - This is the only new data this design adds that holds command text. It is kept for 30 days.
 
 **The roundup.**
-1. Once a week (`sched='daily'`, one day), a free clock part groups the blocks by a normalised pattern: the program
-   and its first argument, so `npm run build` and `npm run test` both fall under `Bash(npm run *)`.
+1. Once a week (`sched='daily'`, one day), a free clock part groups the blocks by their exact command. As built, a
+   proposal is `Bash(<that exact command>)`, never a wildcard: reviews showed that no list of programs that run
+   other code is ever complete, and an exact rule allows only what the owner already allowed by hand.
 2. Patterns blocked 3 or more times, and allowed by the owner each time, become proposed rules.
 3. The proposals are one board ask per project: "Add these allow rules to a project's `.claude/settings.json`? (1)
    `Bash(npm run *)`, blocked 9 times, allowed 9; (2) …".

@@ -101,7 +101,8 @@ def why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | N
     if any(os.path.realpath(d["cwd"] or "") in (path,) or os.path.realpath(d["cwd"] or "").startswith(path + os.sep)
            for d in db.query("SELECT cwd FROM standing")):
         return "a desk works in it"                     # a stopped desk is restored there
-    status = _git(path, "status", "--porcelain", "--ignored")
+    status = _git(path, "-c", "status.showUntrackedFiles=all", "status", "--porcelain", "--ignored",
+                  "--untracked-files=all")
     if status is None:
         return "git could not read it"
     if any(ln.startswith("!!") for ln in status.splitlines()):
@@ -128,13 +129,26 @@ def why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | N
     return None
 
 
+def _one_workspace(db: DB, folders: list[str]) -> int | None:
+    """The workspace of these projects when they share one, so a private workspace's line is worded for it."""
+    from .queries import FOLDER_WS
+    ws = set()
+    for f in folders:
+        r = db.query(f"SELECT {FOLDER_WS.format(col='?')} AS w", (f,))
+        ws.add(r[0]["w"] if r else None)
+    return ws.pop() if len(ws) == 1 else None
+
+
 def survey(db: DB, now: float | None = None) -> dict:
     now = time.time() if now is None else now
     live = [os.path.realpath(r["cwd"]) for r in db.query("SELECT cwd FROM sessions WHERE status IN ('live','starting')"
                                                           " AND cwd IS NOT NULL")]
     gone, kept = [], []
+    ours = {r["path"] for r in db.query("SELECT path FROM worktrees")}
     for repo in _repos(db):
         for w in _linked(repo):
+            if os.path.realpath(w["path"]) not in ours:
+                continue                 # only worktrees Nightdesk made: never the owner's own, never a release branch
             why = why_kept(db, repo, w, live, now)
             row = {"repo": repo, "path": os.path.realpath(w["path"]), "branch": w.get("branch")}
             (kept if why else gone).append({**row, "why": why} if why else row)
@@ -146,6 +160,10 @@ def post(db: DB, now: float | None = None) -> int | None:
     from . import weekly
     if not weekly.due(db, "worktrees", now):
         return None
+    for k in db.query("SELECT key FROM kv WHERE key LIKE 'worktree_survey_%'"):   # last week's line still open: no new one
+        it = db.query("SELECT state FROM items WHERE id=?", (int(k["key"].rsplit("_", 1)[-1]),))
+        if it and it[0]["state"] == "open":
+            return None
     s = survey(db, now)
     if not s["remove"]:
         return None
@@ -159,6 +177,7 @@ def post(db: DB, now: float | None = None) -> int | None:
                  for k in s["kept"][:10]) if s["kept"] else ""))
     n = len(rm)
     item = board.add(db, "decision", f"Remove {n} old worktree{'s' if n != 1 else ''} (clean, merged, unused for a week)?",
+                     workspace_id=_one_workspace(db, [w["repo"] for w in rm]),
                      by="board", detail=detail, recommendation="Yes", reasoning="Nothing in them is unsaved or unmerged.")
     with db as conn:
         conn.execute("INSERT INTO kv(key, value) VALUES (?, ?)", (f"worktree_survey_{item}", json.dumps(rm)))
@@ -177,6 +196,8 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
                                                           " AND cwd IS NOT NULL")]
     said = []
     for w in json.loads(r[0]["value"]):
+        live = [os.path.realpath(x["cwd"]) for x in db.query("SELECT cwd FROM sessions WHERE status IN ('live','starting')"
+                                                              " AND cwd IS NOT NULL")]   # again for each: removals are slow
         listed = {x.get("path") and os.path.realpath(x["path"]): x for x in _linked(w["repo"])}
         cur = listed.get(w["path"])
         why = "no longer a worktree of its repository" if cur is None else why_kept(db, w["repo"], cur, live, now)

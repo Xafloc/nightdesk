@@ -1717,3 +1717,7 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   worktree's own commits, ignored files such as `.env`) and three ways to propose too wide a rule (flattened line breaks,
   a single `&`, code runners like `uv run` and `command`). All fixed with tests (`test_e_*`), with a private project's
   name kept out of notifications and a YES used only once its work happened.
+- The next review of #156 found 15 more, again mostly wider rules (`poetry run`, `gh api`, cut-off commands). A deny-list
+  of programs is never complete, so the design narrowed instead: a proposal is the exact command the owner allowed, and
+  the survey lists only worktrees Nightdesk made. With the other fixes (`test_e2_*`); four timing and record edge cases
+  are deferred to the follow-up.

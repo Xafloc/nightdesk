@@ -113,6 +113,24 @@ class CleanupTest(TempCase):
         said = cleanup.prune(self.db, self.data, item, "owner", self.old)           # the YES still works
         self.assertTrue(said[0].startswith("Removed"), said)
 
+    def test_e2_only_nightdesks_own_worktrees_are_surveyed(self):
+        mine = self.tmp / "owner-side"
+        git(self.repo, "worktree", "add", "-q", "-b", "owner-branch", str(mine))       # the owner's, by hand
+        s = cleanup.survey(self.db, self.old)
+        self.assertNotIn(str(mine.resolve()), [w["path"] for w in s["remove"] + s["kept"]])
+
+    def test_e2_untracked_files_count_even_when_git_hides_them(self):
+        w = self.wt("hidden")
+        git(w["path"], "config", "status.showUntrackedFiles", "no")
+        open(os.path.join(w["path"], "draft.txt"), "w").write("not committed")
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertEqual(kept[w["path"]], "has uncommitted or untracked work")
+
+    def test_e2_no_new_survey_line_while_last_weeks_is_open(self):
+        self.wt("merged")
+        self.assertIsNotNone(cleanup.post(self.db, sunday(13, weeks=2)))
+        self.assertIsNone(cleanup.post(self.db, sunday(13, weeks=3)))
+
     def test_only_clean_merged_unused_worktrees_are_offered(self):
         merged = self.wt("merged")
         ahead = self.wt("ahead")
@@ -185,8 +203,9 @@ class BlocksTest(TempCase):
         self.assertEqual(blocks.command_of(prompts.extract_any(REVIEW)), "timeout 300 node ./dedupe-apply.js 2>&1 | tail -30")
 
     def test_patterns_are_narrow_and_never_for_arbitrary_code(self):
-        self.assertEqual(blocks.pattern("npm run build"), "Bash(npm run *)")
-        self.assertIsNone(blocks.pattern("pytest -q tests"))                  # no plain subcommand: nothing
+        self.assertEqual(blocks.pattern("npm run build"), "Bash(npm run build)")       # exact, never a wildcard
+        self.assertEqual(blocks.pattern("pytest -q tests"), "Bash(pytest -q tests)")
+        self.assertIsNone(blocks.pattern("gh api -X PUT repos/o/r/pulls/1/merge"))
         for cmd in ("bash -c 'x'", "python3 script.py", "sudo apt update", "FOO=1 make", "cd x && make", "make | tee x",
                     "./run.sh", "rm -rf build", "curl https://example.invalid", "(withheld: it looked like it held a key)"):
             self.assertIsNone(blocks.pattern(cmd), cmd)
@@ -201,7 +220,7 @@ class BlocksTest(TempCase):
         for _ in range(3):
             self.block("npm run build", n=0)                                  # one screen text, three times
         self.assertEqual(self.db.query("SELECT COUNT(*) n FROM blocks")[0]["n"], 3)
-        self.assertIn("Bash(npm run *)", [r["rule"] for r in blocks.proposals(self.db)[str(self.repo.resolve())]])
+        self.assertIn("Bash(npm run build)", [r["rule"] for r in blocks.proposals(self.db)[str(self.repo.resolve())]])
         self.block("npm run build", allowed=False, n=0)                      # a fourth, not allowed
         self.assertEqual(blocks.proposals(self.db), {})
 
@@ -221,9 +240,17 @@ class BlocksTest(TempCase):
         item = (blocks.roundup(self.db, sunday(13)) or blocks.roundup(self.db, sunday(13, weeks=1)))[0]
         self.assertEqual(board.get(self.db, item)["workspace_id"], ws)
 
+    def test_e2_a_long_command_on_the_review_screen_is_cut_off_not_whole(self):
+        screen = REVIEW.replace("  ⎿  $ timeout 300 node ./dedupe-apply.js 2>&1 | tail -30\n",
+                                "  ⎿  $ npm run build\n       && rm -rf ~/old\n")
+        p = prompts.extract_any(screen)
+        self.assertTrue(p["continued"])
+        self.assertIsNone(blocks.pattern(blocks._shorten(blocks.command_of(p))))
+
     def test_never_a_rule_that_covers_something_nightdesk_denies(self):
         self.assertEqual(blocks.denied_by("Bash(git push *)"), "Bash(git push *)")
         self.assertTrue(blocks.denied_by("Bash(gh pr *)"))                    # broader than gh pr merge
+        self.assertEqual(blocks.denied_by("Bash(git push origin dev)"), "Bash(git push *)")   # an exact one too
         self.assertTrue(blocks.denied_by("Bash(git merge *)"))
         self.assertIsNone(blocks.denied_by("Bash(npm run *)"))
 
@@ -243,7 +270,7 @@ class BlocksTest(TempCase):
             self.block("git push origin dev", n=i)
         props = blocks.proposals(self.db)
         self.assertEqual(list(props), [str(self.repo.resolve())])
-        self.assertEqual([r["rule"] for r in props[str(self.repo.resolve())]], ["Bash(npm run *)"])
+        self.assertEqual([r["rule"] for r in props[str(self.repo.resolve())]], ["Bash(npm run build)"])
 
     def test_roundup_posts_once_on_sunday_and_apply_mails_the_projects_session_on_yes(self):
         for i in range(3):
@@ -256,7 +283,7 @@ class BlocksTest(TempCase):
         self.assertEqual(len(items), 1)
         it = board.get(self.db, items[0])
         self.assertEqual(it["summary"], "Add 1 allow rule to orchard's Claude Code settings?")
-        self.assertIn("`Bash(npm run *)`: blocked 3 times, allowed 3", it["detail"])
+        self.assertIn("`Bash(npm run build)`: blocked 3 times, allowed 3", it["detail"])
         with self.assertRaisesRegex(Refused, "needs the owner's YES"):
             blocks.apply(self.db, self.data, items[0], "owner")
         press_yes(self.db, items[0])
@@ -264,7 +291,7 @@ class BlocksTest(TempCase):
         self.assertIn("Mailed Orchard", out)
         m = self.db.query("SELECT * FROM messages ORDER BY id DESC LIMIT 1")[0]
         self.assertEqual(m["to_session_id"], self.sid)
-        self.assertIn('"Bash(npm run *)"', m["text"])
+        self.assertIn('"Bash(npm run build)"', m["text"])
         self.assertIn("Do not touch settings.local.json", m["text"])
         self.assertIn("do not replace the array", m["text"])
         self.assertNotIn('"permissions": {', m["text"])

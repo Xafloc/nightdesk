@@ -101,10 +101,14 @@ def _review(lines: list[str], idx: int) -> dict | None:
     command is the last "$ ..." line above it."""
     if any(LATER_OUTPUT.match(l) for l in lines[idx + 1:]):
         return None
-    cmd = next((m.group(1).strip() for l in reversed(lines[max(0, idx - 40):idx]) if (m := COMMAND.match(l))), "")
+    at = next((i for i in range(idx - 1, max(0, idx - 40) - 1, -1) if COMMAND.match(lines[i])), None)
+    cmd = COMMAND.match(lines[at]).group(1).strip() if at is not None else ""
+    # lines between the "$ ..." line and the block are the rest of a long command (blocks.py must not read it as whole)
+    stop = next((i for i in range(at + 1, idx + 1) if BLOCKED.search(lines[i])), idx) if at is not None else idx
+    continued = at is not None and any(l.strip() for l in lines[at + 1:stop])
     head = lines[idx].strip().lstrip("•●").strip()
     text = head.split("·")[0].strip() + ("\n" + cmd if cmd else "") + "\nNo key approves this one. Approve it and the session retries."
-    return {"text": text, "kind": "review", "command": cmd,
+    return {"text": text, "kind": "review", "command": cmd, "continued": continued,
             "options": [{"key": "approve", "label": "Approve it and retry"}],
             "hash": hashlib.sha1(text.encode()).hexdigest()[:16]}
 
