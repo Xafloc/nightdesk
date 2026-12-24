@@ -257,7 +257,13 @@ def card(db: DB, name: str | None = None, *, cwd: str | None = None) -> dict:
             "files": shown.files_for_project(db, p["cwd"]),
             "agents": allow.allowed(db, p["cwd"]), "agent_choices": allow.choices(),
             "primary": allow.primary(db, p["cwd"]),
-            "verify": verify_skills(root), **project_docs(root)}
+            **_checks(db, p["cwd"], root)}
+
+
+def _checks(db: DB, cwd: str, root: Path | None) -> dict:
+    from . import upkeep
+    v, pd = verify_skills(root), project_docs(root)
+    return {"verify": v, **pd, "upkeep": upkeep.for_card(db, cwd, v, pd["threat_model"])}
 
 
 def save_note(db: DB, data: Path, cwd: str, text) -> dict:
@@ -347,6 +353,10 @@ def lines(c: dict) -> list[str]:
         have = [f"{d['name']} ({d['path']})" for d in c["docs"] if d["path"]]
         miss = [d["name"] for d in c["docs"] if not d["path"]]
         out.append("Docs: " + ("; ".join(have) if have else "none") + (f"; missing {', '.join(miss)}" if miss else "") + ".")
+        u = c.get("upkeep") or {}
+        names = {x["id"]: x["label"] for x in u.get("choices", [])}
+        out.append("Weekly upkeep: " + (", ".join(names.get(r, r) for r in u["chosen"]) + f" (on {u['day']} night)"
+                                        if u.get("chosen") else "none chosen (the owner ticks it on the card)") + ".")
         if c.get("threat_model") is not True:
             out.append("No threat model: " + ("there is no SECURITY.md." if c.get("threat_model") is None
                        else "SECURITY.md has no section on threats or what it does not protect against."))

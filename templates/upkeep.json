@@ -1,0 +1,19 @@
+{
+  "_comment": "Weekly upkeep routines a project's card offers (docs/UPKEEP.md section 2). The wording lives here; the owner's ticks live in the database. Each runs as one night task on a night branch; nothing here may ask a worker to push, open a pull request, merge or deploy.",
+  "routines": [
+    {"id": "dead-code", "label": "Remove dead code", "ends": "pr",
+     "text": "Find code in this project that nothing uses any more (unreferenced functions, files, exports, flags) and remove it. Run the project's tests after each removal and keep only removals that leave them passing. Do not remove public APIs other projects may use."},
+    {"id": "flaky-tests", "label": "Fix flaky tests", "ends": "pr",
+     "text": "Run the project's test suite several times. For each test that passes and fails without a code change, find why and fix it; if it cannot be fixed tonight, mark it skipped with a comment saying why and how it failed."},
+    {"id": "docs-current", "label": "Keep docs up to date", "ends": "pr",
+     "text": "Compare the project's documentation (README, CLAUDE.md, docs/) with what the code does now, and fix what has drifted: commands, options, file names, behaviour. Run the project's doc check if it has one (for example govkit doc-sync). Change docs only, not code."},
+    {"id": "ci-speed", "label": "Speed up CI", "ends": "pr-or-done",
+     "text": "Read the project's CI configuration and the timings of its recent runs if you can see them locally. Make the safe speedups (caching, running independent steps in parallel, skipping work that does not apply) and say what each one should save. If nothing is safe to change, report the numbers you found."},
+    {"id": "bundle-size", "label": "Reduce bundle size", "ends": "pr-or-done",
+     "text": "Build the project and measure what it ships. Shrink it without changing behaviour (unused dependencies, duplicate copies, large assets, missing tree-shaking) and report the size before and after. If the project ships no bundle, say so."},
+    {"id": "verify-draft", "label": "Draft a verify skill", "ends": "branch", "offered": "no-verify",
+     "text": "This project has no verify skill. Write a draft of one at .claude/skills/verify/SKILL.md: how an agent checks a change in this project end to end (start what needs starting, exercise the change the way a person would, say what it saw). Read the README, the scripts and the CI configuration to learn how. Do not try the skill out tonight; the project's own session will test it."},
+    {"id": "security-doc", "label": "Draft a threat model", "ends": "branch", "offered": "no-threat-model",
+     "text": "This project's SECURITY.md is missing or has no threat model. Draft one, in SECURITY.md (or a new section of it): what the project protects, from whom, how, and plainly what it does not protect against. Base it on the code as it is; do not change any code."}
+  ]
+}
