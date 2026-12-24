@@ -260,7 +260,7 @@ Nothing personal is stored in the repository.
 | `nd mail send --to <name> [--item N] [--fyi] "..."`, `nd mail log` | message a session (about board item N; `--fyi`: no answer expected); read the log |
 | `nd launch --name N --cwd DIR "prompt"` | start a session (from inside one: a worker) |
 | `nd agents list`, `nd agents install chief` | named agents from the templates |
-| `nd handoff --to grok "TASK"`, `nd report --tests "CMD"`, `nd review PR [--by AGENT]`, `nd failover SESSION --to grok --item N` | a second agent: hand it a task (its report comes back), run tests so the report can show them, have the other agent review a PR (read-only, mailed); after the owner's YES on item N, continue a session stuck at Claude's limit |
+| `nd handoff --to grok "TASK"`, `nd report --tests "CMD"`, `nd review PR [--by AGENT \| --code-review]`, `nd verify pass\|fail "SAW"`, `nd reviewed PR --findings N "…"`, `nd checks PR`, `nd failover SESSION --to grok --item N` | a second agent: hand it a task (its report comes back), run tests so the report can show them, have the other agent review a PR, or Claude Code run /code-review on it (read-only, mailed); record a verify run or a review on a commit, and see what is recorded on a PR's head; after the owner's YES on item N, continue a session stuck at Claude's limit |
 | `nd launch ... --allow-rewrite N` | a session that may rewrite history or force-push, only on the owner's YES on board item N |
 | `nd desk chief`, `nd desk chief --install` | call a named agent to its desk; `--install` adds the chief from its template first |
 | `nd screen env` | the host screen's display, so a sign-in a session starts opens where you can watch it |

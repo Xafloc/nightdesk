@@ -100,8 +100,14 @@ def report(db: DB, sid: str, since: str | None, text: str, exit_code: int | None
         lines.append(f"The turn ended with an error (exit {exit_code}).")
     lines += ["", f"Its own words (not checked by Nightdesk):", (text or "(no reply)").strip()[:4000]]
     if wt:
+        from pathlib import Path
+        from .cards import verify_skills
+        verify = verify_skills(Path(wt["repo"])) if wt.get("repo") else []
         lines += ["", f"Before relying on it: look at `git diff {wt['base_sha'][:9]}..{wt['branch']}` in your own tree, "
-                      "run the tests yourself, and reply with what you got."]
+                      "run the tests yourself, "
+                      + ("then run /verify (the project has a verify skill) and record it with `nd verify pass|fail "
+                         "\"WHAT IT SAW\"`, " if verify else "")
+                      + "and reply with what you got."]
     return "\n".join(lines)
 
 

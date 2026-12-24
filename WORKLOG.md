@@ -1643,3 +1643,14 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   for review" and a note to the chief.
 - **Assumed:** the handover from the chief to the project's session works as it does for any other mail; not run
   against a real worker.
+
+## 2026-12-24 · Upkeep phase C: checks recorded on a commit · Claude Code
+
+- `checks` table and `nd verify`, `nd reviewed`, `nd checks PR`; `nd review PR --code-review` (Claude Code's
+  /code-review medium, read-only). The design said `claude -p`; it is a visible review session instead, like
+  `nd review`, so it is on the board and can be ended.
+- **Verified** by tests: a review is recorded only by the review session for that PR and only on its worktree's head;
+  verify is refused on uncommitted tracked changes (untracked files are fine); a worktree's records go to its main
+  repository; a record on an older commit does not count for a moved head; 450 changed lines ask for a Grok review;
+  the Grok handoff points at /verify when the project has one.
+- **Assumed:** /code-review started from a session's first prompt behaves as when typed; not run live yet.

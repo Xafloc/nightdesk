@@ -263,7 +263,10 @@ def card(db: DB, name: str | None = None, *, cwd: str | None = None) -> dict:
 def _checks(db: DB, cwd: str, root: Path | None) -> dict:
     from . import upkeep
     v, pd = verify_skills(root), project_docs(root)
-    return {"verify": v, **pd, "upkeep": upkeep.for_card(db, cwd, v, pd["threat_model"])}
+    from .checks import latest_verify
+    last = latest_verify(db, str(root)) if root else None
+    return {"verify": v, **pd, "upkeep": upkeep.for_card(db, cwd, v, pd["threat_model"]),
+            "last_verify": {k: last[k] for k in ("result", "sha", "at", "agent", "text")} if last else None}
 
 
 def save_note(db: DB, data: Path, cwd: str, text) -> dict:
@@ -349,6 +352,9 @@ def lines(c: dict) -> list[str]:
     v = c.get("verify")
     if v is not None and c["exists"]:
         out += ["", "Verify skill: " + (", ".join(v) if v else "none (.claude/skills/verify/SKILL.md)") + "."]
+        lv = c.get("last_verify")
+        if lv:
+            out.append(f"Last verify run: {lv['result']} on {lv['sha'][:9]}, {lv['at'][:16]}, by {lv['agent'] or '?'}.")
     if c.get("docs") and c["exists"]:
         have = [f"{d['name']} ({d['path']})" for d in c["docs"] if d["path"]]
         miss = [d["name"] for d in c["docs"] if not d["path"]]

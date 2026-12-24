@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-24 by Claude Code (upkeep phase B: weekly upkeep ticked on the card, run as night tasks).
+Last worked on: 2026-12-24 by Claude Code (upkeep phase C: verify runs and reviews recorded on a commit).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -104,6 +104,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/grok_runner.py`, `adapters/grok.py` | a Grok Build session: the runner in its pane, and the adapter that reads its files. |
 | `nightdesk/worktrees.py`, `handoff.py`, `budget.py` | a second agent's own worktree, its handoff report (from git, tests Nightdesk ran), its weekly budget. |
 | `nightdesk/upkeep.py`, `templates/upkeep.json` | weekly upkeep: routines the owner ticks on a project's card (`upkeep` table, page only), armed as night tasks on the chosen day, reported as a Done line or a branch for the chief to hand on. Plan: `docs/UPKEEP.md`. |
+| `nightdesk/checks.py` | verify runs and reviews recorded on a commit (`checks` table): `nd verify`, `nd reviewed`, `nd checks PR` for the chief. Plan: `docs/UPKEEP.md`. |
 | `nightdesk/allow.py` | which agents may work in a project: Claude Code always, others only by the owner's choice on the project's card (`projects.agents`). Plan: `docs/SECOND-AGENT.md`. |
 | `nightdesk/leaks.py` | key-shaped text (Anthropic, OpenAI, GitHub, AWS, Slack, Google, Stripe, private keys): refused by the board, mail and quick chat. |
 | `nightdesk/prefs.py` | the owner's theme choice, saved on the server (`/api/look`) so every tab and device starts with it. |
@@ -546,6 +547,13 @@ Restart the real server only through systemd. Never kill by matching a name or c
   name: never add a rule that refuses an agent for a kind of project; the owner decides, warned on the card.
 - Grok Build runs Claude Code's hooks by default. `nightdesk_hook.py` returns at once when `GROK_HOOK_EVENT` is set;
   keep that line first in `main()` until a Grok adapter files those events itself.
+- Recorded checks (`checks.py`, docs/UPKEEP.md): Nightdesk never runs a verify skill (it is instructions for an
+  agent). `nd verify pass|fail` records one against the commit the caller's folder is on and refuses uncommitted
+  tracked changes; `nd reviewed PR` is accepted only from the review session `review.start` made for that PR
+  (`review.of`), against its worktree's head. Rows are keyed by the main repository (`checks.repo_of`, a worktree's
+  common git folder) and never edited. `nd review PR --code-review` is Claude Code running /code-review medium,
+  read-only, whoever built the PR; never with --fix or --comment. `nd checks PR` counts only records on the PR's
+  current head, and says when it is over `GROK_REVIEW_LINES` (400, owner item 562) without a Grok review.
 
 ## Move rules
 
@@ -623,7 +631,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
 
 Sessions use the `nd` command, not the HTTP API: `nd live` (who is running, a few lines),
 `nd sessions --q WORDS`, `nd read NAME --turns N`, `nd mail send --to NAME "TEXT"`,
-`nd mail log`, `nd launch`, `nd board ...`, `nd press verify N`, `nd rules`, `nd registers`, `nd projects [NAME]`, `nd projects NAME --move NEWPATH`, `nd session SESSION --rename NAME|--detach`, `nd show FILE`. The templates
+`nd mail log`, `nd launch`, `nd board ...`, `nd press verify N`, `nd rules`, `nd registers`, `nd projects [NAME]`, `nd projects NAME --move NEWPATH`, `nd session SESSION --rename NAME|--detach`, `nd show FILE`, `nd verify`,
+`nd reviewed`, `nd checks PR`. The templates
 name these; keep them in step.
 
 <!-- govkit:start -->

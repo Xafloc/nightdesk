@@ -456,9 +456,33 @@ def cmd_review(args):
     me = _me()
     settings = config_mod.load(paths.config_dir())
     out = review.start(db, paths.data_dir(), tmuxctl.Tmux(settings.tmux_socket), registry.adapters(), settings,
-                       pr=args.pr, cwd=os.getcwd(), caller=me, by=args.by)
+                       pr=args.pr, cwd=os.getcwd(), caller=me, by=args.by, code_review=args.code_review)
     print(f"Review of #{args.pr} started: {out['tmux_session']}, by {out['reviewer']}, read-only in {out['worktree']}. "
           "It is mailed to you and the chief; answer each point.")
+
+
+@_refusal
+def cmd_verify(args):
+    """Record a verify run on the commit this folder is on (docs/UPKEEP.md section 1). Nightdesk never runs the skill."""
+    from . import checks
+    out = checks.record_verify(_db(), paths.data_dir(), _me(), os.getcwd(), args.result, " ".join(args.text))
+    print(f"Recorded: verify {out['result']} on {out['sha'][:9]} in {out['repo']}.")
+
+
+@_refusal
+def cmd_reviewed(args):
+    """A review session records its result on its worktree's head (docs/UPKEEP.md section 3)."""
+    from . import checks
+    out = checks.record_review(_db(), paths.data_dir(), _me(), os.getcwd(), args.pr, args.findings, " ".join(args.text))
+    print(f"Recorded: review of #{args.pr} on {out['sha'][:9]}, {out['findings']} finding(s).")
+
+
+@_refusal
+def cmd_checks(args):
+    """What is recorded on a pull request's head commit: verify runs, reviews, and its size."""
+    from . import checks
+    for ln in checks.status_lines(checks.status(_db(), os.getcwd(), args.pr)):
+        print(ln)
 
 
 @_refusal
@@ -895,7 +919,23 @@ def main(argv=None):
     s = sub.add_parser("review", help="another agent reviews a pull request, read-only; mailed to you and the chief")
     s.add_argument("pr", type=int)
     s.add_argument("--by", help="the reviewing agent (default: the one that did not build it)")
+    s.add_argument("--code-review", action="store_true", help="Claude Code runs /code-review medium on it, read-only")
     s.set_defaults(fn=cmd_review)
+
+    s = sub.add_parser("verify", help="record a verify run on this folder's commit: pass or fail, and what it saw")
+    s.add_argument("result", choices=["pass", "fail"])
+    s.add_argument("text", nargs="+")
+    s.set_defaults(fn=cmd_verify)
+
+    s = sub.add_parser("reviewed", help="a review session records its result: --findings N and a summary")
+    s.add_argument("pr", type=int)
+    s.add_argument("--findings", required=True)
+    s.add_argument("text", nargs="+")
+    s.set_defaults(fn=cmd_reviewed)
+
+    s = sub.add_parser("checks", help="verify runs and reviews recorded on a pull request's head commit")
+    s.add_argument("pr", type=int)
+    s.set_defaults(fn=cmd_checks)
 
     s = sub.add_parser("failover", help="after the owner's YES on item N, continue a stuck Claude session on another agent")
     s.add_argument("session")
