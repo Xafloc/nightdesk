@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.87
+
+- **Verify runs and reviews, recorded on the commit.** A session that runs a project's verify skill records the
+  result with `nd verify pass|fail "what it saw"`. It counts only for a committed state, so a folder with uncommitted
+  changes is refused. `nd review PR --code-review` has Claude Code run /code-review on a pull request in a read-only
+  worktree; the review is mailed to the builder and the chief, and recorded with `nd reviewed`. `nd checks PR` shows
+  what is recorded on the pull request's current head, and asks for a Grok review too above 400 changed lines. The
+  project card shows its last verify run. A Grok handoff now asks the receiver to run /verify when the project has
+  one.
+
 ## 0.1.86
 
 - **Weekly upkeep, chosen per project.** A project's card offers weekly routines: remove dead code, fix flaky tests,

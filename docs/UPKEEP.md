@@ -37,7 +37,7 @@ the service, click through the page with Chrome, run the simulator, and say what
 - `none`, `found` (with the path of each skill found, nearest first), or `draft waiting` (see below);
 - the last time it ran and whether it passed, from `verify_runs`.
 
-`verify_runs` is a new table, written only by `nd verify --report`, described below.
+Verify runs are rows in the `checks` table, written only by `nd verify`, described below.
 
 **Drafting a missing one.** A missing skill appears as an upkeep choice (section 2) called *Draft a verify skill*.
 1. When the owner ticks it, the night shift runs one task in that folder. The task reads the README, the scripts and
@@ -56,8 +56,8 @@ This keeps the same rule the card note follows: a worker may draft, and the proj
     instructions for an agent, not a command.
 - **The chief's release approvals.** The chief's template, and `nd rules`' wording under rules 1, 3 and 6, gain one
   condition: "and, where the project has a verify skill, the PR names a verify run on its head commit that passed".
-  - The session records that run with `nd verify --report pass|fail --sha HEAD "what it saw"`, which writes one
-    `verify_runs` row.
+  - The session records that run with `nd verify pass|fail "what it saw"`, which writes one `checks` row against the
+    commit its folder is on, and refuses a folder with uncommitted changes.
   - `nd press verify`-style checking lets the chief confirm that the recorded sha is the PR head.
   - The wording of a rule is changed only by the owner on the board (decision 1).
 
@@ -116,7 +116,11 @@ before the chief is asked.
 
 So the review runs here: `review.start` gains a `claude` mode.
 1. It makes a worktree at the PR head (`worktrees.create(..., prefix="review")`).
-2. It runs `claude -p "/code-review medium <PR>"` with `READ_ONLY_DISALLOWED`.
+2. It starts a visible, read-only review session there (`nd review PR --code-review`, with `READ_ONLY_DISALLOWED`) that
+   runs /code-review medium. That is the same as `nd review` today, so it shows on the board and can be ended. A
+   `claude -p` run would not be.
+   - It records its result with `nd reviewed PR --findings N "summary"` against its worktree's head.
+   - `nd checks PR` shows the chief what is recorded on the PR's current head commit.
 3. It mails the findings to the PR's session and the chief (`handoff.recipients`). They are never posted to GitHub,
    as with `nd review` today.
 
@@ -277,12 +281,12 @@ What to do instead:
 |---|---|---|
 | A | Card: verify, PRODUCT, DESIGN and SECURITY presence, and the threat-model flag (sections 1 and 4, read only) | small |
 | B | Upkeep choices on the card, and weekly night jobs (section 2), with `verify-draft` and `security-doc` among them | medium |
-| C | `nd verify --report`, `verify_runs`, and Claude review mode in `review.start`, mailed to the session and the chief (sections 1 and 3) | medium |
+| C | `nd verify`, `nd reviewed`, `nd checks` (the `checks` table), and Claude's /code-review mode in `review.start`, mailed to the session and the chief (sections 1 and 3) | medium |
 | D | The chief's template conditions (verify run plus review on the head sha; Grok review over the threshold), after the owner agrees the rule text on the board | small |
 | E | Worktree survey and prune-on-YES; the `blocks` table and the weekly allow-rule roundup (section 5) | medium |
 | F | Only if the owner asks (decision 7): a one-project trial of a Claude Code Project with local threads. | owner |
 
-Built so far: **A** (0.1.85), **B** (0.1.86).
+Built so far: **A** (0.1.85), **B** (0.1.86), **C** (0.1.87).
 
 Each phase ships on its own release through the usual rules. A and B touch nothing excluded by rule 1. D changes the
 approval rules themselves, so it needs the owner's YES on the board, not the chief's.
