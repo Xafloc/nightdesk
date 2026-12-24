@@ -316,6 +316,41 @@ class ReviewFindingsTest(ChecksBase):
         self.assertEqual(len(self.tmux.started), 2)
 
 
+    def test_154c_1_a_head_that_is_a_merge_commit_landed_by_fast_forward(self):
+        git(self.repo, "checkout", "-q", "-b", "dev", self.base)
+        commit(self.repo, "f1.txt", "".join(f"a{i}\n" for i in range(20)), "feature one")
+        first = head(self.repo)
+        git(self.repo, "checkout", "-q", "-b", "feat")
+        commit(self.repo, "f2.txt", "b\n", "feature two")
+        git(self.repo, "checkout", "-q", "dev")
+        git(self.repo, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "merge", "-q", "--no-ff", "--no-edit", "feat")
+        tip = head(self.repo)                                       # the release PR's head: a merge commit
+
+        def fake_run(repo, *argv, timeout=60):
+            if argv[:3] == ("gh", "pr", "view"):
+                import json
+                return json.dumps({"number": 9, "title": "t", "url": "u", "headRefOid": tip, "baseRefName": "main",
+                                   "author": {}, "commits": [{"oid": first}, {"oid": tip}], "mergeCommit": {"oid": tip}})
+            if argv[:2] == ("git", "fetch"):
+                return ""
+            if argv[:2] == ("git", "merge-base") and argv[2].startswith("origin/"):
+                return tip                                          # fast-forwarded: main is the head
+            p = subprocess.run(list(argv), cwd=repo, capture_output=True, text=True)
+            if p.returncode:
+                raise Refused(p.stderr)
+            return p.stdout.strip()
+        with mock.patch.object(review, "pr_info", ORIGINAL_PR_INFO), mock.patch.object(review, "_run", fake_run):
+            info = review.pr_info(str(self.repo), 9)
+        self.assertEqual(info["base_sha"], self.base)
+        self.assertEqual(checks.size(str(self.repo), info["base_sha"], tip), 21)    # both features, not just the last
+
+    def test_154c_2_a_reviewer_that_recorded_its_review_no_longer_blocks_a_new_one(self):
+        _, out = self.code_review()
+        checks.record_review(self.db, self.data, out["session_id"], out["worktree"], 7, 0, "Clean.")
+        self.code_review()                                           # the first one is open but finished
+        self.assertEqual(len(self.tmux.started), 2)
+
+
 ORIGINAL_PR_INFO = review.pr_info
 
 
