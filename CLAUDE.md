@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-24 by Claude Code (upkeep phase A: verify skills and product, design and security docs on the card).
+Last worked on: 2026-12-24 by Claude Code (upkeep phase B: weekly upkeep ticked on the card, run as night tasks).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -103,6 +103,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/claude_token.py`, `with_token.py` | the owner's long-lived Claude token (`<config>/claude-token`, 600): read inside each new session's own process, never passed on a command line. |
 | `nightdesk/grok_runner.py`, `adapters/grok.py` | a Grok Build session: the runner in its pane, and the adapter that reads its files. |
 | `nightdesk/worktrees.py`, `handoff.py`, `budget.py` | a second agent's own worktree, its handoff report (from git, tests Nightdesk ran), its weekly budget. |
+| `nightdesk/upkeep.py`, `templates/upkeep.json` | weekly upkeep: routines the owner ticks on a project's card (`upkeep` table, page only), armed as night tasks on the chosen day, reported as a Done line or a branch for the chief to hand on. Plan: `docs/UPKEEP.md`. |
 | `nightdesk/allow.py` | which agents may work in a project: Claude Code always, others only by the owner's choice on the project's card (`projects.agents`). Plan: `docs/SECOND-AGENT.md`. |
 | `nightdesk/leaks.py` | key-shaped text (Anthropic, OpenAI, GitHub, AWS, Slack, Google, Stripe, private keys): refused by the board, mail and quick chat. |
 | `nightdesk/prefs.py` | the owner's theme choice, saved on the server (`/api/look`) so every tab and device starts with it. |
@@ -359,6 +360,14 @@ Restart the real server only through systemd. Never kill by matching a name or c
   by the test's own session names.
 - Installed agent files are the owner's. `nd agents update` replaces one only if it is unchanged
   since install (hash in `<data>/agents.json`); otherwise it writes `<name>.md.new` beside it.
+- Weekly upkeep (`upkeep.py`, owner item 562): `upkeep.save` is the only writer of the `upkeep` table and
+  `server.api_project_upkeep` its only caller (a test checks); nothing is ticked by default. `upkeep.arm` (clock) queues
+  each tick once per ISO week from `ARM_FROM_HOUR` on its day as a `kind='night'` job keyed `system='upkeep:<key>:<id>'`;
+  the night shift runs the owner's own queued tasks first. `_start_night` records where it started (`night_start:<run>`:
+  branch, base, sha), so `upkeep.finished` counts only the worker's own commits: one Done line, plus a note to the chief
+  to hand a branch with commits to the project's session for a PR. A routine's text never asks to push, open a PR,
+  merge or deploy (a test checks); the night blocks stop them anyway. A drafting routine (verify skill, threat model)
+  is offered and armed only while there is nothing to keep.
 
 ## Delight rules
 

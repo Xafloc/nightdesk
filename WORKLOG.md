@@ -1630,3 +1630,16 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   tests on made-up folders (nested skills found top first, node_modules and linked folders skipped, a threat heading
   versus prose). On Nightdesk itself: no verify skill yet, SECURITY.md has a threat section ("What it does not protect
   against"), PRODUCT and DESIGN missing.
+
+## 2026-12-24 · Upkeep phase B: weekly routines on the card · Claude Code
+
+- `templates/upkeep.json` holds seven routines; the owner's ticks and day live in the `upkeep` table, written only from
+  the card. The clock arms each tick once a week from noon on its day as a night task; the night shift runs it after
+  the owner's own tasks, within the night budget.
+- **Verified** by tests: arming (not before noon, once a week, again the next week), a drafting routine dropped once
+  the project has its skill, unticking taking it off the queue, a moved folder keeping its ticks, the route signed in
+  and same origin only, and a real tmux night run on a scratch repository: the owner's task first, then upkeep; "Nothing
+  to change" became a Done line in the worker's words; a commit on the night branch became "left 1 commit on <branch>
+  for review" and a note to the chief.
+- **Assumed:** the handover from the chief to the project's session works as it does for any other mail; not run
+  against a real worker.

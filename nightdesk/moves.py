@@ -87,6 +87,12 @@ def move(db: DB, data, name: str, new: str | None = None, rename: str | None = N
             counts["launches"] = _swap(conn, "launches", "cwd", old, folder)
             counts["cards"] = _swap(conn, "plans", "cwd", old, folder)
             counts["routines"] = _swap(conn, "jobs", "target", old, folder, " AND kind IN ('launch', 'night')")
+            counts["upkeep"] = _swap(conn, "upkeep", "cwd", old, folder, ignore=True)
+            from .upkeep import SYSTEM_PREFIX, system_key   # an upkeep task's key names its folder: it follows too
+            for j in conn.execute("SELECT id, target, system FROM jobs WHERE system LIKE ?", (SYSTEM_PREFIX + "%",)).fetchall():
+                want = system_key(j["target"], j["system"].rsplit(":", 1)[-1])
+                if want != j["system"]:
+                    conn.execute("UPDATE OR IGNORE jobs SET system=? WHERE id=?", (want, j["id"]))
             if conn.execute("SELECT 1 FROM looks WHERE key=?", (folder,)).fetchone():
                 conn.execute("DELETE FROM looks WHERE key=?", (old,))
             else:

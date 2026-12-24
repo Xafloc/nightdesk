@@ -327,6 +327,15 @@ CREATE TABLE IF NOT EXISTS jobs(
   created_at  TEXT NOT NULL
 );
 
+-- Weekly upkeep the owner ticked on a project's card (upkeep.py; the page is its only writer).
+CREATE TABLE IF NOT EXISTS upkeep(
+  cwd       TEXT NOT NULL,
+  routine   TEXT NOT NULL,
+  day       TEXT NOT NULL CHECK(day IN ('mon','tue','wed','thu','fri','sat','sun')),
+  chosen_at TEXT NOT NULL,
+  PRIMARY KEY(cwd, routine)
+);
+
 -- Each time a job ran, and how it went. A routine's health is read from here.
 CREATE TABLE IF NOT EXISTS job_runs(
   id         INTEGER PRIMARY KEY,

@@ -912,6 +912,7 @@ async function projectCard(cwd) {
       g.working && g.release && "flow " + g.working + " → " + g.release, g.unreleased ? g.unreleased + " unreleased" + (g.unreleased_code === 0 ? ", docs only" : g.unreleased_docs ? " (" + g.unreleased_code + " code, " + g.unreleased_docs + " docs)" : "") : null,
       g.register && "decision register #" + g.register].filter(Boolean).join(" · "))); }
   projectChecks(m.body, c);
+  projectUpkeep(m.body, c);
   projectAgents(m.body, c);
   m.foot.appendChild(btn("Close", "", () => m.close()));
   m.foot.appendChild(btn("Save note", "primary", async () => {
@@ -933,6 +934,30 @@ function projectChecks(body, c) {
   if (miss.length) body.appendChild(el("div", "pabout", "Missing: " + miss.join(", ") + " (in docs/ or at the top)."));
   if (c.threat_model !== true) body.appendChild(el("div", "pabout pflag", c.threat_model === null
     ? "No threat model: there is no SECURITY.md." : "No threat model: SECURITY.md has no section on threats or what it does not protect against."));
+}
+// Weekly upkeep (docs/UPKEEP.md section 2): routines you tick here run as night tasks on the chosen day, within the
+// night budget. Nothing is ticked by default; each box and the day save at once (upkeep.save, from this page only).
+const UPKEEP_DAYS = [["mon", "Monday"], ["tue", "Tuesday"], ["wed", "Wednesday"], ["thu", "Thursday"], ["fri", "Friday"], ["sat", "Saturday"], ["sun", "Sunday"]];
+function projectUpkeep(body, c) {
+  const u = c.upkeep; if (!c.exists || !u || !(u.choices || []).length) return;
+  body.appendChild(el("div", "label flabel", "Weekly upkeep"));
+  body.appendChild(el("div", "cmeta", "Each one runs overnight on a night branch, within the night budget. It ends as a Done line, or a branch the chief hands to this project's session for a pull request through the usual rules. Night workers never push, merge or deploy."));
+  let chosen = new Set(u.chosen || []), day = u.day || "sun";
+  const save = async (undo) => {
+    try { const r = await post("/api/projects/upkeep", { cwd: c.cwd, routines: [...chosen], day });
+      chosen = new Set(r.routines || []); day = r.day; toast(chosen.size ? "Weekly upkeep saved." : "No weekly upkeep for " + c.project + "."); }
+    catch (e) { undo(); if (e.message !== "signed out") toast(e.message, true); } };
+  (u.choices || []).forEach((r) => {
+    const row = el("label", "pagent"); const box = el("input"); box.type = "checkbox"; box.checked = chosen.has(r.id);
+    row.appendChild(box); row.appendChild(el("span", "", r.label + (r.ends === "branch" ? " (a draft for the project's session to check)" : "")));
+    body.appendChild(row);
+    box.addEventListener("change", () => { if (box.checked) chosen.add(r.id); else chosen.delete(r.id);
+      save(() => { box.checked = !box.checked; if (box.checked) chosen.add(r.id); else chosen.delete(r.id); }); });
+  });
+  const drow = el("label", "pagent"); drow.appendChild(el("span", "", "On the night of "));
+  const sel = el("select", "finput"); UPKEEP_DAYS.forEach(([v, t]) => { const o = el("option", "", t); o.value = v; sel.appendChild(o); });
+  sel.value = day; drow.appendChild(sel); body.appendChild(drow);
+  sel.addEventListener("change", () => { const was = day; day = sel.value; save(() => { day = was; sel.value = was; }); });
 }
 // Agents allowed in a project besides Claude Code (owner, item 527; allow.py). Off by default; each box saves at once,
 // and its warning always shows: the project's code goes to that agent's maker. Nothing is excluded by name.

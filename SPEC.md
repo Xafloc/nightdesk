@@ -466,6 +466,7 @@ two files.
 | Named-agent desks, Broadcast, Agent mail | 4 |
 | Chief's whiteboard and sticky notes | 5 |
 | Routines and night shift, NIGHT and AFK switches | 6 |
+| Weekly upkeep per project, ticked on its card (`docs/UPKEEP.md`) | built |
 | Quick chat, further themes, celebrations | 7 |
 
 The Now tab (once called Sprint; its id is still `sprint`) is fed from Nightdesk's own database:
