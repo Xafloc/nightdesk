@@ -129,14 +129,19 @@ def running_reviews(db: DB, pr: int, repo: str) -> list[dict]:
     """Review sessions Nightdesk started for this PR in this repository that are still running."""
     import json
     out = []
-    for r in db.query("SELECT k.value, s.cwd FROM kv k JOIN sessions s ON k.key = 'review_' || s.session_id"
+    for r in db.query("SELECT s.session_id, k.value, s.cwd FROM kv k JOIN sessions s ON k.key = 'review_' || s.session_id"
                       " WHERE k.key LIKE 'review_%' AND s.status IN ('starting', 'live')"):
         try:
             v = json.loads(r["value"])
         except ValueError:
             continue
-        if int(v.get("pr") or 0) == int(pr) and repo_of(r["cwd"] or v.get("worktree") or "") == repo:
-            out.append(v)
+        if int(v.get("pr") or 0) != int(pr) or repo_of(r["cwd"] or v.get("worktree") or "") != repo:
+            continue
+        # A reviewer stays open after it has done its work; one that recorded its review is finished.
+        if v.get("head") and db.query("SELECT 1 FROM checks WHERE kind='review' AND session_id=? AND pr=? AND sha=?",
+                                      (r["session_id"], int(pr), v["head"])):
+            continue
+        out.append(v)
     return out
 
 

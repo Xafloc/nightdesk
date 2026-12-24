@@ -45,7 +45,8 @@ def pr_info(repo: str, pr: int) -> dict:
         base = None
         try:
             parents = _run(repo, "git", "rev-list", "--parents", "-n", "1", merge).split()[1:] if merge else []
-            if len(parents) == 2:
+            if len(parents) == 2 and merge != d["headRefOid"]:
+                # (a merge commit that is the head itself landed by fast-forward: its first parent is not the base)
                 base = _run(repo, "git", "merge-base", parents[0], d["headRefOid"])
             elif first:
                 base = _run(repo, "git", "rev-parse", f"{first}^")
