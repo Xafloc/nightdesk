@@ -1722,3 +1722,8 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   its worktree; queued reviews follow a moved project; each review session is named `Reviewer #N`; `nd review` picks the
   other agent by default again. On trust (11): about twenty review sessions this week started in fresh worktrees of a
   trusted repository without a trust question; one that did would read as a trust prompt on the page and time out.
+- Grok's review of #160 added: an unreadable base asked for a Grok review that could never be queued (now: no review
+  can run, it goes to the owner), an unknown size printed as "over 400 lines", a queued item whose head was already
+  reviewed (now cancelled), the wait line ignoring a running review, and seven tests my rewrite had dropped (restored,
+  `ReviewStartTest`). Its report reached the mail cut at 4,000 characters, losing three findings; the handoff now keeps
+  14,000 and says where the rest is.

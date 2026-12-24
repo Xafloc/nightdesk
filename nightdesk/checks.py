@@ -247,6 +247,9 @@ def start_missing(db: DB, data, tmux, adapters: dict, settings, cwd: str, pr: in
     from . import allow, reviewq
     s = status(db, cwd, pr)
     repo = project_repo(cwd) or repo_of(cwd)
+    if s.get("range_unknown"):
+        return ["What this PR changes cannot be read here (its base is unknown), so no review can be queued: take it to "
+                "the owner."]
     said = []
 
     def queue(kind: str) -> None:
@@ -259,7 +262,7 @@ def start_missing(db: DB, data, tmux, adapters: dict, settings, cwd: str, pr: in
         said.append("A code review is already recorded on the head commit.")
     else:
         queue("code-review")
-    need_grok = s["lines"] is None or s["grok_review_needed"]
+    need_grok = s["grok_review_needed"]
     if need_grok:
         why = ("The PR's size is unknown, so a Grok review is needed too" if s["lines"] is None
                else f"Over {GROK_REVIEW_LINES} changed lines, so a Grok review is needed too")
@@ -291,7 +294,8 @@ def status(db: DB, cwd: str, pr: int) -> dict:
             "verify": [c for c in got if c["kind"] == "verify"],
             "reviews": [{**c, "code_review": bool((review.of(db, c["session_id"]) or {}).get("code_review"))}
                         for c in got if c["kind"] == "review"],
-            "grok_review_needed": lines is None or lines > GROK_REVIEW_LINES}
+            "range_unknown": not info.get("base_sha"),
+            "grok_review_needed": (lines is None and bool(info.get("base_sha"))) or (lines is not None and lines > GROK_REVIEW_LINES)}
 
 
 def status_lines(s: dict) -> list[str]:
@@ -310,12 +314,15 @@ def status_lines(s: dict) -> list[str]:
     for r in s["reviews"]:
         what = "Code review (/code-review)" if r.get("code_review") else "Review"
         out.append(f"{what} by {r['agent'] or '?'} at {r['at'][:16]}: {r['findings']} finding(s). {r['text']}")
-    if s["lines"] is None:
+    if s.get("range_unknown"):
+        out.append("What this PR changes cannot be read here (its base is unknown), so no review can run on it and rule 7 "
+                   "cannot be met: this one goes to the owner.")
+    elif s["lines"] is None:
         out.append("Size unknown, so a Grok review is needed too (rule 7 reads an unknown size as over the line).")
     for q in s.get("queued", []):
         out.append(f"{'Code review' if q['kind'] == 'code-review' else 'Grok review'} {q['state']} for the head commit"
                    + (f" since {q['started_at'][:16]}" if q["started_at"] else "") + ".")
-    if s["grok_review_needed"]:
+    if s["grok_review_needed"] and s["lines"] is not None:
         have = any(r["agent"] == "grok" for r in s["reviews"])
         out.append(f"Over {GROK_REVIEW_LINES} changed lines: a Grok review is needed too"
                    + (" (recorded)." if have else ", and none is recorded."))

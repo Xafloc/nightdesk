@@ -456,6 +456,8 @@ def cmd_review(args):
     me = _me()
     if args.by not in (None, "claude", "grok"):
         sys.exit("Review by claude (a /code-review) or grok.")
+    if args.by == "grok" and args.code_review:
+        sys.exit("/code-review is Claude Code's: use --code-review or --by grok, not both.")
     built_by = (db.query("SELECT agent FROM sessions WHERE session_id=?", (me,)) or [{"agent": None}])[0]["agent"]
     if args.code_review or args.by == "claude":
         kind = "code-review"

@@ -81,7 +81,8 @@ def enqueue(db: DB, cwd: str, pr: int, kind: str, caller: str) -> dict:
 
 def waiting_line(db: DB, it: dict) -> str:
     slot = SLOTS[it["kind"]]
-    ahead = db.query("SELECT COUNT(*) n FROM review_queue WHERE kind=? AND state='queued' AND id<?", (it["kind"], it["id"]))[0]["n"]
+    ahead = db.query("SELECT COUNT(*) n FROM review_queue WHERE kind=? AND id<>? AND (state='running' OR"
+                     " (state='queued' AND id<?))", (it["kind"], it["id"], it["id"]))[0]["n"]
     if not slot_on(db, it["kind"]):
         return (f"Queued for the {slot['name']} desk, which is not called in yet (`nd reviewers on`, the owner or the "
                 "chief), so it waits.")
@@ -170,6 +171,11 @@ def _turn_over(db: DB, data, sid: str, s) -> bool:
     return True
 
 
+def _key(repo: str) -> str:
+    from .checks import repo_of
+    return repo_of(repo) or repo
+
+
 def _since(iso: str | None, now: float) -> float | None:
     from datetime import datetime
     try:
@@ -226,6 +232,21 @@ def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = N
         if not claimed:
             continue
         cwd = it["cwd"] if it["cwd"] and os.path.isdir(it["cwd"]) else it["repo"]   # a builder's worktree may be gone
+        try:
+            now_head = review.pr_info(it["repo"], it["pr"])["headRefOid"]
+        except Refused:
+            now_head = it["head"]
+        covered = db.query("SELECT 1 FROM checks c WHERE c.kind='review' AND c.pr=? AND c.sha=? AND c.repo IN (?, ?)"
+                           " AND c.agent=?", (it["pr"], now_head, it["repo"], _key(it["repo"]), slot["agent"]))
+        other = db.query("SELECT 1 FROM review_queue WHERE pr=? AND repo=? AND kind=? AND head=? AND state='running'"
+                         " AND id<>?", (it["pr"], it["repo"], kind, now_head, it["id"]))
+        if covered or other:
+            with db as conn:
+                conn.execute("UPDATE review_queue SET state='cancelled', note=?, ended_at=? WHERE id=?",
+                             ("the PR's current head is already reviewed" if covered else "already being reviewed",
+                              ledger.now_iso(), it["id"]))
+            did.append(f"#{it['pr']} {kind}: cancelled (head already covered)")
+            continue
         try:
             out = review.start(db, data, tmux, adapters, settings, pr=it["pr"], cwd=cwd, caller=it["caller"],
                                by=slot["agent"], code_review=(kind == "code-review"),

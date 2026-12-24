@@ -189,3 +189,26 @@ class ReviewQueueTest(ChecksBase):
                           json.dumps([{"key": "trust", "label": "Yes"}, {"key": "untrust", "label": "No"}]), "h", time.time()))
         self.assertEqual(self.tick(), ["#7 code-review: failed (trust)"])
         self.assertEqual(self.ended, [it["session_id"]])
+
+    def test_g4_a_queued_item_whose_head_is_already_reviewed_is_cancelled(self):
+        reviewq.set_slots(self.db, self.data, True, "owner", ["code-review"])
+        _, out = self.code_review()
+        checks.record_review(self.db, self.data, out["session_id"], out["worktree"], 7, 0, "Clean.")
+        reviewq.enqueue(self.db, str(self.repo), 7, "code-review", self.builder)
+        self.assertEqual(self.tick(), ["#7 code-review: cancelled (head already covered)"])
+
+    def test_g6_the_wait_line_counts_a_running_review(self):
+        reviewq.set_slots(self.db, self.data, True, "owner", ["code-review"])
+        reviewq.enqueue(self.db, str(self.repo), 7, "code-review", self.builder)
+        self.tick()
+        self.info["number"] = 8
+        it = reviewq.enqueue(self.db, str(self.repo), 8, "code-review", self.builder)
+        self.assertIn("1 ahead of it", reviewq.waiting_line(self.db, it))
+
+    def test_a_long_review_reaches_the_mail_whole_or_says_where_the_rest_is(self):
+        from nightdesk import handoff
+        long = "finding\n" * 1500                                       # 12,000 characters
+        text = handoff.report(self.db, self.builder, None, long, 0)
+        self.assertIn(long.strip(), text)
+        cut = handoff.report(self.db, self.builder, None, "x" * 20_000, 0)
+        self.assertIn("cut at 14,000 characters: the rest is in its window", cut)

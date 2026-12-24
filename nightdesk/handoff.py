@@ -69,6 +69,9 @@ def run_tests(db: DB, sid: str, cwd: str, cmd: str, timeout: int = TEST_TIMEOUT)
     return {"exit": code, "tail": tail, "seconds": round(time.time() - t0, 1), "output": out}
 
 
+WORDS_MAX = 14_000             # under mail.MAX_CHARS with room for the git record
+
+
 def report(db: DB, sid: str, since: str | None, text: str, exit_code: int | None) -> str:
     s = db.query("SELECT name, cwd, agent FROM sessions WHERE session_id=?", (sid,))
     s = dict(s[0]) if s else {"name": "?", "cwd": "", "agent": "?"}
@@ -100,7 +103,10 @@ def report(db: DB, sid: str, since: str | None, text: str, exit_code: int | None
         lines.append("Tests: none were run through nd report, so nothing here is tested.")
     if exit_code not in (0, None):
         lines.append(f"The turn ended with an error (exit {exit_code}).")
-    lines += ["", f"Its own words (not checked by Nightdesk):", (text or "(no reply)").strip()[:4000]]
+    words = (text or "(no reply)").strip()
+    if len(words) > WORDS_MAX:                   # a long review was once cut off here and its findings lost
+        words = words[:WORDS_MAX] + f"\n[… cut at {WORDS_MAX:,} characters: the rest is in its window]"
+    lines += ["", f"Its own words (not checked by Nightdesk):", words]
     if wt:
         from .agents import nd_command
         from .checks import verify_skills_at
