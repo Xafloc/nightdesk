@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.88
+
+- **Checks that cannot tell the chief something false.** The first real code review of 0.1.87's checks found eleven
+  problems, and all are fixed:
+  - A merged pull request is now reviewed and sized on its own change; it used to read as 0 lines and skip the Grok
+    review.
+  - A review is recorded only on the commit that was reviewed.
+  - A verify run is refused when git cannot say whether the folder is clean.
+  - A PR's verify skill is read from the PR itself.
+  - Records follow a moved project, and a worktree's folder shows its repository's runs.
+  - A handoff names the exact commit to verify and the full path to `nd`, and review reports no longer ask everyone
+    to run /verify.
+  - A submodule gets its own records.
+  - A review the owner asks for is mailed to the chief.
+
 ## 0.1.87
 
 - **Verify runs and reviews, recorded on the commit.** A session that runs a project's verify skill records the

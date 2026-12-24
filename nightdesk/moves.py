@@ -88,6 +88,7 @@ def move(db: DB, data, name: str, new: str | None = None, rename: str | None = N
             counts["cards"] = _swap(conn, "plans", "cwd", old, folder)
             counts["routines"] = _swap(conn, "jobs", "target", old, folder, " AND kind IN ('launch', 'night')")
             counts["upkeep"] = _swap(conn, "upkeep", "cwd", old, folder, ignore=True)
+            counts["checks"] = _swap(conn, "checks", "repo", old, folder)
             from .upkeep import SYSTEM_PREFIX, system_key   # an upkeep task's key names its folder: it follows too
             for j in conn.execute("SELECT id, target, system FROM jobs WHERE system LIKE ?", (SYSTEM_PREFIX + "%",)).fetchall():
                 want = system_key(j["target"], j["system"].rsplit(":", 1)[-1])

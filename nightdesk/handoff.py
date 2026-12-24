@@ -101,12 +101,15 @@ def report(db: DB, sid: str, since: str | None, text: str, exit_code: int | None
     lines += ["", f"Its own words (not checked by Nightdesk):", (text or "(no reply)").strip()[:4000]]
     if wt:
         from pathlib import Path
+        from .agents import nd_command
         from .cards import verify_skills
-        verify = verify_skills(Path(wt["repo"])) if wt.get("repo") else []
+        verify = verify_skills(Path(wt["repo"])) if wt.get("repo") and not rv else []
+        tip = _git(wt["path"], "rev-parse", "HEAD")[:9] or wt["branch"]
         lines += ["", f"Before relying on it: look at `git diff {wt['base_sha'][:9]}..{wt['branch']}` in your own tree, "
                       "run the tests yourself, "
-                      + ("then run /verify (the project has a verify skill) and record it with `nd verify pass|fail "
-                         "\"WHAT IT SAW\"`, " if verify else "")
+                      + (f"then check out {tip} (branch {wt['branch']}) with nothing uncommitted, run /verify there (the "
+                         f"project has a verify skill), and record it with `{nd_command()} verify pass|fail \"WHAT IT "
+                         "SAW\"` from that checkout, " if verify else "")
                       + "and reply with what you got."]
     return "\n".join(lines)
 

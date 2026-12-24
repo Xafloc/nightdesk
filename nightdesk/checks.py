@@ -31,7 +31,14 @@ def _git(cwd: str, *args) -> str | None:
 def repo_of(cwd: str) -> str | None:
     """The main repository a folder belongs to, a worktree's included (its common git folder's parent)."""
     common = _git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
-    return os.path.realpath(os.path.dirname(common.rstrip("/"))) if common else None
+    if not common:
+        return None
+    common = common.rstrip("/")
+    if os.path.basename(common) == ".git":
+        return os.path.realpath(os.path.dirname(common))
+    # A submodule (<super>/.git/modules/<name>) or a separate git folder: its own working tree is the repository.
+    top = _git(cwd, "rev-parse", "--show-toplevel")
+    return os.path.realpath(top) if top else None
 
 
 def _text(text) -> str:
@@ -58,7 +65,10 @@ def record_verify(db: DB, data, caller: str, cwd: str, result: str, text) -> dic
     repo = repo_of(cwd)
     if not sha or not repo:
         raise Refused("Run it inside the git repository you verified.")
-    if _git(cwd, "status", "--porcelain", "--untracked-files=no"):
+    dirty = _git(cwd, "status", "--porcelain", "--untracked-files=no")
+    if dirty is None:
+        raise Refused("git could not say whether this folder has uncommitted changes, so nothing is recorded.")
+    if dirty:
         raise Refused("This folder has uncommitted changes, so a verify run here proves no commit. Commit, verify the "
                       "commit, then record it.")
     with db as conn:
@@ -81,9 +91,16 @@ def record_review(db: DB, data, caller: str, cwd: str, pr: int, findings, text) 
     if n < 0:
         raise Refused("Findings cannot be fewer than none.")
     t = _text(text)
-    sha, repo = _git(cwd, "rev-parse", "HEAD"), repo_of(cwd)
-    if not sha or not repo:
-        raise Refused("Run it inside the review's worktree.")
+    sha, where = rv.get("head"), rv.get("worktree")
+    if not sha or not where:
+        raise Refused("This review was started before Nightdesk kept its head commit; start it again with nd review.")
+    here = _git(cwd, "rev-parse", "HEAD")
+    if here != sha:
+        raise Refused(f"This folder is on {(here or 'no commit')[:9]}, not the reviewed head {sha[:9]}. Record it from "
+                      f"the review's worktree ({where}) without moving it.")
+    repo = repo_of(where)
+    if not repo:
+        raise Refused("The review's worktree is gone.")
     with db as conn:
         cur = conn.execute("INSERT INTO checks(kind, repo, sha, pr, result, findings, text, session_id, agent, at)"
                            " VALUES ('review',?,?,?,?,?,?,?,?,?)",
@@ -116,6 +133,20 @@ def size(repo: str, base: str, head: str) -> int | None:
     return n
 
 
+def verify_skills_at(repo: str, sha: str) -> list[str]:
+    """The verify skills in a commit's tree (not the checkout's files), as `cards.verify_skills` finds them on disk."""
+    from .cards import VERIFY_DEPTH, VERIFY_REL, VERIFY_SKIP
+    out = _git(repo, "ls-tree", "-r", "--name-only", sha)
+    found, tail = [], VERIFY_REL.as_posix()
+    for p in (out or "").splitlines():
+        if p != tail and not p.endswith("/" + tail):
+            continue
+        parts = p[: -len(tail)].strip("/").split("/") if p != tail else []
+        if len(parts) <= VERIFY_DEPTH and not any(x in VERIFY_SKIP or x == ".claude" for x in parts):
+            found.append(p)
+    return sorted(found, key=lambda p: (p.count("/"), p))
+
+
 def status(db: DB, cwd: str, pr: int) -> dict:
     """What is recorded on the PR's head commit, for the chief (`nd checks PR`)."""
     from . import cards, review
@@ -126,7 +157,7 @@ def status(db: DB, cwd: str, pr: int) -> dict:
     head = info["headRefOid"]
     got = on(db, repo, head)
     lines = size(repo, info["base_sha"], head)
-    skills = cards.verify_skills(__import__("pathlib").Path(repo))
+    skills = verify_skills_at(repo, head)
     return {"pr": pr, "title": info["title"], "head": head, "lines": lines, "verify_skills": skills,
             "verify": [c for c in got if c["kind"] == "verify"], "reviews": [c for c in got if c["kind"] == "review"],
             "grok_review_needed": lines is not None and lines > GROK_REVIEW_LINES}

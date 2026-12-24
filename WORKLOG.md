@@ -1654,3 +1654,13 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   repository; a record on an older commit does not count for a moved head; 450 changed lines ask for a Grok review;
   the Grok handoff points at /verify when the project has one.
 - **Assumed:** /code-review started from a session's first prompt behaves as when typed; not run live yet.
+
+## 2026-12-24 · The first real /code-review, on the checks themselves (#149) · Claude Code
+
+- On the chief's word, `nd verify` and `nd review 149 --code-review` ran for real on the live 0.1.87. The review
+  session ran /code-review medium in its read-only worktree, noticed the empty range (the PR was already merged) and
+  reviewed the PR's own commit instead, mailed eleven findings to this session and the chief, and recorded itself with
+  `nd reviewed`; `nd checks 149` showed both records. **Verified** live.
+- All eleven fixed in one follow-up, each with a test (`ReviewFindingsTest`). 1 to 3 were the serious ones, since they
+  could make `nd checks` tell the chief something false: a merged PR sized 0 lines, a review filed on a commit nobody
+  reviewed, and a failed `git status` read as clean.

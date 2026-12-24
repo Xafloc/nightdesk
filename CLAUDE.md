@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-24 by Claude Code (upkeep phase C: verify runs and reviews recorded on a commit).
+Last worked on: 2026-12-24 by Claude Code (the first real /code-review of the checks: eleven fixes).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -549,8 +549,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
   keep that line first in `main()` until a Grok adapter files those events itself.
 - Recorded checks (`checks.py`, docs/UPKEEP.md): Nightdesk never runs a verify skill (it is instructions for an
   agent). `nd verify pass|fail` records one against the commit the caller's folder is on and refuses uncommitted
-  tracked changes; `nd reviewed PR` is accepted only from the review session `review.start` made for that PR
-  (`review.of`), against its worktree's head. Rows are keyed by the main repository (`checks.repo_of`, a worktree's
+  tracked changes, and refuses when git cannot say (a failed status is never clean); `nd reviewed PR` is accepted
+  only from the review session `review.start` made for that PR (`review.of`), against the head commit recorded when
+  it started, and only from a folder still on it. A merged PR's range starts at its first commit's parent
+  (`review.pr_info`), not at the merge base. `nd checks` reads verify skills from the PR head's tree. Rows are keyed by the main repository (`checks.repo_of`, a worktree's
   common git folder) and never edited. `nd review PR --code-review` is Claude Code running /code-review medium,
   read-only, whoever built the PR; never with --fix or --comment. `nd checks PR` counts only records on the PR's
   current head, and says when it is over `GROK_REVIEW_LINES` (400, owner item 562) without a Grok review.
