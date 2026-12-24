@@ -456,8 +456,13 @@ def _night_rules(db: DB, cwd: str) -> tuple[list[str], str]:
     return block, push
 
 
-def _night_prompt(job, push: str) -> str:
-    branch = "night/" + datetime.now().strftime("%Y-%m-%d") + "-" + re.sub(r"[^a-z0-9]+", "-", job["name"].lower()).strip("-")[:30]
+def night_branch(job, now: float | None = None) -> str:
+    day = datetime.fromtimestamp(time.time() if now is None else now).strftime("%Y-%m-%d")
+    return "night/" + day + "-" + re.sub(r"[^a-z0-9]+", "-", job["name"].lower()).strip("-")[:30]
+
+
+def _night_prompt(job, push: str, branch: str | None = None) -> str:
+    branch = branch or night_branch(job)
     return ("[Nightdesk night shift]\nYou are working overnight while the owner sleeps. Work only in this folder. "
             f"You may read, edit, run tests, and commit to a local branch named {branch}. {push} Do not deploy, "
             "publish, send anything to anyone, or touch credentials or money; several of those commands are blocked. "
@@ -475,12 +480,17 @@ def untrusted_note(adapter, cwd: str) -> str | None:
 
 def _start_night(db, data, tmux, adapters, settings_, job, now) -> int:
     block, push = _night_rules(db, job["target"])
+    branch = night_branch(job, now)
+    from . import upkeep
+    start = {"branch": branch, **upkeep.start_point(job["target"])}   # so the morning can count its own commits
     out = control.launch(db, data, tmux, adapters["claude"], settings_, cwd=job["target"], name="Night: " + job["name"],
-                         prompt=_night_prompt(job, push), model=job["model"], effort=job["effort"], disallowed=block,
+                         prompt=_night_prompt(job, push, branch), model=job["model"], effort=job["effort"], disallowed=block,
                          parent_session_id=job["created_by"] if job["created_by"] not in ("owner", "board") else None)
     with db as conn:
-        conn.execute("UPDATE jobs SET enabled=0 WHERE id=?", (job["id"],))   # a night task runs once
-    return _start_run(db, job["id"], "running", None, out["session_id"], now)
+        conn.execute("UPDATE jobs SET enabled=0 WHERE id=?", (job["id"],))   # a night task runs once (upkeep re-arms weekly)
+    rid = _start_run(db, job["id"], "running", None, out["session_id"], now)
+    put(db, f"night_start:{rid}", json.dumps(start))
+    return rid
 
 
 def _budget_ok(db: DB, now: float) -> tuple[bool, str]:
@@ -506,6 +516,15 @@ def night_shift(db: DB, data, tmux, adapters, settings_, now=None) -> str | None
     """Finish what is done, then start the next queued task if it is night and the budget allows.
     One night task runs at a time."""
     now = time.time() if now is None else now
+    def end(r, status, result):
+        _end_run(db, r["id"], status, result)
+        job = db.query("SELECT * FROM jobs WHERE id=?", (r["job_id"],))
+        if job and (job[0]["system"] or "").startswith("upkeep:"):
+            try:
+                from . import upkeep
+                upkeep.finished(db, job[0], r["id"], r["session_id"], status, result)
+            except Exception:
+                pass                     # a report must never stop the night shift
     running = db.query("SELECT r.*, s.status AS s_status, s.activity, s.activity_at FROM job_runs r JOIN jobs j ON j.id=r.job_id"
                        " LEFT JOIN sessions s ON s.session_id=r.session_id WHERE j.kind='night' AND r.status='running'")
     busy = False
@@ -516,23 +535,24 @@ def night_shift(db: DB, data, tmux, adapters, settings_, now=None) -> str | None
         since = _age(r["activity_at"], now)
         started = _age(datetime.fromtimestamp(r["started_at"]).astimezone().isoformat(), now)
         if r["s_status"] == "starting" and started is not None and started >= NIGHT_START_GIVE_UP:
-            _end_run(db, r["id"], "failed", "Stopped at a question before it started (often Claude Code asking whether to "
+            end(r, "failed", "Stopped at a question before it started (often Claude Code asking whether to "
                      "trust the folder). It is left open for the morning: open its terminal to see.")
         elif r["s_status"] not in ("live", "starting") and r["s_status"] is not None:
-            _end_run(db, r["id"], "ok" if last else "failed", result or "The session ended without a reply.")
+            end(r, "ok" if last else "failed", result or "The session ended without a reply.")
         elif r["activity"] == "idle" and last and since is not None and since >= NIGHT_IDLE_DONE:
-            _end_run(db, r["id"], "ok", result)
+            end(r, "ok", result)
             try:
                 control.end(db, data, tmux, adapters["claude"], r["session_id"])
             except Refused:
                 pass
         elif r["activity"] == "waiting" and since is not None and since >= NIGHT_WAIT_GIVE_UP:
-            _end_run(db, r["id"], "failed", "Stopped at a question it needs the owner for. It is left open for the morning.")
+            end(r, "failed", "Stopped at a question it needs the owner for. It is left open for the morning.")
         else:
             busy = True
     if busy or not night_on(db, now):
         return None
-    queued = db.query("SELECT * FROM jobs WHERE kind='night' AND enabled=1 ORDER BY id")
+    queued = db.query("SELECT * FROM jobs WHERE kind='night' AND enabled=1"   # the owner's own tasks before upkeep
+                      " ORDER BY (COALESCE(system, '') LIKE 'upkeep:%'), id")
     notes = [n for n in (untrusted_note(adapters["claude"], j["target"]) for j in queued) if n]
     ready = [j for j in queued if not untrusted_note(adapters["claude"], j["target"])]
     if not ready:
@@ -774,6 +794,11 @@ def _monitor():
     return monitor
 
 
+def _upkeep():
+    from . import upkeep
+    return upkeep
+
+
 def _handoff():
     from . import handoff
     return handoff
@@ -803,6 +828,7 @@ def tick(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
                      ("brief", lambda: (_news().ensure_job(db), _news().reap(db))),
                      ("due", lambda: fire_due(db, data, tmux, adapters, settings_, now)),
                      ("commands", lambda: reap_commands(db, now)),
+                     ("upkeep", lambda: _upkeep().arm(db, now)),
                      ("night", lambda: night_shift(db, data, tmux, adapters, settings_, now)),
                      ("loops", lambda: _loops().run(db, now)),
                      ("monitor", lambda: _monitor().drain(db, data)),

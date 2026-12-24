@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.86
+
+- **Weekly upkeep, chosen per project.** A project's card offers weekly routines: remove dead code, fix flaky tests,
+  keep docs up to date, speed up CI, reduce bundle size, and, where the project lacks one, draft a verify skill or a
+  threat model. Nothing is ticked until you tick it. Each runs overnight on the day you choose, after your own night
+  tasks and within the night budget. It ends as a Done line, or a night branch the chief hands to the project's session
+  for a pull request through the usual rules.
+
 ## 0.1.85
 
 - **What a project has for checking itself, on its card.** A project's card now shows its verify skills

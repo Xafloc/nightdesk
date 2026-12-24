@@ -20,7 +20,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from . import auth, control, importer, inbox, liveness, mail, prefs, queries, readings, registry, standing, term, tmuxctl, uploads
-from . import agents, allow, board, budget, cards, clock, floor, looks, news, releases, updates, notify, plugins, prompts, quick, registers, screen, shown, monitor, workspaces
+from . import agents, allow, board, budget, cards, clock, floor, looks, news, releases, updates, notify, plugins, prompts, quick, registers, screen, shown, monitor, upkeep, workspaces
 from .channels import ntfy as ntfy_channel, webpush
 from .adapters import grok as grok_adapter
 from .config import Settings
@@ -617,6 +617,11 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             return await act(allow.set_primary, db, data, str(b.get("cwd") or ""), b.get("primary"))
         return await act(allow.save, db, data, str(b.get("cwd") or ""), b.get("agents"))
 
+    async def api_project_upkeep(request: Request):
+        """The owner's weekly upkeep for one project (upkeep.py). The page is its only writer."""
+        b = await body_of(request)
+        return await act(upkeep.save, db, data, str(b.get("cwd") or ""), b.get("routines"), b.get("day"))
+
     async def api_second_agents(request: Request):
         """Admin, Agents: each second agent's install, budget, spend and settings. Budget changes are the owner's."""
         if request.method == "POST":
@@ -1097,6 +1102,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/projects/move", api_project_move, methods=["POST"]),
         Route("/api/projects/card", api_project_card, methods=["GET", "POST"]),
         Route("/api/projects/agents", api_project_agents, methods=["POST"]),
+        Route("/api/projects/upkeep", api_project_upkeep, methods=["POST"]),
         Route("/api/agents/second", api_second_agents, methods=["GET", "POST"]),
         Route("/api/workspaces", api_workspaces, methods=["GET", "POST"]),
         Route("/api/messages", api_messages),
