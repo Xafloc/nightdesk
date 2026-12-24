@@ -414,4 +414,84 @@ class ReviewFindingsTest(ChecksBase):
         self.assertIn("'/x y/nd' report --tests", handoff.preamble(self.db, str(self.repo), "/x y/nd"))
 
 
+    def _submodule(self, at="libs/a", skill_in=""):
+        sub = self.root / ("lib-" + at.replace("/", "-"))
+        sub.mkdir()
+        git(sub, "init", "-q", "-b", "main")
+        if skill_in is not None:
+            d = sub / skill_in / ".claude/skills/verify"
+            d.mkdir(parents=True)
+            commit(sub, f"{skill_in + '/' if skill_in else ''}.claude/skills/verify/SKILL.md", "x", "skill")
+        else:
+            commit(sub, "x.txt", "x\n", "no skill")
+        return sub
+
+    def _add(self, where, sub, at):
+        subprocess.run(["git", "-C", str(where), "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(sub), at],
+                       check=True, capture_output=True)
+        git(where, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-qm", "add " + at)
+
+    def test_r4_1_a_submodule_skill_is_found_from_a_worktree_that_never_checked_it_out(self):
+        self._add(self.repo, self._submodule(), "libs/a")
+        wt = worktrees.create(self.db, str(self.repo), "grok", "task")
+        self.assertEqual(checks.verify_skills_at(wt["path"], head(wt["path"])), ["libs/a/.claude/skills/verify/SKILL.md"])
+
+    def test_r4_2_a_nested_submodule_skill_is_found_as_on_disk(self):
+        inner = self._submodule("nest", skill_in="")
+        outer = self._submodule("outer", skill_in=None)
+        self._add(outer, inner, "extra/nest")
+        self._add(self.repo, outer, "libs/a")
+        subprocess.run(["git", "-C", str(self.repo), "-c", "protocol.file.allow=always", "submodule", "update", "--init",
+                        "--recursive", "-q"], check=True, capture_output=True)
+        want = ["libs/a/extra/nest/.claude/skills/verify/SKILL.md"]
+        self.assertEqual(cards.verify_skills(self.repo), want)
+        self.assertEqual(checks.verify_skills_at(str(self.repo), head(self.repo)), want)
+
+    def test_r4_3_an_uninitialised_submodule_without_a_skill_is_none_not_unknown(self):
+        self._add(self.repo, self._submodule(skill_in=None), "libs/a")
+        wt = worktrees.create(self.db, str(self.repo), "grok", "task")
+        self.assertEqual(checks.verify_skills_at(wt["path"], head(wt["path"])), [])
+
+    def test_r4_4_records_follow_a_move_whatever_links_the_old_place_went_through(self):
+        from nightdesk import moves
+        # the parent folder moved and a link was left in its place
+        home = self.tmp / "home"
+        (home / "Projects").mkdir(parents=True)
+        repo = home / "Projects" / "beta"
+        self.repo.rename(repo)
+        with self.db as conn:
+            conn.execute("UPDATE projects SET cwd=?", (str(repo),))
+        checks.record_verify(self.db, self.data, self.builder, str(repo), "pass", "ok")
+        (home / "Projects").rename(home / "Code")
+        (home / "Projects").symlink_to(home / "Code")
+        moves.move(self.db, self.data, str(repo), str(home / "Code" / "beta"))
+        self.assertEqual(checks.latest_verify(self.db, str((home / "Code" / "beta").resolve()))["sha"], self.head)
+
+    def test_r4_5_a_project_that_is_itself_a_link_takes_its_records(self):
+        from nightdesk import moves
+        link = self.tmp / "alias"
+        link.symlink_to(self.repo)
+        with self.db as conn:
+            conn.execute("UPDATE projects SET cwd=?", (str(link),))
+        checks.record_verify(self.db, self.data, self.builder, str(link), "pass", "ok")
+        renamed = self.repo.parent / "delta"
+        self.repo.rename(renamed)
+        link.unlink()
+        link.symlink_to(renamed)
+        moves.move(self.db, self.data, str(link), str(renamed))
+        self.assertEqual(checks.latest_verify(self.db, str(renamed.resolve()))["sha"], self.head)
+
+    def test_r4_6_a_reviewer_whose_turn_is_over_does_not_block_and_a_refusal_names_who(self):
+        _, out = self.code_review()
+        with self.assertRaisesRegex(Refused, r"already running \(.*\)\. It is mailed to Builder and the chief"):
+            self.code_review()
+        with self.db as conn:
+            conn.execute("INSERT INTO turns(session_id, uuid, role, ts, text) VALUES (?,?,?,?,?)",
+                         (out["session_id"], "t1", "assistant", "t", "I could not finish."))
+            ledger.set_live(conn, out["session_id"])
+            conn.execute("UPDATE sessions SET activity='idle' WHERE session_id=?", (out["session_id"],))
+        self.code_review()                                       # finished without recording: no longer blocks
+        self.assertEqual(len(self.tmux.started), 2)
+
+
 ORIGINAL_PR_INFO = review.pr_info

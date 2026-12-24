@@ -33,6 +33,12 @@
   - Skill lookup on a commit matches the card's: into submodules, never through links.
   - Every `nd` command in a prompt is quoted.
   - The tests no longer fail when run from inside a Grok turn.
+- **And from the last round, Claude and Grok on the same head:**
+  - Verify skills in submodules are found from a worktree that never checked them out, nested ones too; an
+    uninitialised submodule adds nothing rather than making the answer unknown.
+  - Each record keeps its project folder, so a move carries it whatever links the old place went through.
+  - A reviewer whose turn is over no longer blocks a new review, and the refusal names the running review and who
+    gets its mail.
 
 ## 0.1.87
 

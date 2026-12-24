@@ -88,10 +88,19 @@ def move(db: DB, data, name: str, new: str | None = None, rename: str | None = N
             counts["cards"] = _swap(conn, "plans", "cwd", old, folder)
             counts["routines"] = _swap(conn, "jobs", "target", old, folder, " AND kind IN ('launch', 'night')")
             counts["upkeep"] = _swap(conn, "upkeep", "cwd", old, folder, ignore=True)
-            # checks are keyed by real paths (checks.repo_of): match the old folder's real place (its parent may be
-            # a link) and write the new folder's
-            old_real = os.path.join(os.path.realpath(os.path.dirname(old)), os.path.basename(old))
-            counts["checks"] = _swap(conn, "checks", "repo", old_real, os.path.realpath(folder))
+            # checks follow by the project folder they were recorded for, as everything else does, and then take the
+            # new folder's repository key (checks.repo_of, a real path); whatever links the old place went through.
+            counts["checks"] = _swap(conn, "checks", "project", old, folder)
+            from .checks import repo_of
+            new_key = repo_of(folder)
+            if new_key:
+                for (proj,) in conn.execute("SELECT DISTINCT project FROM checks WHERE project = ? OR substr(project, 1, ?) = ?",
+                                            (folder, len(folder) + 1, folder + "/")).fetchall():
+                    conn.execute("UPDATE checks SET repo=? WHERE project=?", (repo_of(proj) or new_key, proj))
+            # rows recorded before 0.1.88 have no project: match their repository key by every name the old place had
+            for o in dict.fromkeys((old, os.path.join(os.path.realpath(os.path.dirname(old)), os.path.basename(old)))):
+                if new_key and o != new_key:
+                    counts["checks"] += _swap(conn, "checks", "repo", o, new_key, " AND project IS NULL")
             from .upkeep import SYSTEM_PREFIX, system_key   # an upkeep task's key names its folder: it follows too
             for j in conn.execute("SELECT id, target, system FROM jobs WHERE system LIKE ?", (SYSTEM_PREFIX + "%",)).fetchall():
                 want = system_key(j["target"], j["system"].rsplit(":", 1)[-1])
