@@ -33,7 +33,8 @@ def pr_info(repo: str, pr: int) -> dict:
                         "number,title,url,headRefOid,baseRefName,author,commits,mergeCommit"))
     _run(repo, "git", "fetch", "--quiet", "origin", f"pull/{pr}/head", d["baseRefName"], timeout=180)
     d["base_sha"] = _run(repo, "git", "merge-base", f"origin/{d['baseRefName']}", d["headRefOid"])
-    first = ((d.pop("commits", None) or [{}])[0] or {}).get("oid")
+    own = [c.get("oid") for c in (d.pop("commits", None) or []) if isinstance(c, dict) and c.get("oid")]
+    first = own[0] if own else None
     merge = (d.pop("mergeCommit", None) or {}).get("oid")
     if d["base_sha"] == d["headRefOid"]:
         # Already merged: the base branch now contains the head, so the merge base is the head and the range is
@@ -49,11 +50,31 @@ def pr_info(repo: str, pr: int) -> dict:
                 # (a merge commit that is the head itself landed by fast-forward: its first parent is not the base)
                 base = _run(repo, "git", "merge-base", parents[0], d["headRefOid"])
             elif first:
-                base = _run(repo, "git", "rev-parse", f"{first}^")
+                base = _own_base(repo, own)
         except Refused:
             base = None
         d["base_sha"] = base if base and base != d["headRefOid"] else None
     return d
+
+
+def _own_base(repo: str, own: list[str]) -> str | None:
+    """Where a landed PR's own change starts, from its own commits (gh lists only those): the parent of its first
+    commit, or a base commit it merged in later, whichever is newest. A branch that merged its base in and then
+    landed by fast-forward is measured from the base it last merged, so the base's lines are not counted as its own.
+    None when the candidates are not in one line of history (unknown, never a guess)."""
+    mine = set(own)
+    cands = [_run(repo, "git", "rev-parse", f"{own[0]}^")]
+    for c in own:
+        for p in _run(repo, "git", "rev-list", "--parents", "-n", "1", c).split()[1:]:
+            if p not in mine and p not in cands:
+                cands.append(p)
+    newest = cands[0]
+    for c in cands[1:]:
+        if subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", newest, c]).returncode == 0:
+            newest = c
+        elif subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", c, newest]).returncode != 0:
+            return None
+    return newest
 
 
 def reviewer_for(caller_agent: str | None, by: str | None, adapters: dict) -> str:
@@ -80,7 +101,7 @@ def _mail_to(caller: tuple | None, chief: tuple | None, nd: str) -> str:
     if not to:
         return ("nobody: there is no chief desk, so end with the review as your last reply, where the owner reads it "
                 "in your window")
-    return " and ".join(f"`{shlex.quote(nd)} mail send --to {shlex.quote(sid[:12])} \"...\"` ({label})" for sid, label in to)
+    return " and ".join(f"`{nd} mail send --to {shlex.quote(sid[:12])} \"...\"` ({label})" for sid, label in to)
 
 
 def prompt_for(pr: dict, reviewer: str, caller: tuple | None, nd: str, code_review: bool = False,
@@ -88,6 +109,7 @@ def prompt_for(pr: dict, reviewer: str, caller: tuple | None, nd: str, code_revi
     """`caller` is (session id, label), or None when the owner asked at a terminal; `chief` the same for the chief."""
     rng = f"{pr['base_sha'][:9]}..{pr['headRefOid'][:9]}"
     built = caller[1] if caller else "the owner"
+    nd = shlex.quote(nd)                         # every command below is one the reader can paste
     record = (f" Then record the result once, from this worktree: `{nd} reviewed {pr['number']} --findings N \"one-line "
               "summary\"` (N is how many findings; 0 for none). The chief checks that record against the PR's head commit.")
     if code_review:

@@ -162,20 +162,52 @@ def verify_skills_at(repo: str, sha: str) -> list[str] | None:
     """The verify skills in a commit's tree (not the checkout's files), as `cards.verify_skills` finds them on disk.
     None when git could not read the tree: unknown, never "none"."""
     from .cards import VERIFY_DEPTH, VERIFY_REL, VERIFY_SKIP
-    try:
-        res = subprocess.run(["git", "-C", repo, "ls-tree", "-r", "-z", "--name-only", sha], capture_output=True,
-                             timeout=20)
-    except (OSError, subprocess.SubprocessError):
+    tail = VERIFY_REL.as_posix()
+
+    def entries(where: str, at: str):
+        try:
+            res = subprocess.run(["git", "-C", where, "ls-tree", "-r", "-z", at], capture_output=True, timeout=20)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if res.returncode != 0:
+            return None
+        out = []
+        for e in res.stdout.decode("utf-8", "surrogateescape").split("\0"):
+            meta, _, path = e.partition("\t")
+            if path:
+                mode, _, rest = meta.partition(" ")
+                out.append((mode, rest.split(" ")[-1], path))
+        return out
+
+    def ok(prefix_parts: list[str]) -> bool:
+        return len(prefix_parts) <= VERIFY_DEPTH and not any(x in VERIFY_SKIP or x == ".claude" for x in prefix_parts)
+
+    top = entries(repo, sha)
+    if top is None:
         return None
-    if res.returncode != 0:
-        return None
-    found, tail = [], VERIFY_REL.as_posix()
-    for p in res.stdout.decode("utf-8", "surrogateescape").split("\0"):
-        if p != tail and not p.endswith("/" + tail):
+    found, unread = [], False
+    for mode, obj, path in top:
+        parts = path.split("/")
+        if mode == "160000":                    # a submodule: the disk walk goes into it, so this does too
+            if not ok(parts):
+                continue
+            sub = entries(os.path.join(repo, path), obj)
+            if sub is None:
+                unread = True
+                continue
+            for m, _, p in sub:
+                if m == "120000" or (p != tail and not p.endswith("/" + tail)):
+                    continue
+                inner = [x for x in p[: -len(tail)].strip("/").split("/") if x]
+                if ok(parts + inner):
+                    found.append(f"{path}/{p}")
             continue
-        parts = p[: -len(tail)].strip("/").split("/") if p != tail else []
-        if len(parts) <= VERIFY_DEPTH and not any(x in VERIFY_SKIP or x == ".claude" for x in parts):
-            found.append(p)
+        if mode == "120000" or (path != tail and not path.endswith("/" + tail)):
+            continue                            # a link is not followed on disk either
+        if ok([x for x in path[: -len(tail)].strip("/").split("/") if x]):
+            found.append(path)
+    if unread and not found:
+        return None                             # a submodule could not be read: unknown, not "none"
     return sorted(found, key=lambda p: (p.count("/"), p))
 
 

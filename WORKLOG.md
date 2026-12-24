@@ -1670,3 +1670,8 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - Two reviews ran on one head of #154: the rerun started seconds after the push, and GitHub still returned the old head.
   `nd review` now refuses a second review of the same head while one runs. The third review's two new findings (an
   unreadable base read as an empty range; names unquoted in a shell command) are fixed too (`test_154b_*`).
+- Grok's review of #154 (decision 2: over 400 lines) found four the Claude reviews had not, each reproduced on a
+  history it built: a fast-forward after merging the base counted 460 lines for a 10-line change, the handoff read the
+  skill from the main checkout, the commit lookup missed submodule skills and followed links, and unquoted `nd` paths.
+  Its first test run failed only because tests inherited `NIGHTDESK_AGENT`; `TempCase` now clears it. Fixed with tests
+  (`test_grok_*`). **Verified:** the suite passes normally and with a Grok session's environment set.

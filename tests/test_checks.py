@@ -106,13 +106,13 @@ class ChecksTest(ChecksBase):
     def test_the_handoff_points_at_verify_when_the_project_has_one(self):
         skill = self.repo / ".claude" / "skills" / "verify" / "SKILL.md"
         skill.parent.mkdir(parents=True)
-        skill.write_text("x")
+        commit(self.repo, ".claude/skills/verify/SKILL.md", "x", "skill")              # on the commit handed over
         wt = worktrees.create(self.db, str(self.repo), "grok", "task")
         with self.db as conn:
             sid, _ = ledger.ensure_session(conn, "grok", "g1", status_if_new="live", name="G", name_source="user",
                                            cwd=wt["path"])
         text = handoff.report(self.db, sid, None, "Done.", 0)
-        self.assertIn(f"then check out {head(wt['path'])[:9]} (branch {wt['branch']}) with nothing uncommitted, run "
+        self.assertIn(f"then check out {head(wt['path'])[:12]} (branch {wt['branch']}) with nothing uncommitted, run "
                       "/verify there", text)
         from nightdesk.agents import nd_command
         self.assertIn(f"`{nd_command()} verify pass|fail", text)                       # the full path (finding 7)
@@ -322,6 +322,7 @@ class ReviewFindingsTest(ChecksBase):
         first = head(self.repo)
         git(self.repo, "checkout", "-q", "-b", "feat")
         commit(self.repo, "f2.txt", "b\n", "feature two")
+        f2 = head(self.repo)
         git(self.repo, "checkout", "-q", "dev")
         git(self.repo, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "merge", "-q", "--no-ff", "--no-edit", "feat")
         tip = head(self.repo)                                       # the release PR's head: a merge commit
@@ -330,7 +331,8 @@ class ReviewFindingsTest(ChecksBase):
             if argv[:3] == ("gh", "pr", "view"):
                 import json
                 return json.dumps({"number": 9, "title": "t", "url": "u", "headRefOid": tip, "baseRefName": "main",
-                                   "author": {}, "commits": [{"oid": first}, {"oid": tip}], "mergeCommit": {"oid": tip}})
+                                   "author": {}, "commits": [{"oid": first}, {"oid": f2}, {"oid": tip}],
+                                   "mergeCommit": {"oid": tip}})
             if argv[:2] == ("git", "fetch"):
                 return ""
             if argv[:2] == ("git", "merge-base") and argv[2].startswith("origin/"):
@@ -349,6 +351,67 @@ class ReviewFindingsTest(ChecksBase):
         checks.record_review(self.db, self.data, out["session_id"], out["worktree"], 7, 0, "Clean.")
         self.code_review()                                           # the first one is open but finished
         self.assertEqual(len(self.tmux.started), 2)
+
+
+    def test_grok_1_a_fast_forward_after_merging_the_base_counts_only_its_own_change(self):
+        git(self.repo, "checkout", "-q", "-b", "pr", self.base)
+        commit(self.repo, "mine.txt", "".join(f"m{i}\n" for i in range(10)), "the PR's own change")
+        own = head(self.repo)
+        git(self.repo, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "merge", "-q", "--no-edit", "main")
+        tip = head(self.repo)                                       # then main fast-forwards to this
+
+        def fake_run(repo, *argv, timeout=60):
+            if argv[:3] == ("gh", "pr", "view"):
+                import json
+                return json.dumps({"number": 9, "title": "t", "url": "u", "headRefOid": tip, "baseRefName": "main",
+                                   "author": {}, "commits": [{"oid": own}, {"oid": tip}], "mergeCommit": {"oid": tip}})
+            if argv[:2] == ("git", "fetch"):
+                return ""
+            if argv[:2] == ("git", "merge-base") and argv[2].startswith("origin/"):
+                return tip
+            p = subprocess.run(list(argv), cwd=repo, capture_output=True, text=True)
+            if p.returncode:
+                raise Refused(p.stderr)
+            return p.stdout.strip()
+        with mock.patch.object(review, "pr_info", ORIGINAL_PR_INFO), mock.patch.object(review, "_run", fake_run):
+            info = review.pr_info(str(self.repo), 9)
+        self.assertEqual(info["base_sha"], self.head)                 # main as it was merged in
+        self.assertEqual(checks.size(str(self.repo), info["base_sha"], tip), 10)        # not 460
+
+    def test_grok_2_the_handoff_reads_the_skill_on_the_handed_off_commit(self):
+        skill = self.repo / ".claude" / "skills" / "verify" / "SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text("x")                                        # only on disk in the main checkout
+        wt = worktrees.create(self.db, str(self.repo), "grok", "task")
+        with self.db as conn:
+            sid, _ = ledger.ensure_session(conn, "grok", "g2", status_if_new="live", name="G", name_source="user",
+                                           cwd=wt["path"])
+        self.assertNotIn("/verify", handoff.report(self.db, sid, None, "Done.", 0))
+
+    def test_grok_3_skill_lookup_matches_the_disk_walk_for_submodules_and_links(self):
+        sub = self.root / "lib"
+        sub.mkdir()
+        git(sub, "init", "-q", "-b", "main")
+        (sub / ".claude/skills/verify").mkdir(parents=True)
+        commit(sub, ".claude/skills/verify/SKILL.md", "x", "lib skill")
+        subprocess.run(["git", "-C", str(self.repo), "-c", "protocol.file.allow=always", "submodule", "add", "-q",
+                        str(sub), "libs/a"], check=True, capture_output=True)
+        link_dir = self.repo / "tools" / ".claude" / "skills" / "verify"
+        link_dir.mkdir(parents=True)
+        (link_dir / "SKILL.md").symlink_to(self.repo / "a.txt")
+        git(self.repo, "add", ".")
+        git(self.repo, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-qm", "submodule and link")
+        at = checks.verify_skills_at(str(self.repo), head(self.repo))
+        self.assertEqual(at, ["libs/a/.claude/skills/verify/SKILL.md"])
+        self.assertEqual(cards.verify_skills(self.repo), at)
+
+    def test_grok_4_every_command_in_the_prompts_is_quoted(self):
+        pr = {"number": 7, "title": "Fix", "url": "u", "headRefOid": "b" * 40, "base_sha": "a" * 40}
+        for reviewer, cr in (("grok", False), ("claude", False), ("claude", True)):
+            p = review.prompt_for(pr, reviewer, ("s" * 36, "B"), "/x y/nd", cr, None)
+            self.assertNotIn("`/x y/nd", p)
+            self.assertIn("'/x y/nd' reviewed 7", p)
+        self.assertIn("'/x y/nd' report --tests", handoff.preamble(self.db, str(self.repo), "/x y/nd"))
 
 
 ORIGINAL_PR_INFO = review.pr_info
