@@ -32,8 +32,11 @@ REPROPOSE_DAYS = 28
 COMMAND_MAX = 300
 NEVER = {"bash", "sh", "zsh", "fish", "dash", "eval", "exec", "source", ".", "sudo", "su", "doas", "env", "xargs",
          "nohup", "timeout", "time", "nice", "watch", "python", "python3", "node", "deno", "bun", "perl", "ruby", "php",
-         "ssh", "scp", "rsync", "rm", "dd", "chmod", "chown", "curl", "wget", "nc", "osascript"}
-_COMPOUND = re.compile(r"&&|\|\||[;|`]|\$\(|>|<|\n")
+         "ssh", "scp", "rsync", "rm", "dd", "chmod", "chown", "curl", "wget", "nc", "osascript",
+         # programs that run whatever they are given (a package's script, a file, another program)
+         "command", "builtin", "uv", "uvx", "npx", "pnpx", "bunx", "pipx", "find", "docker", "podman", "awk", "gawk",
+         "sed", "tee", "parallel", "script", "expect", "lua", "Rscript", "julia", "java", "dotnet", "go", "cargo-script"}
+_COMPOUND = re.compile(r"&|\|\||[;|`]|\$\(|>|<|\n|…")   # a single & runs two commands; … is a cut-off command
 _ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
@@ -42,7 +45,7 @@ def command_of(p: dict) -> str:
     if p.get("kind") == "review":
         return (p.get("command") or "").strip()
     lines = (p.get("text") or "").splitlines()
-    return " ".join(l.strip() for l in lines[1:-1] if l.strip() and l.strip() != "…").strip()
+    return "\n".join(l.strip() for l in lines[1:-1] if l.strip()).strip()     # line breaks kept: they split commands
 
 
 def _shorten(cmd: str) -> str:
@@ -51,8 +54,8 @@ def _shorten(cmd: str) -> str:
         refuse_secrets(cmd, "the command")
     except Refused:
         return "(withheld: it looked like it held a key)"
-    cmd = " ".join(cmd.split())
-    return cmd if len(cmd) <= COMMAND_MAX else cmd[:COMMAND_MAX - 1] + "…"
+    cmd = "\n".join(" ".join(ln.split()) for ln in cmd.splitlines() if ln.strip())
+    return cmd if len(cmd) <= COMMAND_MAX else cmd[:COMMAND_MAX - 1] + "…"     # the mark makes it propose nothing
 
 
 def record(db: DB, sid: str, p: dict, now: float | None = None) -> None:
@@ -62,15 +65,15 @@ def record(db: DB, sid: str, p: dict, now: float | None = None) -> None:
     now = time.time() if now is None else now
     cwd = db.query("SELECT cwd FROM sessions WHERE session_id=?", (sid,))
     with db as conn:
-        conn.execute("INSERT OR IGNORE INTO blocks(session_id, cwd, command, hash, seen_at) VALUES (?,?,?,?,?)",
+        conn.execute("INSERT INTO blocks(session_id, cwd, command, hash, seen_at) VALUES (?,?,?,?,?)",
                      (sid, cwd[0]["cwd"] if cwd else None, _shorten(command_of(p)), p["hash"], now))
 
 
 def mark_allowed(db: DB, sid: str, hash_: str, now: float | None = None) -> None:
     now = time.time() if now is None else now
     with db as conn:
-        conn.execute("UPDATE blocks SET allowed_at=? WHERE session_id=? AND hash=? AND allowed_at IS NULL",
-                     (now, sid, hash_))
+        conn.execute("UPDATE blocks SET allowed_at=? WHERE id = (SELECT MAX(id) FROM blocks WHERE session_id=? AND hash=?)"
+                     " AND allowed_at IS NULL", (now, sid, hash_))
 
 
 def pattern(cmd: str) -> str | None:
@@ -88,7 +91,7 @@ def pattern(cmd: str) -> str | None:
         return None
     if len(words) > 1 and re.fullmatch(r"[A-Za-z][A-Za-z0-9:._-]*", words[1]):
         return f"Bash({prog} {words[1]} *)"
-    return f"Bash({prog} *)"
+    return None                              # no plain subcommand to narrow it: never the whole program
 
 
 def _prefix(rule: str) -> str | None:
@@ -112,8 +115,8 @@ def denied_by(rule: str) -> str | None:
 def _repo(cwd: str | None) -> str | None:
     if not cwd:
         return None
-    from .checks import repo_of
-    return repo_of(cwd) if os.path.isdir(cwd) else None
+    from .checks import project_repo
+    return project_repo(cwd) if os.path.isdir(cwd) else None
 
 
 def proposals(db: DB, now: float | None = None) -> dict[str, list[dict]]:
@@ -125,15 +128,20 @@ def proposals(db: DB, now: float | None = None) -> dict[str, list[dict]]:
         where = _repo(b["cwd"]) or (b["cwd"] and os.path.realpath(b["cwd"]))
         if rule and where:
             groups.setdefault((where, rule), []).append(b)
+        elif where:
+            groups.setdefault((where, None), []).append(b)       # counted, so an unsafe repeat is not hidden
     out: dict[str, list[dict]] = {}
-    for (where, rule), bs in sorted(groups.items()):
+    for (where, rule), bs in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1] or "")):
+        if rule is None:
+            continue
         if len(bs) < MIN_TIMES or any(b["allowed_at"] is None for b in bs) or denied_by(rule):
             continue
         from .clock import get
         last = get(db, f"allow_proposed:{where}:{rule}")
         if last and now - float(last) < REPROPOSE_DAYS * 86400:
             continue
-        out.setdefault(where, []).append({"rule": rule, "times": len(bs), "sample": bs[-1]["command"]})
+        out.setdefault(where, []).append({"rule": rule, "times": len(bs), "sample": bs[-1]["command"],
+                                          "session_id": bs[-1]["session_id"]})
     return out
 
 
@@ -156,7 +164,7 @@ def roundup(db: DB, now: float | None = None) -> list[int]:
                               for r in rules))
         n = len(rules)
         item = board.add(db, "decision", f"Add {n} allow rule{'s' if n != 1 else ''} to {name}'s Claude Code settings?",
-                         by="board", detail=detail,
+                         by="board", detail=detail, session_id=rules[-1]["session_id"],   # files it in its workspace
                          recommendation="Yes, if these are commands you are always happy for it to run there",
                          reasoning="You allowed every one of them by hand this week.")
         with db as conn:
@@ -173,12 +181,13 @@ def _project_session(db: DB, repo: str) -> str | None:
     """The project's desk if it has one, else its most recently active live session (not a review or night worker)."""
     from .ids import session_id
     for d in db.query("SELECT agent, agent_session_id, cwd FROM standing WHERE role IS NULL"):
-        if os.path.realpath(d["cwd"] or "") == repo:
+        if d["cwd"] and os.path.isdir(d["cwd"]) and _repo(d["cwd"]) == repo:
             return session_id(d["agent"], d["agent_session_id"])
     rows = db.query("SELECT session_id, cwd, name FROM sessions WHERE status='live' AND agent='claude'"
                     " ORDER BY COALESCE(activity_at, '') DESC")
-    for r in rows:
-        if r["cwd"] and os.path.realpath(r["cwd"]) == repo and not (r["name"] or "").startswith(("Night:", "Review", "Code review")):
+    for r in rows:                       # a session in a subfolder or a worktree of the project counts too
+        if (r["cwd"] and os.path.isdir(r["cwd"]) and _repo(r["cwd"]) == repo
+                and not (r["name"] or "").startswith(("Night:", "Review", "Code review"))):
             return r["session_id"]
     return None
 
@@ -194,14 +203,15 @@ def apply(db: DB, data, item: int, caller: str) -> str:
     if to is None:          # checked first, so the owner's YES is not used up on nobody
         raise Refused(f"No live session or desk works in {p['cwd']} to make the change. Start one there, then run "
                       "this again.")
-    weekly.yes_once(db, item, caller, f"allow_applied_{item}", "passes on allow rules")
-    lines = ",\n".join(f'      "{x}"' for x in p["rules"])
-    text = (f"The owner said YES on board item {item}: add these to the permissions.allow list in "
-            f"{p['cwd']}/.claude/settings.json (create the file or the list if missing; keep everything already there), "
-            "on a branch, then open a pull request through the usual rules:\n\n"
-            '  "permissions": {\n    "allow": [\n' + lines + "\n    ]\n  }\n\n"
-            "Only these lines. Do not add deny or other settings, and do not touch settings.local.json or the user's "
-            f"~/.claude/settings.json. Reply with the PR number, and Nightdesk's chief closes item {item}.")
+    weekly.yes_ok(db, item, caller, f"allow_applied_{item}", "passes on allow rules")
+    lines = "\n".join(f'  "{x}"' for x in p["rules"])
+    text = (f"The owner said YES on board item {item}. In {p['cwd']}/.claude/settings.json, add each of these strings to "
+            "the existing `permissions.allow` array (create the file, `permissions` or `allow` only if missing). Keep "
+            "every entry already there, `deny` and every other setting unchanged; do not replace the array:\n\n"
+            + lines + "\n\n"
+            "Do this on a branch and open a pull request through the usual rules. Do not touch settings.local.json or the "
+            f"user's ~/.claude/settings.json. Reply with the PR number, and Nightdesk's chief closes item {item}.")
     mail.send(db, to, text, sender="board", kind="board", item_id=item)
+    weekly.mark_used(db, f"allow_applied_{item}", caller)     # used only once the mail is on its way
     control.log_action(data, f"allow rules for {p['cwd']!r} mailed to {to} (board item {item}, by {caller})")
     return f"Mailed {mail.label(db, to)} the {len(p['rules'])} rule(s) to add through a pull request."

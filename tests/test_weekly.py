@@ -70,6 +70,49 @@ class CleanupTest(TempCase):
         w = worktrees.create(self.db, str(self.repo), "grok", name, **kw)
         return w
 
+    def test_e_a_detached_worktree_with_its_own_commit_is_kept(self):
+        w = self.wt("det")
+        git(w["path"], "checkout", "-q", "--detach")
+        git(w["path"], "commit", "-q", "--allow-empty", "-m", "only here")
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertIn("commit(s) not in dev", kept[w["path"]])
+
+    def test_e_ignored_files_and_a_desks_worktree_are_kept(self):
+        open(self.repo / ".gitignore", "w").write(".env\n")
+        git(self.repo, "add", ".gitignore")
+        git(self.repo, "commit", "-q", "-m", "ignore")
+        w = self.wt("secrets")
+        open(os.path.join(w["path"], ".env"), "w").write("LOCAL=1\n")
+        d = self.wt("desk")
+        standing.add(self.db, "claude", "desk-1", "Orchard desk", d["path"])
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertIn("ignored files", kept[w["path"]])
+        self.assertEqual(kept[d["path"]], "a desk works in it")
+
+    def test_e_a_review_worktree_at_an_open_prs_head_goes_after_two_days(self):
+        feat = self.wt("feature")
+        git(feat["path"], "commit", "-q", "--allow-empty", "-m", "unmerged PR work")
+        r = worktrees.create(self.db, feat["path"], "claude", "pr-4", prefix="review")       # at the PR head
+        out = [w["path"] for w in cleanup.survey(self.db, time.time() + 3 * 86400)["remove"]]
+        self.assertIn(r["path"], out)
+        self.assertNotIn(feat["path"], out)
+
+    def test_e_a_failed_removal_does_not_use_up_the_yes(self):
+        merged = self.wt("merged")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        press_yes(self.db, item)
+        real = cleanup.subprocess.run
+        def stuck(argv, *a, **kw):
+            if "remove" in argv:
+                raise cleanup.subprocess.TimeoutExpired(argv, 600)
+            return real(argv, *a, **kw)
+        from unittest import mock
+        with mock.patch.object(cleanup.subprocess, "run", stuck):
+            said = cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertIn("was stopped; part of it may be gone", said[0])
+        said = cleanup.prune(self.db, self.data, item, "owner", self.old)           # the YES still works
+        self.assertTrue(said[0].startswith("Removed"), said)
+
     def test_only_clean_merged_unused_worktrees_are_offered(self):
         merged = self.wt("merged")
         ahead = self.wt("ahead")
@@ -143,10 +186,40 @@ class BlocksTest(TempCase):
 
     def test_patterns_are_narrow_and_never_for_arbitrary_code(self):
         self.assertEqual(blocks.pattern("npm run build"), "Bash(npm run *)")
-        self.assertEqual(blocks.pattern("pytest -q tests"), "Bash(pytest *)")
+        self.assertIsNone(blocks.pattern("pytest -q tests"))                  # no plain subcommand: nothing
         for cmd in ("bash -c 'x'", "python3 script.py", "sudo apt update", "FOO=1 make", "cd x && make", "make | tee x",
                     "./run.sh", "rm -rf build", "curl https://example.invalid", "(withheld: it looked like it held a key)"):
             self.assertIsNone(blocks.pattern(cmd), cmd)
+
+    def test_e_compound_cut_off_and_code_running_commands_propose_nothing(self):
+        for cmd in ("npm run build\nrm -rf ~/old", "npm run serve & rm -rf build", "npm run " + "x" * 300,
+                    "uv run migrate.py", "find . -name x -delete", "npx some-tool", "docker run img", "command -v git",
+                    "builtin rm -rf x", "awk '{print}' f"):
+            self.assertIsNone(blocks.pattern(blocks._shorten(cmd)), cmd)
+
+    def test_e_the_same_block_seen_again_counts_again(self):
+        for _ in range(3):
+            self.block("npm run build", n=0)                                  # one screen text, three times
+        self.assertEqual(self.db.query("SELECT COUNT(*) n FROM blocks")[0]["n"], 3)
+        self.assertIn("Bash(npm run *)", [r["rule"] for r in blocks.proposals(self.db)[str(self.repo.resolve())]])
+        self.block("npm run build", allowed=False, n=0)                      # a fourth, not allowed
+        self.assertEqual(blocks.proposals(self.db), {})
+
+    def test_e_a_session_in_a_worktree_of_the_project_is_found(self):
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "one")
+        wt = worktrees.create(self.db, str(self.repo), "claude", "side")
+        with self.db as conn:
+            conn.execute("UPDATE sessions SET cwd=? WHERE session_id=?", (wt["path"], self.sid))
+        self.assertEqual(blocks._project_session(self.db, str(self.repo.resolve())), self.sid)
+
+    def test_e_a_private_projects_line_is_filed_in_its_workspace(self):
+        from nightdesk import workspaces
+        ws = workspaces.create(self.db, "Private client")["id"]
+        workspaces.assign_project(self.db, self.data, str(self.repo), ws)
+        for i in range(3):
+            self.block("npm run build", n=i)
+        item = (blocks.roundup(self.db, sunday(13)) or blocks.roundup(self.db, sunday(13, weeks=1)))[0]
+        self.assertEqual(board.get(self.db, item)["workspace_id"], ws)
 
     def test_never_a_rule_that_covers_something_nightdesk_denies(self):
         self.assertEqual(blocks.denied_by("Bash(git push *)"), "Bash(git push *)")
@@ -192,7 +265,9 @@ class BlocksTest(TempCase):
         m = self.db.query("SELECT * FROM messages ORDER BY id DESC LIMIT 1")[0]
         self.assertEqual(m["to_session_id"], self.sid)
         self.assertIn('"Bash(npm run *)"', m["text"])
-        self.assertIn("do not touch settings.local.json", m["text"])
+        self.assertIn("Do not touch settings.local.json", m["text"])
+        self.assertIn("do not replace the array", m["text"])
+        self.assertNotIn('"permissions": {', m["text"])
 
     def test_nobody_to_tell_keeps_the_yes_unused(self):
         for i in range(3):

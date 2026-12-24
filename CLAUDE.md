@@ -374,13 +374,18 @@ Restart the real server only through systemd. Never kill by matching a name or c
   is offered and armed only while there is nothing to keep.
 - Sunday-night chores (owner item 562, decision 4) run through `weekly.due` (once per ISO week, Sunday from noon,
   compare-and-set) and act only through `weekly.yes_once`: a board decision answered YES with a recorded press, from
-  the chief or the owner, used once. `cleanup.post` lists worktrees that are clean (no uncommitted or untracked file),
-  merged (no commits beyond the working branch), unused (no live session inside) and idle 7 days (2 for `review/`);
-  `cleanup.prune` checks each again and never passes `--force`; branches go only with `git branch -d`.
+  the chief or the owner, used once. `cleanup.post` lists worktrees that are clean (no uncommitted, untracked or ignored
+  file: `--ignored`, since removing deletes an `.env`), merged (its HEAD commit, not its branch name, is in the working
+  branch; a review worktree may instead still be at its recorded head), unused (no live session, no desk) and idle 7
+  days (2 for `review/`). `cleanup.prune` checks each again, never passes `--force`, waits `REMOVE_TIMEOUT`, and uses
+  the YES (`weekly.mark_used`) only once something was removed; branches go only with `git branch -d`.
 - Blocks (`blocks.py`): `prompts.refresh` records each auto-mode block it reads (`blocks.record`, the command
   shortened and leak-checked; a key-shaped one is stored as withheld), `prompts.press` marks it allowed. Kept 30 days
-  (decision 5). `blocks.roundup` proposes `Bash(<program> <word> *)` only when every one of 3 or more blocks was allowed,
-  never for a program in `NEVER`, a compound command, or anything `denied_by` finds in the night blocks or guard.py.
+  (decision 5). `blocks.roundup` proposes `Bash(<program> <word> *)` only when every one of 3 or more blocks was allowed (each
+  appearance is a row), only with a plain subcommand, never for a program in `NEVER` (shells, interpreters and
+  anything that runs what it is given), a compound or cut-off command (`&`, line breaks, `…`), or anything `denied_by`
+  finds in the night blocks or guard.py. Its board line carries a session, so a private workspace's name stays out of
+  notifications.
   On YES, `nd blocks apply --item N` mails the project's own session the lines for its `.claude/settings.json`; the
   session's next YES is not taken if there is nobody to mail. Nightdesk never writes a settings file.
 

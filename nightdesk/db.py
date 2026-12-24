@@ -335,9 +335,9 @@ CREATE TABLE IF NOT EXISTS blocks(
   command    TEXT NOT NULL,
   hash       TEXT NOT NULL,
   seen_at    REAL NOT NULL,
-  allowed_at REAL,
-  UNIQUE(session_id, hash)
+  allowed_at REAL                 -- one row per time a block appeared (prompts.refresh records each new one)
 );
+CREATE INDEX IF NOT EXISTS blocks_seen ON blocks(seen_at);
 
 -- Verify runs and reviews recorded on a commit (checks.py). Facts about who said what on which commit; never edited.
 CREATE TABLE IF NOT EXISTS checks(

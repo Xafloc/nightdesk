@@ -18,13 +18,14 @@ from .control import Refused
 from .db import DB
 
 IDLE_DAYS = 7
+REMOVE_TIMEOUT = 600
 REVIEW_IDLE_DAYS = 2
 MAX_LISTED = 30
 
 
-def _git(cwd: str, *args) -> str | None:
+def _git(cwd: str, *args, timeout: int = 20) -> str | None:
     try:
-        p = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, timeout=20)
+        p = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError):
         return None
     return p.stdout.strip() if p.returncode == 0 else None
@@ -97,14 +98,30 @@ def why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | N
         return "locked"
     if any(c == path or c.startswith(path + os.sep) for c in live):
         return "a session is running in it"
-    if _git(path, "status", "--porcelain") != "":
+    if any(os.path.realpath(d["cwd"] or "") in (path,) or os.path.realpath(d["cwd"] or "").startswith(path + os.sep)
+           for d in db.query("SELECT cwd FROM standing")):
+        return "a desk works in it"                     # a stopped desk is restored there
+    status = _git(path, "status", "--porcelain", "--ignored")
+    if status is None:
+        return "git could not read it"
+    if any(ln.startswith("!!") for ln in status.splitlines()):
+        return "has ignored files (an .env or local data, say), which removing would delete"
+    if status != "":
         return "has uncommitted or untracked work"
     branch, working = w.get("branch"), _working_branch(repo)
-    if branch and working and branch != working:
-        ahead = _git(repo, "rev-list", "--count", f"{working}..{branch}")
-        if ahead is None or ahead != "0":
+    head = _git(path, "rev-parse", "HEAD")
+    rec = db.query("SELECT base_sha FROM worktrees WHERE path=?", (path,))
+    review_wt = (branch or "").startswith("review/")
+    if review_wt and rec and head == rec[0]["base_sha"]:
+        pass                                           # a read-only review at the PR head: nothing of its own
+    elif head and working and head != _git(repo, "rev-parse", working):
+        # its own commits, by commit, not by branch name: a detached worktree has none
+        if subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", head, working]).returncode != 0:
+            ahead = _git(repo, "rev-list", "--count", f"{working}..{head}")
             return f"has {ahead or 'unknown'} commit(s) not in {working}"
-    idle = REVIEW_IDLE_DAYS if (branch or "").startswith("review/") else IDLE_DAYS
+    elif not head or not working:
+        return "git could not read its commit or the working branch"
+    idle = REVIEW_IDLE_DAYS if review_wt else IDLE_DAYS
     last = _last_change(path)
     if last is None or now - last < idle * 86400:
         return f"changed in the last {idle} days"
@@ -154,7 +171,7 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
     r = db.query("SELECT value FROM kv WHERE key=?", (f"worktree_survey_{item}",))
     if not r:
         raise Refused(f"Board item {item} is not a worktree survey.")
-    weekly.yes_once(db, item, caller, f"worktree_pruned_{item}", "removes worktrees")
+    weekly.yes_ok(db, item, caller, f"worktree_pruned_{item}", "removes worktrees")
     now = time.time() if now is None else now
     live = [os.path.realpath(x["cwd"]) for x in db.query("SELECT cwd FROM sessions WHERE status IN ('live','starting')"
                                                           " AND cwd IS NOT NULL")]
@@ -166,7 +183,17 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
         if why and not why.startswith("changed in the last"):      # the week counted when it was listed
             said.append(f"Kept {w['path']}: {why}.")
             continue
-        if _git(w["repo"], "worktree", "remove", w["path"]) is None:
+        try:
+            p = subprocess.run(["git", "-C", w["repo"], "worktree", "remove", w["path"]], capture_output=True, text=True,
+                               timeout=REMOVE_TIMEOUT)
+            ok = p.returncode == 0
+        except subprocess.TimeoutExpired:
+            said.append(f"Kept {w['path']}: removing it took over {REMOVE_TIMEOUT // 60} minutes and was stopped; part of "
+                        "it may be gone. Look at it before the next survey.")
+            continue
+        except OSError:
+            ok = False
+        if not ok:
             said.append(f"Kept {w['path']}: git would not remove it.")
             continue
         with db as conn:
@@ -175,6 +202,8 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
         gone = b and b != _working_branch(w["repo"]) and _git(w["repo"], "branch", "-d", b) is not None
         said.append(f"Removed {w['path']}" + (f" and branch {b}." if gone else "."))
         control.log_action(data, f"worktree removed {w['path']!r} (board item {item}, by {caller})")
+    if any(s.startswith("Removed") for s in said) or not any("git would not" in s or "was stopped" in s for s in said):
+        weekly.mark_used(db, f"worktree_pruned_{item}", caller)  # a run that removed nothing for git's reasons can retry
     board.add(db, "task", f"Old worktrees: {sum(s.startswith('Removed') for s in said)} removed, "
               f"{sum(s.startswith('Kept') for s in said)} kept.", by="board", done=True, follows=item)
     return said

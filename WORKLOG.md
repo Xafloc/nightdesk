@@ -1713,3 +1713,7 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   compound commands, key-shaped commands (stored withheld) or anything Nightdesk denies; the YES not used up when
   there is no session to mail; blocks dropped after 30 days.
 - **Assumed:** the block screens' wording is as in Claude Code 2.1 (the same text `prompts.extract_blocked` reads).
+- Under rule 7, #156's code review (10) and Grok review (6) found, among others, two ways to lose work (a detached
+  worktree's own commits, ignored files such as `.env`) and three ways to propose too wide a rule (flattened line breaks,
+  a single `&`, code runners like `uv run` and `command`). All fixed with tests (`test_e_*`), with a private project's
+  name kept out of notifications and a YES used only once its work happened.

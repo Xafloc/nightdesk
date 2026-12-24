@@ -31,6 +31,24 @@ def due(db: DB, what: str, now: float | None = None) -> bool:
         return cur.rowcount == 1
 
 
+def yes_ok(db: DB, item_id: int, caller: str, used_key: str, what: str) -> None:
+    """`yes_once` without using it up: for work that marks it used (`mark_used`) only once it has happened."""
+    from . import board
+    if caller not in ("owner", board.chief_session(db)):
+        raise Refused(f"Only the chief, or the owner at a terminal, {what}, after the owner's YES.")
+    it = db.query("SELECT kind, state, answer FROM items WHERE id=?", (item_id,))
+    pressed = db.query("SELECT 1 FROM presses WHERE item_id=? AND action='yes'", (item_id,))
+    if not it or it[0]["kind"] != "decision" or it[0]["state"] != "answered" or it[0]["answer"] != "yes" or not pressed:
+        raise Refused(f"That needs the owner's YES on board item {item_id}, pressed on the board.")
+    if db.query("SELECT 1 FROM kv WHERE key=?", (used_key,)):
+        raise Refused(f"Board item {item_id} has already been used.")
+
+
+def mark_used(db: DB, used_key: str, caller: str) -> None:
+    with db as conn:
+        conn.execute("INSERT OR IGNORE INTO kv(key, value) VALUES (?, ?)", (used_key, caller))
+
+
 def yes_once(db: DB, item_id: int, caller: str, used_key: str, what: str) -> None:
     """The owner's YES on a board decision, pressed on the board, from the chief or the owner, not used before."""
     from . import board
