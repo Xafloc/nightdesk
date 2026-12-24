@@ -45,6 +45,12 @@
   - `nd review` will not start a second review of the same head commit while one is running.
   - A release PR whose head is a merge commit is sized on everything it brings, and a reviewer that has recorded
     its review no longer blocks a new one.
+- **And from Grok's review** (the cross-model check, on the same PR):
+  - A branch that merged its base in and then landed by fast-forward is sized on its own change only.
+  - A handoff asks for /verify only when the handed-over commit has a verify skill.
+  - Skill lookup on a commit matches the card's: into submodules, never through links.
+  - Every `nd` command in a prompt is quoted.
+  - The tests no longer fail when run from inside a Grok turn.
 
 ## 0.1.87
 

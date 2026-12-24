@@ -17,7 +17,10 @@ class TempCase(unittest.TestCase):
         for sub in ("inbox", "processed", "status", "logs", "backups"):
             (self.data / sub).mkdir(parents=True)
         self.config.mkdir()
-        self._env = {k: os.environ.get(k) for k in ("NIGHTDESK_DATA", "NIGHTDESK_CONFIG", "CLAUDE_CONFIG_DIR")}
+        self._env = {k: os.environ.get(k) for k in ("NIGHTDESK_DATA", "NIGHTDESK_CONFIG", "CLAUDE_CONFIG_DIR",
+                                                     "NIGHTDESK_AGENT", "NIGHTDESK_AGENT_SESSION_ID")}
+        for k in ("NIGHTDESK_AGENT", "NIGHTDESK_AGENT_SESSION_ID"):    # a test run from inside a second agent's turn
+            os.environ.pop(k, None)
         os.environ["NIGHTDESK_DATA"] = str(self.data)
         os.environ["NIGHTDESK_CONFIG"] = str(self.config)
         os.environ["CLAUDE_CONFIG_DIR"] = str(self.tmp / "claude")    # never the owner's real sign-in
