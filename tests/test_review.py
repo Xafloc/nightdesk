@@ -42,12 +42,12 @@ class PickTest(LaunchBase):
 
     def test_the_prompt_forbids_changes_and_posting(self):
         pr = {"number": 7, "title": "Fix", "url": "https://example.invalid/pr/7", "headRefOid": "b" * 40, "base_sha": "a" * 40}
-        g = review.prompt_for(pr, "grok", "Builder", "/x/nd")
+        g = review.prompt_for(pr, "grok", ("s" * 36, "Builder"), "/x/nd")
         self.assertIn("read-only worktree", g)
         self.assertIn("Do not edit files, commit, or post anything to GitHub", g)
         self.assertIn("/x/nd report --tests", g)
-        c = review.prompt_for(pr, "claude", "Builder", "/x/nd")
-        self.assertIn('/x/nd mail send --to "Builder"', c)
+        c = review.prompt_for(pr, "claude", ("s" * 36, "Builder"), "/x/nd")
+        self.assertIn('/x/nd mail send --to ssssssssssss "..."` (Builder)', c)
 
 
 class StartTest(LaunchBase):

@@ -9,6 +9,7 @@ reviewer (allow.py), and a metered reviewer needs its budget (budget.py), as for
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
 
 from . import allow, control, ledger, registry, worktrees
@@ -28,10 +29,52 @@ def _run(cwd: str, *argv: str, timeout: int = 60) -> str:
 
 def pr_info(repo: str, pr: int) -> dict:
     """The PR's title, head and base, read with gh (the owner's login), then fetched so git has the commits."""
-    d = json.loads(_run(repo, "gh", "pr", "view", str(pr), "--json", "number,title,url,headRefOid,baseRefName,author"))
+    d = json.loads(_run(repo, "gh", "pr", "view", str(pr), "--json",
+                        "number,title,url,headRefOid,baseRefName,author,commits,mergeCommit"))
     _run(repo, "git", "fetch", "--quiet", "origin", f"pull/{pr}/head", d["baseRefName"], timeout=180)
     d["base_sha"] = _run(repo, "git", "merge-base", f"origin/{d['baseRefName']}", d["headRefOid"])
+    own = [c.get("oid") for c in (d.pop("commits", None) or []) if isinstance(c, dict) and c.get("oid")]
+    first = own[0] if own else None
+    merge = (d.pop("mergeCommit", None) or {}).get("oid")
+    if d["base_sha"] == d["headRefOid"]:
+        # Already merged: the base branch now contains the head, so the merge base is the head and the range is
+        # empty. With a merge commit, the PR's change is what its head adds to the base as it was then (the merge's
+        # first parent), which holds even when the base was merged into the PR branch on the way. Otherwise (a squash
+        # or a rebase), its first commit's parent.
+        # When neither can be read (a root commit, a shallow clone, gh giving no commits), the base is unknown (None):
+        # the size reads unknown and nd review refuses, never an empty range read as "no change".
+        base = None
+        try:
+            parents = _run(repo, "git", "rev-list", "--parents", "-n", "1", merge).split()[1:] if merge else []
+            if len(parents) == 2 and merge != d["headRefOid"]:
+                # (a merge commit that is the head itself landed by fast-forward: its first parent is not the base)
+                base = _run(repo, "git", "merge-base", parents[0], d["headRefOid"])
+            elif first:
+                base = _own_base(repo, own)
+        except Refused:
+            base = None
+        d["base_sha"] = base if base and base != d["headRefOid"] else None
     return d
+
+
+def _own_base(repo: str, own: list[str]) -> str | None:
+    """Where a landed PR's own change starts, from its own commits (gh lists only those): the parent of its first
+    commit, or a base commit it merged in later, whichever is newest. A branch that merged its base in and then
+    landed by fast-forward is measured from the base it last merged, so the base's lines are not counted as its own.
+    None when the candidates are not in one line of history (unknown, never a guess)."""
+    mine = set(own)
+    cands = [_run(repo, "git", "rev-parse", f"{own[0]}^")]
+    for c in own:
+        for p in _run(repo, "git", "rev-list", "--parents", "-n", "1", c).split()[1:]:
+            if p not in mine and p not in cands:
+                cands.append(p)
+    newest = cands[0]
+    for c in cands[1:]:
+        if subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", newest, c]).returncode == 0:
+            newest = c
+        elif subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", c, newest]).returncode != 0:
+            return None
+    return newest
 
 
 def reviewer_for(caller_agent: str | None, by: str | None, adapters: dict) -> str:
@@ -49,22 +92,37 @@ def reviewer_for(caller_agent: str | None, by: str | None, adapters: dict) -> st
     raise Refused("Say who reviews it: --by claude or --by " + "/".join(a for a in adapters if a != "claude") + ".")
 
 
-def prompt_for(pr: dict, reviewer: str, caller_label: str, nd: str, code_review: bool = False) -> str:
+def _mail_to(caller: tuple | None, chief: tuple | None, nd: str) -> str:
+    """Where a Claude reviewer mails its review, by session id (a name can be ambiguous or missing): the builder and
+    the chief. The owner reads the chief's board, not mail, so a review the owner asked for goes to the chief alone;
+    with no chief desk it stays as the reviewer's last reply, which the owner reads in its window. Each is
+    (session id, label)."""
+    to = [c for c in (caller, chief) if c]
+    if not to:
+        return ("nobody: there is no chief desk, so end with the review as your last reply, where the owner reads it "
+                "in your window")
+    return " and ".join(f"`{nd} mail send --to {shlex.quote(sid[:12])} \"...\"` ({label})" for sid, label in to)
+
+
+def prompt_for(pr: dict, reviewer: str, caller: tuple | None, nd: str, code_review: bool = False,
+               chief: tuple | None = None) -> str:
+    """`caller` is (session id, label), or None when the owner asked at a terminal; `chief` the same for the chief."""
     rng = f"{pr['base_sha'][:9]}..{pr['headRefOid'][:9]}"
+    built = caller[1] if caller else "the owner"
+    nd = shlex.quote(nd)                         # every command below is one the reader can paste
     record = (f" Then record the result once, from this worktree: `{nd} reviewed {pr['number']} --findings N \"one-line "
               "summary\"` (N is how many findings; 0 for none). The chief checks that record against the PR's head commit.")
     if code_review:
         return (f"[Nightdesk review] Run /code-review medium on pull request #{pr['number']}: {pr['title']!r} "
-                f"({pr['url']}), built by {caller_label}. You are in a read-only worktree at its head commit; the change "
+                f"({pr['url']}), asked for by {built}. You are in a read-only worktree at its head commit; the change "
                 f"is `git diff {rng}`. Do not pass --fix or --comment: do not edit files, commit, or post anything to "
-                f"GitHub. When it is done, mail the findings, each with file:line, with `{nd} mail send --to "
-                f"\"{caller_label}\" \"...\"` and the same to the chief (`--to Chief`)." + record)
+                f"GitHub. When it is done, mail the findings, each with file:line, with {_mail_to(caller, chief, nd)}."
+                + record)
     tail = ("When you are done, your last reply is mailed to them and to the chief by Nightdesk."
             if reviewer != "claude" else
-            f"When you are done, mail your review with `{nd} mail send --to \"{caller_label}\" \"...\"` and the same to "
-            "the chief (`--to Chief`).")
+            f"When you are done, mail your review with {_mail_to(caller, chief, nd)}.")
     return (f"[Nightdesk review] Review pull request #{pr['number']}: {pr['title']!r} ({pr['url']}), built by "
-            f"{caller_label}. You are in a read-only worktree at its head commit; the change is `git diff {rng}`.\n\n"
+            f"{built}. You are in a read-only worktree at its head commit; the change is `git diff {rng}`.\n\n"
             "Read the change and the code around it. Run the project's tests yourself"
             + (f" through `{nd} report --tests \"COMMAND\"`" if reviewer != "claude" else "")
             + ". Report each problem with file:line, how serious it is, and why, and say what you checked and what you "
@@ -79,25 +137,43 @@ def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, ca
         raise Refused("Run it from inside the repository the pull request belongs to.")
     crow = db.query("SELECT agent, name FROM sessions WHERE session_id=?", (caller,)) if caller != "owner" else []
     caller_agent = crow[0]["agent"] if crow else None
-    caller_label = (crow[0]["name"] if crow and crow[0]["name"] else None) or ("the owner" if caller == "owner" else caller)
+    caller_label = None if caller == "owner" else ((crow[0]["name"] if crow and crow[0]["name"] else None) or caller)
+    from . import board, mail
+    chief_sid = board.chief_session(db)
+    chief = (chief_sid, mail.label(db, chief_sid)) if chief_sid and chief_sid != caller else None
+    who = (caller, caller_label) if caller != "owner" else None
     if code_review and by not in (None, "claude"):
         raise Refused("/code-review is Claude Code's: leave out --by, or use --by claude.")
     reviewer = "claude" if code_review else reviewer_for(caller_agent, by, adapters)
     allow.check(db, repo, reviewer)
     info = pr_info(repo, pr)
+    if not info.get("base_sha"):
+        raise Refused(f"Could not work out what #{pr} changes (its range is empty or unknown), so there is nothing to "
+                      "review. Is it merged with a history git cannot read here?")
+    from .checks import repo_of, running_reviews
+    same = [r for r in running_reviews(db, pr, repo_of(repo) or repo)
+            if r.get("head") == info["headRefOid"] and bool(r.get("code_review")) == code_review and r.get("by") == reviewer]
+    if same:
+        from . import mail
+        r0 = same[0]
+        to = [mail.label(db, r0["caller"]) if r0.get("caller") not in (None, "owner") else None, "the chief"]
+        raise Refused(f"A review of #{pr} at {info['headRefOid'][:9]} by {reviewer} is already running "
+                      f"({mail.label(db, r0['session_id'])}). It is mailed to {' and '.join(x for x in to if x)}; "
+                      "a new head commit gets a new review. If it is stuck, end that session and ask again.")
     display = registry.known().get(reviewer, {}).get("display", reviewer)
     name = f"{'Code review' if code_review else 'Review'} #{pr} ({display})"
     wt = worktrees.create(db, repo, reviewer, f"pr-{pr}", base=info["headRefOid"], prefix="review")
     from .agents import nd_command
     adapter = adapters[reviewer]
     out = control.launch(db, data, tmux, adapter, settings, cwd=wt["path"], name=name,
-                         prompt=prompt_for(info, reviewer, caller_label, nd_command(), code_review),
+                         prompt=prompt_for(info, reviewer, who, nd_command(), code_review, chief),
                          parent_session_id=caller if caller != "owner" else None, worktree=wt, read_only=True)
     with db as conn:
         conn.execute("INSERT INTO kv(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                      (f"review_{out['session_id']}", json.dumps({"pr": pr, "url": info["url"], "by": reviewer,
                                                                  "caller": caller, "at": ledger.now_iso(),
-                                                                 "code_review": code_review})))
+                                                                 "code_review": code_review, "head": info["headRefOid"],
+                                                                 "worktree": wt["path"]})))
     return {**out, "reviewer": reviewer, "worktree": wt["path"], "pr": pr}
 
 

@@ -31,7 +31,17 @@ def _git(cwd: str, *args) -> str | None:
 def repo_of(cwd: str) -> str | None:
     """The main repository a folder belongs to, a worktree's included (its common git folder's parent)."""
     common = _git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
-    return os.path.realpath(os.path.dirname(common.rstrip("/"))) if common else None
+    if not common:
+        return None
+    common = common.rstrip("/")
+    if os.path.basename(common) == ".git":
+        return os.path.realpath(os.path.dirname(common))
+    # A submodule (<super>/.git/modules/<name>), a bare clone or a separate git folder: the first entry git's worktree
+    # list gives, which is the same from every worktree of it; else the common git folder itself.
+    first = (_git(cwd, "worktree", "list", "--porcelain") or "").split("\n", 1)[0]
+    if first.startswith("worktree "):
+        return os.path.realpath(first[len("worktree "):])
+    return os.path.realpath(common)
 
 
 def _text(text) -> str:
@@ -43,6 +53,11 @@ def _text(text) -> str:
     from .leaks import refuse_secrets
     refuse_secrets(t, "the record")
     return t
+
+
+def _project(db: DB, cwd: str) -> str | None:
+    from .allow import project_of
+    return project_of(db, cwd)
 
 
 def _agent(db: DB, sid: str) -> str | None:
@@ -58,13 +73,16 @@ def record_verify(db: DB, data, caller: str, cwd: str, result: str, text) -> dic
     repo = repo_of(cwd)
     if not sha or not repo:
         raise Refused("Run it inside the git repository you verified.")
-    if _git(cwd, "status", "--porcelain", "--untracked-files=no"):
+    dirty = _git(cwd, "status", "--porcelain", "--untracked-files=no")
+    if dirty is None:
+        raise Refused("git could not say whether this folder has uncommitted changes, so nothing is recorded.")
+    if dirty:
         raise Refused("This folder has uncommitted changes, so a verify run here proves no commit. Commit, verify the "
                       "commit, then record it.")
     with db as conn:
-        cur = conn.execute("INSERT INTO checks(kind, repo, sha, pr, result, findings, text, session_id, agent, at)"
-                           " VALUES ('verify',?,?,NULL,?,NULL,?,?,?,?)",
-                           (repo, sha, result, t, caller, _agent(db, caller), ledger.now_iso()))
+        cur = conn.execute("INSERT INTO checks(kind, repo, sha, pr, result, findings, text, session_id, agent, at, project)"
+                           " VALUES ('verify',?,?,NULL,?,NULL,?,?,?,?,?)",
+                           (repo, sha, result, t, caller, _agent(db, caller), ledger.now_iso(), _project(db, cwd)))
     control.log_action(data, f"verify {result} recorded on {sha[:9]} in {repo!r} by {caller}")
     return {"id": cur.lastrowid, "sha": sha, "repo": repo, "result": result}
 
@@ -81,14 +99,21 @@ def record_review(db: DB, data, caller: str, cwd: str, pr: int, findings, text) 
     if n < 0:
         raise Refused("Findings cannot be fewer than none.")
     t = _text(text)
-    sha, repo = _git(cwd, "rev-parse", "HEAD"), repo_of(cwd)
-    if not sha or not repo:
-        raise Refused("Run it inside the review's worktree.")
+    sha, where = rv.get("head"), rv.get("worktree")
+    if not sha or not where:
+        raise Refused("This review was started before Nightdesk kept its head commit; start it again with nd review.")
+    here = _git(cwd, "rev-parse", "HEAD")
+    if here != sha:
+        raise Refused(f"This folder is on {(here or 'no commit')[:9]}, not the reviewed head {sha[:9]}. Record it from "
+                      f"the review's worktree ({where}) without moving it.")
+    repo = repo_of(where)
+    if not repo:
+        raise Refused("The review's worktree is gone.")
     with db as conn:
-        cur = conn.execute("INSERT INTO checks(kind, repo, sha, pr, result, findings, text, session_id, agent, at)"
-                           " VALUES ('review',?,?,?,?,?,?,?,?,?)",
+        cur = conn.execute("INSERT INTO checks(kind, repo, sha, pr, result, findings, text, session_id, agent, at, project)"
+                           " VALUES ('review',?,?,?,?,?,?,?,?,?,?)",
                            (repo, sha, int(pr), "pass" if n == 0 else "findings", n, t, caller,
-                            rv.get("by") or _agent(db, caller), ledger.now_iso()))
+                            rv.get("by") or _agent(db, caller), ledger.now_iso(), _project(db, where)))
     control.log_action(data, f"review of #{pr} recorded on {sha[:9]} by {caller}: {n} finding(s)")
     return {"id": cur.lastrowid, "sha": sha, "repo": repo, "findings": n}
 
@@ -105,7 +130,33 @@ def latest_verify(db: DB, repo: str | None) -> dict | None:
     return dict(r[0]) if r else None
 
 
-def size(repo: str, base: str, head: str) -> int | None:
+def running_reviews(db: DB, pr: int, repo: str) -> list[dict]:
+    """Review sessions Nightdesk started for this PR in this repository that are still running."""
+    import json
+    out = []
+    for r in db.query("SELECT s.session_id, s.activity, k.value, s.cwd FROM kv k JOIN sessions s ON k.key = 'review_' || s.session_id"
+                      " WHERE k.key LIKE 'review_%' AND s.status IN ('starting', 'live')"):
+        try:
+            v = json.loads(r["value"])
+        except ValueError:
+            continue
+        if int(v.get("pr") or 0) != int(pr) or repo_of(r["cwd"] or v.get("worktree") or "") != repo:
+            continue
+        # A reviewer stays open after its work: one that recorded its review, or whose turn is over (idle after a
+        # reply, or ended its turn in failure), is not running a review any more.
+        if v.get("head") and db.query("SELECT 1 FROM checks WHERE kind='review' AND session_id=? AND pr=? AND sha=?",
+                                      (r["session_id"], int(pr), v["head"])):
+            continue
+        if r["activity"] == "idle" and db.query("SELECT 1 FROM turns WHERE session_id=? AND role='assistant' LIMIT 1",
+                                                (r["session_id"],)):
+            continue
+        out.append({**v, "session_id": r["session_id"]})
+    return out
+
+
+def size(repo: str, base: str | None, head: str) -> int | None:
+    if not base:
+        return None                                   # an unknown base is an unknown size, never 0
     out = _git(repo, "diff", "--numstat", f"{base}..{head}")
     if out is None:
         return None
@@ -115,6 +166,67 @@ def size(repo: str, base: str, head: str) -> int | None:
         n += (int(a) if a.isdigit() else 0) + (int(d) if d.isdigit() else 0)
     return n
 
+
+def verify_skills_at(repo: str, sha: str) -> list[str] | None:
+    """The verify skills in a commit's tree (not the checkout's files), as `cards.verify_skills` finds them on disk:
+    into submodules (nested too), never through a link. A submodule is read from the git folder that holds its
+    objects (`<common git folder>/modules/<path>`), so it works from a worktree where it was never checked out. One
+    never initialised here has nothing on disk either, so it adds nothing. None when the tree, or a submodule that
+    exists here, cannot be read and nothing was found: unknown, never "none"."""
+    from .cards import VERIFY_DEPTH, VERIFY_REL, VERIFY_SKIP
+    tail = VERIFY_REL.as_posix()
+
+    def entries(gitdir: str, at: str):
+        try:
+            res = subprocess.run(["git", f"--git-dir={gitdir}", "ls-tree", "-r", "-z", at], capture_output=True,
+                                 timeout=20)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if res.returncode != 0:
+            return None
+        out = []
+        for e in res.stdout.decode("utf-8", "surrogateescape").split("\0"):
+            meta, _, path = e.partition("\t")
+            if path:
+                mode, _, rest = meta.partition(" ")
+                out.append((mode, rest.split(" ")[-1], path))
+        return out
+
+    def ok(parts: list[str]) -> bool:
+        return len(parts) <= VERIFY_DEPTH and not any(x in VERIFY_SKIP or x == ".claude" for x in parts)
+
+    common = _git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if not common:
+        return None
+    found, unread = [], False
+
+    def walk(gitdir: str, at: str, prefix: list[str]) -> bool:
+        nonlocal unread
+        listing = entries(gitdir, at)
+        if listing is None:
+            return False
+        for mode, obj, path in listing:
+            parts = [x for x in path.split("/") if x]
+            if mode == "160000":                         # a submodule
+                if not ok(prefix + parts):
+                    continue
+                sub = os.path.join(gitdir, "modules", path)
+                if not os.path.isdir(sub):
+                    continue                             # never initialised here: nothing on disk either
+                if not walk(sub, obj, prefix + parts):
+                    unread = True
+                continue
+            if mode == "120000" or (path != tail and not path.endswith("/" + tail)):
+                continue                                 # a link is not followed on disk either
+            if ok(prefix + [x for x in path[: -len(tail)].split("/") if x]):
+                found.append("/".join(prefix + parts))
+        return True
+
+    if not walk(common, sha, []):
+        return None
+    if unread and not found:
+        return None
+    return sorted(found, key=lambda p: (p.count("/"), p))
 
 def status(db: DB, cwd: str, pr: int) -> dict:
     """What is recorded on the PR's head commit, for the chief (`nd checks PR`)."""
@@ -126,7 +238,7 @@ def status(db: DB, cwd: str, pr: int) -> dict:
     head = info["headRefOid"]
     got = on(db, repo, head)
     lines = size(repo, info["base_sha"], head)
-    skills = cards.verify_skills(__import__("pathlib").Path(repo))
+    skills = verify_skills_at(repo, head)
     return {"pr": pr, "title": info["title"], "head": head, "lines": lines, "verify_skills": skills,
             "verify": [c for c in got if c["kind"] == "verify"], "reviews": [c for c in got if c["kind"] == "review"],
             "grok_review_needed": lines is not None and lines > GROK_REVIEW_LINES}
@@ -135,7 +247,9 @@ def status(db: DB, cwd: str, pr: int) -> dict:
 def status_lines(s: dict) -> list[str]:
     out = [f"#{s['pr']} {s['title']}: head {s['head'][:9]}, "
            + (f"{s['lines']} changed lines" if s["lines"] is not None else "size unknown") + "."]
-    if not s["verify_skills"]:
+    if s["verify_skills"] is None:
+        out.append("Verify: could not read the head commit's files, so whether it has a verify skill is unknown.")
+    elif not s["verify_skills"]:
         out.append("Verify: the project has no verify skill.")
     elif not s["verify"]:
         out.append("Verify: nothing recorded on the head commit.")
@@ -145,6 +259,8 @@ def status_lines(s: dict) -> list[str]:
         out.append("Review: nothing recorded on the head commit.")
     for r in s["reviews"]:
         out.append(f"Review by {r['agent'] or '?'} at {r['at'][:16]}: {r['findings']} finding(s). {r['text']}")
+    if s["lines"] is None:
+        out.append(f"Size unknown, so whether it is over {GROK_REVIEW_LINES} lines and needs a Grok review too is unknown.")
     if s["grok_review_needed"]:
         have = any(r["agent"] == "grok" for r in s["reviews"])
         out.append(f"Over {GROK_REVIEW_LINES} changed lines: a Grok review is needed too"
