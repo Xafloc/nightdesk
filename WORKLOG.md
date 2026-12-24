@@ -1695,6 +1695,9 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - Its second review found four more, fixed with tests (`test_d2_*`): a starting review of another kind keeps its
   worktree, a broken or moved worktree is never reused, reviews start from the caller's folder (bare clones) with the
   project's allowance read from the main repository, and only this PR's reviews count for it.
+- Its third review: on the chief's word, a worktree made from a builder's worktree now belongs to (and sits beside)
+  the main repository, so a Grok review starts from where PRs are built, and git timeouts are refusals (`test_d3_*`).
+  Two start races are deferred to the follow-up.
 
 ## 2026-12-24 · Upkeep phase E: Sunday worktree survey and block roundup · Claude Code
 
