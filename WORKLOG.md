@@ -1702,3 +1702,33 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   checkout's commit. Fixed (`test_d4_*`): the base is the caller's commit, the worktree is made beside the caller as
   before (inside the launch roots), and only its record names the project's checkout (`checks.project_repo`, the main
   checkout or, for bare clones and submodules, the folder's own top). The background-review race stays deferred.
+
+## 2026-12-24 · The review queue and the Reviewer desks · Claude Code
+
+- The owner, through the chief: every review had opened its own card (seven at once). Now one queue and two slots
+  (`reviewq.py`): `nd review` and `nd checks --start` enqueue; the clock runs one fresh read-only review session per
+  slot, named Reviewer or Grok Reviewer, ends it and removes its worktree once it has recorded, and gives up (mail to
+  the chief) on one that ends, idles 30 minutes after replying, or runs over two hours. A long-lived desk session that
+  /clears between reviews was the first design; a session's folder and read-only rules are fixed at start, so a fresh
+  session per review is the way to a fresh worktree and a fresh context.
+- **Verified** by tests: waiting until called in, one review at a time per slot, done ends the session and removes the
+  worktree (caches cleared, nothing else), the next starts, an idle reviewer is ended and the chief told, no duplicate
+  items, Grok only where allowed, only the owner or the chief calls the desks in.
+- This PR is reviewed the old way once (the desks cannot review their own PR before release), on the chief's word.
+- Its own review (the old way, on the chief's word) found 11; fixed with tests (`test_r1_*`): a review is finished only
+  once its turn is over and, for Grok, its report mailed (the clock now drains handoffs first); a start that fails tells
+  the chief and the caller; a gone builder folder falls back to the repository; a moved head is reviewed once; a disabled
+  agent is refused at once; a slow removal keeps the worktree instead of holding the clock; an unendable reviewer keeps
+  its worktree; queued reviews follow a moved project; each review session is named `Reviewer #N`; `nd review` picks the
+  other agent by default again. On trust (11): about twenty review sessions this week started in fresh worktrees of a
+  trusted repository without a trust question; one that did would read as a trust prompt on the page and time out.
+- Grok's review of #160 added: an unreadable base asked for a Grok review that could never be queued (now, on the chief's
+  word: "size unknown, Grok review not possible", which the chief notes in the Done line), an unknown size printed as "over 400 lines", a queued item whose head was already
+  reviewed (now cancelled), the wait line ignoring a running review, and seven tests my rewrite had dropped (restored,
+  `ReviewStartTest`). Its report reached the mail cut at 4,000 characters, losing three findings; the handoff now keeps
+  14,000 and says where the rest is.
+- The last medium review (11) and the chief's close-out: fixed a recorded review whose turn never ends (finished after
+  10 minutes), a start refused by gh or the network (tried three times, ten minutes apart), a recorded review reported
+  failed when its session would not end (stays done; an end-by-hand notice), every caller of a shared item getting the
+  record, and a long record pushing the agent's words out of the mail (the record first, then the words cut to fit).
+  `nd review --level low|medium|high`. Six more are in #159. The confirming review is /code-review low plus Grok.
