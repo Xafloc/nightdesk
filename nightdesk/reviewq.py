@@ -23,6 +23,9 @@ from .db import DB
 SLOTS = {"code-review": {"agent": "claude", "name": "Reviewer"},
          "grok": {"agent": "grok", "name": "Grok Reviewer"}}
 IDLE_GIVE_UP = 30 * 60
+RECORDED_GRACE = 10 * 60      # a recorded review whose turn does not end is finished anyway
+RETRIES = 3                   # a start refused (gh, git, the network) is tried again this many times
+RETRY_AFTER = 10 * 60
 MAX_RUN = 2 * 3600
 
 
@@ -51,7 +54,7 @@ def items(db: DB, states=("queued", "running")) -> list[dict]:
     return [dict(r) for r in db.query(f"SELECT * FROM review_queue WHERE state IN ({q}) ORDER BY id", tuple(states))]
 
 
-def enqueue(db: DB, cwd: str, pr: int, kind: str, caller: str) -> dict:
+def enqueue(db: DB, cwd: str, pr: int, kind: str, caller: str, level: str = "medium") -> dict:
     """One item for this PR's current head and kind. Returns it, with `new` False when it was already waiting."""
     from . import allow, review
     from .checks import project_repo
@@ -72,11 +75,46 @@ def enqueue(db: DB, cwd: str, pr: int, kind: str, caller: str) -> dict:
     same = db.query("SELECT * FROM review_queue WHERE repo=? AND pr=? AND head=? AND kind=? AND state IN ('queued','running')",
                     (repo, int(pr), head, kind))
     if same:
-        return {**dict(same[0]), "new": False}
+        it = dict(same[0])
+        callers = _callers(it)
+        if caller not in callers:
+            callers.append(caller)
+            import json
+            with db as conn:
+                conn.execute("UPDATE review_queue SET callers=? WHERE id=?", (json.dumps(callers), it["id"]))
+        return {**it, "new": False}
     with db as conn:
-        cur = conn.execute("INSERT INTO review_queue(pr, repo, cwd, head, kind, caller, state, created_at)"
-                           " VALUES (?,?,?,?,?,?, 'queued', ?)", (int(pr), repo, cwd, head, kind, caller, ledger.now_iso()))
+        cur = conn.execute("INSERT INTO review_queue(pr, repo, cwd, head, kind, caller, state, created_at, level)"
+                           " VALUES (?,?,?,?,?,?, 'queued', ?, ?)",
+                           (int(pr), repo, cwd, head, kind, caller, ledger.now_iso(), level))
     return {**dict(db.query("SELECT * FROM review_queue WHERE id=?", (cur.lastrowid,))[0]), "new": True}
+
+
+def _callers(it: dict) -> list[str]:
+    import json
+    try:
+        extra = json.loads(it.get("callers") or "[]")
+    except ValueError:
+        extra = []
+    return [it["caller"]] + [c for c in extra if c != it["caller"]]
+
+
+def _tell_callers(db: DB, it: dict) -> None:
+    """The reviewer mails the first caller and the chief; anyone else who asked for the same review gets the record."""
+    from . import mail
+    rec = db.query("SELECT findings, text FROM checks WHERE kind='review' AND session_id=? AND pr=? ORDER BY id DESC LIMIT 1",
+                   (it["session_id"], it["pr"]))
+    if not rec:
+        return
+    for to in _callers(it)[1:]:
+        if to == "owner":
+            continue
+        try:
+            mail.send(db, to, f"The {SLOTS[it['kind']]['name']} desk reviewed #{it['pr']} at {it['head'][:9]}: "
+                      f"{rec[0]['findings']} finding(s). {rec[0]['text']} The full review went to the chief.",
+                      sender="board", kind="clock")
+        except Refused:
+            pass
 
 
 def waiting_line(db: DB, it: dict) -> str:
@@ -120,20 +158,30 @@ def _remove_worktree(db: DB, path: str | None, head: str) -> str:
 def _finish(db: DB, data, tmux, adapters, it: dict, state: str, note: str) -> None:
     from . import board, mail
     sid = it["session_id"]
+    unended = False
     row = db.query("SELECT agent, cwd, status FROM sessions WHERE session_id=?", (sid,)) if sid else []
     if row and row[0]["status"] in ("live", "starting") and row[0]["agent"] in adapters:
         try:
             control.end(db, data, tmux, adapters[row[0]["agent"]], sid)
         except Refused as e:
             note = (note + f" Its session could not be ended ({e}), so its worktree was kept: end it by hand.").strip()
-            state = "failed"
-            left = ""
+            unended = True
             it = {**it, "worktree": None}          # never remove a folder a reviewer may still be working in
     left = _remove_worktree(db, it["worktree"], it["head"])
     if left:
         note = (note + " " + left[0].upper() + left[1:] + ".").strip()
     with db as conn:
         conn.execute("UPDATE review_queue SET state=?, note=?, ended_at=? WHERE id=?", (state, note or None, ledger.now_iso(), it["id"]))
+    if unended and state == "done":
+        chief = board.chief_session(db)
+        if chief:
+            try:
+                mail.send(db, chief, f"The {SLOTS[it['kind']]['name']} desk's review of #{it['pr']} is recorded, but its "
+                          f"session could not be ended. End it by hand; its worktree was kept.", sender="board", kind="clock")
+            except Refused:
+                pass
+    if state == "done":                          # every other caller who asked for this review gets the record
+        _tell_callers(db, it)
     if state == "failed":
         text = (f"The {SLOTS[it['kind']]['name']} desk did not finish its review of #{it['pr']} at {it['head'][:9]}: "
                 f"{note} Queue it again with nd review {it['pr']}"
@@ -176,6 +224,12 @@ def _key(repo: str) -> str:
     return repo_of(repo) or repo
 
 
+def _recorded_at(db: DB, r: dict) -> str | None:
+    row = db.query("SELECT MIN(at) a FROM checks WHERE kind='review' AND session_id=? AND pr=? AND sha=?",
+                   (r["session_id"], r["pr"], r["head"]))
+    return row[0]["a"] if row else None
+
+
 def _since(iso: str | None, now: float) -> float | None:
     from datetime import datetime
     try:
@@ -199,6 +253,11 @@ def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = N
             if recorded and _turn_over(db, data, r["session_id"], s):
                 _finish(db, data, tmux, adapters, r, "done", "")
                 did.append(f"#{r['pr']} {kind}: done")
+            elif recorded and (_since(_recorded_at(db, r), now) or 0) >= RECORDED_GRACE:
+                _finish(db, data, tmux, adapters, r, "done",
+                        f"It recorded its review, but its turn had not ended {RECORDED_GRACE // 60} minutes later "
+                        "(a prompt on screen, or a report not drained), so it was ended.")
+                did.append(f"#{r['pr']} {kind}: done (ended after its record)")
             elif recorded:
                 busy = True                      # recorded, but its turn (and Grok's mailed report) is not over yet
             elif _asks_trust(db, r["session_id"]):
@@ -222,7 +281,8 @@ def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = N
                 busy = True
         if busy or not slot_on(db, kind) or slot["agent"] not in adapters:
             continue
-        nxt = db.query("SELECT * FROM review_queue WHERE kind=? AND state='queued' ORDER BY id LIMIT 1", (kind,))
+        nxt = db.query("SELECT * FROM review_queue WHERE kind=? AND state='queued' AND COALESCE(not_before, 0) <= ?"
+                       " ORDER BY id LIMIT 1", (kind, now))
         if not nxt:
             continue
         it = dict(nxt[0])
@@ -250,10 +310,17 @@ def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = N
         try:
             out = review.start(db, data, tmux, adapters, settings, pr=it["pr"], cwd=cwd, caller=it["caller"],
                                by=slot["agent"], code_review=(kind == "code-review"),
-                               name=f"{slot['name']} #{it['pr']}")
+                               name=f"{slot['name']} #{it['pr']}", level=it.get("level") or "medium")
         except Refused as e:
-            _finish(db, data, tmux, adapters, it, "failed", f"It could not start: {e}")
-            did.append(f"#{it['pr']} {kind}: could not start ({e})")
+            tries = (it.get("attempts") or 0) + 1
+            if tries < RETRIES:                  # often gh, git or the network: try again later
+                with db as conn:
+                    conn.execute("UPDATE review_queue SET state='queued', attempts=?, not_before=?, note=? WHERE id=?",
+                                 (tries, now + RETRY_AFTER, f"Start {tries} refused: {e}", it["id"]))
+                did.append(f"#{it['pr']} {kind}: could not start ({e}); will try again")
+            else:
+                _finish(db, data, tmux, adapters, it, "failed", f"It could not start, {tries} times: {e}")
+                did.append(f"#{it['pr']} {kind}: could not start ({e})")
             continue
         now_head = (review.of(db, out["session_id"]) or {}).get("head") or it["head"]
         with db as conn:

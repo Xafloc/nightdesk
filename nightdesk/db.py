@@ -342,7 +342,11 @@ CREATE TABLE IF NOT EXISTS review_queue(
   note       TEXT,
   created_at TEXT NOT NULL,
   started_at TEXT,
-  ended_at   TEXT
+  ended_at   TEXT,
+  attempts   INTEGER NOT NULL DEFAULT 0,
+  not_before REAL,
+  callers    TEXT,               -- JSON: everyone else who asked for this review
+  level      TEXT NOT NULL DEFAULT 'medium'   -- /code-review's effort: low, medium or high
 );
 
 -- Verify runs and reviews recorded on a commit (checks.py). Facts about who said what on which commit; never edited.

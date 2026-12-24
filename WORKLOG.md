@@ -1727,3 +1727,8 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   reviewed (now cancelled), the wait line ignoring a running review, and seven tests my rewrite had dropped (restored,
   `ReviewStartTest`). Its report reached the mail cut at 4,000 characters, losing three findings; the handoff now keeps
   14,000 and says where the rest is.
+- The last medium review (11) and the chief's close-out: fixed a recorded review whose turn never ends (finished after
+  10 minutes), a start refused by gh or the network (tried three times, ten minutes apart), a recorded review reported
+  failed when its session would not end (stays done; an end-by-hand notice), every caller of a shared item getting the
+  record, and a long record pushing the agent's words out of the mail (the record first, then the words cut to fit).
+  `nd review --level low|medium|high`. Six more are in #159. The confirming review is /code-review low plus Grok.

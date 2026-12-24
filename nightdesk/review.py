@@ -104,8 +104,11 @@ def _mail_to(caller: tuple | None, chief: tuple | None, nd: str) -> str:
     return " and ".join(f"`{nd} mail send --to {shlex.quote(sid[:12])} \"...\"` ({label})" for sid, label in to)
 
 
+LEVELS = ("low", "medium", "high")
+
+
 def prompt_for(pr: dict, reviewer: str, caller: tuple | None, nd: str, code_review: bool = False,
-               chief: tuple | None = None) -> str:
+               chief: tuple | None = None, level: str = "medium") -> str:
     """`caller` is (session id, label), or None when the owner asked at a terminal; `chief` the same for the chief."""
     rng = f"{pr['base_sha'][:9]}..{pr['headRefOid'][:9]}"
     built = caller[1] if caller else "the owner"
@@ -113,7 +116,7 @@ def prompt_for(pr: dict, reviewer: str, caller: tuple | None, nd: str, code_revi
     record = (f" Then record the result once, from this worktree: `{nd} reviewed {pr['number']} --findings N \"one-line "
               "summary\"` (N is how many findings; 0 for none). The chief checks that record against the PR's head commit.")
     if code_review:
-        return (f"[Nightdesk review] Run /code-review medium on pull request #{pr['number']}: {pr['title']!r} "
+        return (f"[Nightdesk review] Run /code-review {level if level in LEVELS else 'medium'} on pull request #{pr['number']}: {pr['title']!r} "
                 f"({pr['url']}), asked for by {built}. You are in a read-only worktree at its head commit; the change "
                 f"is `git diff {rng}`. Do not pass --fix or --comment: do not edit files, commit, or post anything to "
                 f"GitHub. When it is done, mail the findings, each with file:line, with {_mail_to(caller, chief, nd)}."
@@ -154,7 +157,7 @@ def _unused_worktree(db: DB, repo: str, reviewer: str, pr: int, head: str) -> di
 
 
 def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, caller: str, by: str | None = None,
-          code_review: bool = False, name: str | None = None) -> dict:
+          code_review: bool = False, name: str | None = None, level: str = "medium") -> dict:
     """`code_review`: Claude Code runs its own /code-review medium on the PR (docs/UPKEEP.md section 3), whoever built it."""
     repo = worktrees.repo_of(cwd)
     if not repo:
@@ -192,7 +195,7 @@ def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, ca
     from .agents import nd_command
     adapter = adapters[reviewer]
     out = control.launch(db, data, tmux, adapter, settings, cwd=wt["path"], name=name,
-                         prompt=prompt_for(info, reviewer, who, nd_command(), code_review, chief),
+                         prompt=prompt_for(info, reviewer, who, nd_command(), code_review, chief, level),
                          parent_session_id=caller if caller != "owner" else None, worktree=wt, read_only=True)
     with db as conn:
         conn.execute("INSERT INTO kv(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",

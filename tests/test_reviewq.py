@@ -128,6 +128,11 @@ class ReviewQueueTest(ChecksBase):
             checks.record_review(self.db, self.data, r["session_id"], r["worktree"], 7, 0, "ok")
             self.idle(r["session_id"])
             out = self.tick()
+            self.assertIn("#8 code-review: could not start (gh is down); will try again", out)
+            import time as _t
+            later = _t.time() + reviewq.RETRY_AFTER + 1
+            self.tick(later)                                              # second try
+            out = self.tick(later + reviewq.RETRY_AFTER + 1)              # third: given up
         self.assertIn("#8 code-review: could not start (gh is down)", out)
         texts = [m["text"] for m in self.db.query("SELECT text FROM messages")]
         self.assertTrue(any("did not finish its review of #8" in t and "gh is down" in t for t in texts), texts)
@@ -212,3 +217,63 @@ class ReviewQueueTest(ChecksBase):
         self.assertIn(long.strip(), text)
         cut = handoff.report(self.db, self.builder, None, "x" * 20_000, 0)
         self.assertIn("cut at 14,000 characters: the rest is in its window", cut)
+
+    def test_c1_a_recorded_review_whose_turn_never_ends_is_finished_after_a_grace(self):
+        import time as _t
+        reviewq.set_slots(self.db, self.data, True, "owner", ["code-review"])
+        reviewq.enqueue(self.db, str(self.repo), 7, "code-review", self.builder)
+        self.tick()
+        it = self.db.query("SELECT * FROM review_queue WHERE pr=7")[0]
+        checks.record_review(self.db, self.data, it["session_id"], it["worktree"], 7, 0, "ok")
+        with self.db as conn:                                             # still working (a prompt on screen, say)
+            ledger.set_live(conn, it["session_id"])
+            conn.execute("UPDATE sessions SET activity='waiting' WHERE session_id=?", (it["session_id"],))
+        self.assertEqual(self.tick(), [])
+        self.assertEqual(self.tick(_t.time() + reviewq.RECORDED_GRACE + 5), ["#7 code-review: done (ended after its record)"])
+
+    def test_c5_a_recorded_review_stays_done_when_its_session_cannot_be_ended(self):
+        reviewq.set_slots(self.db, self.data, True, "owner", ["code-review"])
+        reviewq.enqueue(self.db, str(self.repo), 7, "code-review", self.builder)
+        self.tick()
+        it = self.db.query("SELECT * FROM review_queue WHERE pr=7")[0]
+        checks.record_review(self.db, self.data, it["session_id"], it["worktree"], 7, 0, "ok")
+        self.idle(it["session_id"])
+        with mock.patch.object(control, "end", side_effect=Refused("it did not exit")):
+            self.tick()
+        r = self.db.query("SELECT state, note FROM review_queue WHERE pr=7")[0]
+        self.assertEqual(r["state"], "done")
+        self.assertTrue(os.path.isdir(it["worktree"]))                    # kept: the reviewer may still run
+        texts = [m["text"] for m in self.db.query("SELECT text FROM messages")]
+        self.assertTrue(any("End it by hand" in t for t in texts), texts)
+
+    def test_c7_every_caller_gets_the_record(self):
+        with self.db as conn:
+            other, _ = ledger.ensure_session(conn, "claude", "c-other", status_if_new="live", name="Other", name_source="user")
+        reviewq.set_slots(self.db, self.data, True, "owner", ["code-review"])
+        reviewq.enqueue(self.db, str(self.repo), 7, "code-review", self.builder)
+        again = reviewq.enqueue(self.db, str(self.repo), 7, "code-review", other)
+        self.assertFalse(again["new"])
+        self.tick()
+        it = self.db.query("SELECT * FROM review_queue WHERE pr=7")[0]
+        checks.record_review(self.db, self.data, it["session_id"], it["worktree"], 7, 2, "Two findings.")
+        self.idle(it["session_id"])
+        self.tick()
+        m = self.db.query("SELECT text FROM messages WHERE to_session_id=? ORDER BY id DESC LIMIT 1", (other,))[0]["text"]
+        self.assertIn("2 finding(s). Two findings.", m)
+
+    def test_c10_the_words_fit_with_a_long_record(self):
+        from nightdesk import handoff, mail
+        with self.db as conn:
+            for i in range(60):
+                conn.execute("INSERT INTO test_runs(session_id, cwd, cmd, exit, tail, ts) VALUES (?,?,?,?,?,?)",
+                             (self.builder, "x", "pytest " + "y" * 500, 0, "", "2026-12-24T00:00:00Z"))
+        text = handoff.report(self.db, self.builder, "", "z" * 30_000, 0)
+        self.assertLessEqual(len(text), mail.MAX_CHARS)
+        self.assertIn("Its own words", text)
+        self.assertIn("the rest is in its window", text)
+
+    def test_the_level_reaches_the_prompt(self):
+        reviewq.set_slots(self.db, self.data, True, "owner", ["code-review"])
+        reviewq.enqueue(self.db, str(self.repo), 7, "code-review", self.builder, level="low")
+        self.tick()
+        self.assertIn("Run /code-review low on pull request #7", self.rec.kw["prompt"])

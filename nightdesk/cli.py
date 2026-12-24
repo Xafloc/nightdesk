@@ -465,7 +465,7 @@ def cmd_review(args):
         kind = "grok"                            # the other agent reviews by default
     else:
         kind = "code-review"                     # a Grok session's PR, or the owner's: Claude Code's /code-review
-    it = reviewq.enqueue(db, os.getcwd(), args.pr, kind, me)
+    it = reviewq.enqueue(db, os.getcwd(), args.pr, kind, me, level=args.level)
     print(("" if it["new"] else "Already queued. ") + reviewq.waiting_line(db, it)
           + " The review is mailed to you and the chief; answer each point.")
 
@@ -951,6 +951,8 @@ def main(argv=None):
     s = sub.add_parser("review", help="another agent reviews a pull request, read-only; mailed to you and the chief")
     s.add_argument("pr", type=int)
     s.add_argument("--by", help="claude (a /code-review) or grok; default: the agent that did not build it")
+    s.add_argument("--level", choices=["low", "medium", "high"], default="medium",
+                   help="how hard /code-review looks: low keeps only high-confidence bugs (default medium)")
     s.add_argument("--code-review", action="store_true", help="queue a /code-review by the Reviewer desk (the default for --by claude)")
     s.set_defaults(fn=cmd_review)
 
