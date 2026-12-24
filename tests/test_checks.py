@@ -560,6 +560,28 @@ class StartMissingTest(ChecksBase):
                                     str(self.repo), 7, self.builder)
         self.assertTrue(any("size is unknown" in x for x in said), said)
 
+    def test_d2_1_a_starting_review_of_another_kind_keeps_its_worktree(self):
+        out = review.start(self.db, self.data, self.tmux, {"claude": Recorder(), "grok": object()}, self.settings,
+                           pr=7, cwd=str(self.repo), caller=self.builder, by="claude")       # still 'starting'
+        _, cr = self.code_review()
+        self.assertNotEqual(cr["worktree"], out["worktree"])
+
+    def test_d2_3_a_broken_or_moved_worktree_is_not_reused(self):
+        wt = worktrees.create(self.db, str(self.repo), "claude", "pr-7", base=self.head, prefix="review")
+        git(wt["path"], "checkout", "-q", self.base)                    # no longer at the head
+        self.assertIsNone(review._unused_worktree(self.db, str(self.repo), "claude", 7, self.head))
+        git(wt["path"], "checkout", "-q", self.head)
+        self.assertEqual(review._unused_worktree(self.db, str(self.repo), "claude", 7, self.head)["path"], wt["path"])
+        (Path(wt["path"]) / ".git").write_text("gitdir: /nowhere\n")      # git cannot run there
+        self.assertIsNone(review._unused_worktree(self.db, str(self.repo), "claude", 7, self.head))
+
+    def test_d2_4_another_prs_review_of_the_same_commit_does_not_count(self):
+        _, out = self.code_review()
+        checks.record_review(self.db, self.data, out["session_id"], out["worktree"], 7, 0, "Fine.")
+        self.assertEqual(len(checks.status(self.db, str(self.repo), 7)["reviews"]), 1)
+        self.info["number"] = 8
+        self.assertEqual(checks.status(self.db, str(self.repo), 8)["reviews"], [])
+
     def test_the_chief_template_checks_before_approving(self):
         from nightdesk.paths import REPO
         t = (REPO / "templates" / "agents" / "chief.md").read_text()
