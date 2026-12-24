@@ -209,7 +209,6 @@ class ReviewFindingsTest(ChecksBase):
 
 
 ORIGINAL_PR_INFO = review.pr_info
-        self.assertIn("then run /verify (the project has a verify skill)", text)
 
 
 class StartMissingTest(ChecksBase):
