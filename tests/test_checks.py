@@ -506,7 +506,7 @@ class StartMissingTest(ChecksBase):
         self.assertIn("Grok is not enabled or not allowed", said[1])           # 450 lines, no Grok here
         self.assertIn("/code-review medium", rec.kw["prompt"])
         again = checks.start_missing(self.db, self.data, self.tmux, ad, self.settings, str(self.repo), 7, self.builder)
-        self.assertEqual(again[0], "A code review of this PR is already running.")
+        self.assertEqual(again[0], "A code review of this PR's head is already running.")
         self.assertEqual(len(self.tmux.started), 1)
 
     def test_a_recorded_review_on_the_head_is_enough(self):
@@ -516,10 +516,54 @@ class StartMissingTest(ChecksBase):
             conn.execute("UPDATE sessions SET status='ended' WHERE session_id=?", (out["session_id"],))
         said = checks.start_missing(self.db, self.data, self.tmux, {"claude": Recorder()}, self.settings,
                                     str(self.repo), 7, self.builder)
-        self.assertEqual(said[0], "A Claude Code review is already recorded on the head commit.")
+        self.assertEqual(said[0], "A code review is already recorded on the head commit.")
+
+    def test_d_1_a_review_of_an_older_head_does_not_count_as_running(self):
+        ad = {"claude": Recorder()}
+        checks.start_missing(self.db, self.data, self.tmux, ad, self.settings, str(self.repo), 7, self.builder)
+        commit(self.repo, "g.txt", "g\n", "a new head")
+        self.info["headRefOid"] = head(self.repo)
+        said = checks.start_missing(self.db, self.data, self.tmux, ad, self.settings, str(self.repo), 7, self.builder)
+        self.assertTrue(said[0].startswith("Started a code review"), said)
+        self.assertEqual(len(self.tmux.started), 2)
+
+    def test_d_2_a_refused_start_does_not_hide_the_other(self):
+        from nightdesk import allow
+        allow.save(self.db, self.data, str(self.repo.resolve()), ["grok"])
+        class NoGrok(Recorder):
+            name = "grok"
+            def launch_argv(self, asid, **kw):
+                raise Refused("Grok is not signed in.")
+        ad = {"claude": Recorder(), "grok": NoGrok()}
+        said = checks.start_missing(self.db, self.data, self.tmux, ad, self.settings, str(self.repo), 7, self.builder)
+        self.assertTrue(said[0].startswith("Started a code review"), said)
+        self.assertTrue(any(x.startswith("Not started:") for x in said[1:]), said)
+        before = self.db.query("SELECT COUNT(*) n FROM worktrees")[0]["n"]
+        checks.start_missing(self.db, self.data, self.tmux, ad, self.settings, str(self.repo), 7, self.builder)
+        self.assertEqual(self.db.query("SELECT COUNT(*) n FROM worktrees")[0]["n"], before)   # the unused one is reused
+
+    def test_d_3_a_plain_claude_review_is_not_the_code_review(self):
+        rec = Recorder()
+        out = review.start(self.db, self.data, self.tmux, {"claude": rec, "grok": object()}, self.settings,
+                           pr=7, cwd=str(self.repo), caller=self.builder, by="claude")
+        checks.record_review(self.db, self.data, out["session_id"], out["worktree"], 7, 0, "Fine.")
+        s = checks.status(self.db, str(self.repo), 7)
+        self.assertFalse(s["reviews"][0]["code_review"])
+        self.assertIn("Review by claude", "\n".join(checks.status_lines(s)))
+        said = checks.start_missing(self.db, self.data, self.tmux, {"claude": Recorder()}, self.settings,
+                                    str(self.repo), 7, self.builder)
+        self.assertTrue(said[0].startswith("Started a code review"), said)
+
+    def test_d_4_an_unknown_size_is_said(self):
+        self.info["base_sha"] = None
+        said = checks.start_missing(self.db, self.data, self.tmux, {"claude": Recorder()}, self.settings,
+                                    str(self.repo), 7, self.builder)
+        self.assertTrue(any("size is unknown" in x for x in said), said)
 
     def test_the_chief_template_checks_before_approving(self):
         from nightdesk.paths import REPO
         t = (REPO / "templates" / "agents" / "chief.md").read_text()
         self.assertIn("Before you approve a merge or release under a rule, run `ND checks PR --project NAME`", t)
         self.assertIn("run `ND press verify N` and act only if it shows that press", t)
+        self.assertIn("or a Grok review it says is needed, is missing", t)
+        self.assertIn("A verify run that FAILED on the head is a NO", t)

@@ -70,8 +70,9 @@ How to write a waiting line: one sentence the owner can answer from a phone, you
 recommendation, and why. Put everything else behind `--detail`. One decision per line.
 
 **Before you approve a merge or release under a rule, run `ND checks PR --project NAME`.** It lists the verify
-runs and reviews recorded on the PR's current head; a record on an older commit does not count. If nothing is
-recorded, ask the session that built it to run `ND checks PR --start` and to answer every finding, then ask again.
+runs and reviews recorded on the PR's current head; a record on an older commit does not count. If the code review,
+or a Grok review it says is needed, is missing, ask the session that built it to run `ND checks PR --start` and to
+answer every finding, then ask again. A verify run that FAILED on the head is a NO until a later commit passes.
 Until the owner agrees a rule that requires these checks, they inform your judgment: say in your approval what was
 recorded, and send anything you are unsure about to the owner.
 
