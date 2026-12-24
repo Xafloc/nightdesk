@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import subprocess
 import time
 from pathlib import Path
@@ -33,6 +34,7 @@ def _git(cwd: str, *args: str) -> str:
 
 def preamble(db: DB, cwd: str, nd: str, by_mail: bool = False) -> str:
     """Said once, at the start of a second agent's session: where it works and how its work is reported."""
+    nd = shlex.quote(nd)
     wt = worktrees.of(db, cwd)
     where = (f"You are working in {wt['path']}, a git worktree on branch {wt['branch']}, made for this task from "
              f"{wt['base_sha'][:9]}. Other agents work in their own trees; stay in "
@@ -100,16 +102,17 @@ def report(db: DB, sid: str, since: str | None, text: str, exit_code: int | None
         lines.append(f"The turn ended with an error (exit {exit_code}).")
     lines += ["", f"Its own words (not checked by Nightdesk):", (text or "(no reply)").strip()[:4000]]
     if wt:
-        from pathlib import Path
         from .agents import nd_command
-        from .cards import verify_skills
-        verify = verify_skills(Path(wt["repo"])) if wt.get("repo") and not rv else []
-        tip = _git(wt["path"], "rev-parse", "HEAD")[:9] or wt["branch"]
-        lines += ["", f"Before relying on it: look at `git diff {wt['base_sha'][:9]}..{wt['branch']}` in your own tree, "
+        from .checks import verify_skills_at
+        tip = _git(wt["path"], "rev-parse", "HEAD")
+        verify = verify_skills_at(wt["path"], tip) if tip and not rv else []   # the commit handed over, not a checkout
+        at = tip[:12] if tip else wt["branch"]
+        lines += ["", f"Before relying on it: look at `git diff {wt['base_sha'][:12]}..{at}` in your own tree, "
                       "run the tests yourself, "
-                      + (f"then check out {tip} (branch {wt['branch']}) with nothing uncommitted, run /verify there (the "
-                         f"project has a verify skill), and record it with `{nd_command()} verify pass|fail \"WHAT IT "
-                         "SAW\"` from that checkout, " if verify else "")
+                      + (f"then check out {at} (branch {wt['branch']}) with nothing uncommitted, run /verify there (the "
+                         f"commit has a verify skill), and record it with `{shlex.quote(nd_command())} verify pass|fail "
+                         "\"WHAT IT SAW\"` from that checkout, " if verify else "")
+                      + ("" if verify is not None else "(whether that commit has a verify skill could not be read), ")
                       + "and reply with what you got."]
     return "\n".join(lines)
 
