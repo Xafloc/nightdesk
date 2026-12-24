@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import subprocess
 import time
+from pathlib import Path
 
 from . import control, ledger
 from .control import Refused
@@ -59,6 +60,9 @@ def enqueue(db: DB, cwd: str, pr: int, kind: str, caller: str) -> dict:
     repo = project_repo(cwd)
     if not repo:
         raise Refused("Run it from inside the repository the pull request belongs to.")
+    from . import registry
+    if SLOTS[kind]["agent"] not in registry.adapters():
+        raise Refused(f"{SLOTS[kind]['name']} needs {SLOTS[kind]['agent']}, which is not enabled here (agents.toml).")
     allow.check(db, repo, SLOTS[kind]["agent"])
     info = review.pr_info(repo, pr)
     if not info.get("base_sha"):
@@ -98,7 +102,10 @@ def _remove_worktree(db: DB, path: str | None, head: str) -> str:
         if "__pycache__" in dirs:
             shutil.rmtree(os.path.join(root, "__pycache__"), ignore_errors=True)
             dirs.remove("__pycache__")
-    p = subprocess.run(["git", "-C", repo, "worktree", "remove", path], capture_output=True, text=True, timeout=300)
+    try:
+        p = subprocess.run(["git", "-C", repo, "worktree", "remove", path], capture_output=True, text=True, timeout=300)
+    except (subprocess.TimeoutExpired, OSError):
+        return "its worktree was kept: removing it took too long"
     if p.returncode != 0:
         return f"its worktree was kept: git said {((p.stderr or '').strip().splitlines() or ['?'])[-1]}"
     with db as conn:
@@ -117,22 +124,40 @@ def _finish(db: DB, data, tmux, adapters, it: dict, state: str, note: str) -> No
         try:
             control.end(db, data, tmux, adapters[row[0]["agent"]], sid)
         except Refused as e:
-            note = (note + f" It could not be ended ({e}).").strip()
+            note = (note + f" Its session could not be ended ({e}), so its worktree was kept: end it by hand.").strip()
+            state = "failed"
+            left = ""
+            it = {**it, "worktree": None}          # never remove a folder a reviewer may still be working in
     left = _remove_worktree(db, it["worktree"], it["head"])
     if left:
         note = (note + " " + left[0].upper() + left[1:] + ".").strip()
     with db as conn:
         conn.execute("UPDATE review_queue SET state=?, note=?, ended_at=? WHERE id=?", (state, note or None, ledger.now_iso(), it["id"]))
     if state == "failed":
-        chief = board.chief_session(db)
-        if chief:
-            try:
-                mail.send(db, chief, f"The {SLOTS[it['kind']]['name']} desk did not finish its review of #{it['pr']} at "
-                          f"{it['head'][:9]}: {note} Queue it again with nd review {it['pr']}"
-                          + (" --by grok" if it["kind"] == "grok" else " --code-review") + " if it is still needed.",
-                          sender="board", kind="clock")
-            except Refused:
-                pass
+        text = (f"The {SLOTS[it['kind']]['name']} desk did not finish its review of #{it['pr']} at {it['head'][:9]}: "
+                f"{note} Queue it again with nd review {it['pr']}"
+                + (" --by grok" if it["kind"] == "grok" else " --code-review") + " if it is still needed.")
+        for to in dict.fromkeys((board.chief_session(db), it["caller"] if it["caller"] != "owner" else None)):
+            if to:
+                try:
+                    mail.send(db, to, text, sender="board", kind="clock")
+                except Refused:
+                    pass
+
+
+def _turn_over(db: DB, data, sid: str, s) -> bool:
+    """The reviewer's turn has ended, and a Grok turn's report has been mailed (handoff.drain takes its done file):
+    ending it earlier would cut off the review's own words."""
+    if not s or s[0]["status"] not in ("live", "starting"):
+        return True
+    if s[0]["activity"] != "idle":
+        return False
+    row = db.query("SELECT agent, agent_session_id FROM sessions WHERE session_id=?", (sid,))
+    if row and row[0]["agent"] != "claude":
+        done = Path(data) / row[0]["agent"] / "done"
+        if done.is_dir() and any(done.glob(f"*-{row[0]['agent_session_id']}.json")):
+            return False
+    return True
 
 
 def _since(iso: str | None, now: float) -> float | None:
@@ -155,9 +180,11 @@ def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = N
             s = db.query("SELECT status, activity, activity_at FROM sessions WHERE session_id=?", (r["session_id"],))
             recorded = db.query("SELECT 1 FROM checks WHERE kind='review' AND session_id=? AND pr=? AND sha=?",
                                 (r["session_id"], r["pr"], r["head"]))
-            if recorded:
+            if recorded and _turn_over(db, data, r["session_id"], s):
                 _finish(db, data, tmux, adapters, r, "done", "")
                 did.append(f"#{r['pr']} {kind}: done")
+            elif recorded:
+                busy = True                      # recorded, but its turn (and Grok's mailed report) is not over yet
             elif not s or s[0]["status"] not in ("live", "starting"):
                 _finish(db, data, tmux, adapters, r, "failed", "Its session ended without recording a review.")
                 did.append(f"#{r['pr']} {kind}: failed (ended)")
@@ -182,20 +209,23 @@ def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = N
                                    (ledger.now_iso(), it["id"])).rowcount
         if not claimed:
             continue
+        cwd = it["cwd"] if it["cwd"] and os.path.isdir(it["cwd"]) else it["repo"]   # a builder's worktree may be gone
         try:
-            out = review.start(db, data, tmux, adapters, settings, pr=it["pr"], cwd=it["cwd"] or it["repo"],
-                               caller=it["caller"], by=slot["agent"], code_review=(kind == "code-review"),
-                               name=slot["name"])
+            out = review.start(db, data, tmux, adapters, settings, pr=it["pr"], cwd=cwd, caller=it["caller"],
+                               by=slot["agent"], code_review=(kind == "code-review"),
+                               name=f"{slot['name']} #{it['pr']}")
         except Refused as e:
-            with db as conn:
-                conn.execute("UPDATE review_queue SET state='failed', note=?, ended_at=? WHERE id=?",
-                             (f"Could not start: {e}", ledger.now_iso(), it["id"]))
+            _finish(db, data, tmux, adapters, it, "failed", f"It could not start: {e}")
             did.append(f"#{it['pr']} {kind}: could not start ({e})")
             continue
+        now_head = (review.of(db, out["session_id"]) or {}).get("head") or it["head"]
         with db as conn:
             conn.execute("UPDATE review_queue SET session_id=?, worktree=?, head=? WHERE id=?",
-                         (out["session_id"], out["worktree"], review.of(db, out["session_id"]).get("head") or it["head"],
-                          it["id"]))
+                         (out["session_id"], out["worktree"], now_head, it["id"]))
+            if now_head != it["head"]:           # the PR moved on while it waited: this review covers the new head
+                conn.execute("UPDATE review_queue SET state='cancelled', note='covered by an earlier item', ended_at=?"
+                             " WHERE pr=? AND repo=? AND kind=? AND head=? AND state='queued' AND id<>?",
+                             (ledger.now_iso(), it["pr"], it["repo"], kind, now_head, it["id"]))
         did.append(f"#{it['pr']} {kind}: started")
     return did
 

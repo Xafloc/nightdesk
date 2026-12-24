@@ -20,6 +20,12 @@ class ReviewQueueTest(ChecksBase):
         self.addCleanup(p.stop)
         self.ended = []
 
+    def idle(self, sid, minutes=1):
+        when = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
+        with self.db as conn:
+            ledger.set_live(conn, sid)
+            conn.execute("UPDATE sessions SET activity='idle', activity_at=? WHERE session_id=?", (when, sid))
+
     def tick(self, now=None):
         return reviewq.dispatch(self.db, self.data, self.tmux, self.ads, self.settings, now)
 
@@ -42,7 +48,7 @@ class ReviewQueueTest(ChecksBase):
         self.info["number"] = 8
         reviewq.enqueue(self.db, str(self.repo), 8, "code-review", self.builder)
         self.assertEqual(self.tick(), ["#7 code-review: started"])
-        self.assertEqual(self.rec.kw["name"], "Reviewer")
+        self.assertEqual(self.rec.kw["name"], "Reviewer #7")          # one card per slot, one name per review
         self.assertIn("/code-review medium", self.rec.kw["prompt"])
         self.assertEqual(self.tick(), [])                                  # busy: #8 waits
         self.assertEqual(len(self.tmux.started), 1)
@@ -55,6 +61,8 @@ class ReviewQueueTest(ChecksBase):
         self.assertTrue(os.path.isdir(it["worktree"]))
         os.makedirs(os.path.join(it["worktree"], "tests", "__pycache__"))      # a test run's caches
         checks.record_review(self.db, self.data, it["session_id"], it["worktree"], 7, 0, "Clean.")
+        self.assertEqual(self.tick(), [])                                  # recorded, but its turn is not over
+        self.idle(it["session_id"])
         self.assertEqual(self.tick(), ["#7 code-review: done"])
         self.assertEqual(self.ended, [it["session_id"]])
         self.assertFalse(os.path.exists(it["worktree"]))
@@ -87,3 +95,84 @@ class ReviewQueueTest(ChecksBase):
     def test_grok_needs_to_be_allowed_in_the_project(self):
         with self.assertRaisesRegex(Refused, "not allowed in this project"):
             reviewq.enqueue(self.db, str(self.repo), 7, "grok", self.builder)
+
+    def test_r1_a_grok_review_is_not_ended_before_its_report_is_mailed(self):
+        from nightdesk import allow
+        allow.save(self.db, self.data, str(self.repo.resolve()), ["grok"])
+        self.ads["grok"] = self.a
+        reviewq.set_slots(self.db, self.data, True, "owner", ["grok"])
+        reviewq.enqueue(self.db, str(self.repo), 7, "grok", self.builder)
+        self.tick()
+        it = self.db.query("SELECT * FROM review_queue WHERE pr=7")[0]
+        checks.record_review(self.db, self.data, it["session_id"], it["worktree"], 7, 1, "One finding.")
+        self.idle(it["session_id"])
+        asid = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (it["session_id"],))[0][0]
+        done = self.data / "grok" / "done"
+        done.mkdir(parents=True, exist_ok=True)
+        f = done / f"123-{asid}.json"
+        f.write_text("{}")                                               # the turn's report, not drained yet
+        self.assertEqual(self.tick(), [])
+        f.unlink()                                                        # handoff.drain took it
+        self.assertEqual(self.tick(), ["#7 grok: done"])
+
+    def test_r1_a_start_that_fails_is_told_and_a_gone_folder_falls_back(self):
+        reviewq.set_slots(self.db, self.data, True, "owner", ["code-review"])
+        it = reviewq.enqueue(self.db, str(self.repo), 7, "code-review", self.builder)
+        with self.db as conn:
+            conn.execute("UPDATE review_queue SET cwd=? WHERE id=?", (str(self.tmp / "gone"), it["id"]))
+        self.assertEqual(self.tick(), ["#7 code-review: started"])         # fell back to the repository
+        with mock.patch("nightdesk.review.start", side_effect=Refused("gh is down")):
+            self.info["number"] = 8
+            reviewq.enqueue(self.db, str(self.repo), 8, "code-review", self.builder)
+            r = self.db.query("SELECT * FROM review_queue WHERE pr=7")[0]
+            checks.record_review(self.db, self.data, r["session_id"], r["worktree"], 7, 0, "ok")
+            self.idle(r["session_id"])
+            out = self.tick()
+        self.assertIn("#8 code-review: could not start (gh is down)", out)
+        texts = [m["text"] for m in self.db.query("SELECT text FROM messages")]
+        self.assertTrue(any("did not finish its review of #8" in t and "gh is down" in t for t in texts), texts)
+
+    def test_r1_a_moved_head_is_reviewed_once(self):
+        reviewq.set_slots(self.db, self.data, True, "owner", ["code-review"])
+        first = self.head
+        reviewq.enqueue(self.db, str(self.repo), 7, "code-review", self.builder)
+        from tests.test_checks import commit
+        commit(self.repo, "z.txt", "z\n", "new head")
+        self.info["headRefOid"] = head(self.repo)
+        reviewq.enqueue(self.db, str(self.repo), 7, "code-review", self.builder)
+        self.tick()                                                       # the first item reviews the new head
+        states = {r["id"]: r["state"] for r in self.db.query("SELECT id, state FROM review_queue")}
+        self.assertEqual(sorted(states.values()), ["cancelled", "running"])
+
+    def test_r1_a_disabled_agent_is_refused_at_once(self):
+        from nightdesk import allow, registry
+        allow.save(self.db, self.data, str(self.repo.resolve()), ["grok"])
+        with mock.patch.object(registry, "adapters", lambda: {"claude": self.rec}):
+            with self.assertRaisesRegex(Refused, "not enabled here"):
+                reviewq.enqueue(self.db, str(self.repo), 7, "grok", self.builder)
+
+    def test_r1_a_slow_worktree_removal_is_kept_not_stuck(self):
+        reviewq.set_slots(self.db, self.data, True, "owner", ["code-review"])
+        reviewq.enqueue(self.db, str(self.repo), 7, "code-review", self.builder)
+        self.tick()
+        it = self.db.query("SELECT * FROM review_queue WHERE pr=7")[0]
+        checks.record_review(self.db, self.data, it["session_id"], it["worktree"], 7, 0, "ok")
+        self.idle(it["session_id"])
+        import subprocess
+        real = subprocess.run
+        def slow(argv, *a, **kw):
+            if "remove" in argv:
+                raise subprocess.TimeoutExpired(argv, 300)
+            return real(argv, *a, **kw)
+        with mock.patch.object(reviewq.subprocess, "run", slow):
+            self.assertEqual(self.tick(), ["#7 code-review: done"])
+        self.assertIn("took too long", self.db.query("SELECT note FROM review_queue WHERE pr=7")[0]["note"])
+
+    def test_r1_queued_reviews_follow_a_moved_project(self):
+        from nightdesk import moves
+        reviewq.enqueue(self.db, str(self.repo), 7, "code-review", self.builder)
+        new = self.repo.parent / "beta"
+        self.repo.rename(new)
+        moves.move(self.db, self.data, str(self.repo.resolve().parent / "alpha"), str(new))
+        r = self.db.query("SELECT repo, cwd FROM review_queue")[0]
+        self.assertEqual((r["repo"], r["cwd"]), (str(new.resolve()), str(new.resolve())))

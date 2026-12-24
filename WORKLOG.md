@@ -1715,3 +1715,10 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   worktree (caches cleared, nothing else), the next starts, an idle reviewer is ended and the chief told, no duplicate
   items, Grok only where allowed, only the owner or the chief calls the desks in.
 - This PR is reviewed the old way once (the desks cannot review their own PR before release), on the chief's word.
+- Its own review (the old way, on the chief's word) found 11; fixed with tests (`test_r1_*`): a review is finished only
+  once its turn is over and, for Grok, its report mailed (the clock now drains handoffs first); a start that fails tells
+  the chief and the caller; a gone builder folder falls back to the repository; a moved head is reviewed once; a disabled
+  agent is refused at once; a slow removal keeps the worktree instead of holding the clock; an unendable reviewer keeps
+  its worktree; queued reviews follow a moved project; each review session is named `Reviewer #N`; `nd review` picks the
+  other agent by default again. On trust (11): about twenty review sessions this week started in fresh worktrees of a
+  trusted repository without a trust question; one that did would read as a trust prompt on the page and time out.

@@ -454,9 +454,15 @@ def cmd_review(args):
     from . import reviewq
     db = _db()
     me = _me()
-    kind = "code-review" if args.code_review or args.by == "claude" else "grok"
     if args.by not in (None, "claude", "grok"):
         sys.exit("Review by claude (a /code-review) or grok.")
+    built_by = (db.query("SELECT agent FROM sessions WHERE session_id=?", (me,)) or [{"agent": None}])[0]["agent"]
+    if args.code_review or args.by == "claude":
+        kind = "code-review"
+    elif args.by == "grok" or built_by == "claude":
+        kind = "grok"                            # the other agent reviews by default
+    else:
+        kind = "code-review"                     # a Grok session's PR, or the owner's: Claude Code's /code-review
     it = reviewq.enqueue(db, os.getcwd(), args.pr, kind, me)
     print(("" if it["new"] else "Already queued. ") + reviewq.waiting_line(db, it)
           + " The review is mailed to you and the chief; answer each point.")
@@ -942,7 +948,7 @@ def main(argv=None):
 
     s = sub.add_parser("review", help="another agent reviews a pull request, read-only; mailed to you and the chief")
     s.add_argument("pr", type=int)
-    s.add_argument("--by", help="the reviewing agent (default: the one that did not build it)")
+    s.add_argument("--by", help="claude (a /code-review) or grok; default: the agent that did not build it")
     s.add_argument("--code-review", action="store_true", help="queue a /code-review by the Reviewer desk (the default for --by claude)")
     s.set_defaults(fn=cmd_review)
 
