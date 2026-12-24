@@ -1721,3 +1721,7 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   of programs is never complete, so the design narrowed instead: a proposal is the exact command the owner allowed, and
   the survey lists only worktrees Nightdesk made. With the other fixes (`test_e2_*`); four timing and record edge cases
   are deferred to the follow-up.
+- Its next review (12) found a `*` in an exact command making a wildcard, git/gh options before the subcommand
+  hiding it from the deny check, and a private name reaching a notification through a session's own workspace. Fixed
+  with tests (`test_e3_*`), with valid JSON in the mail, a survey line held while the last is parked or unacted, a
+  worktree used again after listing kept, and the YES used only once something is removed.

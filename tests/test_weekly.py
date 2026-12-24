@@ -131,6 +131,28 @@ class CleanupTest(TempCase):
         self.assertIsNotNone(cleanup.post(self.db, sunday(13, weeks=2)))
         self.assertIsNone(cleanup.post(self.db, sunday(13, weeks=3)))
 
+    def test_e3_a_parked_or_unacted_survey_line_holds_the_next(self):
+        self.wt("merged")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        with self.db as conn:
+            conn.execute("UPDATE items SET state='parked' WHERE id=?", (item,))
+        self.assertIsNone(cleanup.post(self.db, sunday(13, weeks=3)))
+        press_yes(self.db, item)                                               # YES, not yet pruned
+        self.assertIsNone(cleanup.post(self.db, sunday(13, weeks=4)))
+
+    def test_e3_a_worktree_used_again_after_the_listing_is_kept(self):
+        merged = self.wt("merged")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        press_yes(self.db, item)
+        r = self.db.query("SELECT value FROM kv WHERE key=?", (f"worktree_survey_{item}",))[0]["value"]
+        listed = json.loads(r)
+        listed[0]["last"] -= 100                                              # as if listed before the latest use
+        with self.db as conn:
+            conn.execute("UPDATE kv SET value=? WHERE key=?", (json.dumps(listed), f"worktree_survey_{item}"))
+        said = cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertEqual(said, [f"Kept {merged['path']}: it was used again after it was listed."])
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key=?", (f"worktree_pruned_{item}",)))   # YES kept
+
     def test_only_clean_merged_unused_worktrees_are_offered(self):
         merged = self.wt("merged")
         ahead = self.wt("ahead")
@@ -246,6 +268,32 @@ class BlocksTest(TempCase):
         p = prompts.extract_any(screen)
         self.assertTrue(p["continued"])
         self.assertIsNone(blocks.pattern(blocks._shorten(blocks.command_of(p))))
+
+    def test_e3_stars_and_options_before_the_subcommand_propose_nothing(self):
+        for cmd in ("git add *", "ls src/*.py", "git --no-pager push origin dev", "git -c a=b push", "gh -R o/r pr merge 12"):
+            self.assertIsNone(blocks.pattern(cmd), cmd)
+
+    def test_e3_the_mailed_rules_are_valid_json(self):
+        import json as _json
+        for i in range(3):
+            self.block('echo "hi there"', n=i)
+        item = (blocks.roundup(self.db, sunday(13)) or blocks.roundup(self.db, sunday(13, weeks=1)))[0]
+        press_yes(self.db, item)
+        blocks.apply(self.db, self.data, item, "owner")
+        m = self.db.query("SELECT text FROM messages ORDER BY id DESC LIMIT 1")[0]["text"]
+        line = next(ln for ln in m.splitlines() if "Bash(echo" in ln)
+        self.assertEqual(_json.loads(line.strip()), 'Bash(echo "hi there")')
+
+    def test_e3_a_session_in_a_private_workspace_keeps_the_line_private(self):
+        from nightdesk import workspaces
+        ws = workspaces.create(self.db, "Private client")["id"]
+        with self.db as conn:
+            conn.execute("UPDATE workspaces SET private=1 WHERE id=?", (ws,))
+            conn.execute("UPDATE sessions SET workspace_id=? WHERE session_id=?", (ws, self.sid))
+        for i in range(3):
+            self.block("npm run build", n=i)
+        item = (blocks.roundup(self.db, sunday(13)) or blocks.roundup(self.db, sunday(13, weeks=1)))[0]
+        self.assertEqual(board.get(self.db, item)["workspace_id"], ws)
 
     def test_never_a_rule_that_covers_something_nightdesk_denies(self):
         self.assertEqual(blocks.denied_by("Bash(git push *)"), "Bash(git push *)")

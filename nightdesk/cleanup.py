@@ -101,8 +101,9 @@ def why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | N
     if any(os.path.realpath(d["cwd"] or "") in (path,) or os.path.realpath(d["cwd"] or "").startswith(path + os.sep)
            for d in db.query("SELECT cwd FROM standing")):
         return "a desk works in it"                     # a stopped desk is restored there
-    status = _git(path, "-c", "status.showUntrackedFiles=all", "status", "--porcelain", "--ignored",
-                  "--untracked-files=all")
+    last = _last_change(path)            # read before git status, which may refresh the index
+    status = _git(path, "--no-optional-locks", "-c", "status.showUntrackedFiles=all", "status", "--porcelain",
+                  "--ignored", "--untracked-files=all")
     if status is None:
         return "git could not read it"
     if any(ln.startswith("!!") for ln in status.splitlines()):
@@ -123,7 +124,6 @@ def why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | N
     elif not head or not working:
         return "git could not read its commit or the working branch"
     idle = REVIEW_IDLE_DAYS if review_wt else IDLE_DAYS
-    last = _last_change(path)
     if last is None or now - last < idle * 86400:
         return f"changed in the last {idle} days"
     return None
@@ -150,7 +150,8 @@ def survey(db: DB, now: float | None = None) -> dict:
             if os.path.realpath(w["path"]) not in ours:
                 continue                 # only worktrees Nightdesk made: never the owner's own, never a release branch
             why = why_kept(db, repo, w, live, now)
-            row = {"repo": repo, "path": os.path.realpath(w["path"]), "branch": w.get("branch")}
+            row = {"repo": repo, "path": os.path.realpath(w["path"]), "branch": w.get("branch"),
+                   "last": _last_change(os.path.realpath(w["path"]))}
             (kept if why else gone).append({**row, "why": why} if why else row)
     return {"remove": gone, "kept": kept}
 
@@ -161,9 +162,12 @@ def post(db: DB, now: float | None = None) -> int | None:
     if not weekly.due(db, "worktrees", now):
         return None
     for k in db.query("SELECT key FROM kv WHERE key LIKE 'worktree_survey_%'"):   # last week's line still open: no new one
-        it = db.query("SELECT state FROM items WHERE id=?", (int(k["key"].rsplit("_", 1)[-1]),))
-        if it and it[0]["state"] == "open":
-            return None
+        n = int(k["key"].rsplit("_", 1)[-1])
+        it = db.query("SELECT state, answer FROM items WHERE id=?", (n,))
+        pending = it and (it[0]["state"] in ("open", "parked") or (it[0]["answer"] == "yes" and not db.query(
+            "SELECT 1 FROM kv WHERE key=?", (f"worktree_pruned_{n}",))))
+        if pending:
+            return None                  # last week's line not settled (open, parked, or a YES not acted on yet)
     s = survey(db, now)
     if not s["remove"]:
         return None
@@ -204,6 +208,9 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
         if why and not why.startswith("changed in the last"):      # the week counted when it was listed
             said.append(f"Kept {w['path']}: {why}.")
             continue
+        if w.get("last") is not None and (_last_change(w["path"]) or 0) > w["last"] + 1:
+            said.append(f"Kept {w['path']}: it was used again after it was listed.")
+            continue
         try:
             p = subprocess.run(["git", "-C", w["repo"], "worktree", "remove", w["path"]], capture_output=True, text=True,
                                timeout=REMOVE_TIMEOUT)
@@ -223,8 +230,8 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
         gone = b and b != _working_branch(w["repo"]) and _git(w["repo"], "branch", "-d", b) is not None
         said.append(f"Removed {w['path']}" + (f" and branch {b}." if gone else "."))
         control.log_action(data, f"worktree removed {w['path']!r} (board item {item}, by {caller})")
-    if any(s.startswith("Removed") for s in said) or not any("git would not" in s or "was stopped" in s for s in said):
-        weekly.mark_used(db, f"worktree_pruned_{item}", caller)  # a run that removed nothing for git's reasons can retry
+    if any(s.startswith("Removed") for s in said):
+        weekly.mark_used(db, f"worktree_pruned_{item}", caller)  # used only once something was removed
     board.add(db, "task", f"Old worktrees: {sum(s.startswith('Removed') for s in said)} removed, "
               f"{sum(s.startswith('Kept') for s in said)} kept.", by="board", done=True, follows=item)
     return said

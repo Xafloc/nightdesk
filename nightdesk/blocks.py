@@ -82,8 +82,8 @@ def pattern(cmd: str) -> str | None:
     """`Bash(<the exact command>)` for a plain one-line command, or None. Exact, never a wildcard: a proposed rule
     allows only what the owner already allowed by hand, so no list of dangerous programs has to be complete. The
     checks below still refuse what should never become a standing rule at all."""
-    if not cmd or cmd.startswith("(withheld") or _COMPOUND.search(cmd):
-        return None
+    if not cmd or cmd.startswith("(withheld") or _COMPOUND.search(cmd) or "*" in cmd:
+        return None                              # a * in an exact rule would make it a wildcard
     try:
         words = shlex.split(cmd)
     except ValueError:
@@ -95,6 +95,8 @@ def pattern(cmd: str) -> str | None:
         return None
     if len(words) > 1 and words[1] == "api" and os.path.basename(prog) == "gh":
         return None                              # gh api can do anything gh can, merges included
+    if os.path.basename(prog) in ("git", "gh") and len(words) > 1 and words[1].startswith("-"):
+        return None                              # options before the subcommand (git -c, gh -R) hide it from denied_by
     return f"Bash({' '.join(cmd.split())})"
 
 
@@ -151,6 +153,16 @@ def proposals(db: DB, now: float | None = None) -> dict[str, list[dict]]:
     return out
 
 
+def _private_first(db: DB, where: str, rules: list[dict]) -> int | None:
+    """The workspace for a proposal's board line: the project folder's, else any of its sessions'. A private one wins,
+    so its project's name never reaches a notification."""
+    from .cleanup import _one_workspace
+    cands = [_one_workspace(db, [where])] + [board._workspace_of(db, r.get("session_id")) for r in rules]
+    cands = [c for c in cands if c is not None]
+    priv = [c for c in cands if db.query("SELECT 1 FROM workspaces WHERE id=? AND private=1", (c,))]
+    return (priv or cands or [None])[0]
+
+
 def roundup(db: DB, now: float | None = None) -> list[int]:
     """Clock: drop blocks older than KEEP_DAYS, and on Sunday night post one decision per project with rules to add."""
     from . import weekly
@@ -171,7 +183,7 @@ def roundup(db: DB, now: float | None = None) -> list[int]:
         n = len(rules)
         from .cleanup import _one_workspace
         item = board.add(db, "decision", f"Add {n} allow rule{'s' if n != 1 else ''} to {name}'s Claude Code settings?",
-                         by="board", detail=detail, workspace_id=_one_workspace(db, [where]),   # private names stay out
+                         by="board", detail=detail, workspace_id=_private_first(db, where, rules),
                          recommendation="Yes, if these are commands you are always happy for it to run there",
                          reasoning="You allowed every one of them by hand this week.")
         with db as conn:
@@ -214,7 +226,7 @@ def apply(db: DB, data, item: int, caller: str) -> str:
         raise Refused(f"No live session or desk works in {p['cwd']} to make the change. Start one there, then run "
                       "this again.")
     weekly.yes_ok(db, item, caller, f"allow_applied_{item}", "passes on allow rules")
-    lines = "\n".join(f'  "{x}"' for x in p["rules"])
+    lines = "\n".join("  " + json.dumps(x, ensure_ascii=False) for x in p["rules"])   # valid JSON whatever it holds
     text = (f"The owner said YES on board item {item}. In {p['cwd']}/.claude/settings.json, add each of these strings to "
             "the existing `permissions.allow` array (create the file, `permissions` or `allow` only if missing). Keep "
             "every entry already there, `deny` and every other setting unchanged; do not replace the array:\n\n"
