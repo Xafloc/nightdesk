@@ -241,7 +241,7 @@ def start_missing(db: DB, data, tmux, adapters: dict, settings, cwd: str, pr: in
 
     def start(**kw) -> str | None:
         try:                                     # one refused start never hides what the other did
-            return review.start(db, data, tmux, adapters, settings, pr=pr, cwd=repo, caller=caller, **kw)["tmux_session"]
+            return review.start(db, data, tmux, adapters, settings, pr=pr, cwd=cwd, caller=caller, **kw)["tmux_session"]
         except Refused as e:
             said.append(f"Not started: {e}")
             return None
@@ -275,7 +275,9 @@ def status(db: DB, cwd: str, pr: int) -> dict:
         raise Refused("Run it from inside the repository the pull request belongs to.")
     info = review.pr_info(repo, pr)
     head = info["headRefOid"]
-    got = on(db, repo, head)
+    # a verify run is about the commit; a review is about this PR's change, so another PR's review of the same
+    # commit (a feature PR whose head a release PR shares) does not count here
+    got = [c for c in on(db, repo, head) if c["kind"] == "verify" or c["pr"] == int(pr)]
     lines = size(repo, info["base_sha"], head)
     skills = verify_skills_at(repo, head)
     return {"pr": pr, "title": info["title"], "head": head, "lines": lines, "verify_skills": skills,

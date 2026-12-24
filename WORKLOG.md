@@ -1692,6 +1692,9 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   running review no longer blocks the new head's, a refused start is reported alongside the other, a plain Claude review
   is not the code review, an unknown size is said, reviews start from the main repository, and the chief's template
   covers a partly checked PR and a failed verify.
+- Its second review found four more, fixed with tests (`test_d2_*`): a starting review of another kind keeps its
+  worktree, a broken or moved worktree is never reused, reviews start from the caller's folder (bare clones) with the
+  project's allowance read from the main repository, and only this PR's reviews count for it.
 
 ## 2026-12-24 · Upkeep phase E: Sunday worktree survey and block roundup · Claude Code
 

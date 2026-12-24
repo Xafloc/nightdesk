@@ -138,9 +138,17 @@ def _unused_worktree(db: DB, repo: str, reviewer: str, pr: int, head: str) -> di
         p = w["path"]
         # (a start refused at launch leaves a 'starting' row with no turns; the duplicate check runs before this, so
         # a review really starting here right now has already been refused)
-        if (os.path.isdir(p) and not db.query("SELECT 1 FROM sessions s WHERE s.cwd=? AND (s.status='live' OR EXISTS"
-                                              " (SELECT 1 FROM turns t WHERE t.session_id=s.session_id)) LIMIT 1", (p,))
-                and subprocess.run(["git", "-C", p, "status", "--porcelain"], capture_output=True, text=True).stdout == ""):
+        if not os.path.isdir(p):
+            continue
+        # used: a live session, one with turns, or one still starting that Nightdesk recorded as a review (another
+        # kind of review by the same agent may be at its first question there)
+        if db.query("SELECT 1 FROM sessions s WHERE s.cwd=? AND (s.status='live' OR EXISTS (SELECT 1 FROM turns t WHERE"
+                    " t.session_id=s.session_id) OR (s.status='starting' AND EXISTS (SELECT 1 FROM kv k WHERE"
+                    " k.key='review_' || s.session_id))) LIMIT 1", (p,)):
+            continue
+        st = subprocess.run(["git", "-C", p, "status", "--porcelain"], capture_output=True, text=True)
+        at = subprocess.run(["git", "-C", p, "rev-parse", "HEAD"], capture_output=True, text=True)
+        if st.returncode == 0 and st.stdout == "" and at.returncode == 0 and at.stdout.strip() == head:
             return dict(w)
     return None
 
@@ -161,7 +169,8 @@ def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, ca
     if code_review and by not in (None, "claude"):
         raise Refused("/code-review is Claude Code's: leave out --by, or use --by claude.")
     reviewer = "claude" if code_review else reviewer_for(caller_agent, by, adapters)
-    allow.check(db, repo, reviewer)
+    from .checks import repo_of as main_repo_of
+    allow.check(db, main_repo_of(cwd) or repo, reviewer)   # the project's own choice, from any worktree of it
     info = pr_info(repo, pr)
     if not info.get("base_sha"):
         raise Refused(f"Could not work out what #{pr} changes (its range is empty or unknown), so there is nothing to "
