@@ -47,13 +47,12 @@ def create(db: DB, cwd: str, agent: str, name: str, *, base: str | None = None, 
     if not repo:
         raise Refused(f"{os.path.basename(cwd) or cwd} is not a git repository. A second agent works on its own branch "
                       "in its own worktree, so it needs one.")
-    # Made beside, and recorded as belonging to, the main repository even when asked from one of its worktrees, so
-    # the project (allow.project_of) and its allow-list are found from the new one too.
-    from .checks import repo_of as main_repo_of
-    main = main_repo_of(cwd)
-    if main and os.path.exists(os.path.join(main, ".git")):
-        repo = main
+    # The base is the caller's own commit (a handoff from a builder's worktree carries the builder's work). The new
+    # worktree is made beside the caller's checkout, as always (inside the folders sessions may start in), and
+    # recorded as belonging to the project's main checkout, so allow.project_of finds the project from it too.
     base = _git(repo, "rev-parse", "--verify", (base or "HEAD") + "^{commit}")
+    from .checks import project_repo
+    owner = project_repo(cwd) or os.path.realpath(repo)
     parent, stem = os.path.dirname(repo), os.path.basename(repo)
     s = slug(name)
     for n in range(1, 100):
@@ -71,8 +70,8 @@ def create(db: DB, cwd: str, agent: str, name: str, *, base: str | None = None, 
     path = os.path.realpath(path)
     with db as conn:
         conn.execute("INSERT INTO worktrees(path, repo, branch, base_sha, agent, created_at) VALUES (?,?,?,?,?,?)",
-                     (path, os.path.realpath(repo), branch, base, agent, ledger.now_iso()))
-    return {"path": path, "repo": os.path.realpath(repo), "branch": branch, "base": base}
+                     (path, owner, branch, base, agent, ledger.now_iso()))
+    return {"path": path, "repo": owner, "branch": branch, "base": base}
 
 
 def of(db: DB, cwd: str) -> dict | None:

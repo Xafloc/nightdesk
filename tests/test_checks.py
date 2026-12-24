@@ -590,8 +590,35 @@ class StartMissingTest(ChecksBase):
         out = review.start(self.db, self.data, self.tmux, {"claude": Recorder(), "grok": self.a}, self.settings,
                            pr=7, cwd=builder_wt["path"], caller=self.builder, by="grok")
         self.assertEqual(worktrees.of(self.db, out["worktree"])["repo"], str(self.repo.resolve()))
-        self.assertEqual(os.path.dirname(out["worktree"]), str(self.repo.resolve().parent))
         self.assertEqual(allow.project_of(self.db, out["worktree"]), str(self.repo.resolve()))
+
+    def test_d4_1_a_worktree_made_from_a_builders_worktree_starts_from_the_builders_commit(self):
+        b = worktrees.create(self.db, str(self.repo), "claude", "feature")
+        commit(Path(b["path"]), "work.txt", "w\n", "the builder's work")
+        g = worktrees.create(self.db, b["path"], "grok", "handoff")          # what nd handoff does
+        self.assertEqual(g["base"], head(b["path"]))
+        self.assertEqual(os.path.dirname(g["path"]), os.path.dirname(b["path"]))   # beside the caller, as before
+
+    def test_d4_3_the_project_of_a_submodule_or_bare_worktree_is_its_checkout(self):
+        sub = self.root / "libx"
+        sub.mkdir()
+        git(sub, "init", "-q", "-b", "main")
+        commit(sub, "x.txt", "x\n", "lib")
+        subprocess.run(["git", "-C", str(self.repo), "-c", "protocol.file.allow=always", "submodule", "add", "-q",
+                        str(sub), "libs/a"], check=True, capture_output=True)
+        self.assertEqual(checks.project_repo(str(self.repo / "libs" / "a")), str((self.repo / "libs" / "a").resolve()))
+        bare = self.root / "app.git"
+        subprocess.run(["git", "clone", "-q", "--bare", str(self.repo), str(bare)], check=True, capture_output=True)
+        tree = self.root / "app-main"
+        git(bare, "worktree", "add", "-q", str(tree), "main")
+        self.assertEqual(checks.project_repo(str(tree)), str(tree.resolve()))
+        self.assertEqual(checks.project_repo(str(self.repo)), str(self.repo.resolve()))
+
+    def test_d4_2_a_leftover_review_worktree_is_reused_from_a_builders_worktree(self):
+        b = worktrees.create(self.db, str(self.repo), "claude", "feature")
+        left = worktrees.create(self.db, b["path"], "claude", "pr-7", base=self.head, prefix="review")
+        self.assertEqual(review._unused_worktree(self.db, checks.project_repo(b["path"]), "claude", 7, self.head)["path"],
+                         left["path"])
 
     def test_d3_2_a_git_timeout_is_a_refusal_not_a_traceback(self):
         real = subprocess.run

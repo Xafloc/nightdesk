@@ -44,6 +44,17 @@ def repo_of(cwd: str) -> str | None:
     return os.path.realpath(common)
 
 
+def project_repo(cwd: str) -> str | None:
+    """The checkout a folder's project is: the main repository's working tree when it has one (from any of its
+    worktrees), else the folder's own top (a bare clone's worktree, a submodule). What the allow-list and the
+    worktree records are keyed by; `repo_of` is only the key of the checks themselves."""
+    main = repo_of(cwd)
+    if main and os.path.exists(os.path.join(main, ".git")):
+        return main
+    top = _git(cwd, "rev-parse", "--show-toplevel")
+    return os.path.realpath(top) if top else None
+
+
 def _text(text) -> str:
     t = " ".join(str(text or "").split())
     if not t:
@@ -259,7 +270,7 @@ def start_missing(db: DB, data, tmux, adapters: dict, settings, cwd: str, pr: in
             said.append("A Grok review of this PR's head is already running.")
         elif any(r["agent"] == "grok" for r in s["reviews"]):
             said.append("A Grok review is already recorded on the head commit.")
-        elif "grok" not in adapters or "grok" not in allow.allowed(db, repo):
+        elif "grok" not in adapters or "grok" not in allow.allowed(db, project_repo(cwd) or repo):
             said.append(f"Over {GROK_REVIEW_LINES} changed lines, but Grok is not enabled or not allowed in this project, "
                         "so there is no second-model review: say so when you ask for the go.")
         elif (t := start(by="grok")):
