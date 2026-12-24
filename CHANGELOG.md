@@ -14,6 +14,13 @@
     to run /verify.
   - A submodule gets its own records.
   - A review the owner asks for is mailed to the chief.
+- **A second review found six more, now fixed:**
+  - Every worktree of a submodule or bare clone shares one record.
+  - A merged PR that had its base merged in is sized on its own change only.
+  - A head whose files cannot be read says the verify skill is unknown, not missing.
+  - Records survive a move under a linked folder.
+  - A skill under a non-ASCII folder is found.
+  - Reviews are mailed by session id, to the chief found by its role.
 
 ## 0.1.87
 

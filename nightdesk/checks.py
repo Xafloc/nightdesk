@@ -36,9 +36,12 @@ def repo_of(cwd: str) -> str | None:
     common = common.rstrip("/")
     if os.path.basename(common) == ".git":
         return os.path.realpath(os.path.dirname(common))
-    # A submodule (<super>/.git/modules/<name>) or a separate git folder: its own working tree is the repository.
-    top = _git(cwd, "rev-parse", "--show-toplevel")
-    return os.path.realpath(top) if top else None
+    # A submodule (<super>/.git/modules/<name>), a bare clone or a separate git folder: the first entry git's worktree
+    # list gives, which is the same from every worktree of it; else the common git folder itself.
+    first = (_git(cwd, "worktree", "list", "--porcelain") or "").split("\n", 1)[0]
+    if first.startswith("worktree "):
+        return os.path.realpath(first[len("worktree "):])
+    return os.path.realpath(common)
 
 
 def _text(text) -> str:
@@ -133,12 +136,19 @@ def size(repo: str, base: str, head: str) -> int | None:
     return n
 
 
-def verify_skills_at(repo: str, sha: str) -> list[str]:
-    """The verify skills in a commit's tree (not the checkout's files), as `cards.verify_skills` finds them on disk."""
+def verify_skills_at(repo: str, sha: str) -> list[str] | None:
+    """The verify skills in a commit's tree (not the checkout's files), as `cards.verify_skills` finds them on disk.
+    None when git could not read the tree: unknown, never "none"."""
     from .cards import VERIFY_DEPTH, VERIFY_REL, VERIFY_SKIP
-    out = _git(repo, "ls-tree", "-r", "--name-only", sha)
+    try:
+        res = subprocess.run(["git", "-C", repo, "ls-tree", "-r", "-z", "--name-only", sha], capture_output=True,
+                             timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if res.returncode != 0:
+        return None
     found, tail = [], VERIFY_REL.as_posix()
-    for p in (out or "").splitlines():
+    for p in res.stdout.decode("utf-8", "surrogateescape").split("\0"):
         if p != tail and not p.endswith("/" + tail):
             continue
         parts = p[: -len(tail)].strip("/").split("/") if p != tail else []
@@ -166,7 +176,9 @@ def status(db: DB, cwd: str, pr: int) -> dict:
 def status_lines(s: dict) -> list[str]:
     out = [f"#{s['pr']} {s['title']}: head {s['head'][:9]}, "
            + (f"{s['lines']} changed lines" if s["lines"] is not None else "size unknown") + "."]
-    if not s["verify_skills"]:
+    if s["verify_skills"] is None:
+        out.append("Verify: could not read the head commit's files, so whether it has a verify skill is unknown.")
+    elif not s["verify_skills"]:
         out.append("Verify: the project has no verify skill.")
     elif not s["verify"]:
         out.append("Verify: nothing recorded on the head commit.")

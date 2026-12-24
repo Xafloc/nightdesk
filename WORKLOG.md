@@ -1664,3 +1664,6 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - All eleven fixed in one follow-up, each with a test (`ReviewFindingsTest`). 1 to 3 were the serious ones, since they
   could make `nd checks` tell the chief something false: a merged PR sized 0 lines, a review filed on a commit nobody
   reviewed, and a failed `git status` read as clean.
+- The rerun on #154's head (the loop the chief asked to prove) found six more, three of them the same "unknown read
+  as fact" kind: a submodule worktree keyed apart from its repository, a merged PR that merged its base sized with
+  everyone's changes, and a failed `ls-tree` read as "no verify skill". Fixed in #154 with tests (`test_154_*`).

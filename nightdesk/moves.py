@@ -88,7 +88,10 @@ def move(db: DB, data, name: str, new: str | None = None, rename: str | None = N
             counts["cards"] = _swap(conn, "plans", "cwd", old, folder)
             counts["routines"] = _swap(conn, "jobs", "target", old, folder, " AND kind IN ('launch', 'night')")
             counts["upkeep"] = _swap(conn, "upkeep", "cwd", old, folder, ignore=True)
-            counts["checks"] = _swap(conn, "checks", "repo", old, folder)
+            # checks are keyed by real paths (checks.repo_of): match the old folder's real place (its parent may be
+            # a link) and write the new folder's
+            old_real = os.path.join(os.path.realpath(os.path.dirname(old)), os.path.basename(old))
+            counts["checks"] = _swap(conn, "checks", "repo", old_real, os.path.realpath(folder))
             from .upkeep import SYSTEM_PREFIX, system_key   # an upkeep task's key names its folder: it follows too
             for j in conn.execute("SELECT id, target, system FROM jobs WHERE system LIKE ?", (SYSTEM_PREFIX + "%",)).fetchall():
                 want = system_key(j["target"], j["system"].rsplit(":", 1)[-1])
