@@ -1621,3 +1621,12 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - Not enforceable, and written down as such: scripts and aliases, sessions not started by Nightdesk, the shared Unix
   user, and no blocking hook (the owner's rule).
 
+## 2026-12-24 · Upkeep design approved; phase A, checks on the card (item 562) · Claude Code
+
+- The owner approved the upkeep design (verify skills, weekly upkeep, review before the chief's go, card documents,
+  cleanup and an allow-rule roundup; no move to Claude Code Projects) with seven answers, recorded in
+  `docs/UPKEEP.md`. Built in phases, one PR each.
+- Phase A: the card reads verify skills, PRODUCT/DESIGN/SECURITY and the threat-model flag from disk. **Verified** by
+  tests on made-up folders (nested skills found top first, node_modules and linked folders skipped, a threat heading
+  versus prose). On Nightdesk itself: no verify skill yet, SECURITY.md has a threat section ("What it does not protect
+  against"), PRODUCT and DESIGN missing.

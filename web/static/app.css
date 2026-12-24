@@ -888,3 +888,6 @@ main { --hcell: 15px; }
 .secagent { border-top: 1px solid var(--line); padding: 10px 0 4px; }
 .secagent .brow { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
 .secagent .bnum { width: 140px; }
+
+/* A project card's missing threat model: information, not a decision (docs/UPKEEP.md section 4). */
+.pflag { color: color-mix(in srgb, var(--accent) 70%, var(--ink)); }

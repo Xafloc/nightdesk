@@ -1,0 +1,299 @@
+# Verify, upkeep and review: a design for Nightdesk
+
+Status: **approved by the owner (item 562, 2026-12-24)**, with the answers recorded under *Decisions* at the end.
+Built in phases, one pull request each (see *Phases*). It was asked for by the owner through the chief, after a public
+thread on how one Claude Code author works today. The thread's own points used here are:
+1. give Claude a way to check its work, with a `verify` skill;
+2. run weekly maintenance routines;
+3. use auto mode and teach it from its blocks;
+4. keep product, design and security documents in the repo;
+5. review every change automatically;
+6. work in desktop-app Projects and in the cloud.
+
+Every project name below is made up. The repository is public.
+
+## What Nightdesk already has to build on
+
+- **Night shift** (`clock.night_shift`): one queued task at a time while NIGHT is on, gated by `_budget_ok`, which
+  uses the real weekly-limit reading and the owner's per-night budget. A task runs on a `night/<date>-<slug>` branch
+  with `NIGHT_BLOCK` disallowed tools and push only where the workspace allows it. Each task is a row in `jobs`
+  (`kind='night'`), with each run in `job_runs`.
+- **Project cards** (`cards.card`) are built when they are read, never stored, from README, CLAUDE.md, git and govkit.
+- **Second agent:** `review.start` (`nd review PR`) runs a read-only review in a worktree at the PR head, and
+  `handoff.drain` mails a report built from git.
+- **The merge rules** (`nd rules`: 1, 3 and 6) let the chief approve on green CI, inside the stated exclusions.
+
+Each part below reuses these pieces. None of them adds a new kind of process.
+
+## 1. A verify skill per project
+
+**What it is.** A `verify` skill is the project's own end-to-end check. It is written for an agent, not for CI: start
+the service, click through the page with Chrome, run the simulator, and say what was seen.
+- It lives in `.claude/skills/verify/SKILL.md`.
+- A folder inside the project (`packages/api/.claude/skills/verify/`) can hold its own.
+- Claude Code finds them (see section 6, *Facts*).
+
+**On the card.** `cards.card` gains a `verify` entry, read from disk when the card is read:
+- `none`, `found` (with the path of each skill found, nearest first), or `draft waiting` (see below);
+- the last time it ran and whether it passed, from `verify_runs`.
+
+`verify_runs` is a new table, written only by `nd verify --report`, described below.
+
+**Drafting a missing one.** A missing skill appears as an upkeep choice (section 2) called *Draft a verify skill*.
+1. When the owner ticks it, the night shift runs one task in that folder. The task reads the README, the scripts and
+   CI, and writes the draft to `.claude/skills/verify/SKILL.md` on its night branch. It does not try the draft.
+2. In the morning, the project's own session is mailed: "a draft verify skill is on branch X; run it once, fix it,
+   and merge it if it works."
+3. The draft is adopted only through that session's normal branch and PR flow, never by the night worker.
+
+This keeps the same rule the card note follows: a worker may draft, and the project decides.
+
+**Who uses it.**
+- **Grok handoff** (`handoff.drain`). Today the report lists the tests that Nightdesk ran.
+  - When the project has a verify skill, the receiver's instruction changes from "rerun the tests" to "run
+    /verify, then reply".
+  - The report says plainly whether verify ran. Nightdesk does not run the skill itself, because a skill is
+    instructions for an agent, not a command.
+- **The chief's release approvals.** The chief's template, and `nd rules`' wording under rules 1, 3 and 6, gain one
+  condition: "and, where the project has a verify skill, the PR names a verify run on its head commit that passed".
+  - The session records that run with `nd verify --report pass|fail --sha HEAD "what it saw"`, which writes one
+    `verify_runs` row.
+  - `nd press verify`-style checking lets the chief confirm that the recorded sha is the PR head.
+  - The wording of a rule is changed only by the owner on the board (decision 1).
+
+**Cost.** Each verify run is an agent turn on the owner's plan. It is scoped to the change, so it costs a few minutes
+of a session, not a night.
+
+## 2. Weekly upkeep routines, chosen on the card
+
+**The choices.** These are fixed in `templates/upkeep.json`, so the repository holds the wording and the owner holds
+the ticks:
+
+| Id | Asks the worker to | Ends as |
+|---|---|---|
+| `dead-code` | find and remove unreferenced code, with the tests still passing | PR |
+| `flaky-tests` | run the suite several times, then fix or quarantine the flaky tests, with reasons | PR |
+| `docs-current` | compare docs to code (govkit doc-sync where present) and fix drift | PR |
+| `ci-speed` | measure the CI steps and propose or make the safe speedups | PR, or a Done line with the numbers |
+| `bundle-size` | measure the shipped bundle and shrink it without changing behaviour | PR, or a Done line |
+| `verify-draft` | section 1 | branch, then mail to the project's session |
+
+**On the card.** A row of checkboxes with a weekday chosen per project. They are saved by a new `upkeep.save`, called
+only from the page, as with `allow.save`, so no session can sign a project up for work.
+
+**Running.**
+- Each tick becomes one `jobs` row: `kind='night'`, `sched='night'`, a new `upkeep` column holding the id, and
+  `system='upkeep:<folder>:<id>'` so that it is unique.
+- `night_shift` already runs one task at a time within the night budget. The change is that upkeep rows re-arm
+  weekly instead of disabling themselves after one run.
+- The order is the owner's queued tasks first, then upkeep, oldest last-run first. A night that runs out of budget
+  simply leaves the rest for the next night. This is "within usage" by the same reading the night shift already
+  trusts. When there is no reading, nothing runs.
+
+**Results.**
+- **Nothing worth changing:** one Done line, such as "Upkeep, a project: no dead code found (12 files scanned)".
+- **A change:** the worker leaves a night branch. In the morning the project's session opens the PR to its working
+  branch. The usual rules apply: rule 3 lets the chief approve the merge into the working branch on green CI, and the
+  release to the release branch is still the project's normal flow. No upkeep worker merges, pushes to a default
+  branch, or deploys.
+- Projects in a workspace that the merge rules exclude get the PR, and the decision stays with the owner.
+
+**Cost.** One night task per tick per week. With five projects × two routines, that is ten night tasks a week,
+inside the night budget the owner already sets.
+
+## 3. Automatic code review before the chief's go
+
+**What runs.** On every PR that the chief would approve under rules 1, 3 or 6, a local `/code-review medium` runs
+before the chief is asked.
+
+**Where it runs: in a session, not in CI.**
+- **Local `/code-review`.** It runs inside a Claude Code session on any plan and counts against the owner's plan usage.
+  `claude -p` runs it non-interactively and prints the findings.
+- **CI (claude-code-action).** It would need either API tokens plus Actions minutes, or the owner's long-lived token
+  stored as a GitHub secret. That puts the token outside the machine, which our token rules forbid.
+- **Managed Code Review.** It is Team/Enterprise only, billed separately, and not available under HIPAA or zero data
+  retention.
+
+So the review runs here: `review.start` gains a `claude` mode.
+1. It makes a worktree at the PR head (`worktrees.create(..., prefix="review")`).
+2. It runs `claude -p "/code-review medium <PR>"` with `READ_ONLY_DISALLOWED`.
+3. It mails the findings to the PR's session and the chief (`handoff.recipients`). They are never posted to GitHub,
+   as with `nd review` today.
+
+**The gate.**
+- The chief's template adds one condition: "a code review ran on the PR's head commit, and every finding is fixed or
+  answered in the PR".
+- The session that opened the PR answers the findings. The chief checks the sha, the same way as the verify run in
+  section 1.
+- Rules 1, 3 and 6 themselves change only by the owner's word on the board.
+
+**Cross-model for large changes.** When the diff is over a threshold (proposed: 400 changed lines, or any file under
+the rule 1 exclusions), `nd review PR --agent grok` also runs: Grok, read-only, in its own worktree. This is the review
+path already built in 0.1.80. The chief waits for both. They disagree in the open: both reports go to the session,
+which answers each finding.
+
+**Cost.**
+- A medium review of a typical Nightdesk PR is one background subagent's turn, of minutes, on the owner's plan.
+- Grok reviews use the Grok plan's own pool. In plan mode they hold nothing, as now.
+- No API or Actions spend.
+- The run waits for a usage reading below 90% weekly. Otherwise the PR waits, and the chief is told why.
+
+**Projects in excluded workspaces.** The review still runs: it is read-only and never leaves the machine. The merge
+still goes to the owner.
+
+## 4. Product, design and security documents on the card
+
+`cards.about` already reads README and CLAUDE.md. It would also read `docs/PRODUCT.md`, `docs/DESIGN.md` and
+`docs/SECURITY.md`, falling back to the same names at the root. The card shows each one's opening, as it does now, and
+shows a missing one as missing, not as empty.
+
+**A missing threat model.** The card flags it when either of these holds:
+- SECURITY.md is missing;
+- SECURITY.md has no section whose heading names threats ("Threat model", "Threats", "What this does not protect
+  against").
+
+The flag is one line on the card. It is never on the board: it is information, not a decision. An upkeep choice,
+`security-doc`, can draft one on a night branch for the project's session to check (section 1's pattern).
+
+**Not done:** the card never rates a threat model as good or bad. It says only whether one is there.
+
+## 5. Weekly worktree cleanup and an auto-mode roundup
+
+### Worktree cleanup
+
+Nightdesk never removes a worktree by itself (Agent rules), and this design keeps that rule. A weekly clock part,
+`worktrees.survey`, lists cleanup candidates and posts one board line when there are any. A candidate is a worktree
+beside a repository that matches every condition below:
+- no live session's folder is inside it;
+- it is clean, with no uncommitted or untracked files;
+- its branch is merged into the working branch, or has no commits of its own;
+- it has not changed for 7 days.
+
+The board line, as an `ask`, reads: "Remove 4 worktrees (all clean, merged, idle 7+ days)? [list]". On the owner's YES,
+with the press verified, `nd worktrees prune --item N` runs `git worktree remove` on exactly the listed paths. It never
+uses `--force`.
+- A worktree with work in it is never offered. It is listed under "kept, has work" instead.
+- Branches are deleted only with `git branch -d` (merged only), and only when the owner ticks that in the same line.
+- Old review worktrees (`prefix="review"`) qualify after 2 days, since they are read-only by construction.
+
+### Auto-mode roundup
+
+**Where the blocks come from.** Claude Code keeps recent blocks in `/permissions`, "Recently blocked". Its docs show
+no log file or hook that records denials (*unconfirmed*), so a roundup cannot read Claude Code for them. Nightdesk
+already reads both block screens (`prompts.extract_blocked`, kinds `blocked` and `approve`), but keeps only the current
+prompt per session.
+
+**What changes.**
+- A new table, `blocks`, stores each block seen once: session, project, the blocked command shortened, the time, and
+  whether the owner allowed it from the page.
+- The command text passes `leaks.refuse_secrets`. A key-shaped command is stored as "(withheld: looked like a key)".
+- This is the only new data this design adds that holds command text. It is kept for 30 days.
+
+**The roundup.**
+1. Once a week (`sched='daily'`, one day), a free clock part groups the blocks by a normalised pattern: the program
+   and its first argument, so `npm run build` and `npm run test` both fall under `Bash(npm run *)`.
+2. Patterns blocked 3 or more times, and allowed by the owner each time, become proposed rules.
+3. The proposals are one board ask per project: "Add these allow rules to a project's `.claude/settings.json`? (1)
+   `Bash(npm run *)`, blocked 9 times, allowed 9; (2) …".
+4. On YES, the project's own session is mailed the exact lines to add, through its normal branch and PR. Nightdesk
+   never edits a settings file.
+   - It never proposes a rule that matches anything in our deny lists or `guard.py`'s rewrite rules.
+   - It never proposes a bare `Bash(*)`.
+   - User-wide rules (`~/.claude/settings.json`) are only listed for the owner to add by hand.
+
+The thread notes that auto mode learns from `/permissions` approvals. This roundup only adds what auto mode cannot do
+alone: a reviewed, written-down rule in the repository.
+
+## 6. Should projects also be Claude Code Projects?
+
+### Facts
+
+Checked against code.claude.com on 2026-12-24: claude-projects, desktop, claude-code-on-the-web, cloud-environments,
+hipaa-setup, skills, code-review, permission-modes and routines.
+- **Projects** are a public beta on Pro and above. Each thread in a Project is its own session. "Each one is a cloud
+  session unless you let Claude run it on your computer."
+- **Running a thread locally.** A thread runs locally through Remote Control (`claude remote-control`, with
+  `--spawn worktree` giving each thread its own worktree). A local thread uses this machine's hooks and permissions,
+  and pauses when the machine sleeps.
+- **Cloud threads** run in an Anthropic-managed VM. The repo arrives by GitHub clone, or by a bundle upload under
+  100 MB that carries full history and uncommitted tracked changes. They read CLAUDE.md, but **not**
+  `.claude/settings.json` hooks, permission rules, env or `.mcp.json`. Network access is limited by default.
+- **Resuming.** `--resume` lists only this machine's history. `--teleport` is one-way, cloud to terminal, and makes a
+  separate copy.
+- **HIPAA (Enterprise, with a BAA).** The HIPAA configuration turns cloud sessions, cloud routines and Remote Control
+  **off** until an org owner enables them. Code Review, ultrareview and teleport are unavailable. Zero-data-retention
+  orgs cannot use cloud sessions at all. The cloud retention period was not found (*unconfirmed*).
+- **Cloud routines** draw on plan usage, as Nightdesk's night shift does.
+
+### What Nightdesk would gain
+
+- **Big tasks fanned out to subagents,** with the Project collecting the work. Nightdesk does this by hand today, with
+  the chief, workers and mail.
+- **Work while the VM is down,** for cloud threads.
+- **One place in the desktop and mobile apps** to watch a big task.
+
+### What Nightdesk would lose, for cloud threads
+
+- **Seeing them.** No hook fires. There is no `~/.claude/sessions/<pid>.json` and no transcript on this disk, so no
+  ledger entry, no Night Office window, no usage reading and no import.
+- **Control.** No tmux pane, so no proof of a process, no end, no reply typing, no prompt answering from the board,
+  no mail and no loops. The board would be blind to them.
+- **Our rules.** No hooks and no `.claude/settings.json` permission rules, so no Nightdesk card note at startup, no
+  `guard.py` rules and no night `--disallowedTools`.
+  - Cloud threads have their own sandbox instead. It is a different control, not ours.
+- **Local-only projects.** Projects that are not on GitHub, and their uncommitted work, would have to be uploaded.
+
+**Local threads (Remote Control) keep most of this.** They are Claude Code processes on this machine, with its hooks
+and settings, so Nightdesk would see them if they ran inside its tmux. Whether a Project's local thread can be started
+inside a Nightdesk tmux pane, and so proved and controlled, is *unconfirmed*. It is the one thing to test before any
+adoption.
+
+### Patient data and client code
+
+- **Projects with patient data: no cloud threads.** Without the Enterprise HIPAA configuration and BAA, PHI must not
+  go to cloud sessions at all. With it, the cloud stays off unless an org owner turns it on. These projects stay as
+  they are: local sessions under Nightdesk. The rule 3 exclusions already treat them this way.
+- **Client code, without PHI.** Cloud is technically possible. Whether it is allowed is a contract question: where
+  the client lets its code be processed and stored. It is the owner's call per client, not a default.
+- **The owner's own projects.** These are the good fit.
+
+### Recommendation
+
+**Do not convert projects wholesale.** Nightdesk's value is that every session is visible, provable and answerable
+from one board, and cloud threads are outside all three.
+
+What to do instead:
+1. Keep on-disk projects as they are.
+2. Try **one** Claude Code Project on **one** of the owner's own, non-client, GitHub-hosted projects, with **local
+   threads only** (Remote Control, `--spawn worktree`), for a week.
+3. Test whether Nightdesk sees and controls those threads. If it does, a Project becomes one more launcher, like
+   New session.
+4. Leave cloud threads for personal side projects the owner is happy to leave unwatched. Nightdesk shows nothing about
+   them (decision 6).
+
+## Phases
+
+| Phase | What | Size |
+|---|---|---|
+| A | Card: verify, PRODUCT, DESIGN and SECURITY presence, and the threat-model flag (sections 1 and 4, read only) | small |
+| B | Upkeep choices on the card, and weekly night jobs (section 2), with `verify-draft` and `security-doc` among them | medium |
+| C | `nd verify --report`, `verify_runs`, and Claude review mode in `review.start`, mailed to the session and the chief (sections 1 and 3) | medium |
+| D | The chief's template conditions (verify run plus review on the head sha; Grok review over the threshold), after the owner agrees the rule text on the board | small |
+| E | Worktree survey and prune-on-YES; the `blocks` table and the weekly allow-rule roundup (section 5) | medium |
+| F | Only if the owner asks (decision 7): a one-project trial of a Claude Code Project with local threads. | owner |
+
+Built so far: **A** (0.1.85).
+
+Each phase ships on its own release through the usual rules. A and B touch nothing excluded by rule 1. D changes the
+approval rules themselves, so it needs the owner's YES on the board, not the chief's.
+
+## Decisions (owner, item 562)
+
+1. A passing verify run and a code review on the PR head will gate the chief's release approvals. The chief proposes
+   the rule text on the board once phases C and D are built; until the owner agrees it, the rules are unchanged.
+2. The extra Grok review runs above 400 changed lines.
+3. No upkeep routine is ticked by default.
+4. The worktree survey and the block roundup run on Sunday night.
+5. Shortened blocked commands are kept for 30 days.
+6. Nightdesk stays silent about cloud threads: it shows nothing it cannot see.
+7. No conversion to Claude Code Projects. Phase F runs only if the owner asks for it.
