@@ -8,7 +8,8 @@
   review never colours the next. Once a review is recorded and mailed, Nightdesk ends that session and removes its
   worktree. A review that stalls is ended and the chief told. The desks start only once called in with
   `nd reviewers on`, which costs your plan. A PR whose size is unknown now counts as needing the Grok review too,
-  and one whose change cannot be read at all is sent to you. A long review now reaches the mail whole.
+  and one whose change cannot be read at all is said to be
+  unreviewable rather than blocking the chief. A long review now reaches the mail whole.
 
 ## 0.1.89
 

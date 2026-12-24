@@ -297,8 +297,9 @@ class ReviewFindingsTest(ChecksBase):
         self.info["base_sha"] = None
         s = checks.status(self.db, str(self.repo), 7)
         self.assertIsNone(s["lines"])
-        self.assertIn("no review can run on it and rule 7 cannot be met: this one goes to the owner",
-                      "\n".join(checks.status_lines(s)))
+        text = "\n".join(checks.status_lines(s))
+        self.assertIn("Size unknown (its base cannot be read here): a Grok review is not possible", text)
+        self.assertNotIn("Over 400", text)
         with self.assertRaisesRegex(Refused, "range is empty or unknown"):
             self.code_review()
 
@@ -612,7 +613,7 @@ class StartMissingTest(ChecksBase):
         said = checks.start_missing(self.db, self.data, self.tmux, {"claude": Recorder()}, self.settings,
                                     str(self.repo), 7, self.builder)
         self.assertEqual(len(said), 1)
-        self.assertIn("take it to the owner", said[0])
+        self.assertIn("no review can be queued", said[0])
         self.assertEqual(self.db.query("SELECT COUNT(*) n FROM review_queue")[0]["n"], 0)
 
     def test_the_chief_template_checks_before_approving(self):

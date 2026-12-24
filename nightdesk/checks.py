@@ -248,8 +248,8 @@ def start_missing(db: DB, data, tmux, adapters: dict, settings, cwd: str, pr: in
     s = status(db, cwd, pr)
     repo = project_repo(cwd) or repo_of(cwd)
     if s.get("range_unknown"):
-        return ["What this PR changes cannot be read here (its base is unknown), so no review can be queued: take it to "
-                "the owner."]
+        return ["Size unknown (its base cannot be read here): no review can be queued, since a review needs the PR's "
+                "range. Say so when you ask for the go."]
     said = []
 
     def queue(kind: str) -> None:
@@ -315,8 +315,9 @@ def status_lines(s: dict) -> list[str]:
         what = "Code review (/code-review)" if r.get("code_review") else "Review"
         out.append(f"{what} by {r['agent'] or '?'} at {r['at'][:16]}: {r['findings']} finding(s). {r['text']}")
     if s.get("range_unknown"):
-        out.append("What this PR changes cannot be read here (its base is unknown), so no review can run on it and rule 7 "
-                   "cannot be met: this one goes to the owner.")
+        out.append("Size unknown (its base cannot be read here): a Grok review is not possible, and neither is a code "
+                   "review, which needs the PR's range. Rule 7 lets the chief approve without a review that cannot happen,"
+                   " saying so in the Done line.")
     elif s["lines"] is None:
         out.append("Size unknown, so a Grok review is needed too (rule 7 reads an unknown size as over the line).")
     for q in s.get("queued", []):
