@@ -9,6 +9,7 @@ reviewer (allow.py), and a metered reviewer needs its budget (budget.py), as for
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
 
 from . import allow, control, ledger, registry, worktrees
@@ -39,14 +40,18 @@ def pr_info(repo: str, pr: int) -> dict:
         # empty. With a merge commit, the PR's change is what its head adds to the base as it was then (the merge's
         # first parent), which holds even when the base was merged into the PR branch on the way. Otherwise (a squash
         # or a rebase), its first commit's parent.
+        # When neither can be read (a root commit, a shallow clone, gh giving no commits), the base is unknown (None):
+        # the size reads unknown and nd review refuses, never an empty range read as "no change".
+        base = None
         try:
             parents = _run(repo, "git", "rev-list", "--parents", "-n", "1", merge).split()[1:] if merge else []
             if len(parents) == 2:
-                d["base_sha"] = _run(repo, "git", "merge-base", parents[0], d["headRefOid"])
+                base = _run(repo, "git", "merge-base", parents[0], d["headRefOid"])
             elif first:
-                d["base_sha"] = _run(repo, "git", "rev-parse", f"{first}^")
+                base = _run(repo, "git", "rev-parse", f"{first}^")
         except Refused:
-            pass
+            base = None
+        d["base_sha"] = base if base and base != d["headRefOid"] else None
     return d
 
 
@@ -74,7 +79,7 @@ def _mail_to(caller: tuple | None, chief: tuple | None, nd: str) -> str:
     if not to:
         return ("nobody: there is no chief desk, so end with the review as your last reply, where the owner reads it "
                 "in your window")
-    return " and ".join(f"`{nd} mail send --to {sid[:12]} \"...\"` ({label})" for sid, label in to)
+    return " and ".join(f"`{shlex.quote(nd)} mail send --to {shlex.quote(sid[:12])} \"...\"` ({label})" for sid, label in to)
 
 
 def prompt_for(pr: dict, reviewer: str, caller: tuple | None, nd: str, code_review: bool = False,
@@ -119,6 +124,15 @@ def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, ca
     reviewer = "claude" if code_review else reviewer_for(caller_agent, by, adapters)
     allow.check(db, repo, reviewer)
     info = pr_info(repo, pr)
+    if not info.get("base_sha"):
+        raise Refused(f"Could not work out what #{pr} changes (its range is empty or unknown), so there is nothing to "
+                      "review. Is it merged with a history git cannot read here?")
+    from .checks import repo_of, running_reviews
+    same = [r for r in running_reviews(db, pr, repo_of(repo) or repo)
+            if r.get("head") == info["headRefOid"] and bool(r.get("code_review")) == code_review and r.get("by") == reviewer]
+    if same:
+        raise Refused(f"A review of #{pr} at {info['headRefOid'][:9]} by {reviewer} is already running. Wait for its mail; "
+                      "a new head commit gets a new review.")
     display = registry.known().get(reviewer, {}).get("display", reviewer)
     name = f"{'Code review' if code_review else 'Review'} #{pr} ({display})"
     wt = worktrees.create(db, repo, reviewer, f"pr-{pr}", base=info["headRefOid"], prefix="review")

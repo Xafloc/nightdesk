@@ -280,4 +280,40 @@ class ReviewFindingsTest(ChecksBase):
         self.assertEqual(checks.verify_skills_at(str(self.repo), head(self.repo)), ["café/.claude/skills/verify/SKILL.md"])
 
 
+    def test_154b_5_an_unreadable_base_is_unknown_and_review_refuses(self):
+        def fake_run(repo, *argv, timeout=60):
+            if argv[:3] == ("gh", "pr", "view"):
+                import json
+                return json.dumps({"number": 9, "title": "t", "url": "u", "headRefOid": self.head, "baseRefName": "main",
+                                   "author": {}, "commits": [], "mergeCommit": None})
+            if argv[:2] == ("git", "fetch"):
+                return ""
+            return self.head                                              # merge-base: the head (merged)
+        with mock.patch.object(review, "pr_info", ORIGINAL_PR_INFO), mock.patch.object(review, "_run", fake_run):
+            info = review.pr_info(str(self.repo), 9)
+        self.assertIsNone(info["base_sha"])
+        self.assertIsNone(checks.size(str(self.repo), None, self.head))
+        self.info["base_sha"] = None
+        s = checks.status(self.db, str(self.repo), 7)
+        self.assertIsNone(s["lines"])
+        self.assertIn("Size unknown", "\n".join(checks.status_lines(s)))
+        with self.assertRaisesRegex(Refused, "range is empty or unknown"):
+            self.code_review()
+
+    def test_154b_6_commands_in_the_prompt_are_shell_quoted(self):
+        pr = {"number": 7, "title": "Fix", "url": "u", "headRefOid": "b" * 40, "base_sha": "a" * 40}
+        p = review.prompt_for(pr, "claude", ("abc$(x)defghij", 'Bad "name" `x`'), "/x y/nd", True, None)
+        self.assertIn("`'/x y/nd' mail send --to 'abc$(x)defgh' ", p)
+
+    def test_154b_7_no_second_review_of_the_same_head_while_one_runs(self):
+        self.code_review()
+        with self.assertRaisesRegex(Refused, "already running"):
+            self.code_review()
+        self.assertEqual(len(self.tmux.started), 1)
+        commit(self.repo, "e.txt", "e\n", "a new head")
+        self.info["headRefOid"] = head(self.repo)
+        self.code_review()                                                # a new head gets a new review
+        self.assertEqual(len(self.tmux.started), 2)
+
+
 ORIGINAL_PR_INFO = review.pr_info

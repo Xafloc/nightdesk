@@ -21,6 +21,10 @@
   - Records survive a move under a linked folder.
   - A skill under a non-ASCII folder is found.
   - Reviews are mailed by session id, to the chief found by its role.
+- **And from a third review:**
+  - A PR whose base cannot be read has an unknown size, and `nd review` refuses it; it no longer reads as 0 lines.
+  - Commands in a review prompt are shell-quoted.
+  - `nd review` will not start a second review of the same head commit while one is running.
 
 ## 0.1.87
 

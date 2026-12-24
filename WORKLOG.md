@@ -1667,3 +1667,6 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - The rerun on #154's head (the loop the chief asked to prove) found six more, three of them the same "unknown read
   as fact" kind: a submodule worktree keyed apart from its repository, a merged PR that merged its base sized with
   everyone's changes, and a failed `ls-tree` read as "no verify skill". Fixed in #154 with tests (`test_154_*`).
+- Two reviews ran on one head of #154: the rerun started seconds after the push, and GitHub still returned the old head.
+  `nd review` now refuses a second review of the same head while one runs. The third review's two new findings (an
+  unreadable base read as an empty range; names unquoted in a shell command) are fixed too (`test_154b_*`).

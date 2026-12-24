@@ -125,7 +125,24 @@ def latest_verify(db: DB, repo: str | None) -> dict | None:
     return dict(r[0]) if r else None
 
 
-def size(repo: str, base: str, head: str) -> int | None:
+def running_reviews(db: DB, pr: int, repo: str) -> list[dict]:
+    """Review sessions Nightdesk started for this PR in this repository that are still running."""
+    import json
+    out = []
+    for r in db.query("SELECT k.value, s.cwd FROM kv k JOIN sessions s ON k.key = 'review_' || s.session_id"
+                      " WHERE k.key LIKE 'review_%' AND s.status IN ('starting', 'live')"):
+        try:
+            v = json.loads(r["value"])
+        except ValueError:
+            continue
+        if int(v.get("pr") or 0) == int(pr) and repo_of(r["cwd"] or v.get("worktree") or "") == repo:
+            out.append(v)
+    return out
+
+
+def size(repo: str, base: str | None, head: str) -> int | None:
+    if not base:
+        return None                                   # an unknown base is an unknown size, never 0
     out = _git(repo, "diff", "--numstat", f"{base}..{head}")
     if out is None:
         return None
@@ -188,6 +205,8 @@ def status_lines(s: dict) -> list[str]:
         out.append("Review: nothing recorded on the head commit.")
     for r in s["reviews"]:
         out.append(f"Review by {r['agent'] or '?'} at {r['at'][:16]}: {r['findings']} finding(s). {r['text']}")
+    if s["lines"] is None:
+        out.append(f"Size unknown, so whether it is over {GROK_REVIEW_LINES} lines and needs a Grok review too is unknown.")
     if s["grok_review_needed"]:
         have = any(r["agent"] == "grok" for r in s["reviews"])
         out.append(f"Over {GROK_REVIEW_LINES} changed lines: a Grok review is needed too"
