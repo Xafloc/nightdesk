@@ -49,8 +49,16 @@ def reviewer_for(caller_agent: str | None, by: str | None, adapters: dict) -> st
     raise Refused("Say who reviews it: --by claude or --by " + "/".join(a for a in adapters if a != "claude") + ".")
 
 
-def prompt_for(pr: dict, reviewer: str, caller_label: str, nd: str) -> str:
+def prompt_for(pr: dict, reviewer: str, caller_label: str, nd: str, code_review: bool = False) -> str:
     rng = f"{pr['base_sha'][:9]}..{pr['headRefOid'][:9]}"
+    record = (f" Then record the result once, from this worktree: `{nd} reviewed {pr['number']} --findings N \"one-line "
+              "summary\"` (N is how many findings; 0 for none). The chief checks that record against the PR's head commit.")
+    if code_review:
+        return (f"[Nightdesk review] Run /code-review medium on pull request #{pr['number']}: {pr['title']!r} "
+                f"({pr['url']}), built by {caller_label}. You are in a read-only worktree at its head commit; the change "
+                f"is `git diff {rng}`. Do not pass --fix or --comment: do not edit files, commit, or post anything to "
+                f"GitHub. When it is done, mail the findings, each with file:line, with `{nd} mail send --to "
+                f"\"{caller_label}\" \"...\"` and the same to the chief (`--to Chief`)." + record)
     tail = ("When you are done, your last reply is mailed to them and to the chief by Nightdesk."
             if reviewer != "claude" else
             f"When you are done, mail your review with `{nd} mail send --to \"{caller_label}\" \"...\"` and the same to "
@@ -60,31 +68,36 @@ def prompt_for(pr: dict, reviewer: str, caller_label: str, nd: str) -> str:
             "Read the change and the code around it. Run the project's tests yourself"
             + (f" through `{nd} report --tests \"COMMAND\"`" if reviewer != "claude" else "")
             + ". Report each problem with file:line, how serious it is, and why, and say what you checked and what you "
-            "did not. Do not edit files, commit, or post anything to GitHub. " + tail)
+            "did not. Do not edit files, commit, or post anything to GitHub. " + tail + record)
 
 
-def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, caller: str, by: str | None = None) -> dict:
+def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, caller: str, by: str | None = None,
+          code_review: bool = False) -> dict:
+    """`code_review`: Claude Code runs its own /code-review medium on the PR (docs/UPKEEP.md section 3), whoever built it."""
     repo = worktrees.repo_of(cwd)
     if not repo:
         raise Refused("Run it from inside the repository the pull request belongs to.")
     crow = db.query("SELECT agent, name FROM sessions WHERE session_id=?", (caller,)) if caller != "owner" else []
     caller_agent = crow[0]["agent"] if crow else None
     caller_label = (crow[0]["name"] if crow and crow[0]["name"] else None) or ("the owner" if caller == "owner" else caller)
-    reviewer = reviewer_for(caller_agent, by, adapters)
+    if code_review and by not in (None, "claude"):
+        raise Refused("/code-review is Claude Code's: leave out --by, or use --by claude.")
+    reviewer = "claude" if code_review else reviewer_for(caller_agent, by, adapters)
     allow.check(db, repo, reviewer)
     info = pr_info(repo, pr)
     display = registry.known().get(reviewer, {}).get("display", reviewer)
-    name = f"Review #{pr} ({display})"
+    name = f"{'Code review' if code_review else 'Review'} #{pr} ({display})"
     wt = worktrees.create(db, repo, reviewer, f"pr-{pr}", base=info["headRefOid"], prefix="review")
     from .agents import nd_command
     adapter = adapters[reviewer]
     out = control.launch(db, data, tmux, adapter, settings, cwd=wt["path"], name=name,
-                         prompt=prompt_for(info, reviewer, caller_label, nd_command()),
+                         prompt=prompt_for(info, reviewer, caller_label, nd_command(), code_review),
                          parent_session_id=caller if caller != "owner" else None, worktree=wt, read_only=True)
     with db as conn:
         conn.execute("INSERT INTO kv(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                      (f"review_{out['session_id']}", json.dumps({"pr": pr, "url": info["url"], "by": reviewer,
-                                                                 "caller": caller, "at": ledger.now_iso()})))
+                                                                 "caller": caller, "at": ledger.now_iso(),
+                                                                 "code_review": code_review})))
     return {**out, "reviewer": reviewer, "worktree": wt["path"], "pr": pr}
 
 

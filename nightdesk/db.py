@@ -327,6 +327,22 @@ CREATE TABLE IF NOT EXISTS jobs(
   created_at  TEXT NOT NULL
 );
 
+-- Verify runs and reviews recorded on a commit (checks.py). Facts about who said what on which commit; never edited.
+CREATE TABLE IF NOT EXISTS checks(
+  id         INTEGER PRIMARY KEY,
+  kind       TEXT NOT NULL CHECK(kind IN ('verify','review')),
+  repo       TEXT NOT NULL,
+  sha        TEXT NOT NULL,
+  pr         INTEGER,
+  result     TEXT NOT NULL CHECK(result IN ('pass','fail','findings')),
+  findings   INTEGER,
+  text       TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  agent      TEXT,
+  at         TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS checks_sha ON checks(repo, sha);
+
 -- Weekly upkeep the owner ticked on a project's card (upkeep.py; the page is its only writer).
 CREATE TABLE IF NOT EXISTS upkeep(
   cwd       TEXT NOT NULL,

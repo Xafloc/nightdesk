@@ -930,6 +930,9 @@ function projectChecks(body, c) {
   const v = c.verify || [];
   body.appendChild(el("div", "pabout", v.length ? "Verify skill: " + v.join(", ")
     : "No verify skill (.claude/skills/verify/SKILL.md): nothing tells a session how to check its work end to end."));
+  const lv = c.last_verify;
+  if (lv) body.appendChild(el("div", "pabout", "Last verify run: " + (lv.result === "pass" ? "passed" : "FAILED") + " on " + lv.sha.slice(0, 9)
+    + ", " + lv.at.slice(0, 16).replace("T", " ") + (lv.agent ? ", by " + lv.agent : "") + "."));
   const miss = (c.docs || []).filter((d) => !d.path).map((d) => d.name + ".md");
   if (miss.length) body.appendChild(el("div", "pabout", "Missing: " + miss.join(", ") + " (in docs/ or at the top)."));
   if (c.threat_model !== true) body.appendChild(el("div", "pabout pflag", c.threat_model === null
