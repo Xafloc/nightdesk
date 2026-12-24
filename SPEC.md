@@ -273,7 +273,8 @@ answers are compared with Claude Code's own summary before it is submitted.
 - Built ahead of phase 4. Per-workspace night-shift rules arrive with phase 6.
 - A **project card** says what a project is: the owner's note (written only on the signed-in page,
   including in New project) and, read fresh each time, the opening of its README.md and CLAUDE.md and
-  its git and govkit facts. Agents read cards with `nd projects [NAME]`, and follow a moved folder with
+  its git and govkit facts, its verify skills, its PRODUCT, DESIGN and SECURITY documents, and whether it has a
+  threat model (`docs/UPKEEP.md`). Agents read cards with `nd projects [NAME]`, and follow a moved folder with
   `nd projects NAME --move NEWPATH [--rename NAME]`; a conversation that starts in the project's folder is
   handed the owner's note.
 - A **desk** is a standing conversation shown in the office. Two kinds: **project desks** (one

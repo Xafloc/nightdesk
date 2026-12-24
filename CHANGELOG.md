@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.85
+
+- **What a project has for checking itself, on its card.** A project's card now shows its verify skills
+  (`.claude/skills/verify/SKILL.md`, at the top or in a folder below), the opening of its `PRODUCT.md`, `DESIGN.md`
+  and `SECURITY.md` (in `docs/` or at the top), which of those are missing, and a plain flag when there is no threat
+  model. `nd projects NAME` shows the same. The first part of the upkeep design (`docs/UPKEEP.md`).
+
 ## 0.1.84
 
 - **A primary agent per project, and guests.** Each project's card chooses its primary agent (Claude Code unless you
