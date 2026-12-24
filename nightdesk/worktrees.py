@@ -17,7 +17,12 @@ from .db import DB
 
 
 def _git(cwd: str, *args: str, timeout: int = 30) -> str:
-    p = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, timeout=timeout)
+    try:
+        p = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise Refused(f"git {args[0] if args else ''} took longer than {timeout} seconds; nothing was started. Try again.")
+    except (OSError, subprocess.SubprocessError) as e:
+        raise Refused(f"git could not run: {e}")
     if p.returncode != 0:
         raise Refused("git said: " + ((p.stderr or p.stdout).strip().splitlines() or ["(nothing)"])[-1])
     return p.stdout.strip()
@@ -42,6 +47,12 @@ def create(db: DB, cwd: str, agent: str, name: str, *, base: str | None = None, 
     if not repo:
         raise Refused(f"{os.path.basename(cwd) or cwd} is not a git repository. A second agent works on its own branch "
                       "in its own worktree, so it needs one.")
+    # Made beside, and recorded as belonging to, the main repository even when asked from one of its worktrees, so
+    # the project (allow.project_of) and its allow-list are found from the new one too.
+    from .checks import repo_of as main_repo_of
+    main = main_repo_of(cwd)
+    if main and os.path.exists(os.path.join(main, ".git")):
+        repo = main
     base = _git(repo, "rev-parse", "--verify", (base or "HEAD") + "^{commit}")
     parent, stem = os.path.dirname(repo), os.path.basename(repo)
     s = slug(name)

@@ -1,5 +1,6 @@
 """Recorded checks (docs/UPKEEP.md sections 1 and 3): verify runs and reviews on a commit, Claude's /code-review as a
 read-only review, and what the chief sees for a PR's head."""
+import os
 import subprocess
 from pathlib import Path
 from unittest import mock
@@ -581,6 +582,27 @@ class StartMissingTest(ChecksBase):
         self.assertEqual(len(checks.status(self.db, str(self.repo), 7)["reviews"]), 1)
         self.info["number"] = 8
         self.assertEqual(checks.status(self.db, str(self.repo), 8)["reviews"], [])
+
+    def test_d3_1_a_grok_review_starts_from_a_builders_worktree(self):
+        from nightdesk import allow
+        allow.save(self.db, self.data, str(self.repo.resolve()), ["grok"])
+        builder_wt = worktrees.create(self.db, str(self.repo), "claude", "feature")   # where PRs are built
+        out = review.start(self.db, self.data, self.tmux, {"claude": Recorder(), "grok": self.a}, self.settings,
+                           pr=7, cwd=builder_wt["path"], caller=self.builder, by="grok")
+        self.assertEqual(worktrees.of(self.db, out["worktree"])["repo"], str(self.repo.resolve()))
+        self.assertEqual(os.path.dirname(out["worktree"]), str(self.repo.resolve().parent))
+        self.assertEqual(allow.project_of(self.db, out["worktree"]), str(self.repo.resolve()))
+
+    def test_d3_2_a_git_timeout_is_a_refusal_not_a_traceback(self):
+        real = subprocess.run
+        def slow(argv, *a, **kw):
+            if "worktree" in argv and "add" in argv:
+                raise subprocess.TimeoutExpired(argv, 120)
+            return real(argv, *a, **kw)
+        with mock.patch.object(worktrees.subprocess, "run", slow):
+            said = checks.start_missing(self.db, self.data, self.tmux, {"claude": Recorder()}, self.settings,
+                                        str(self.repo), 7, self.builder)
+        self.assertTrue(said[0].startswith("Not started: git worktree took longer than 120 seconds"), said)
 
     def test_the_chief_template_checks_before_approving(self):
         from nightdesk.paths import REPO
