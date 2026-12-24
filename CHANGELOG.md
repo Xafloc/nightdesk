@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.1.88
+
+- **Checks that cannot tell the chief something false.** The first real code review of 0.1.87's checks found eleven
+  problems, and all are fixed:
+  - A merged pull request is now reviewed and sized on its own change; it used to read as 0 lines and skip the Grok
+    review.
+  - A review is recorded only on the commit that was reviewed.
+  - A verify run is refused when git cannot say whether the folder is clean.
+  - A PR's verify skill is read from the PR itself.
+  - Records follow a moved project, and a worktree's folder shows its repository's runs.
+  - A handoff names the exact commit to verify and the full path to `nd`, and review reports no longer ask everyone
+    to run /verify.
+  - A submodule gets its own records.
+  - A review the owner asks for is mailed to the chief.
+- **A second review found six more, now fixed:**
+  - Every worktree of a submodule or bare clone shares one record.
+  - A merged PR that had its base merged in is sized on its own change only.
+  - A head whose files cannot be read says the verify skill is unknown, not missing.
+  - Records survive a move under a linked folder.
+  - A skill under a non-ASCII folder is found.
+  - Reviews are mailed by session id, to the chief found by its role.
+- **And from a third review:**
+  - A PR whose base cannot be read has an unknown size, and `nd review` refuses it; it no longer reads as 0 lines.
+  - Commands in a review prompt are shell-quoted.
+  - `nd review` will not start a second review of the same head commit while one is running.
+  - A release PR whose head is a merge commit is sized on everything it brings, and a reviewer that has recorded
+    its review no longer blocks a new one.
+- **And from Grok's review** (the cross-model check, on the same PR):
+  - A branch that merged its base in and then landed by fast-forward is sized on its own change only.
+  - A handoff asks for /verify only when the handed-over commit has a verify skill.
+  - Skill lookup on a commit matches the card's: into submodules, never through links.
+  - Every `nd` command in a prompt is quoted.
+  - The tests no longer fail when run from inside a Grok turn.
+- **And from the last round, Claude and Grok on the same head:**
+  - Verify skills in submodules are found from a worktree that never checked them out, nested ones too; an
+    uninitialised submodule adds nothing rather than making the answer unknown.
+  - Each record keeps its project folder, so a move carries it whatever links the old place went through.
+  - A reviewer whose turn is over no longer blocks a new review, and the refusal names the running review and who
+    gets its mail.
+
 ## 0.1.87
 
 - **Verify runs and reviews, recorded on the commit.** A session that runs a project's verify skill records the

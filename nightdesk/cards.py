@@ -264,7 +264,8 @@ def _checks(db: DB, cwd: str, root: Path | None) -> dict:
     from . import upkeep
     v, pd = verify_skills(root), project_docs(root)
     from .checks import latest_verify
-    last = latest_verify(db, str(root)) if root else None
+    from .checks import repo_of
+    last = latest_verify(db, repo_of(str(root))) if root else None
     return {"verify": v, **pd, "upkeep": upkeep.for_card(db, cwd, v, pd["threat_model"]),
             "last_verify": {k: last[k] for k in ("result", "sha", "at", "agent", "text")} if last else None}
 

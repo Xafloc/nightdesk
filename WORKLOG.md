@@ -1654,3 +1654,27 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   repository; a record on an older commit does not count for a moved head; 450 changed lines ask for a Grok review;
   the Grok handoff points at /verify when the project has one.
 - **Assumed:** /code-review started from a session's first prompt behaves as when typed; not run live yet.
+
+## 2026-12-24 · The first real /code-review, on the checks themselves (#149) · Claude Code
+
+- On the chief's word, `nd verify` and `nd review 149 --code-review` ran for real on the live 0.1.87. The review
+  session ran /code-review medium in its read-only worktree, noticed the empty range (the PR was already merged) and
+  reviewed the PR's own commit instead, mailed eleven findings to this session and the chief, and recorded itself with
+  `nd reviewed`; `nd checks 149` showed both records. **Verified** live.
+- All eleven fixed in one follow-up, each with a test (`ReviewFindingsTest`). 1 to 3 were the serious ones, since they
+  could make `nd checks` tell the chief something false: a merged PR sized 0 lines, a review filed on a commit nobody
+  reviewed, and a failed `git status` read as clean.
+- The rerun on #154's head (the loop the chief asked to prove) found six more, three of them the same "unknown read
+  as fact" kind: a submodule worktree keyed apart from its repository, a merged PR that merged its base sized with
+  everyone's changes, and a failed `ls-tree` read as "no verify skill". Fixed in #154 with tests (`test_154_*`).
+- Two reviews ran on one head of #154: the rerun started seconds after the push, and GitHub still returned the old head.
+  `nd review` now refuses a second review of the same head while one runs. The third review's two new findings (an
+  unreadable base read as an empty range; names unquoted in a shell command) are fixed too (`test_154b_*`).
+- Grok's review of #154 (decision 2: over 400 lines) found four the Claude reviews had not, each reproduced on a
+  history it built: a fast-forward after merging the base counted 460 lines for a 10-line change, the handoff read the
+  skill from the main checkout, the commit lookup missed submodule skills and followed links, and unquoted `nd` paths.
+  Its first test run failed only because tests inherited `NIGHTDESK_AGENT`; `TempCase` now clears it. Fixed with tests
+  (`test_grok_*`). **Verified:** the suite passes normally and with a Grok session's environment set.
+- The chief's last cycle on d77128f6c, Claude and Grok in parallel: seven findings between them (two overlapping),
+  fixed with tests (`test_r4_*`): submodule skills read from the superproject's modules folder (worktrees, nested), a
+  `project` column on `checks` so moves carry records through any link, and finished reviewers not counted as running.
