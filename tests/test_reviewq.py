@@ -176,3 +176,16 @@ class ReviewQueueTest(ChecksBase):
         moves.move(self.db, self.data, str(self.repo.resolve().parent / "alpha"), str(new))
         r = self.db.query("SELECT repo, cwd FROM review_queue")[0]
         self.assertEqual((r["repo"], r["cwd"]), (str(new.resolve()), str(new.resolve())))
+
+    def test_r1_a_review_stopped_at_the_trust_question_is_failed_at_once(self):
+        import json, time
+        reviewq.set_slots(self.db, self.data, True, "owner", ["code-review"])
+        reviewq.enqueue(self.db, str(self.repo), 7, "code-review", self.builder)
+        self.tick()
+        it = self.db.query("SELECT * FROM review_queue WHERE pr=7")[0]
+        with self.db as conn:
+            conn.execute("INSERT INTO prompts(session_id, text, options, hash, first_seen) VALUES (?,?,?,?,?)",
+                         (it["session_id"], "Do you trust the files in this folder?",
+                          json.dumps([{"key": "trust", "label": "Yes"}, {"key": "untrust", "label": "No"}]), "h", time.time()))
+        self.assertEqual(self.tick(), ["#7 code-review: failed (trust)"])
+        self.assertEqual(self.ended, [it["session_id"]])

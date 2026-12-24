@@ -145,6 +145,16 @@ def _finish(db: DB, data, tmux, adapters, it: dict, state: str, note: str) -> No
                     pass
 
 
+def _asks_trust(db: DB, sid: str) -> bool:
+    """The session's screen shows the folder-trust question (prompts.refresh keeps it, kind 'trust')."""
+    import json
+    r = db.query("SELECT options FROM prompts WHERE session_id=?", (sid,))
+    try:
+        return bool(r) and any(o.get("key") == "trust" for o in json.loads(r[0]["options"]))
+    except ValueError:
+        return False
+
+
 def _turn_over(db: DB, data, sid: str, s) -> bool:
     """The reviewer's turn has ended, and a Grok turn's report has been mailed (handoff.drain takes its done file):
     ending it earlier would cut off the review's own words."""
@@ -185,6 +195,12 @@ def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = N
                 did.append(f"#{r['pr']} {kind}: done")
             elif recorded:
                 busy = True                      # recorded, but its turn (and Grok's mailed report) is not over yet
+            elif _asks_trust(db, r["session_id"]):
+                # nobody answers a trust question for an unattended review (it hung a session before, 0.1.63)
+                _finish(db, data, tmux, adapters, r, "failed",
+                        "Claude Code stopped to ask whether to trust its worktree, and nobody answers that for an "
+                        "unattended review. Trust the repository's folder once from New session, then queue it again.")
+                did.append(f"#{r['pr']} {kind}: failed (trust)")
             elif not s or s[0]["status"] not in ("live", "starting"):
                 _finish(db, data, tmux, adapters, r, "failed", "Its session ended without recording a review.")
                 did.append(f"#{r['pr']} {kind}: failed (ended)")
