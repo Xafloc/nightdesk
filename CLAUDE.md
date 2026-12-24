@@ -554,7 +554,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
   tracked changes, and refuses when git cannot say (a failed status is never clean); `nd reviewed PR` is accepted
   only from the review session `review.start` made for that PR (`review.of`), against the head commit recorded when
   it started, and only from a folder still on it. A merged PR's range starts at its first commit's parent
-  (`review.pr_info`), not at the merge base. `nd checks` reads verify skills from the PR head's tree. Rows are keyed by the main repository (`checks.repo_of`, a worktree's
+  (`review.pr_info`), not at the merge base. `nd checks` reads verify skills from the PR head's tree
+  (`ls-tree -z`; None, shown as unknown, when git cannot read it). Reviewers mail by session id, and the chief is found
+  by its role (`board.chief_session`), never by the name "Chief". Rows are keyed by the main repository (`checks.repo_of`, a worktree's
   common git folder) and never edited. `nd review PR --code-review` is Claude Code running /code-review medium,
   read-only, whoever built the PR; never with --fix or --comment. `nd checks PR` counts only records on the PR's
   current head, and says when it is over `GROK_REVIEW_LINES` (400, owner item 562) without a Grok review.

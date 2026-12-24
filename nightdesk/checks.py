@@ -36,9 +36,12 @@ def repo_of(cwd: str) -> str | None:
     common = common.rstrip("/")
     if os.path.basename(common) == ".git":
         return os.path.realpath(os.path.dirname(common))
-    # A submodule (<super>/.git/modules/<name>) or a separate git folder: its own working tree is the repository.
-    top = _git(cwd, "rev-parse", "--show-toplevel")
-    return os.path.realpath(top) if top else None
+    # A submodule (<super>/.git/modules/<name>), a bare clone or a separate git folder: the first entry git's worktree
+    # list gives, which is the same from every worktree of it; else the common git folder itself.
+    first = (_git(cwd, "worktree", "list", "--porcelain") or "").split("\n", 1)[0]
+    if first.startswith("worktree "):
+        return os.path.realpath(first[len("worktree "):])
+    return os.path.realpath(common)
 
 
 def _text(text) -> str:
@@ -122,7 +125,24 @@ def latest_verify(db: DB, repo: str | None) -> dict | None:
     return dict(r[0]) if r else None
 
 
-def size(repo: str, base: str, head: str) -> int | None:
+def running_reviews(db: DB, pr: int, repo: str) -> list[dict]:
+    """Review sessions Nightdesk started for this PR in this repository that are still running."""
+    import json
+    out = []
+    for r in db.query("SELECT k.value, s.cwd FROM kv k JOIN sessions s ON k.key = 'review_' || s.session_id"
+                      " WHERE k.key LIKE 'review_%' AND s.status IN ('starting', 'live')"):
+        try:
+            v = json.loads(r["value"])
+        except ValueError:
+            continue
+        if int(v.get("pr") or 0) == int(pr) and repo_of(r["cwd"] or v.get("worktree") or "") == repo:
+            out.append(v)
+    return out
+
+
+def size(repo: str, base: str | None, head: str) -> int | None:
+    if not base:
+        return None                                   # an unknown base is an unknown size, never 0
     out = _git(repo, "diff", "--numstat", f"{base}..{head}")
     if out is None:
         return None
@@ -133,32 +153,25 @@ def size(repo: str, base: str, head: str) -> int | None:
     return n
 
 
-def verify_skills_at(repo: str, sha: str) -> list[str]:
-    """The verify skills in a commit's tree (not the checkout's files), as `cards.verify_skills` finds them on disk."""
+def verify_skills_at(repo: str, sha: str) -> list[str] | None:
+    """The verify skills in a commit's tree (not the checkout's files), as `cards.verify_skills` finds them on disk.
+    None when git could not read the tree: unknown, never "none"."""
     from .cards import VERIFY_DEPTH, VERIFY_REL, VERIFY_SKIP
-    out = _git(repo, "ls-tree", "-r", "--name-only", sha)
+    try:
+        res = subprocess.run(["git", "-C", repo, "ls-tree", "-r", "-z", "--name-only", sha], capture_output=True,
+                             timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if res.returncode != 0:
+        return None
     found, tail = [], VERIFY_REL.as_posix()
-    for p in (out or "").splitlines():
+    for p in res.stdout.decode("utf-8", "surrogateescape").split("\0"):
         if p != tail and not p.endswith("/" + tail):
             continue
         parts = p[: -len(tail)].strip("/").split("/") if p != tail else []
         if len(parts) <= VERIFY_DEPTH and not any(x in VERIFY_SKIP or x == ".claude" for x in parts):
             found.append(p)
     return sorted(found, key=lambda p: (p.count("/"), p))
-def _running_reviews(db: DB, pr: int, repo: str) -> list[dict]:
-    """Review sessions Nightdesk started for this PR that are still running."""
-    out = []
-    for r in db.query("SELECT k.key, k.value, s.status, s.cwd FROM kv k JOIN sessions s ON k.key = 'review_' || s.session_id"
-                      " WHERE k.key LIKE 'review_%' AND s.status IN ('starting', 'live')"):
-        try:
-            v = __import__("json").loads(r["value"])
-        except ValueError:
-            continue
-        if int(v.get("pr") or 0) == int(pr) and repo_of(r["cwd"] or "") == repo:
-            out.append(v)
-    return out
-
-
 def start_missing(db: DB, data, tmux, adapters: dict, settings, cwd: str, pr: int, caller: str) -> list[str]:
     """`nd checks PR --start`: the reviews the PR's head still lacks, started now. A code review by Claude Code when
     none is recorded or running; a Grok review too above GROK_REVIEW_LINES, when the project allows Grok. Returns what
@@ -166,7 +179,7 @@ def start_missing(db: DB, data, tmux, adapters: dict, settings, cwd: str, pr: in
     from . import allow, review
     s = status(db, cwd, pr)
     repo = repo_of(cwd)
-    running = _running_reviews(db, pr, repo)
+    running = running_reviews(db, pr, repo)
     said = []
     if any(r.get("code_review") for r in running):
         said.append("A code review of this PR is already running.")
@@ -208,7 +221,9 @@ def status(db: DB, cwd: str, pr: int) -> dict:
 def status_lines(s: dict) -> list[str]:
     out = [f"#{s['pr']} {s['title']}: head {s['head'][:9]}, "
            + (f"{s['lines']} changed lines" if s["lines"] is not None else "size unknown") + "."]
-    if not s["verify_skills"]:
+    if s["verify_skills"] is None:
+        out.append("Verify: could not read the head commit's files, so whether it has a verify skill is unknown.")
+    elif not s["verify_skills"]:
         out.append("Verify: the project has no verify skill.")
     elif not s["verify"]:
         out.append("Verify: nothing recorded on the head commit.")
@@ -218,6 +233,8 @@ def status_lines(s: dict) -> list[str]:
         out.append("Review: nothing recorded on the head commit.")
     for r in s["reviews"]:
         out.append(f"Review by {r['agent'] or '?'} at {r['at'][:16]}: {r['findings']} finding(s). {r['text']}")
+    if s["lines"] is None:
+        out.append(f"Size unknown, so whether it is over {GROK_REVIEW_LINES} lines and needs a Grok review too is unknown.")
     if s["grok_review_needed"]:
         have = any(r["agent"] == "grok" for r in s["reviews"])
         out.append(f"Over {GROK_REVIEW_LINES} changed lines: a Grok review is needed too"

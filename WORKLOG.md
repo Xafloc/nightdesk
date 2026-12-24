@@ -1664,6 +1664,13 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - All eleven fixed in one follow-up, each with a test (`ReviewFindingsTest`). 1 to 3 were the serious ones, since they
   could make `nd checks` tell the chief something false: a merged PR sized 0 lines, a review filed on a commit nobody
   reviewed, and a failed `git status` read as clean.
+- The rerun on #154's head (the loop the chief asked to prove) found six more, three of them the same "unknown read
+  as fact" kind: a submodule worktree keyed apart from its repository, a merged PR that merged its base sized with
+  everyone's changes, and a failed `ls-tree` read as "no verify skill". Fixed in #154 with tests (`test_154_*`).
+- Two reviews ran on one head of #154: the rerun started seconds after the push, and GitHub still returned the old head.
+  `nd review` now refuses a second review of the same head while one runs. The third review's two new findings (an
+  unreadable base read as an empty range; names unquoted in a shell command) are fixed too (`test_154b_*`).
+
 ## 2026-12-24 · Upkeep phase D: checks before the chief's go · Claude Code
 
 - `nd checks PR --start` (`checks.start_missing`) and `--project NAME`; the chief template's paragraph before

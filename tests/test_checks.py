@@ -4,7 +4,7 @@ import subprocess
 from pathlib import Path
 from unittest import mock
 
-from nightdesk import cards, checks, handoff, ledger, review, standing, worktrees
+from nightdesk import board, cards, checks, handoff, ledger, review, standing, worktrees
 from nightdesk.control import Refused
 from tests.test_grok import LaunchBase, git
 from tests.test_review import Recorder
@@ -185,7 +185,7 @@ class ReviewFindingsTest(ChecksBase):
         commit(sub, "x.txt", "x\n", "lib")
         subprocess.run(["git", "-C", str(self.repo), "-c", "protocol.file.allow=always", "submodule", "add", "-q",
                         str(sub), "libs/a"], check=True, capture_output=True)
-        self.assertEqual(checks.repo_of(str(self.repo / "libs" / "a")), str((self.repo / "libs" / "a").resolve()))
+        self.assertNotEqual(checks.repo_of(str(self.repo / "libs" / "a")), checks.repo_of(str(self.repo)))
         self.assertEqual(checks.repo_of(str(self.repo)), str(self.repo.resolve()))
 
     def test_10_a_project_folder_that_is_a_worktree_shows_its_main_repositorys_runs(self):
@@ -195,17 +195,125 @@ class ReviewFindingsTest(ChecksBase):
             conn.execute("INSERT INTO projects(cwd, created_at) VALUES (?, '2026-12-24T00:00:00Z')", (wt["path"],))
         self.assertEqual(cards.card(self.db, cwd=wt["path"])["last_verify"]["sha"], self.head)
 
-    def test_11_the_owner_asking_mails_the_chief_not_the_owner(self):
-        pr = {"number": 7, "title": "Fix", "url": "u", "headRefOid": "b" * 40, "base_sha": "a" * 40}
-        for code_review in (True, False):
-            p = review.prompt_for(pr, "claude", None, "/x/nd", code_review)
-            self.assertIn('/x/nd mail send --to Chief "..."', p)
-            self.assertNotIn('--to "the owner"', p)
+    def test_11_the_owner_asking_mails_the_chief_by_its_session(self):
+        chief = board.chief_session(self.db)
         rec = Recorder()
         review.start(self.db, self.data, self.tmux, {"claude": rec, "grok": object()}, self.settings,
                      pr=7, cwd=str(self.repo), caller="owner", code_review=True)
-        self.assertIn("--to Chief", rec.kw["prompt"])
-        self.assertNotIn('--to "the owner"', rec.kw["prompt"])
+        self.assertIn(f"mail send --to {chief[:12]} ", rec.kw["prompt"])                 # by id, found by role
+        self.assertNotIn("the owner\"", rec.kw["prompt"])
+        self.assertNotIn(self.builder[:12], rec.kw["prompt"])
+
+    def test_154_6_with_no_chief_the_review_stays_in_its_window(self):
+        pr = {"number": 7, "title": "Fix", "url": "u", "headRefOid": "b" * 40, "base_sha": "a" * 40}
+        p = review.prompt_for(pr, "claude", None, "/x/nd", True, None)
+        self.assertIn("there is no chief desk, so end with the review as your last reply", p)
+        p = review.prompt_for(pr, "claude", ("s" * 36, "Builder"), "/x/nd", True, ("c" * 36, "Desk A"))
+        self.assertIn("--to " + "s" * 12, p)
+        self.assertIn("--to " + "c" * 12, p)
+
+    def test_154_1_every_worktree_of_a_submodule_shares_one_key(self):
+        sub = self.root / "lib"
+        sub.mkdir()
+        git(sub, "init", "-q", "-b", "main")
+        commit(sub, "x.txt", "x\n", "lib")
+        subprocess.run(["git", "-C", str(self.repo), "-c", "protocol.file.allow=always", "submodule", "add", "-q",
+                        str(sub), "libs/a"], check=True, capture_output=True)
+        main = self.repo / "libs" / "a"
+        side = self.root / "lib-side"
+        git(main, "worktree", "add", "-q", "-b", "side", str(side))
+        self.assertEqual(checks.repo_of(str(side)), checks.repo_of(str(main)))           # one key, from either
+        self.assertNotEqual(checks.repo_of(str(main)), checks.repo_of(str(self.repo)))
+
+    def test_154_2_a_merged_pr_that_merged_its_base_counts_only_its_own_change(self):
+        git(self.repo, "checkout", "-q", "-b", "pr", self.base)
+        commit(self.repo, "mine.txt", "".join(f"m{i}\n" for i in range(10)), "the PR's own change")
+        own = head(self.repo)
+        git(self.repo, "checkout", "-q", "main")                                   # main moves on (the 450 lines)
+        git(self.repo, "checkout", "-q", "pr")
+        git(self.repo, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "merge", "-q", "--no-edit", "main")
+        tip = head(self.repo)
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "merge", "-q", "--no-ff", "--no-edit", "pr")
+        merge = head(self.repo)
+
+        def fake_run(repo, *argv, timeout=60):
+            if argv[:3] == ("gh", "pr", "view"):
+                import json
+                return json.dumps({"number": 9, "title": "t", "url": "u", "headRefOid": tip, "baseRefName": "main",
+                                   "author": {}, "commits": [{"oid": own}, {"oid": tip}], "mergeCommit": {"oid": merge}})
+            if argv[:2] == ("git", "fetch"):
+                return ""
+            if argv[:2] == ("git", "merge-base") and argv[2].startswith("origin/"):
+                return tip
+            p = subprocess.run(list(argv), cwd=repo, capture_output=True, text=True)
+            if p.returncode:
+                raise Refused(p.stderr)
+            return p.stdout.strip()
+        with mock.patch.object(review, "pr_info", ORIGINAL_PR_INFO), mock.patch.object(review, "_run", fake_run):
+            info = review.pr_info(str(self.repo), 9)
+        self.assertEqual(checks.size(str(self.repo), info["base_sha"], tip), 10)       # not the 450 merged in
+
+    def test_154_3_an_unreadable_tree_is_unknown_not_no_skill(self):
+        self.info["headRefOid"] = "f" * 40                                          # git cannot read this commit
+        with mock.patch.object(checks, "size", lambda *a: 1):
+            s = checks.status(self.db, str(self.repo), 7)
+        self.assertIsNone(s["verify_skills"])
+        self.assertIn("whether it has a verify skill is unknown", "\n".join(checks.status_lines(s)))
+
+    def test_154_4_a_move_under_a_linked_parent_keeps_the_records(self):
+        from nightdesk import moves
+        link = self.tmp / "linked"
+        link.symlink_to(self.root)
+        with self.db as conn:
+            conn.execute("UPDATE projects SET cwd=?", (str(link / "alpha"),))
+        checks.record_verify(self.db, self.data, self.builder, str(self.repo), "pass", "ok")
+        (self.root / "alpha").rename(self.root / "gamma")
+        moves.move(self.db, self.data, str(link / "alpha"), str(link / "gamma"))
+        self.assertEqual(checks.latest_verify(self.db, str((self.root / "gamma").resolve()))["sha"], self.head)
+
+    def test_154_5_a_skill_under_a_non_ascii_folder_is_found(self):
+        d = self.repo / "café" / ".claude" / "skills" / "verify"
+        d.mkdir(parents=True)
+        (d / "SKILL.md").write_text("x")
+        commit(self.repo, "café/.claude/skills/verify/SKILL.md", "x", "skill")
+        self.assertEqual(checks.verify_skills_at(str(self.repo), head(self.repo)), ["café/.claude/skills/verify/SKILL.md"])
+
+
+    def test_154b_5_an_unreadable_base_is_unknown_and_review_refuses(self):
+        def fake_run(repo, *argv, timeout=60):
+            if argv[:3] == ("gh", "pr", "view"):
+                import json
+                return json.dumps({"number": 9, "title": "t", "url": "u", "headRefOid": self.head, "baseRefName": "main",
+                                   "author": {}, "commits": [], "mergeCommit": None})
+            if argv[:2] == ("git", "fetch"):
+                return ""
+            return self.head                                              # merge-base: the head (merged)
+        with mock.patch.object(review, "pr_info", ORIGINAL_PR_INFO), mock.patch.object(review, "_run", fake_run):
+            info = review.pr_info(str(self.repo), 9)
+        self.assertIsNone(info["base_sha"])
+        self.assertIsNone(checks.size(str(self.repo), None, self.head))
+        self.info["base_sha"] = None
+        s = checks.status(self.db, str(self.repo), 7)
+        self.assertIsNone(s["lines"])
+        self.assertIn("Size unknown", "\n".join(checks.status_lines(s)))
+        with self.assertRaisesRegex(Refused, "range is empty or unknown"):
+            self.code_review()
+
+    def test_154b_6_commands_in_the_prompt_are_shell_quoted(self):
+        pr = {"number": 7, "title": "Fix", "url": "u", "headRefOid": "b" * 40, "base_sha": "a" * 40}
+        p = review.prompt_for(pr, "claude", ("abc$(x)defghij", 'Bad "name" `x`'), "/x y/nd", True, None)
+        self.assertIn("`'/x y/nd' mail send --to 'abc$(x)defgh' ", p)
+
+    def test_154b_7_no_second_review_of_the_same_head_while_one_runs(self):
+        self.code_review()
+        with self.assertRaisesRegex(Refused, "already running"):
+            self.code_review()
+        self.assertEqual(len(self.tmux.started), 1)
+        commit(self.repo, "e.txt", "e\n", "a new head")
+        self.info["headRefOid"] = head(self.repo)
+        self.code_review()                                                # a new head gets a new review
+        self.assertEqual(len(self.tmux.started), 2)
 
 
 ORIGINAL_PR_INFO = review.pr_info
