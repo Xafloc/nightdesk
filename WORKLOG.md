@@ -1678,3 +1678,27 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
 - The chief's last cycle on d77128f6c, Claude and Grok in parallel: seven findings between them (two overlapping),
   fixed with tests (`test_r4_*`): submodule skills read from the superproject's modules folder (worktrees, nested), a
   `project` column on `checks` so moves carry records through any link, and finished reviewers not counted as running.
+
+## 2026-12-24 · Upkeep phase D: checks before the chief's go · Claude Code
+
+- `nd checks PR --start` (`checks.start_missing`) and `--project NAME`; the chief template's paragraph before
+  approving, next to the unchanged `ND press verify` sentence. Rules 1, 3 and 6 are unchanged: the chief proposes the
+  rule text on the board (decision 1).
+- **Verified** by tests: one code review started, a second call finds it running, a recorded review on the head is
+  enough, and 450 lines without Grok allowed says so instead of starting one.
+- After release, `nd agents update` installs the new chief template only if the installed copy is unchanged;
+  otherwise it writes `chief.md.new` beside it.
+- Under rule 7 (item 570), #155's own code review found six; all fixed with tests (`test_d_*`): an older head's
+  running review no longer blocks the new head's, a refused start is reported alongside the other, a plain Claude review
+  is not the code review, an unknown size is said, reviews start from the main repository, and the chief's template
+  covers a partly checked PR and a failed verify.
+- Its second review found four more, fixed with tests (`test_d2_*`): a starting review of another kind keeps its
+  worktree, a broken or moved worktree is never reused, reviews start from the caller's folder (bare clones) with the
+  project's allowance read from the main repository, and only this PR's reviews count for it.
+- Its third review: on the chief's word, a worktree made from a builder's worktree now belongs to (and sits beside)
+  the main repository, so a Grok review starts from where PRs are built, and git timeouts are refusals (`test_d3_*`).
+  Two start races are deferred to the follow-up.
+- Its fourth review caught a regression from that change: a handoff from a worktree would have started from the main
+  checkout's commit. Fixed (`test_d4_*`): the base is the caller's commit, the worktree is made beside the caller as
+  before (inside the launch roots), and only its record names the project's checkout (`checks.project_repo`, the main
+  checkout or, for bare clones and submodules, the folder's own top). The background-review race stays deferred.

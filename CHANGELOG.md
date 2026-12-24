@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.89
+
+- **Reviews before the chief's go.** `nd checks PR --start` starts what a pull request's head still lacks: a Claude
+  Code code review, and a Grok review too above 400 changed lines when Grok is allowed in the project. Nothing
+  already recorded or running is started again. The chief's instructions now say to run `nd checks` before approving
+  a merge under a rule and to say what was recorded. The checks are information until you agree a rule that requires
+  them; the chief will propose its wording on your board.
+
 ## 0.1.88
 
 - **Checks that cannot tell the chief something false.** The first real code review of 0.1.87's checks found eleven
