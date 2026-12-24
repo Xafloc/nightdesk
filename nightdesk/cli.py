@@ -481,7 +481,18 @@ def cmd_reviewed(args):
 def cmd_checks(args):
     """What is recorded on a pull request's head commit: verify runs, reviews, and its size."""
     from . import checks
-    for ln in checks.status_lines(checks.status(_db(), os.getcwd(), args.pr)):
+    db = _db()
+    cwd = os.getcwd()
+    if args.project:
+        from . import cards
+        cwd = cards._find(db, args.project)["cwd"]
+    if args.start:
+        settings = config_mod.load(paths.config_dir())
+        for ln in checks.start_missing(db, paths.data_dir(), tmuxctl.Tmux(settings.tmux_socket), registry.adapters(),
+                                       settings, cwd, args.pr, _me()):
+            print(ln)
+        return
+    for ln in checks.status_lines(checks.status(db, cwd, args.pr)):
         print(ln)
 
 
@@ -935,6 +946,8 @@ def main(argv=None):
 
     s = sub.add_parser("checks", help="verify runs and reviews recorded on a pull request's head commit")
     s.add_argument("pr", type=int)
+    s.add_argument("--project", help="the project the PR belongs to (default: this folder's repository)")
+    s.add_argument("--start", action="store_true", help="start the reviews its head still lacks (code review; Grok above 400 lines)")
     s.set_defaults(fn=cmd_checks)
 
     s = sub.add_parser("failover", help="after the owner's YES on item N, continue a stuck Claude session on another agent")

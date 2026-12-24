@@ -1654,3 +1654,13 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   repository; a record on an older commit does not count for a moved head; 450 changed lines ask for a Grok review;
   the Grok handoff points at /verify when the project has one.
 - **Assumed:** /code-review started from a session's first prompt behaves as when typed; not run live yet.
+
+## 2026-12-24 · Upkeep phase D: checks before the chief's go · Claude Code
+
+- `nd checks PR --start` (`checks.start_missing`) and `--project NAME`; the chief template's paragraph before
+  approving, next to the unchanged `ND press verify` sentence. Rules 1, 3 and 6 are unchanged: the chief proposes the
+  rule text on the board (decision 1).
+- **Verified** by tests: one code review started, a second call finds it running, a recorded review on the head is
+  enough, and 450 lines without Grok allowed says so instead of starting one.
+- After release, `nd agents update` installs the new chief template only if the installed copy is unchanged;
+  otherwise it writes `chief.md.new` beside it.

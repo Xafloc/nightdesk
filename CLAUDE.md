@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-24 by Claude Code (upkeep phase C: verify runs and reviews recorded on a commit).
+Last worked on: 2026-12-24 by Claude Code (upkeep phase D: the chief checks recorded reviews before approving).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -26,6 +26,8 @@ public twice over: no private project or session names, clients, people, emails 
 Who approves a merge (DEC-003): the owner, or the chief under the owner's agreed rule (whiteboard
 item 80, `nd rules`): CI green, Nightdesk only, and not sign-in, cookies, security headers, board
 press rights, the host screen, or a database change that rebuilds or deletes data.
+- Before asking for the go on any PR (upkeep design, owner item 562): `nd checks PR --start` starts a code review
+  (and a Grok review above 400 changed lines) on its head; answer every finding, then mail the chief.
 - Eligible: mail the chief, not the board: `nd mail send --to Chief "Nightdesk PR #N ready: <what it
   does>. CI green. Approve under the merge rule?"`. On its yes, merge, tag, restart, and post
   `nd board done "Nightdesk 0.1.x deployed: <what> (approved by the chief under the merge rule)"`.
@@ -554,6 +556,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
   common git folder) and never edited. `nd review PR --code-review` is Claude Code running /code-review medium,
   read-only, whoever built the PR; never with --fix or --comment. `nd checks PR` counts only records on the PR's
   current head, and says when it is over `GROK_REVIEW_LINES` (400, owner item 562) without a Grok review.
+  `--start` (`checks.start_missing`) starts only what the head lacks and nothing already running; `--project NAME`
+  lets the chief read it from its own folder. The chief's template checks it before approving; the checks gate
+  nothing until the owner agrees a rule that says so (decision 1).
 
 ## Move rules
 
