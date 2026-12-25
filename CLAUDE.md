@@ -517,7 +517,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - The Sunday survey (`cleanup.py`, `weekly.py`; owner items 562 and 577): `cleanup.post` looks only at worktrees in the
   `worktrees` table. Kept: a live session (its recorded folder, or the current folder of its proven process or its
   children, `_proc_cwds`, every open run whatever its session's status: /proc, lsof on macOS; one that cannot be read, or whose children cannot be listed, keeps every worktree, and the week is not claimed for
-  `FAIL_TRIES` ticks); submodule data in the worktree's git folder (`modules/`, left by a deinit); a git operation in progress (`IN_PROGRESS`: a rebase's autostash lives only there); HEAD reflog commits no ref reaches (`_unreachable_reflog`: remove deletes that reflog), desk, enabled launch job or any night job (`jobs.target`; a night job waits disabled),
+  `FAIL_TRIES` ticks); submodule data in the worktree's git folder (`modules/`, left by a deinit); a git operation in progress (`IN_PROGRESS`: a rebase's autostash lives only there); HEAD reflog commits no ref reaches, a reflog over `REFLOG_MAX`, or refs of its own (`refs/worktree`, bisect,
+  rewritten) (`_unreachable_reflog`: remove deletes all of those), desk, enabled launch job or any night job (`jobs.target`; a night job waits disabled),
   upkeep tick (`upkeep.cwd`) or unstarted Up next card (`plans.cwd`) inside; a checked-out submodule (gitlinks from
   `ls-files --stage -z`; git refuses to remove one unforced); anything uncommitted, untracked or ignored (`--ignored`: an
   `.env`); skip-worktree or assume-unchanged entries (`ls-files -v`); files in an uninitialised submodule's folder;
@@ -529,7 +530,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
   week; a board line that is refused gives it back (`weekly.release`). Python caches (`CACHES`, `*.pyc`) are the one
   kind of ignored file that keeps nothing; `git worktree remove` deletes them itself (never cleared by hand: a
   committed cache is tracked). One line per workspace (`_workspace_of`: the
-  nearest project row at or above the repository and any inside it, by real path; folders in two workspaces get no line). The line counts
+  nearest project row at or above the repository and any inside it or inside the worktree, by real path; folders in two workspaces get no line). The line counts
   ended sessions in those folders (they
   cannot resume). `cleanup.prune` checks each again, never `--force`, runs `git branch -d` only on the recorded
   `agent/...` branch the worktree is still on, uses the YES only once something was removed (git's refusal is quoted, and a `branch -d` refusal too), and marks the line

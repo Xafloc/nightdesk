@@ -648,3 +648,43 @@ class CleanupTest(TempCase):
                          (sid, p.pid, procs.proc_start(p.pid), procs.boot_id()))
         kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
         self.assertEqual(kept[w["path"]], "a session is running in it")
+
+    def test_p_a_reflog_too_long_to_check_keeps_the_worktree(self):
+        w = self.wt("long")
+        from unittest import mock
+        with mock.patch.object(cleanup, "REFLOG_MAX", 1):
+            kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertIn("too long to check", kept[w["path"]])
+
+    def test_p_refs_of_its_own_keep_the_worktree(self):
+        w = self.wt("own")
+        git(w["path"], "commit", "-q", "--allow-empty", "-m", "held by a worktree ref")
+        git(w["path"], "update-ref", "refs/worktree/keep", "HEAD")
+        git(w["path"], "reset", "-q", "--hard", "HEAD~1")
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertIn("refs of its own", kept[w["path"]])
+
+    def test_p_a_missing_children_file_on_a_live_thread_is_unread(self):
+        from unittest import mock
+        real_open = open
+        def no_children(f, *a, **kw):
+            if str(f).endswith("/children"):
+                raise FileNotFoundError(f)
+            return real_open(f, *a, **kw)
+        if not os.path.isdir(f"/proc/{os.getpid()}/task"):
+            self.skipTest("no /proc here")
+        with mock.patch("builtins.open", no_children):
+            self.assertIsNone(cleanup._children(os.getpid()))
+
+    def test_p_a_worktree_filed_in_its_own_workspace_is_not_listed_elsewhere(self):
+        with self.db as conn:
+            a = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Alpha', ?)", (ledger.now_iso(),)).lastrowid
+            b = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Beta', ?)", (ledger.now_iso(),)).lastrowid
+            conn.execute("UPDATE projects SET workspace_id=?", (a,))
+        w = self.wt("private")
+        with self.db as conn:
+            conn.execute("INSERT INTO projects(cwd, workspace_id, created_at) VALUES (?,?,?)", (w["path"], b, ledger.now_iso()))
+        cleanup.post(self.db, sunday(13, weeks=2))
+        self.assertFalse([x for x in self.db.query("SELECT detail FROM items WHERE kind='decision'")
+                          if w["path"] in (x["detail"] or "")])
+

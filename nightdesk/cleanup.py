@@ -96,8 +96,15 @@ def _unreachable_reflog(path: str) -> str | None:
     if log is None:
         return "git could not read its HEAD history"
     shas = list(dict.fromkeys(x for x in log.split() if x))
+    if len(log.split()) >= REFLOG_MAX:
+        return f"its HEAD history is longer than {REFLOG_MAX} entries, too long to check"
     if not shas:
         return None
+    own = _git(path, "for-each-ref", "--format=%(refname)", "refs/worktree", "refs/bisect", "refs/rewritten")
+    if own is None:
+        return "git could not list its own refs"
+    if own:
+        return "it has refs of its own (refs/worktree, bisect or rewritten), which removing deletes"
     out = _run(path, "rev-list", "-n1", *shas, "--not", "--all", timeout=60)
     if out is None or out.returncode != 0:
         return "git could not check its HEAD history"
@@ -255,7 +262,7 @@ def _why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | 
 AMBIGUOUS = object()
 
 
-def _workspace_of(db: DB, repo: str):
+def _workspace_of(db: DB, repo: str, worktree: str | None = None):
     """The workspace of the project a repository belongs to: the nearest project row at or above it, and any project
     registered on a folder inside it, all compared by real path (a row stored through a link still matches).
     AMBIGUOUS when those disagree, so a line is never filed in the wrong workspace."""
@@ -269,6 +276,12 @@ def _workspace_of(db: DB, repo: str):
         elif rp.startswith(repo + os.sep):
             inside.append(r["workspace_id"])
     ws = set(inside) | ({above[1]} if above else set())
+    if worktree:                          # a worktree folder (or one inside it) filed on its own counts too
+        wt = os.path.realpath(worktree)
+        for r in db.query("SELECT cwd, workspace_id FROM projects WHERE cwd IS NOT NULL"):
+            rp = os.path.realpath(r["cwd"])
+            if rp == wt or rp.startswith(wt + os.sep):
+                ws.add(r["workspace_id"])
     if len(ws) > 1:
         return AMBIGUOUS
     return ws.pop() if ws else None
@@ -339,6 +352,8 @@ def _children(pid: int) -> list[int] | None:
             with open(f"/proc/{int(pid)}/task/{t}/children") as f:
                 kids += [int(x) for x in f.read().split()]
         except FileNotFoundError:
+            if os.path.isdir(f"/proc/{int(pid)}/task/{t}"):
+                return None               # the thread is there but the kernel has no children file
             continue                      # that thread ended
         except (OSError, ValueError):
             return None
@@ -450,7 +465,7 @@ def post(db: DB, now: float | None = None) -> int | None:
     groups: dict = {}
     for kind in ("remove", "kept"):
         for w in s[kind]:
-            ws = _workspace_of(db, w["repo"])
+            ws = _workspace_of(db, w["repo"], w["path"])
             if ws is AMBIGUOUS:
                 if kind == "remove":
                     w = {**w, "why": "its project's folders are filed in different workspaces"}
