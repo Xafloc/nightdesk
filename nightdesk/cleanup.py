@@ -446,8 +446,8 @@ def _live(db: DB) -> list[str]:
 def _own_cwds() -> list[str]:
     """The current folder of every process this user runs, wherever it came from: a nohup or setsid job outlives its
     session and leaves the process tree. Other users' processes cannot work in our worktrees' files unseen by us and
-    are skipped, and so is one of ours that will not show its folder (a non-dumpable daemon such as ssh-agent): it
-    did not cd into a worktree to do work there."""
+    are skipped. One of ours that will not show its folder is unknown (UNREAD), unless it is a known daemon that hides
+    itself (`HIDDEN_DAEMONS`, by its comm); one that has gone is skipped."""
     from . import procs
     uid, out = os.getuid(), []
     if procs.MACOS:
@@ -468,10 +468,22 @@ def _own_cwds() -> list[str]:
             if os.stat(f"/proc/{n}").st_uid != uid:
                 continue
             out.append(os.path.realpath(os.readlink(f"/proc/{n}/cwd")))
+        except FileNotFoundError:
+            continue                      # ended meanwhile
         except OSError:
-            continue                      # ended meanwhile, or a daemon that hides itself (ssh-agent, gpg-agent);
-                                          # the session trees in _proc_cwds keep the strict rule
+            try:
+                comm = open(f"/proc/{n}/comm").read().strip()
+            except FileNotFoundError:
+                continue
+            except OSError:
+                return [UNREAD]
+            if comm in HIDDEN_DAEMONS:
+                continue                  # a known daemon that hides itself; it works in no worktree
+            return [UNREAD]               # any other: its folder is unknown, so nothing can be shown unused
     return out
+
+
+HIDDEN_DAEMONS = {"ssh-agent", "gpg-agent", "systemd", "(sd-pam)"}
 
 
 def _ended(db: DB, path: str) -> int:

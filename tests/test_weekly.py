@@ -53,9 +53,19 @@ class WeeklyTest(TempCase):
             weekly.yes_once(self.db, item, "owner", "k", "does it")
 
 
+class _Every:
+    def __contains__(self, _):
+        return True
+
+
 class CleanupTest(TempCase):
     def setUp(self):
         super().setUp()
+        from unittest import mock
+        # this machine's own hidden processes (a user's server, say) must not decide these tests
+        p = mock.patch.object(cleanup, "HIDDEN_DAEMONS", _Every())
+        p.start()
+        self.addCleanup(p.stop)
         self.repo = self.tmp / "orchard"
         self.repo.mkdir()
         git(self.repo, "init", "-q", "-b", "dev")
@@ -860,4 +870,33 @@ class CleanupTest(TempCase):
         self.assertEqual(said, [f"Kept {w['path']}: has ignored files (an .env or local data, say), which removing would "
                                 "delete (seen just before removing)."])
         self.assertTrue(os.path.exists(os.path.join(w["path"], ".env")))
+
+    def test_y_a_hidden_process_of_ours_is_unknown_unless_a_known_daemon(self):
+        from unittest import mock
+        import builtins
+        real_readlink, real_open = os.readlink, builtins.open
+        me = str(os.getpid())
+        def readlink(p, *a, **kw):
+            if p == f"/proc/{me}/cwd":
+                raise PermissionError(p)
+            return real_readlink(p, *a, **kw)
+        for comm, want in (("myjob", [cleanup.UNREAD]), ("ssh-agent", None)):
+            def fake_open(f, *a, _c=comm, **kw):
+                if str(f) == f"/proc/{me}/comm":
+                    import io
+                    return io.StringIO(_c + "\n")
+                return real_open(f, *a, **kw)
+            if not os.path.isdir(f"/proc/{me}"):
+                self.skipTest("no /proc here")
+            real_listdir = os.listdir
+            def listdir(d, *a, **kw):
+                return [me] if d == "/proc" else real_listdir(d, *a, **kw)
+            with mock.patch.object(cleanup.os, "readlink", readlink), mock.patch("builtins.open", fake_open), \
+                    mock.patch.object(cleanup, "HIDDEN_DAEMONS", {"ssh-agent", "gpg-agent", "systemd", "(sd-pam)"}), \
+                    mock.patch.object(cleanup.os, "listdir", listdir):
+                out = cleanup._own_cwds()
+            if want:
+                self.assertEqual(out, want, comm)
+            else:
+                self.assertNotIn(cleanup.UNREAD, out, comm)
 
