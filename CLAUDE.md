@@ -515,8 +515,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
   `allow.project_of` maps a worktree to its repository's project. Nightdesk never removes a worktree by itself:
   only `nd worktrees prune --item N` does, after the owner's YES on the Sunday survey's line (`cleanup.py`).
 - The Sunday survey (`cleanup.py`, `weekly.py`; owner items 562 and 577): `cleanup.post` looks only at worktrees in the
-  `worktrees` table. Kept: a live session, desk, enabled launch or night routine (`jobs.target`) or unstarted Up next
-  card (`plans.cwd`) inside; an initialised submodule (git refuses to remove it unforced); anything uncommitted, untracked or ignored (`--ignored`: an
+  `worktrees` table. Kept: a live session (its recorded folder, or the current folder of its proven process or its
+  children, `_proc_cwds`), desk, enabled launch job or any night job (`jobs.target`; a night job waits disabled),
+  upkeep tick (`upkeep.cwd`) or unstarted Up next card (`plans.cwd`) inside; a checked-out submodule (gitlinks from
+  `ls-files --stage -z`; git refuses to remove one unforced); anything uncommitted, untracked or ignored (`--ignored`: an
   `.env`); skip-worktree or assume-unchanged entries (`ls-files -v`); files in an uninitialised submodule's folder;
   a commit not in the working branch (govkit's, else `origin/HEAD`'s, never HEAD; unknown keeps it; a review
   worktree too); a use within 7 days (2 for `review/`): git's index, HEAD or reflog, or a session's `last_seen`/`ended_at` there
@@ -525,7 +527,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
   week; a board line that is refused gives it back (`weekly.release`). Python caches (`CACHES`, `*.pyc`) are the one
   kind of ignored file that keeps nothing; prune clears them before removing. The line counts ended sessions in those folders (they
   cannot resume). `cleanup.prune` checks each again, never `--force`, runs `git branch -d` only on the recorded
-  `agent/...` branch the worktree is still on, uses the YES only once something was removed (git's refusal is quoted), and marks the line
+  `agent/...` branch the worktree is still on, uses the YES only once something was removed (git's refusal is quoted, and a `branch -d` refusal too), and marks the line
   tried (`worktree_tried_N`) either way so the next Sunday is not held; a YES line closed by `nd board done` (state `done`) holds nothing.
 - A second agent's transcript path is known before it starts (`adapter.transcript_for`), so `control.launch` records
   it and `import_live` reads its turns at once. `handoff.signin`: a turn that failed for want of a sign-in posts one

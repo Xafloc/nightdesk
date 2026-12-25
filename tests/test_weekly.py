@@ -324,7 +324,7 @@ class CleanupTest(TempCase):
         w = self.wt("sub")
         git(w["path"], "-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init")
         kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
-        self.assertIn("initialised submodule (vendor/lib)", kept[w["path"]])
+        self.assertIn("checked-out submodule (vendor/lib)", kept[w["path"]])
 
     def test_g_a_session_seen_there_recently_counts_as_use(self):
         w = self.wt("talked")
@@ -381,4 +381,53 @@ class CleanupTest(TempCase):
         open(os.path.join(e["path"], ".env"), "w").write("LOCAL=1\n")
         kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
         self.assertIn("ignored files", kept[e["path"]])
+
+    def test_i_an_uninitialised_submodule_path_with_a_space_is_read_whole(self):
+        lib = self.tmp / "lib"
+        lib.mkdir()
+        git(lib, "init", "-q", "-b", "main")
+        git(lib, "commit", "-q", "--allow-empty", "-m", "lib")
+        git(self.repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(lib), "vendor/my lib")
+        git(self.repo, "commit", "-q", "-m", "sub")
+        w = self.wt("space")
+        os.makedirs(os.path.join(w["path"], "vendor", "my lib"), exist_ok=True)
+        open(os.path.join(w["path"], "vendor", "my lib", "notes.txt"), "w").write("by hand")
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertIn("files in vendor/my lib", kept[w["path"]])
+
+    def test_i_a_live_process_now_inside_a_worktree_keeps_it(self):
+        from nightdesk import procs
+        w = self.wt("moved-in")
+        p = subprocess.Popen(["sleep", "30"], cwd=w["path"])
+        self.addCleanup(p.kill)
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "s-elsewhere", status_if_new="live", cwd=str(self.repo))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE cwd=?", (str(self.repo),)).fetchone()[0]
+            conn.execute("INSERT INTO runs(session_id, pid, proc_start, boot_id) VALUES (?,?,?,?)",
+                         (sid, p.pid, procs.proc_start(p.pid), procs.boot_id()))
+        if not os.path.isdir(f"/proc/{p.pid}"):
+            self.skipTest("no /proc here")
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertEqual(kept[w["path"]], "a session is running in it")
+
+    def test_i_a_branch_git_will_not_delete_is_reported(self):
+        w = self.wt("merged-elsewhere")
+        git(w["path"], "commit", "-q", "--allow-empty", "-m", "work")
+        git(self.repo, "merge", "-q", "--ff-only", w["branch"])
+        git(self.repo, "checkout", "-q", "-b", "older", "HEAD~1")        # the main checkout lacks the commit
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        press_yes(self.db, item)
+        said = cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertTrue(said[0].startswith(f"Removed {w['path']}; branch {w['branch']} was kept: "), said)
+
+    def test_i_weekly_upkeep_and_a_waiting_night_job_keep_a_worktree(self):
+        u, n = self.wt("upkept"), self.wt("night")
+        with self.db as conn:
+            conn.execute("INSERT INTO upkeep(cwd, routine, day, chosen_at) VALUES (?, 'deps', 'mon', ?)",
+                         (u["path"], ledger.now_iso()))
+            conn.execute("INSERT INTO jobs(name, kind, target, sched, enabled, created_by, created_at) VALUES"
+                         " ('n', 'night', ?, 'night', 0, 'owner', ?)", (n["path"], ledger.now_iso()))
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertEqual(kept[u["path"]], "weekly upkeep is ticked for it")
+        self.assertEqual(kept[n["path"]], "a launch or night routine starts there")
 

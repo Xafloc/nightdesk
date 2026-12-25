@@ -102,21 +102,23 @@ def _hidden(path: str) -> str | None:
     for e in out.stdout.split("\0"):
         if e[:1] == "S" or (e[:1].islower() and e[1:2] == " "):
             return "has files git is told to ignore changes in (skip-worktree or assume-unchanged)"
-    sub = _run(path, "submodule", "status")
-    if sub is None or sub.returncode != 0:
+    # submodules are the index's gitlinks (mode 160000), read with -z so a path with spaces stays whole
+    st = _run(path, "ls-files", "--stage", "-z")
+    if st is None or st.returncode != 0:
         return "git could not read its submodules"
-    for ln in sub.stdout.splitlines():
-        if ln[:1] != "-":            # initialised: git worktree remove refuses it without --force, which we never pass
-            parts = ln[1:].split()
-            return f"has an initialised submodule ({parts[1] if len(parts) > 1 else '?'}), which git removes only by force"
-        if ln.startswith("-"):
-            parts = ln[1:].split()
-            folder = os.path.join(path, parts[1]) if len(parts) > 1 else None
-            try:
-                if folder and os.path.isdir(folder) and os.listdir(folder):
-                    return f"has files in {parts[1]}, a submodule that is not initialised"
-            except OSError:
-                return f"could not read {parts[1]}"
+    for e in st.stdout.split("\0"):
+        meta, _, sub = e.partition("\t")
+        if not meta.startswith("160000 ") or not sub:
+            continue
+        folder = os.path.join(path, sub)
+        try:
+            if os.path.lexists(os.path.join(folder, ".git")):
+                # populated: git worktree remove refuses it without --force, which we never pass
+                return f"has a checked-out submodule ({sub}), which git removes only by force"
+            if os.path.lexists(folder) and (not os.path.isdir(folder) or os.listdir(folder)):
+                return f"has files in {sub}, a submodule that is not initialised"
+        except OSError:
+            return f"could not read {sub}, a submodule's folder"
     return None
 
 
@@ -180,9 +182,12 @@ def _why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | 
     if any(os.path.realpath(d["cwd"] or "") in (path,) or os.path.realpath(d["cwd"] or "").startswith(path + os.sep)
            for d in db.query("SELECT cwd FROM standing")):
         return "a desk works in it"                     # a stopped desk is restored there
-    if any(_inside(j["target"], path) for j in db.query("SELECT target FROM jobs WHERE enabled=1 AND kind IN"
-                                                          " ('launch','night')")):
+    # a night job is disabled while it waits for its day, so any night job counts, and every upkeep tick
+    if any(_inside(j["target"], path) for j in db.query("SELECT target FROM jobs WHERE (enabled=1 AND kind='launch')"
+                                                          " OR kind='night'")):
         return "a launch or night routine starts there"
+    if any(_inside(u["cwd"], path) for u in db.query("SELECT cwd FROM upkeep")):
+        return "weekly upkeep is ticked for it"
     if any(_inside(p["cwd"], path) for p in db.query("SELECT cwd FROM plans WHERE started_session_id IS NULL")):
         return "an Up next card would start there"
     last = last_use(db, path)            # read before git status, which may refresh the index
@@ -230,6 +235,32 @@ def _one_workspace(db: DB, folders: list[str]) -> int | None:
     return ws.pop() if len(ws) == 1 else None
 
 
+def _proc_cwds(db: DB) -> list[str]:
+    """The current folder of each live agent process (proven by pid, start time and boot) and of its children and
+    grandchildren (a session's shells): a session started elsewhere may have moved into a worktree since."""
+    from . import procs
+    out = []
+    for r in db.query("SELECT r.pid, r.proc_start, r.boot_id FROM runs r JOIN sessions s USING(session_id)"
+                      " WHERE r.ended_at IS NULL AND s.status IN ('live','starting')"):
+        if not procs.alive(r["pid"], r["proc_start"], r["boot_id"]):
+            continue
+        pids = [r["pid"]]
+        for p in list(pids):
+            kids = procs.children(p)
+            pids += kids + [g for k in kids for g in procs.children(k)]
+        for p in pids:
+            try:
+                out.append(os.path.realpath(os.readlink(f"/proc/{p}/cwd")))
+            except OSError:
+                pass                     # macOS, or gone: the recorded folder still counts
+    return out
+
+
+def _live(db: DB) -> list[str]:
+    return [os.path.realpath(r["cwd"]) for r in db.query("SELECT cwd FROM sessions WHERE status IN ('live','starting')"
+                                                          " AND cwd IS NOT NULL")] + _proc_cwds(db)
+
+
 def _ended(db: DB, path: str) -> int:
     """Ended sessions that worked in this folder: Claude Code resumes a conversation only from its own folder, so
     once the worktree is gone they cannot be resumed."""
@@ -264,8 +295,7 @@ def _pending(db: DB) -> bool:
 
 def survey(db: DB, now: float | None = None) -> dict:
     now = time.time() if now is None else now
-    live = [os.path.realpath(r["cwd"]) for r in db.query("SELECT cwd FROM sessions WHERE status IN ('live','starting')"
-                                                          " AND cwd IS NOT NULL")]
+    live = _live(db)
     gone, kept = [], []
     ours = {r["path"] for r in db.query("SELECT path FROM worktrees")}
     failed = []
@@ -346,15 +376,14 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
         raise Refused(f"Board item {item} is not a worktree survey.")
     weekly.yes_ok(db, item, caller, f"worktree_pruned_{item}", "removes worktrees")
     now = time.time() if now is None else now
-    live = [os.path.realpath(x["cwd"]) for x in db.query("SELECT cwd FROM sessions WHERE status IN ('live','starting')"
-                                                          " AND cwd IS NOT NULL")]
     said = []
     for w in json.loads(r[0]["value"]):
-        live = [os.path.realpath(x["cwd"]) for x in db.query("SELECT cwd FROM sessions WHERE status IN ('live','starting')"
-                                                              " AND cwd IS NOT NULL")]   # again for each: removals are slow
-        listed = {x.get("path") and os.path.realpath(x["path"]): x for x in _linked(w["repo"])}
+        live = _live(db)                 # again for each: removals are slow
+        linked = _linked(w["repo"])
+        listed = {x.get("path") and os.path.realpath(x["path"]): x for x in linked or []}
         cur = listed.get(w["path"])
-        why = "no longer a worktree of its repository" if cur is None else why_kept(db, w["repo"], cur, live, now)
+        why = ("git could not list its repository's worktrees" if linked is None else
+               "no longer a worktree of its repository" if cur is None else why_kept(db, w["repo"], cur, live, now))
         if why and not why.startswith("used in the last"):      # the week counted when it was listed
             said.append(f"Kept {w['path']}: {why}.")
             continue
@@ -379,8 +408,14 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
             continue
         with db as conn:
             conn.execute("DELETE FROM worktrees WHERE path=?", (w["path"],))
-        gone = b is not None and _git(w["repo"], "branch", "-d", b) is not None
-        said.append(f"Removed {w['path']}" + (f" and branch {b}." if gone else "."))
+        bd = _run(w["repo"], "branch", "-d", b) if b else None
+        if b is None:
+            said.append(f"Removed {w['path']}.")
+        elif bd is not None and bd.returncode == 0:
+            said.append(f"Removed {w['path']} and branch {b}.")
+        else:
+            why_b = ((bd.stderr.strip().splitlines() or [""])[-1][:200] if bd is not None else "git did not answer")
+            said.append(f"Removed {w['path']}; branch {b} was kept: {why_b or 'git refused'}.")
         control.log_action(data, f"worktree removed {w['path']!r} (board item {item}, by {caller})")
     if any(s.startswith("Removed") for s in said):
         weekly.mark_used(db, f"worktree_pruned_{item}", caller)  # used only once something was removed

@@ -169,9 +169,10 @@ Nightdesk never removes a worktree by itself (Agent rules), and this design keep
 `cleanup.post`, lists cleanup candidates and posts one board line when there are any. As built (owner, item 577), it
 looks only at worktrees Nightdesk made itself (its `worktrees` table), never the owner's own. A candidate matches
 every condition below:
-- no live session's folder, no desk, no enabled launch or night routine and no unstarted Up next card is inside it;
+- no live session is in it (by its recorded folder or its process's current one), and no desk, launch or night
+  routine, weekly upkeep tick or unstarted Up next card points into it;
 - it is clean: nothing uncommitted, untracked or ignored (Python's caches excepted, cleared before removal), no file git is told to overlook (skip-worktree,
-  assume-unchanged), nothing inside the folder of a submodule that is not initialised, and no initialised submodule
+  assume-unchanged), nothing inside the folder of a submodule that is not initialised, and no checked-out submodule
   (git will not remove one without --force);
 - its commit is already in its project's working branch. The working branch is govkit's (`branches.working`), else the
   remote's default branch; never whatever HEAD is. With neither, nothing goes;
