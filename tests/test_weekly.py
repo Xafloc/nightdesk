@@ -933,3 +933,134 @@ class CleanupTest(TempCase):
                 self.assertEqual(out[0], cleanup.UNREAD)
                 self.assertIn(want, out[1])
 
+    def test_aa_the_skip_list_applies_under_a_session_too(self):
+        from nightdesk import procs
+        from unittest import mock
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "s-skip", status_if_new="live", cwd=str(self.repo))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='s-skip'").fetchone()[0]
+            conn.execute("INSERT INTO runs(session_id, pid, proc_start, boot_id) VALUES (?,?,?,?)",
+                         (sid, os.getpid(), procs.proc_start(os.getpid()), procs.boot_id()))
+        if not os.path.isdir(f"/proc/{os.getpid()}"):
+            self.skipTest("no /proc here")
+        root, child = os.getpid(), 999999
+        with mock.patch.object(cleanup, "_children", lambda p: [child] if p == root else []), \
+                mock.patch.object(cleanup, "_cwd_of", lambda p: "/srv/agent" if p == root else cleanup.UNREAD), \
+                mock.patch.object(cleanup, "_comm_of", return_value="myserver"), \
+                mock.patch.object(cleanup, "HIDDEN_DAEMONS", set()):
+            out = cleanup._proc_cwds(self.db)
+            self.assertEqual(out, [cleanup.UNREAD, f"{cleanup.UNREAD}:myserver (pid {child})"])
+            with mock.patch.object(cleanup, "_skip_setting", return_value=("myserver",)):
+                self.assertEqual(cleanup._proc_cwds(self.db), [os.path.realpath("/srv/agent")])
+
+    def test_aa_a_blocked_survey_says_so_on_the_board_and_claims_the_week(self):
+        self.wt("merged")
+        from unittest import mock
+        with mock.patch.object(cleanup, "_own_cwds", return_value=[cleanup.UNREAD, f"{cleanup.UNREAD}:myjob (pid 7)"]):
+            for _ in range(cleanup.FAIL_TRIES - 1):
+                self.assertIsNone(cleanup.post(self.db, sunday(13, weeks=2)))
+            cleanup.post(self.db, sunday(13, weeks=2))
+        notes = self.db.query("SELECT summary, detail FROM items WHERE kind='note'")
+        self.assertEqual(len(notes), 1)
+        self.assertIn("a running process hides its current folder", notes[0]["summary"])
+        self.assertIn("The process: myjob (pid 7).", notes[0]["detail"])
+        self.assertIn("[worktrees] skip_processes", notes[0]["detail"])
+        self.assertFalse(self.db.query("SELECT 1 FROM items WHERE kind='decision'"))
+        self.assertTrue(self.db.query("SELECT 1 FROM kv WHERE key='weekly_worktrees'"))
+
+    def test_aa_a_repository_git_cannot_list_is_named_in_its_own_workspace(self):
+        with self.db as conn:
+            a = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Alpha', ?)", (ledger.now_iso(),)).lastrowid
+            conn.execute("UPDATE projects SET workspace_id=?", (a,))
+        self.wt("merged")
+        from unittest import mock
+        with mock.patch.object(cleanup, "_linked", return_value=None):
+            for _ in range(cleanup.FAIL_TRIES):
+                cleanup.post(self.db, sunday(13, weeks=2))
+        r = self.db.query("SELECT summary, detail, workspace_id FROM items WHERE kind='note'")
+        self.assertEqual(len(r), 1)
+        self.assertEqual(r[0]["workspace_id"], a)
+        self.assertIn("1 repository", r[0]["summary"])
+        self.assertIn(str(self.repo.resolve()), r[0]["detail"])
+
+    def test_ab_no_unread_note_without_worktrees_and_never_twice(self):
+        from unittest import mock
+        with mock.patch.object(cleanup, "_own_cwds", return_value=[cleanup.UNREAD]):
+            for _ in range(cleanup.FAIL_TRIES):
+                cleanup.post(self.db, sunday(13, weeks=2))          # no Nightdesk worktrees at all
+        self.assertFalse(self.db.query("SELECT 1 FROM items WHERE kind='note'"))
+        self.wt("merged")
+        with mock.patch.object(cleanup, "_own_cwds", return_value=[cleanup.UNREAD]):
+            for _ in range(cleanup.FAIL_TRIES):
+                cleanup.post(self.db, sunday(13, weeks=3))
+            cleanup._blocked_notes(self.db, cleanup.survey(self.db, sunday(13, weeks=3)), {}, sunday(13, weeks=3))
+        self.assertEqual(len(self.db.query("SELECT 1 FROM items WHERE kind='note'")), 1)
+
+    def test_ab_a_refused_note_stops_nothing_and_is_not_repeated(self):
+        self.wt("merged")
+        from unittest import mock
+        real = cleanup.board.add
+        def add(db, kind, *a, **kw):
+            if kind == "note":
+                raise Refused("too long")
+            return real(db, kind, *a, **kw)
+        with mock.patch.object(cleanup.board, "add", add), \
+                mock.patch.object(cleanup, "_own_cwds", return_value=[cleanup.UNREAD]):
+            for _ in range(cleanup.FAIL_TRIES):
+                cleanup.post(self.db, sunday(13, weeks=2))               # no exception
+            cleanup.post(self.db, sunday(13, weeks=2))
+        self.assertTrue(self.db.query("SELECT 1 FROM kv WHERE key='weekly_worktrees'"))
+        self.assertEqual(len(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'worktree_note_%'")), 1)
+
+    def test_ab_the_advice_fits_the_process(self):
+        self.assertIn("end or restart that session", cleanup._unread_fix("claude (pid 5, a session's own agent)"))
+        self.assertIn("skip_processes", cleanup._unread_fix("myjob (pid 6)"))
+        self.assertNotIn("skip_processes", cleanup._unread_fix(None))
+        self.assertNotIn("nd worktrees", cleanup._unread_fix(None))
+
+    def test_ab_the_agent_itself_is_never_skipped(self):
+        from nightdesk import procs
+        from unittest import mock
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "s-root", status_if_new="live", cwd=str(self.repo))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='s-root'").fetchone()[0]
+            conn.execute("INSERT INTO runs(session_id, pid, proc_start, boot_id) VALUES (?,?,?,?)",
+                         (sid, os.getpid(), procs.proc_start(os.getpid()), procs.boot_id()))
+        if not os.path.isdir(f"/proc/{os.getpid()}"):
+            self.skipTest("no /proc here")
+        with mock.patch.object(cleanup, "_children", return_value=[]), \
+                mock.patch.object(cleanup, "_cwd_of", return_value=cleanup.UNREAD), \
+                mock.patch.object(cleanup, "_comm_of", return_value="node"), \
+                mock.patch.object(cleanup, "_skip_setting", return_value=("node",)):
+            self.assertEqual(cleanup._proc_cwds(self.db)[0], cleanup.UNREAD)
+
+    def test_ac_notes_are_written_when_a_later_decision_fails_and_the_week_stays(self):
+        with self.db as conn:
+            a = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Alpha', ?)", (ledger.now_iso(),)).lastrowid
+        self.wt("merged")                                                 # unfiled: a line is posted
+        pear = self._repo_in("pear", a)
+        worktrees.create(self.db, str(pear), "grok", "p")
+        real_linked, real_post = cleanup._linked, cleanup._post_line
+        calls = []
+        def post_line(db, g, ws):
+            calls.append(ws)
+            if len(calls) > 1:
+                raise Refused("refused")
+            return real_post(db, g, ws)
+        from unittest import mock
+        with self.db as conn:
+            b = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Beta', ?)", (ledger.now_iso(),)).lastrowid
+        third = self._repo_in("quince", b)
+        worktrees.create(self.db, str(third), "grok", "q")
+        def linked(repo):
+            return None if repo == str(third.resolve()) else real_linked(repo)
+        with mock.patch.object(cleanup, "_linked", linked), mock.patch.object(cleanup, "_post_line", post_line):
+            for _ in range(cleanup.FAIL_TRIES - 1):
+                cleanup.post(self.db, sunday(13, weeks=2))
+            try:
+                cleanup.post(self.db, sunday(13, weeks=2))
+            except Refused:
+                pass
+        self.assertTrue([r for r in self.db.query("SELECT detail FROM items WHERE kind='note'")
+                         if str(third.resolve()) in (r["detail"] or "")])
+
