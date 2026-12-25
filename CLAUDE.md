@@ -516,8 +516,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   only `nd worktrees prune --item N` does, after the owner's YES on the Sunday survey's line (`cleanup.py`).
 - The Sunday survey (`cleanup.py`, `weekly.py`; owner items 562 and 577): `cleanup.post` looks only at worktrees in the
   `worktrees` table. Kept: a live session (its recorded folder, or the current folder of its proven process or its
-  children, `_proc_cwds`: /proc, lsof on macOS; one that cannot be read, or whose children cannot be listed, keeps every worktree, and the week is not claimed for
-  `FAIL_TRIES` ticks); submodule data in the worktree's git folder (`modules/`, left by a deinit); a git operation in progress (`IN_PROGRESS`: a rebase's autostash lives only there), desk, enabled launch job or any night job (`jobs.target`; a night job waits disabled),
+  children, `_proc_cwds`, killed sessions' open runs too: /proc, lsof on macOS; one that cannot be read, or whose children cannot be listed, keeps every worktree, and the week is not claimed for
+  `FAIL_TRIES` ticks); submodule data in the worktree's git folder (`modules/`, left by a deinit); a git operation in progress (`IN_PROGRESS`: a rebase's autostash lives only there); HEAD reflog commits no ref reaches (`_unreachable_reflog`: remove deletes that reflog), desk, enabled launch job or any night job (`jobs.target`; a night job waits disabled),
   upkeep tick (`upkeep.cwd`) or unstarted Up next card (`plans.cwd`) inside; a checked-out submodule (gitlinks from
   `ls-files --stage -z`; git refuses to remove one unforced); anything uncommitted, untracked or ignored (`--ignored`: an
   `.env`); skip-worktree or assume-unchanged entries (`ls-files -v`); files in an uninitialised submodule's folder;

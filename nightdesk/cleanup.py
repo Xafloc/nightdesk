@@ -86,6 +86,26 @@ def _cache(entry: str) -> bool:
     return bool(parts) and (any(p in CACHES for p in parts) or parts[-1].endswith((".pyc", ".pyo")))
 
 
+REFLOG_MAX = 1000
+
+
+def _unreachable_reflog(path: str) -> str | None:
+    """Commits this worktree's HEAD visited that no branch, tag or other ref reaches. Its own reflog holds them, and
+    git worktree remove deletes that reflog (commits made on a detached HEAD, then left)."""
+    log = _git(path, "reflog", "show", "--format=%H", f"-n{REFLOG_MAX}", "HEAD")
+    if log is None:
+        return "git could not read its HEAD history"
+    shas = list(dict.fromkeys(x for x in log.split() if x))
+    if not shas:
+        return None
+    out = _run(path, "rev-list", "-n1", *shas, "--not", "--all", timeout=60)
+    if out is None or out.returncode != 0:
+        return "git could not check its HEAD history"
+    if out.stdout.strip():
+        return "its HEAD history holds commits no branch or tag reaches"
+    return None
+
+
 def _hidden(path: str) -> str | None:
     """Files git would not report: skip-worktree or assume-unchanged entries, and anything inside the folder of a
     submodule that is not initialised (git status does not look there). None when there are none."""
@@ -213,6 +233,9 @@ def _why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | 
     head = _git(path, "rev-parse", "HEAD")
     if not head:
         return "git could not read its commit"
+    lost = _unreachable_reflog(path)
+    if lost:
+        return lost
     # its commit must already be in the working branch, by commit, not by branch name (a review too: a review
     # worktree sits at a pull request's head, which is only safe to drop once that head is merged)
     ref = f"refs/heads/{working}"         # never a tag or other ref of the same short name
@@ -255,8 +278,9 @@ def _proc_cwds(db: DB) -> list[str]:
     grandchildren (a session's shells): a session started elsewhere may have moved into a worktree since."""
     from . import procs
     out = []
-    for r in db.query("SELECT r.pid, r.proc_start, r.boot_id FROM runs r JOIN sessions s USING(session_id)"
-                      " WHERE r.ended_at IS NULL AND s.status IN ('live','starting')"):
+    # a session being ended is marked killed first; its process can outlive the wait, its run still open
+    for r in db.query("SELECT r.pid, r.proc_start, r.boot_id, s.status FROM runs r JOIN sessions s USING(session_id)"
+                      " WHERE r.ended_at IS NULL AND s.status IN ('live','starting','killed')"):
         ok = procs.alive(r["pid"], r["proc_start"], r["boot_id"])
         if ok is not True:
             if r["boot_id"] is not None and procs.boot_id() not in (None, r["boot_id"]):
@@ -264,7 +288,7 @@ def _proc_cwds(db: DB) -> list[str]:
             st = procs.proc_start(r["pid"])
             if st is not None and r["proc_start"] is not None and st != int(r["proc_start"]):
                 continue                 # its pid now belongs to another process: gone
-            if procs.MACOS or os.path.exists(f"/proc/{int(r['pid'])}"):
+            if (procs.MACOS and r["status"] != "killed") or (not procs.MACOS and os.path.exists(f"/proc/{int(r['pid'])}")):
                 return [UNREAD]          # there, or cannot tell: its folder is unknown
             continue
         pids = [r["pid"]]

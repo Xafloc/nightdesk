@@ -611,3 +611,26 @@ class CleanupTest(TempCase):
             conn.execute("UPDATE projects SET cwd=?, workspace_id=? WHERE cwd=?", (str(link), a, str(self.repo.resolve())))
         self.assertEqual(cleanup._workspace_of(self.db, str(self.repo.resolve())), a)
 
+    def test_o_commits_left_on_a_detached_head_keep_a_worktree(self):
+        w = self.wt("left")
+        git(w["path"], "checkout", "-q", "--detach")
+        git(w["path"], "commit", "-q", "--allow-empty", "-m", "only in the reflog")
+        git(w["path"], "checkout", "-q", w["branch"])                 # back on the merged agent branch
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertEqual(kept[w["path"]], "its HEAD history holds commits no branch or tag reaches")
+
+    def test_o_a_process_outliving_its_end_still_counts(self):
+        w = self.wt("ending")
+        from nightdesk import procs
+        p = subprocess.Popen(["sleep", "30"], cwd=w["path"])
+        self.addCleanup(p.kill)
+        if not os.path.isdir(f"/proc/{p.pid}"):
+            self.skipTest("no /proc here")
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "s-ending", status_if_new="killed", cwd=str(self.repo))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='s-ending'").fetchone()[0]
+            conn.execute("INSERT INTO runs(session_id, pid, proc_start, boot_id) VALUES (?,?,?,?)",
+                         (sid, p.pid, procs.proc_start(p.pid), procs.boot_id()))
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertEqual(kept[w["path"]], "a session is running in it")
+
