@@ -274,10 +274,12 @@ def _workspace_of(db: DB, repo: str, worktree: str | None = None):
         rp = os.path.realpath(r["cwd"])
         if rp == repo or repo.startswith(rp.rstrip(os.sep) + os.sep):
             if above is None or len(rp) > len(above[0]):
-                above = (rp, r["workspace_id"])
+                above = (rp, {r["workspace_id"]})
+            elif rp == above[0]:
+                above[1].add(r["workspace_id"])      # two rows, one real folder (a link): every one counts
         elif rp.startswith(repo + os.sep):
             inside.append(r["workspace_id"])
-    ws = set(inside) | ({above[1]} if above else set())
+    ws = set(inside) | (above[1] if above else set())
     if worktree:                          # a worktree folder (or one inside it) filed on its own counts too
         wt = os.path.realpath(worktree)
         for r in db.query("SELECT cwd, workspace_id FROM projects WHERE cwd IS NOT NULL"):

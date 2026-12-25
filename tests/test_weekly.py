@@ -774,3 +774,13 @@ class CleanupTest(TempCase):
             conn.execute("UPDATE sessions SET workspace_id=? WHERE cwd=?", (b, w["path"]))
         self.assertIs(cleanup._workspace_of(self.db, str(self.repo.resolve()), w["path"]), cleanup.AMBIGUOUS)
 
+    def test_u_two_rows_for_one_folder_in_two_workspaces_are_ambiguous(self):
+        with self.db as conn:
+            a = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Alpha', ?)", (ledger.now_iso(),)).lastrowid
+            b = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Beta', ?)", (ledger.now_iso(),)).lastrowid
+            conn.execute("UPDATE projects SET workspace_id=?", (a,))
+            link = self.tmp / "same"
+            os.symlink(self.repo, link)
+            conn.execute("INSERT INTO projects(cwd, workspace_id, created_at) VALUES (?,?,?)", (str(link), b, ledger.now_iso()))
+        self.assertIs(cleanup._workspace_of(self.db, str(self.repo.resolve())), cleanup.AMBIGUOUS)
+
