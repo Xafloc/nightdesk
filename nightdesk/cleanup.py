@@ -675,6 +675,8 @@ def post(db: DB, now: float | None = None) -> int | None:
         except Exception:
             if not posted:
                 weekly.release(db, "worktrees", now)    # no line was written: the week is not used up
+            else:
+                _blocked_notes(db, s, groups, now)      # the week stays claimed: its notes must not be lost
             raise
         posted += 1
         first = first or item
@@ -688,7 +690,7 @@ def _unread_fix(who: str | None) -> str:
         return "end or restart that session (the setting never skips a session's own agent)"
     if who:
         return "if it never works in a worktree, add its name to [worktrees] skip_processes in config.toml"
-    return "see nd worktrees for which process it is"
+    return "it is tried again next Sunday"
 
 
 def _blocked_notes(db: DB, s: dict, groups: dict, now: float | None) -> None:
@@ -702,8 +704,9 @@ def _blocked_notes(db: DB, s: dict, groups: dict, now: float | None) -> None:
     notes = []
     if s.get("unread") and (s["kept"] or s["remove"]):  # only when it actually held a worktree back
         who = s.get("unread_by")
-        notes.append(("unread", None, "The Sunday worktree survey offered nothing this week: a running process hides "
-                      "its current folder. Nothing was removed.",
+        notes.append(("unread", None, "The Sunday worktree survey offered nothing this week: "
+                      + ("a running process hides its current folder." if who else
+                         "it could not tell which folders running processes are in.") + " Nothing was removed.",
                       (f"The process: {who}. " if who else "") + _unread_fix(who)[0].upper() + _unread_fix(who)[1:] + "."))
     for ws, g in groups.items():
         if g["failed"] and not g["remove"]:

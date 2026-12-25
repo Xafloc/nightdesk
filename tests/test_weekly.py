@@ -1016,6 +1016,7 @@ class CleanupTest(TempCase):
         self.assertIn("end or restart that session", cleanup._unread_fix("claude (pid 5, a session's own agent)"))
         self.assertIn("skip_processes", cleanup._unread_fix("myjob (pid 6)"))
         self.assertNotIn("skip_processes", cleanup._unread_fix(None))
+        self.assertNotIn("nd worktrees", cleanup._unread_fix(None))
 
     def test_ab_the_agent_itself_is_never_skipped(self):
         from nightdesk import procs
@@ -1032,4 +1033,34 @@ class CleanupTest(TempCase):
                 mock.patch.object(cleanup, "_comm_of", return_value="node"), \
                 mock.patch.object(cleanup, "_skip_setting", return_value=("node",)):
             self.assertEqual(cleanup._proc_cwds(self.db)[0], cleanup.UNREAD)
+
+    def test_ac_notes_are_written_when_a_later_decision_fails_and_the_week_stays(self):
+        with self.db as conn:
+            a = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Alpha', ?)", (ledger.now_iso(),)).lastrowid
+        self.wt("merged")                                                 # unfiled: a line is posted
+        pear = self._repo_in("pear", a)
+        worktrees.create(self.db, str(pear), "grok", "p")
+        real_linked, real_post = cleanup._linked, cleanup._post_line
+        calls = []
+        def post_line(db, g, ws):
+            calls.append(ws)
+            if len(calls) > 1:
+                raise Refused("refused")
+            return real_post(db, g, ws)
+        from unittest import mock
+        with self.db as conn:
+            b = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Beta', ?)", (ledger.now_iso(),)).lastrowid
+        third = self._repo_in("quince", b)
+        worktrees.create(self.db, str(third), "grok", "q")
+        def linked(repo):
+            return None if repo == str(third.resolve()) else real_linked(repo)
+        with mock.patch.object(cleanup, "_linked", linked), mock.patch.object(cleanup, "_post_line", post_line):
+            for _ in range(cleanup.FAIL_TRIES - 1):
+                cleanup.post(self.db, sunday(13, weeks=2))
+            try:
+                cleanup.post(self.db, sunday(13, weeks=2))
+            except Refused:
+                pass
+        self.assertTrue([r for r in self.db.query("SELECT detail FROM items WHERE kind='note'")
+                         if str(third.resolve()) in (r["detail"] or "")])
 
