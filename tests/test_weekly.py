@@ -688,3 +688,19 @@ class CleanupTest(TempCase):
         self.assertFalse([x for x in self.db.query("SELECT detail FROM items WHERE kind='decision'")
                           if w["path"] in (x["detail"] or "")])
 
+    def test_r_a_deeply_nested_process_inside_a_worktree_keeps_it(self):
+        from nightdesk import procs
+        w = self.wt("deep")
+        p = subprocess.Popen(["sh", "-c", f"sh -c 'sh -c \"cd {w['path']} && sleep 30\"'"])
+        self.addCleanup(lambda: subprocess.run(["pkill", "-P", str(p.pid)]) and None)
+        self.addCleanup(p.kill)
+        if not os.path.isdir(f"/proc/{p.pid}"):
+            self.skipTest("no /proc here")
+        time.sleep(0.3)
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "s-deep", status_if_new="live", cwd=str(self.repo))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='s-deep'").fetchone()[0]
+            conn.execute("INSERT INTO runs(session_id, pid, proc_start, boot_id) VALUES (?,?,?,?)",
+                         (sid, p.pid, procs.proc_start(p.pid), procs.boot_id()))
+        self.assertIn(os.path.realpath(w["path"]), cleanup._proc_cwds(self.db))
+

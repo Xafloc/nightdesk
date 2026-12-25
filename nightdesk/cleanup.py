@@ -305,15 +305,16 @@ def _proc_cwds(db: DB) -> list[str]:
             if (procs.MACOS and r["status"] in ("live", "starting")) or (not procs.MACOS and os.path.exists(f"/proc/{int(r['pid'])}")):
                 return [UNREAD]          # there, or cannot tell: its folder is unknown
             continue
-        pids = [r["pid"]]
-        kids = _children(r["pid"])
-        if kids is None:
-            return [UNREAD]
-        for k in kids:
-            g = _children(k)
-            if g is None:
+        pids, todo = [], [r["pid"]]
+        while todo:                      # every descendant: a job's shell can cd anywhere, at any depth
+            p = todo.pop()
+            pids.append(p)
+            if len(pids) > MAX_PROCS:
                 return [UNREAD]
-            pids += [k] + g
+            kids = _children(p)
+            if kids is None:
+                return [UNREAD]
+            todo += [k for k in kids if k not in pids]
         for p in pids:
             c = _cwd_of(p)
             if c is UNREAD:
@@ -324,6 +325,7 @@ def _proc_cwds(db: DB) -> list[str]:
 
 
 UNREAD = "\0unread"
+MAX_PROCS = 2000
 IN_PROGRESS = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG",
                "sequencer", "AUTO_MERGE")
 
