@@ -581,3 +581,33 @@ class CleanupTest(TempCase):
                 cleanup.prune(self.db, self.data, item, "owner", self.old)
         self.assertFalse(cleanup._pending(self.db))
 
+    def test_n_a_paused_rebase_keeps_a_worktree(self):
+        for n in ("rebase-merge", "MERGE_HEAD"):
+            w = self.wt(f"busy-{n.lower()}")
+            gd = git(w["path"], "rev-parse", "--absolute-git-dir")
+            target = os.path.join(gd, n)
+            os.makedirs(target) if n == "rebase-merge" else open(target, "w").close()
+            kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+            self.assertEqual(kept[w["path"]], f"a git operation is in progress in it ({n})")
+
+    def test_n_an_unreadable_folder_at_the_last_look_keeps_it_without_crashing(self):
+        w = self.wt("merged")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        press_yes(self.db, item)
+        from unittest import mock
+        calls = []
+        def live(db):
+            calls.append(1)
+            return [] if len(calls) == 1 else [cleanup.UNREAD]
+        with mock.patch.object(cleanup, "_live", live):
+            said = cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertEqual(said, [f"Kept {w['path']}: a live session's current folder could not be read just before removing."])
+
+    def test_n_a_project_stored_through_a_link_keeps_its_workspace(self):
+        with self.db as conn:
+            a = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Alpha', ?)", (ledger.now_iso(),)).lastrowid
+            link = self.tmp / "linked"
+            os.symlink(self.repo, link)
+            conn.execute("UPDATE projects SET cwd=?, workspace_id=? WHERE cwd=?", (str(link), a, str(self.repo.resolve())))
+        self.assertEqual(cleanup._workspace_of(self.db, str(self.repo.resolve())), a)
+

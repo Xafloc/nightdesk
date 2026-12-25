@@ -196,8 +196,13 @@ def _why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | 
     if lines:
         return "has uncommitted or untracked work"
     gd = _git(path, "rev-parse", "--absolute-git-dir")
-    if gd and os.path.isdir(os.path.join(gd, "modules")):
+    if gd is None:
+        return "git could not find its git folder"
+    if os.path.isdir(os.path.join(gd, "modules")):
         return "its git folder holds submodule data (modules/), which git removes only by force"
+    busy = [n for n in IN_PROGRESS if os.path.lexists(os.path.join(gd, n))]
+    if busy:                              # a rebase's autostash lives only in its own folder, for one
+        return f"a git operation is in progress in it ({busy[0]})"
     hidden = _hidden(path)
     if hidden:
         return hidden
@@ -228,18 +233,19 @@ AMBIGUOUS = object()
 
 
 def _workspace_of(db: DB, repo: str):
-    """The workspace of the project a repository belongs to: its own project row or the nearest parent's, and any
-    project registered on a folder inside it. AMBIGUOUS when those disagree, so a line is never filed in the wrong
-    workspace."""
-    from . import allow
-    folders = set()
-    top = allow.project_of(db, repo)
-    if top:
-        folders.add(top)
-    for r in db.query("SELECT cwd FROM projects"):
-        if r["cwd"] and r["cwd"].startswith(repo.rstrip(os.sep) + os.sep):
-            folders.add(r["cwd"])
-    ws = {r["workspace_id"] for f in folders for r in db.query("SELECT workspace_id FROM projects WHERE cwd=?", (f,))}
+    """The workspace of the project a repository belongs to: the nearest project row at or above it, and any project
+    registered on a folder inside it, all compared by real path (a row stored through a link still matches).
+    AMBIGUOUS when those disagree, so a line is never filed in the wrong workspace."""
+    repo = os.path.realpath(repo)
+    above, inside = None, []
+    for r in db.query("SELECT cwd, workspace_id FROM projects WHERE cwd IS NOT NULL"):
+        rp = os.path.realpath(r["cwd"])
+        if rp == repo or repo.startswith(rp.rstrip(os.sep) + os.sep):
+            if above is None or len(rp) > len(above[0]):
+                above = (rp, r["workspace_id"])
+        elif rp.startswith(repo + os.sep):
+            inside.append(r["workspace_id"])
+    ws = set(inside) | ({above[1]} if above else set())
     if len(ws) > 1:
         return AMBIGUOUS
     return ws.pop() if ws else None
@@ -280,6 +286,8 @@ def _proc_cwds(db: DB) -> list[str]:
 
 
 UNREAD = "\0unread"
+IN_PROGRESS = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG",
+               "sequencer", "AUTO_MERGE")
 
 
 def _children(pid: int) -> list[int] | None:
@@ -502,7 +510,11 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
         if w.get("last") is not None and (last_use(db, w["path"]) or 0) > w["last"] + 1:
             said.append(f"Kept {w['path']}: it was used again after it was listed.")
             continue
-        if any(_inside(c, w["path"]) for c in _live(db)) or UNREAD in _live(db):
+        now_live = _live(db)
+        if UNREAD in now_live:
+            said.append(f"Kept {w['path']}: a live session's current folder could not be read just before removing.")
+            continue
+        if any(_inside(c, w["path"]) for c in now_live):
             said.append(f"Kept {w['path']}: a session started in it while it was being checked.")
             continue                     # read once more after the slow git checks, just before removing
         b = _own_branch(db, {**w, "branch": cur.get("branch")})     # read before its row goes
