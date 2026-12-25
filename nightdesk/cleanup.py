@@ -378,8 +378,8 @@ def _proc_cwds(db: DB) -> list[str]:
             c = _cwd_of(p)
             if c is UNREAD:
                 comm = _comm_of(p)
-                if comm and _skippable(comm):
-                    continue             # a known daemon, or one the owner listed, under a session
+                if p != r["pid"] and comm and _skippable(comm):
+                    continue             # a known daemon, or one the owner listed, under a session (never the agent)
                 # one live folder unknown: nothing can be shown to be unused; named, so the fix is clear
                 return [UNREAD, f"{UNREAD}:{comm or '?'} (pid {p})"]
             if c:
@@ -668,21 +668,11 @@ def post(db: DB, now: float | None = None) -> int | None:
         ws = _workspace_of(db, repo)
         groups.setdefault(ws, {"remove": [], "kept": [], "failed": []})["failed"].append(repo)
     first, posted = None, 0
-    if s.get("unread"):                   # nothing could be offered anywhere: say why, once, instead of a silent week
-        who = s.get("unread_by")
-        board.add(db, "note", "The Sunday worktree survey offered nothing this week: "
-                  + (f"process {who} hides its current folder" if who else "a running process's folder could not be read")
-                  + ", so no worktree could be shown to be unused. Nothing was removed."
-                  + (" If that process never works in a worktree, add its name to [worktrees] skip_processes in "
-                     "config.toml." if who else ""), by="board")
-        posted += 1
-    for ws, g in groups.items():
-        if ws is not AMBIGUOUS and g["failed"] and not g["remove"]:
-            # a repository git could not list, in a workspace with nothing else to offer: named on its own line
-            board.add(db, "note", "The Sunday worktree survey could not list the worktrees of "
-                      + ", ".join(g["failed"]) + " (git did not answer three times). Nothing there was removed; "
-                      "it is tried again next Sunday.", workspace_id=ws, by="board")
-            posted += 1
+    try:
+        _blocked_notes(db, s, groups, now)
+    except Exception:
+        weekly.release(db, "worktrees", now)            # a note could not be written: try again next tick
+        raise
     for ws, g in groups.items():
         if ws is AMBIGUOUS or not g["remove"]:
             continue                      # nothing to offer there
@@ -695,6 +685,35 @@ def post(db: DB, now: float | None = None) -> int | None:
         posted += 1
         first = first or item
     return first
+
+
+def _blocked_notes(db: DB, s: dict, groups: dict, now: float | None) -> None:
+    """Never a silent week: once the retries are spent, say on the board what held the survey back. Written once a
+    week (kv), so a retry after a refused decision does not repeat them. Paths go in the detail, filed in their own
+    workspace; a repository filed in two workspaces is mentioned without its path."""
+    t = datetime.fromtimestamp(time.time() if now is None else now).isocalendar()
+    key = f"worktree_notes_{t[0]}-W{t[1]:02d}"
+    if db.query("SELECT 1 FROM kv WHERE key=?", (key,)):
+        return
+    if s.get("unread") and (s["kept"] or s["remove"]):  # only when it actually held a worktree back
+        who = s.get("unread_by")
+        board.add(db, "note", "The Sunday worktree survey offered nothing this week: a running process hides its "
+                  "current folder. Nothing was removed.", by="board",
+                  detail=((f"The process: {who}. " if who else "")
+                          + "If it never works in a worktree, add its name to [worktrees] skip_processes in config.toml"
+                          " (nd worktrees shows it too).").encode("utf-8", "surrogateescape").decode("utf-8", "replace"))
+    for ws, g in groups.items():
+        if g["failed"] and not g["remove"]:
+            n = len(g["failed"])
+            private = ws is AMBIGUOUS
+            board.add(db, "note", f"The Sunday worktree survey could not list the worktrees of {n} "
+                      f"repositor{'ies' if n != 1 else 'y'} (git did not answer three times). Nothing there was removed; "
+                      "it is tried again next Sunday.", by="board", workspace_id=None if private else ws,
+                      detail=("Its folders are filed in more than one workspace, so it is not named here: see "
+                              "nd worktrees." if private else "\n".join(g["failed"])
+                              ).encode("utf-8", "surrogateescape").decode("utf-8", "replace"))
+    with db as conn:
+        conn.execute("INSERT OR IGNORE INTO kv(key, value) VALUES (?, '1')", (key,))
 
 
 def _post_line(db: DB, s: dict, ws) -> int:

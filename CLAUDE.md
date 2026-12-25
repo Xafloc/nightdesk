@@ -519,7 +519,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
   written at most `SAME_WORKTREE` before the row's created_at and never after it); rows git no longer lists are dropped. Kept: a live session (its recorded folder, or the current folder of its proven process or its
   descendants at any depth, `_proc_cwds`, every open run whatever its session's status, plus every process of this user (`_own_cwds`; one that hides its folder is unknown unless its comm is in `HIDDEN_DAEMONS` (ssh-agent, gpg-agent,
   systemd) or the owner's `[worktrees] skip_processes` in config.toml (empty by default); the kept reason names the
-  process and that setting; `_proc_cwds` applies the same list to a session's own descendants, `_skippable`). A
+  process and that setting; `_proc_cwds` applies the same list to a session's descendants, never the agent itself, `_skippable`). A
   survey still blocked after `FAIL_TRIES` posts one note naming the process and the setting, and a repository git
   could not list, in a workspace with nothing to offer, gets its own note filed there: never a silent week): /proc, lsof on macOS; one that cannot be read, or whose children cannot be listed, keeps every worktree, and the week is not claimed for
   `FAIL_TRIES` ticks); submodule data in the worktree's git folder (`modules/`, left by a deinit); a git operation in progress (`IN_PROGRESS`: a rebase's autostash lives only there); HEAD reflog commits no ref reaches, a reflog over `REFLOG_MAX`, or refs of its own (`refs/worktree`, bisect,

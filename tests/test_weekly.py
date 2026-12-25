@@ -943,14 +943,15 @@ class CleanupTest(TempCase):
                          (sid, os.getpid(), procs.proc_start(os.getpid()), procs.boot_id()))
         if not os.path.isdir(f"/proc/{os.getpid()}"):
             self.skipTest("no /proc here")
-        with mock.patch.object(cleanup, "_children", return_value=[]), \
-                mock.patch.object(cleanup, "_cwd_of", return_value=cleanup.UNREAD), \
+        root, child = os.getpid(), 999999
+        with mock.patch.object(cleanup, "_children", lambda p: [child] if p == root else []), \
+                mock.patch.object(cleanup, "_cwd_of", lambda p: "/srv/agent" if p == root else cleanup.UNREAD), \
                 mock.patch.object(cleanup, "_comm_of", return_value="myserver"), \
                 mock.patch.object(cleanup, "HIDDEN_DAEMONS", set()):
             out = cleanup._proc_cwds(self.db)
-            self.assertEqual(out, [cleanup.UNREAD, f"{cleanup.UNREAD}:myserver (pid {os.getpid()})"])
+            self.assertEqual(out, [cleanup.UNREAD, f"{cleanup.UNREAD}:myserver (pid {child})"])
             with mock.patch.object(cleanup, "_skip_setting", return_value=("myserver",)):
-                self.assertEqual(cleanup._proc_cwds(self.db), [])
+                self.assertEqual(cleanup._proc_cwds(self.db), [os.path.realpath("/srv/agent")])
 
     def test_aa_a_blocked_survey_says_so_on_the_board_and_claims_the_week(self):
         self.wt("merged")
@@ -959,10 +960,11 @@ class CleanupTest(TempCase):
             for _ in range(cleanup.FAIL_TRIES - 1):
                 self.assertIsNone(cleanup.post(self.db, sunday(13, weeks=2)))
             cleanup.post(self.db, sunday(13, weeks=2))
-        notes = [r["summary"] for r in self.db.query("SELECT summary FROM items WHERE kind='note'")]
-        self.assertEqual(len(notes), 1, notes)
-        self.assertIn("process myjob (pid 7) hides its current folder", notes[0])
-        self.assertIn("[worktrees] skip_processes", notes[0])
+        notes = self.db.query("SELECT summary, detail FROM items WHERE kind='note'")
+        self.assertEqual(len(notes), 1)
+        self.assertIn("a running process hides its current folder", notes[0]["summary"])
+        self.assertIn("The process: myjob (pid 7).", notes[0]["detail"])
+        self.assertIn("[worktrees] skip_processes", notes[0]["detail"])
         self.assertFalse(self.db.query("SELECT 1 FROM items WHERE kind='decision'"))
         self.assertTrue(self.db.query("SELECT 1 FROM kv WHERE key='weekly_worktrees'"))
 
@@ -975,8 +977,49 @@ class CleanupTest(TempCase):
         with mock.patch.object(cleanup, "_linked", return_value=None):
             for _ in range(cleanup.FAIL_TRIES):
                 cleanup.post(self.db, sunday(13, weeks=2))
-        r = self.db.query("SELECT summary, workspace_id FROM items WHERE kind='note'")
+        r = self.db.query("SELECT summary, detail, workspace_id FROM items WHERE kind='note'")
         self.assertEqual(len(r), 1)
         self.assertEqual(r[0]["workspace_id"], a)
-        self.assertIn(str(self.repo.resolve()), r[0]["summary"])
+        self.assertIn("1 repository", r[0]["summary"])
+        self.assertIn(str(self.repo.resolve()), r[0]["detail"])
+
+    def test_ab_no_unread_note_without_worktrees_and_never_twice(self):
+        from unittest import mock
+        with mock.patch.object(cleanup, "_own_cwds", return_value=[cleanup.UNREAD]):
+            for _ in range(cleanup.FAIL_TRIES):
+                cleanup.post(self.db, sunday(13, weeks=2))          # no Nightdesk worktrees at all
+        self.assertFalse(self.db.query("SELECT 1 FROM items WHERE kind='note'"))
+        self.wt("merged")
+        with mock.patch.object(cleanup, "_own_cwds", return_value=[cleanup.UNREAD]):
+            for _ in range(cleanup.FAIL_TRIES):
+                cleanup.post(self.db, sunday(13, weeks=3))
+            cleanup._blocked_notes(self.db, cleanup.survey(self.db, sunday(13, weeks=3)), {}, sunday(13, weeks=3))
+        self.assertEqual(len(self.db.query("SELECT 1 FROM items WHERE kind='note'")), 1)
+
+    def test_ab_a_refused_note_gives_the_week_back(self):
+        self.wt("merged")
+        from unittest import mock
+        with mock.patch.object(cleanup, "_own_cwds", return_value=[cleanup.UNREAD]), \
+                mock.patch.object(cleanup.board, "add", side_effect=Refused("too long")):
+            for _ in range(cleanup.FAIL_TRIES - 1):
+                cleanup.post(self.db, sunday(13, weeks=2))
+            with self.assertRaises(Refused):
+                cleanup.post(self.db, sunday(13, weeks=2))
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key='weekly_worktrees'"))
+
+    def test_ab_the_agent_itself_is_never_skipped(self):
+        from nightdesk import procs
+        from unittest import mock
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "s-root", status_if_new="live", cwd=str(self.repo))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='s-root'").fetchone()[0]
+            conn.execute("INSERT INTO runs(session_id, pid, proc_start, boot_id) VALUES (?,?,?,?)",
+                         (sid, os.getpid(), procs.proc_start(os.getpid()), procs.boot_id()))
+        if not os.path.isdir(f"/proc/{os.getpid()}"):
+            self.skipTest("no /proc here")
+        with mock.patch.object(cleanup, "_children", return_value=[]), \
+                mock.patch.object(cleanup, "_cwd_of", return_value=cleanup.UNREAD), \
+                mock.patch.object(cleanup, "_comm_of", return_value="node"), \
+                mock.patch.object(cleanup, "_skip_setting", return_value=("node",)):
+            self.assertEqual(cleanup._proc_cwds(self.db)[0], cleanup.UNREAD)
 
