@@ -179,7 +179,8 @@ every condition below:
   remote's default branch; never whatever HEAD is. With neither, nothing goes;
 - it has not been used for 7 days, by git or by a session seen there (2 for a review worktree, which goes only once the pull request's head is merged).
 
-The board line reads: "Remove 4 old worktrees Nightdesk made (clean, merged, unused for a week)?" with the list. It
+There is one board line per workspace, filed in it, so a private workspace's worktrees are never listed beside
+another's; a repository whose folders are filed in two workspaces gets no line. The board line reads: "Remove 4 old worktrees Nightdesk made (clean, merged, unused for a week)?" with the list. It
 says how many ended sessions worked in those folders: Claude Code resumes a conversation only from its own folder, so
 they cannot be resumed afterwards. On the owner's YES, with the press verified, `nd worktrees prune --item N` checks
 each listed path again and runs `git worktree remove`. It never uses `--force`.

@@ -221,15 +221,25 @@ def _why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | 
     return None
 
 
-def _one_workspace(db: DB, folders: list[str]) -> int | None:
-    """The workspace of these projects when they share one, so a private workspace's line is worded for it."""
-    from .queries import FOLDER_WS
-    ws = set()
-    for f in folders:
-        r = db.query(f"SELECT {FOLDER_WS.format(col='?')} AS w", (f,))
-        ws.add(r[0]["w"] if r else None)
-    return ws.pop() if len(ws) == 1 else None
+AMBIGUOUS = object()
 
+
+def _workspace_of(db: DB, repo: str):
+    """The workspace of the project a repository belongs to: its own project row or the nearest parent's, and any
+    project registered on a folder inside it. AMBIGUOUS when those disagree, so a line is never filed in the wrong
+    workspace."""
+    from . import allow
+    folders = set()
+    top = allow.project_of(db, repo)
+    if top:
+        folders.add(top)
+    for r in db.query("SELECT cwd FROM projects"):
+        if r["cwd"] and r["cwd"].startswith(repo.rstrip(os.sep) + os.sep):
+            folders.add(r["cwd"])
+    ws = {r["workspace_id"] for f in folders for r in db.query("SELECT workspace_id FROM projects WHERE cwd=?", (f,))}
+    if len(ws) > 1:
+        return AMBIGUOUS
+    return ws.pop() if ws else None
 
 def _proc_cwds(db: DB) -> list[str]:
     """The current folder of each live agent process (proven by pid, start time and boot) and of its children and
@@ -357,16 +367,39 @@ def post(db: DB, now: float | None = None) -> int | None:
             return None                   # try again next tick
     if not weekly.due(db, "worktrees", now):            # claim it now (compare-and-set): another tick may have won
         return None
-    if not s["remove"]:
-        return None                       # nothing to offer (a repository that could not be read waits for next week)
-    try:
-        return _post_line(db, s)
-    except Exception:
-        weekly.release(db, "worktrees", now)            # the line was not written: the week is not used up
-        raise
+    # one line per workspace, so a private workspace's worktrees are never listed beside another's
+    groups: dict = {}
+    for kind in ("remove", "kept"):
+        for w in s[kind]:
+            ws = _workspace_of(db, w["repo"])
+            if ws is AMBIGUOUS:
+                if kind == "remove":
+                    w = {**w, "why": "its project's folders are filed in different workspaces"}
+                    kind_to = "kept"
+                else:
+                    kind_to = kind
+                groups.setdefault(AMBIGUOUS, {"remove": [], "kept": [], "failed": []})[kind_to].append(w)
+            else:
+                groups.setdefault(ws, {"remove": [], "kept": [], "failed": []})[kind].append(w)
+    for repo in s.get("failed") or []:
+        ws = _workspace_of(db, repo)
+        groups.setdefault(ws, {"remove": [], "kept": [], "failed": []})["failed"].append(repo)
+    first, posted = None, 0
+    for ws, g in groups.items():
+        if ws is AMBIGUOUS or not g["remove"]:
+            continue                      # nothing to offer there (a repository that could not be read waits)
+        try:
+            item = _post_line(db, g, ws)
+        except Exception:
+            if not posted:
+                weekly.release(db, "worktrees", now)    # no line was written: the week is not used up
+            raise
+        posted += 1
+        first = first or item
+    return first
 
 
-def _post_line(db: DB, s: dict) -> int:
+def _post_line(db: DB, s: dict, ws) -> int:
     rm = s["remove"][:MAX_LISTED]
     ended = sum(w["ended"] for w in rm)
     branches = [w for w in rm if _own_branch(db, w)]
@@ -391,7 +424,7 @@ def _post_line(db: DB, s: dict) -> int:
     n = len(rm)
     item = board.add(db, "decision", f"Remove {n} old worktree{'s' if n != 1 else ''} Nightdesk made "
                      "(clean, merged, unused for a week)?",
-                     workspace_id=_one_workspace(db, [w["repo"] for w in rm]),
+                     workspace_id=ws,
                      by="board", detail=detail, recommendation="Yes",
                      reasoning="Nothing in them is unsaved or unmerged." + (
                          " Their ended sessions cannot be resumed afterwards." if ended else ""))

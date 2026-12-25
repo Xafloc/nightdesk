@@ -527,7 +527,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
   what could be read and names the failed ones), then `weekly.due` claims the
   week; a board line that is refused gives it back (`weekly.release`). Python caches (`CACHES`, `*.pyc`) are the one
   kind of ignored file that keeps nothing; `git worktree remove` deletes them itself (never cleared by hand: a
-  committed cache is tracked). The line counts ended sessions in those folders (they
+  committed cache is tracked). One line per workspace (`_workspace_of`: the
+  project row at or above the repository and any inside it; folders in two workspaces get no line). The line counts
+  ended sessions in those folders (they
   cannot resume). `cleanup.prune` checks each again, never `--force`, runs `git branch -d` only on the recorded
   `agent/...` branch the worktree is still on, uses the YES only once something was removed (git's refusal is quoted, and a `branch -d` refusal too), and marks the line
   tried (`worktree_tried_N`) either way so the next Sunday is not held; a YES line closed by `nd board done` (state `done`) holds nothing.

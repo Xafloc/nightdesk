@@ -503,3 +503,46 @@ class CleanupTest(TempCase):
         self.assertEqual(said, [f"Kept {w['path']}: a session started in it while it was being checked."])
         self.assertTrue(os.path.isdir(w["path"]))
 
+    def _repo_in(self, name, ws=None, project_at=None):
+        r = self.tmp / name
+        r.mkdir()
+        open(r / "govkit.json", "w").write(json.dumps({"branches": {"working": "dev"}}))
+        git(r, "init", "-q", "-b", "dev")
+        git(r, "add", "govkit.json")
+        git(r, "commit", "-q", "-m", "one")
+        folder = str((r / project_at).resolve()) if project_at else str(r.resolve())
+        os.makedirs(folder, exist_ok=True)
+        with self.db as conn:
+            conn.execute("INSERT INTO projects(cwd, workspace_id, created_at) VALUES (?,?,?)", (folder, ws, ledger.now_iso()))
+        return r
+
+    def _ws(self, name):
+        with self.db as conn:
+            return conn.execute("INSERT INTO workspaces(name, created_at) VALUES (?, ?)", (name, ledger.now_iso())).lastrowid
+
+    def test_l_one_line_per_workspace_never_mixed(self):
+        a, b = self._ws("Alpha"), self._ws("Beta")
+        ra, rb = self._repo_in("apple", a), self._repo_in("berry", b, project_at="app")   # b: a subfolder project
+        wa = worktrees.create(self.db, str(ra), "grok", "x")
+        wb = worktrees.create(self.db, str(rb), "grok", "y")
+        cleanup.post(self.db, sunday(13, weeks=2))
+        lines = {r["workspace_id"]: r["detail"] for r in self.db.query(
+            "SELECT workspace_id, detail FROM items WHERE kind='decision' AND summary LIKE 'Remove %'")}
+        self.assertEqual(set(lines) - {None}, {a, b})
+        self.assertIn(wa["path"], lines[a])
+        self.assertNotIn(wb["path"], lines[a])
+        self.assertIn(wb["path"], lines[b])
+        self.assertNotIn(wa["path"], lines[b])
+
+    def test_l_folders_filed_in_two_workspaces_get_no_line(self):
+        a, b = self._ws("Alpha"), self._ws("Beta")
+        r = self._repo_in("split", a)
+        with self.db as conn:
+            os.makedirs(r / "sub", exist_ok=True)
+            conn.execute("INSERT INTO projects(cwd, workspace_id, created_at) VALUES (?,?,?)",
+                         (str((r / "sub").resolve()), b, ledger.now_iso()))
+        worktrees.create(self.db, str(r), "grok", "z")
+        self.assertIsNone(cleanup.post(self.db, sunday(13, weeks=2)))
+        self.assertFalse([x for x in self.db.query("SELECT detail FROM items WHERE kind='decision'")
+                          if "split" in (x["detail"] or "")])
+
