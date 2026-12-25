@@ -828,3 +828,17 @@ class CleanupTest(TempCase):
         kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
         self.assertEqual(kept[w["path"]], "a session is running in it")
 
+    def test_x_a_folder_git_cannot_open_keeps_the_worktree(self):
+        if os.getuid() == 0:
+            self.skipTest("root reads everything")
+        w = self.wt("locked-out")
+        d = os.path.join(w["path"], "private")
+        os.makedirs(d)
+        open(os.path.join(d, "notes.txt"), "w").write("mine")
+        os.chmod(d, 0)
+        try:
+            kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        finally:
+            os.chmod(d, 0o755)
+        self.assertTrue(kept[w["path"]].startswith("git could not read all of it"), kept[w["path"]])
+

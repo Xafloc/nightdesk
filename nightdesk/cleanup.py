@@ -251,10 +251,13 @@ def _why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | 
     if any(_inside(p["cwd"], path) for p in db.query("SELECT cwd FROM plans WHERE started_session_id IS NULL")):
         return "an Up next card would start there"
     last = last_use(db, path)            # read before git status, which may refresh the index
-    status = _git(path, "--no-optional-locks", "-c", "status.showUntrackedFiles=all", "status", "--porcelain",
-                  "--ignored", "--untracked-files=all")
-    if status is None:
+    st = _run(path, "--no-optional-locks", "-c", "status.showUntrackedFiles=all", "status", "--porcelain",
+              "--ignored", "--untracked-files=all")
+    if st is None or st.returncode != 0:
         return "git could not read it"
+    if st.stderr.strip():                 # git exits 0 on a folder it cannot open, warning only here
+        return "git could not read all of it (" + (st.stderr.strip().splitlines()[-1][:120]) + ")"
+    status = st.stdout.strip()
     lines = [ln for ln in status.splitlines() if not (ln.startswith("!!") and _cache(ln[3:], path))]
     if any(ln.startswith("!!") for ln in lines):
         return "has ignored files (an .env or local data, say), which removing would delete"
