@@ -345,3 +345,40 @@ class CleanupTest(TempCase):
         self.assertEqual(kept[j["path"]], "a launch or night routine starts there")
         self.assertEqual(kept[p["path"]], "an Up next card would start there")
 
+    def test_h_git_failing_to_list_worktrees_does_not_use_up_the_week(self):
+        self.wt("merged")
+        real = cleanup._git
+        def broken(cwd, *args, **kw):
+            return None if args[:2] == ("worktree", "list") else real(cwd, *args, **kw)
+        from unittest import mock
+        with mock.patch.object(cleanup, "_git", broken):
+            self.assertIsNone(cleanup.post(self.db, sunday(13, weeks=2)))
+        self.assertIsNotNone(cleanup.post(self.db, sunday(13, weeks=2)))
+
+    def test_h_a_board_line_refused_gives_the_week_back(self):
+        self.wt("merged")
+        from unittest import mock
+        with mock.patch.object(cleanup.board, "add", side_effect=Refused("too long")):
+            with self.assertRaises(Refused):
+                cleanup.post(self.db, sunday(13, weeks=2))
+        self.assertIsNotNone(cleanup.post(self.db, sunday(13, weeks=2)))
+
+    def test_h_python_caches_do_not_keep_a_worktree_and_are_cleared(self):
+        open(self.repo / ".gitignore", "w").write("__pycache__/\n.env\n")
+        git(self.repo, "add", ".gitignore")
+        git(self.repo, "commit", "-q", "-m", "ignore")
+        w = self.wt("tested")
+        os.makedirs(os.path.join(w["path"], "pkg", "__pycache__"))
+        open(os.path.join(w["path"], "pkg", "__pycache__", "m.cpython-313.pyc"), "w").write("x")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        self.assertIsNotNone(item, cleanup.survey(self.db, sunday(13, weeks=2)))
+        press_yes(self.db, item)
+        said = cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertTrue(said[0].startswith("Removed"), said)
+        self.assertFalse(os.path.exists(w["path"]))
+        e = self.wt("env")
+        os.makedirs(os.path.join(e["path"], "__pycache__"))
+        open(os.path.join(e["path"], ".env"), "w").write("LOCAL=1\n")
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertIn("ignored files", kept[e["path"]])
+

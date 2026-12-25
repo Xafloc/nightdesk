@@ -65,3 +65,11 @@ def yes_once(db: DB, item_id: int, caller: str, used_key: str, what: str) -> Non
         cur = conn.execute("INSERT OR IGNORE INTO kv(key, value) VALUES (?, ?)", (used_key, caller))
         if cur.rowcount != 1:
             raise Refused(f"Board item {item_id} has already been used.")
+
+
+def release(db: DB, what: str, now: float | None = None) -> None:
+    """Give back this week's claim on a chore whose work did not finish, so the next tick tries again."""
+    now = time.time() if now is None else now
+    y, w, _ = datetime.fromtimestamp(now).isocalendar()
+    with db as conn:
+        conn.execute("DELETE FROM kv WHERE key=? AND value=?", (f"weekly_{what}", f"{y}-W{w:02d}"))

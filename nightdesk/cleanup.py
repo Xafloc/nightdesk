@@ -38,9 +38,11 @@ def _git(cwd: str, *args, timeout: int = 20) -> str | None:
     return p.stdout.strip() if p is not None and p.returncode == 0 else None
 
 
-def _linked(repo: str) -> list[dict]:
-    """Linked worktrees of a repository (not the main one), from git's own list."""
+def _linked(repo: str) -> list[dict] | None:
+    """Linked worktrees of a repository (not the main one), from git's own list; None when git could not say."""
     out = _git(repo, "worktree", "list", "--porcelain")
+    if out is None:
+        return None
     if not out:
         return []
     items, cur = [], {}
@@ -70,6 +72,25 @@ def _working_branch(repo: str) -> str | None:
     d = _git(repo, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
     b = d.split("/", 1)[1] if d and "/" in d else None
     return b if b and _git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{b}") else None
+
+
+CACHES = ("__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache")
+
+
+def _cache(entry: str) -> bool:
+    """An ignored entry that only a tool regenerates (Python's caches): it does not keep a worktree, and is cleared
+    before removal, as the review queue does. An .env or local data is never one."""
+    parts = [p for p in entry.strip().strip('"').split("/") if p]
+    return bool(parts) and (any(p in CACHES for p in parts) or parts[-1].endswith((".pyc", ".pyo")))
+
+
+def _clear_caches(path: str) -> None:
+    import shutil
+    for root, dirs, _ in os.walk(path):
+        for d in [d for d in dirs if d in CACHES]:
+            shutil.rmtree(os.path.join(root, d), ignore_errors=True)
+            dirs.remove(d)
+        dirs[:] = [d for d in dirs if d != ".git"]
 
 
 def _hidden(path: str) -> str | None:
@@ -108,22 +129,6 @@ def _last_change(path: str) -> float | None:
         except OSError:
             pass
     return max(times) if times else None
-
-
-def _repos(db: DB) -> list[str]:
-    """Main repositories of known projects, and every repository Nightdesk made a worktree from."""
-    seen = []
-    for r in db.query("SELECT repo FROM worktrees UNION SELECT cwd FROM projects"):
-        p = r[0]
-        if not p or not os.path.isdir(p):
-            continue
-        top = _git(p, "rev-parse", "--show-toplevel")
-        common = _git(p, "rev-parse", "--path-format=absolute", "--git-common-dir")
-        if top and common and os.path.realpath(os.path.dirname(common)) == os.path.realpath(top):
-            top = os.path.realpath(top)
-            if top not in seen:
-                seen.append(top)
-    return seen
 
 
 def _inside(c: str | None, path: str) -> bool:
@@ -185,9 +190,10 @@ def _why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | 
                   "--ignored", "--untracked-files=all")
     if status is None:
         return "git could not read it"
-    if any(ln.startswith("!!") for ln in status.splitlines()):
+    lines = [ln for ln in status.splitlines() if not (ln.startswith("!!") and _cache(ln[3:]))]
+    if any(ln.startswith("!!") for ln in lines):
         return "has ignored files (an .env or local data, say), which removing would delete"
-    if status != "":
+    if lines:
         return "has uncommitted or untracked work"
     hidden = _hidden(path)
     if hidden:
@@ -262,8 +268,15 @@ def survey(db: DB, now: float | None = None) -> dict:
                                                           " AND cwd IS NOT NULL")]
     gone, kept = [], []
     ours = {r["path"] for r in db.query("SELECT path FROM worktrees")}
-    for repo in _repos(db):
-        for w in _linked(repo):
+    failed = []
+    for repo in sorted({os.path.realpath(r["repo"]) for r in db.query("SELECT repo FROM worktrees")}):
+        if not os.path.isdir(repo):
+            continue
+        linked = _linked(repo)
+        if linked is None:
+            failed.append(repo)          # git could not list them: not the same as having none
+            continue
+        for w in linked:
             if os.path.realpath(w["path"]) not in ours:
                 continue                 # only worktrees Nightdesk made: never the owner's own, never a release branch
             why = why_kept(db, repo, w, live, now)
@@ -271,7 +284,7 @@ def survey(db: DB, now: float | None = None) -> dict:
             row = {"repo": repo, "path": path, "branch": w.get("branch"), "last": last_use(db, path),
                    "ended": _ended(db, path)}
             (kept if why else gone).append({**row, "why": why} if why else row)
-    return {"remove": gone, "kept": kept}
+    return {"remove": gone, "kept": kept, "failed": failed}
 
 
 def post(db: DB, now: float | None = None) -> int | None:
@@ -281,10 +294,20 @@ def post(db: DB, now: float | None = None) -> int | None:
     if not weekly.due(db, "worktrees", now, claim=False) or _pending(db):
         return None
     s = survey(db, now)
+    if s["failed"]:
+        return None                       # git could not list a repository's worktrees: try again next tick
     if not weekly.due(db, "worktrees", now):            # claim it now (compare-and-set): another tick may have won
         return None
     if not s["remove"]:
         return None
+    try:
+        return _post_line(db, s)
+    except Exception:
+        weekly.release(db, "worktrees", now)            # the line was not written: the week is not used up
+        raise
+
+
+def _post_line(db: DB, s: dict) -> int:
     rm = s["remove"][:MAX_LISTED]
     ended = sum(w["ended"] for w in rm)
     branches = [w for w in rm if _own_branch(db, w)]
@@ -339,6 +362,7 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
             said.append(f"Kept {w['path']}: it was used again after it was listed.")
             continue
         b = _own_branch(db, {**w, "branch": cur.get("branch")})     # read before its row goes
+        _clear_caches(w["path"])                                    # only regenerable caches; checked just above
         try:
             p = subprocess.run(["git", "-C", w["repo"], "worktree", "remove", w["path"]], capture_output=True, text=True,
                                errors="replace", timeout=REMOVE_TIMEOUT)

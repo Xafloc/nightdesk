@@ -170,7 +170,7 @@ Nightdesk never removes a worktree by itself (Agent rules), and this design keep
 looks only at worktrees Nightdesk made itself (its `worktrees` table), never the owner's own. A candidate matches
 every condition below:
 - no live session's folder, no desk, no enabled launch or night routine and no unstarted Up next card is inside it;
-- it is clean: nothing uncommitted, untracked or ignored, no file git is told to overlook (skip-worktree,
+- it is clean: nothing uncommitted, untracked or ignored (Python's caches excepted, cleared before removal), no file git is told to overlook (skip-worktree,
   assume-unchanged), nothing inside the folder of a submodule that is not initialised, and no initialised submodule
   (git will not remove one without --force);
 - its commit is already in its project's working branch. The working branch is govkit's (`branches.working`), else the
@@ -185,8 +185,9 @@ each listed path again and runs `git worktree remove`. It never uses `--force`.
 - A branch is deleted only when it is the `agent/...` branch Nightdesk created with that worktree and the worktree is
   still on it, and only with `git branch -d` (merged only). The board has no ticks, so the one YES covers that, and
   the line says which. Review branches stay.
-- Every git call has a time limit. The week is claimed only once the survey has finished, so a failed survey runs
-  again on the next tick. The YES is used up only once something was removed; a run that removed nothing still lets
+- Every git call has a time limit. The week is claimed only once the survey has finished (a repository git cannot list
+  counts as failed), and given back if the board line cannot be written, so a failed survey runs again on the next
+  tick. The YES is used up only once something was removed; a run that removed nothing still lets
   next week's line be posted.
 
 ### Auto-mode roundup
