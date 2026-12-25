@@ -798,7 +798,11 @@ class CleanupTest(TempCase):
                         (".pytest_cache/README.md", True), (".pytest_cache/v/cache/lastfailed", True),
                         (".pytest_cache/notes.txt", False), (".mypy_cache/3.13/os.meta.json", True),
                         (".mypy_cache/note.txt", False), (".ruff_cache/0.6.9/12345", True),
-                        (".ruff_cache/data.env", False), ("m.pyc", False), (".env", False)]:
+                        (".ruff_cache/data.env", False), ("m.pyc", False), (".env", False),
+                        (".pytest_cache/v/cache/nodeids", True), (".pytest_cache/v/cache/.env", False),
+                        (".pytest_cache/v/cache/notes.txt", False), (".mypy_cache/3.11/secrets.json", False),
+                        (".mypy_cache/3.11/pkg/mod.data.json", True), (".mypy_cache/3.11/x.ff", False),
+                        (".mypy_cache/3.11/@plugins_snapshot.json", True)]:
             self.assertEqual(cleanup._cache_file(rel), ok, rel)
 
     def test_v_an_env_inside_pycache_keeps_the_worktree(self):

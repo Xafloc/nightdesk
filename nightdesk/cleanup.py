@@ -79,10 +79,11 @@ def _working_branch(repo: str) -> str | None:
 
 
 
-TOOL_FILES = {                            # what each tool writes in its cache folder, by known name
-    ".pytest_cache": (re.compile(r"(README\.md|\.gitignore|CACHEDIR\.TAG|v/cache/[A-Za-z0-9_.-]+)"),),
+TOOL_FILES = {                            # what each tool writes in its cache folder, by exact known name
+    ".pytest_cache": (re.compile(r"(README\.md|\.gitignore|CACHEDIR\.TAG|v/cache/(lastfailed|nodeids|stepwise))"),),
     ".mypy_cache": (re.compile(r"(\.gitignore|CACHEDIR\.TAG|missing_stubs|cache\.db|\d+\.\d+/cache\.db"
-                               r"|\d+\.\d+/[A-Za-z0-9_./-]+\.(data\.json|meta\.json|json|ff))"),),
+                               r"|\d+\.\d+/@plugins_snapshot\.json"
+                               r"|\d+\.\d+/[A-Za-z0-9_./-]+\.(data|meta)\.(json|ff))"),),
     ".ruff_cache": (re.compile(r"(\.gitignore|CACHEDIR\.TAG|\d+\.\d+\.\d+/\d+)"),),
 }
 
