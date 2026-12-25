@@ -933,3 +933,50 @@ class CleanupTest(TempCase):
                 self.assertEqual(out[0], cleanup.UNREAD)
                 self.assertIn(want, out[1])
 
+    def test_aa_the_skip_list_applies_under_a_session_too(self):
+        from nightdesk import procs
+        from unittest import mock
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "s-skip", status_if_new="live", cwd=str(self.repo))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='s-skip'").fetchone()[0]
+            conn.execute("INSERT INTO runs(session_id, pid, proc_start, boot_id) VALUES (?,?,?,?)",
+                         (sid, os.getpid(), procs.proc_start(os.getpid()), procs.boot_id()))
+        if not os.path.isdir(f"/proc/{os.getpid()}"):
+            self.skipTest("no /proc here")
+        with mock.patch.object(cleanup, "_children", return_value=[]), \
+                mock.patch.object(cleanup, "_cwd_of", return_value=cleanup.UNREAD), \
+                mock.patch.object(cleanup, "_comm_of", return_value="myserver"), \
+                mock.patch.object(cleanup, "HIDDEN_DAEMONS", set()):
+            out = cleanup._proc_cwds(self.db)
+            self.assertEqual(out, [cleanup.UNREAD, f"{cleanup.UNREAD}:myserver (pid {os.getpid()})"])
+            with mock.patch.object(cleanup, "_skip_setting", return_value=("myserver",)):
+                self.assertEqual(cleanup._proc_cwds(self.db), [])
+
+    def test_aa_a_blocked_survey_says_so_on_the_board_and_claims_the_week(self):
+        self.wt("merged")
+        from unittest import mock
+        with mock.patch.object(cleanup, "_own_cwds", return_value=[cleanup.UNREAD, f"{cleanup.UNREAD}:myjob (pid 7)"]):
+            for _ in range(cleanup.FAIL_TRIES - 1):
+                self.assertIsNone(cleanup.post(self.db, sunday(13, weeks=2)))
+            cleanup.post(self.db, sunday(13, weeks=2))
+        notes = [r["summary"] for r in self.db.query("SELECT summary FROM items WHERE kind='note'")]
+        self.assertEqual(len(notes), 1, notes)
+        self.assertIn("process myjob (pid 7) hides its current folder", notes[0])
+        self.assertIn("[worktrees] skip_processes", notes[0])
+        self.assertFalse(self.db.query("SELECT 1 FROM items WHERE kind='decision'"))
+        self.assertTrue(self.db.query("SELECT 1 FROM kv WHERE key='weekly_worktrees'"))
+
+    def test_aa_a_repository_git_cannot_list_is_named_in_its_own_workspace(self):
+        with self.db as conn:
+            a = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Alpha', ?)", (ledger.now_iso(),)).lastrowid
+            conn.execute("UPDATE projects SET workspace_id=?", (a,))
+        self.wt("merged")
+        from unittest import mock
+        with mock.patch.object(cleanup, "_linked", return_value=None):
+            for _ in range(cleanup.FAIL_TRIES):
+                cleanup.post(self.db, sunday(13, weeks=2))
+        r = self.db.query("SELECT summary, workspace_id FROM items WHERE kind='note'")
+        self.assertEqual(len(r), 1)
+        self.assertEqual(r[0]["workspace_id"], a)
+        self.assertIn(str(self.repo.resolve()), r[0]["summary"])
+

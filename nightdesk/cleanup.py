@@ -377,7 +377,11 @@ def _proc_cwds(db: DB) -> list[str]:
         for p in pids:
             c = _cwd_of(p)
             if c is UNREAD:
-                return [UNREAD]          # one live folder unknown: nothing can be shown to be unused
+                comm = _comm_of(p)
+                if comm and _skippable(comm):
+                    continue             # a known daemon, or one the owner listed, under a session
+                # one live folder unknown: nothing can be shown to be unused; named, so the fix is clear
+                return [UNREAD, f"{UNREAD}:{comm or '?'} (pid {p})"]
             if c:
                 out.append(os.path.realpath(c))
     return out
@@ -480,7 +484,7 @@ def _own_cwds() -> list[str]:
             if not parts or parts[0] in seen or parts[0] == str(os.getpid()):
                 continue
             comm = os.path.basename(parts[1]) if len(parts) > 1 else "?"
-            if comm in HIDDEN_DAEMONS or comm in _skip_setting() or comm in ("ps", "lsof"):
+            if _skippable(comm) or comm in ("ps", "lsof"):
                 continue
             if procs.proc_start(int(parts[0])) is None:
                 continue                      # gone since
@@ -504,10 +508,31 @@ def _own_cwds() -> list[str]:
                 continue
             except OSError:
                 return [UNREAD]
-            if comm in HIDDEN_DAEMONS or comm in _skip_setting():
+            if _skippable(comm):
                 continue                  # a known daemon that hides itself, or one the owner listed
             return [UNREAD, f"{UNREAD}:{comm} (pid {n})"]   # its folder is unknown: nothing can be shown unused
     return out
+
+
+def _skippable(comm: str) -> bool:
+    return comm in HIDDEN_DAEMONS or comm in _skip_setting()
+
+
+def _comm_of(pid: int) -> str | None:
+    """A process's name as /proc/PID/comm (Linux) or ps (macOS) gives it; None when it cannot be read."""
+    from . import procs
+    if not procs.MACOS:
+        try:
+            return open(f"/proc/{int(pid)}/comm").read().strip() or None
+        except (OSError, ValueError):
+            return None
+    try:
+        p = subprocess.run(["ps", "-o", "comm=", "-p", str(int(pid))], capture_output=True, text=True,
+                           errors="surrogateescape", timeout=10)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    name = p.stdout.strip()
+    return os.path.basename(name) if p.returncode == 0 and name else None
 
 
 def _skip_setting() -> tuple[str, ...]:
@@ -602,7 +627,8 @@ def survey(db: DB, now: float | None = None) -> dict:
             row = {"repo": repo, "path": path, "branch": w.get("branch"), "last": last_use(db, path),
                    "ended": _ended(db, path)}
             (kept if why else gone).append({**row, "why": why} if why else row)
-    return {"remove": gone, "kept": kept, "failed": failed, "unread": UNREAD in live}
+    return {"remove": gone, "kept": kept, "failed": failed, "unread": UNREAD in live,
+            "unread_by": next((c[len(UNREAD) + 1:] for c in live if c.startswith(UNREAD + ":")), None)}
 
 
 def post(db: DB, now: float | None = None) -> int | None:
@@ -642,9 +668,24 @@ def post(db: DB, now: float | None = None) -> int | None:
         ws = _workspace_of(db, repo)
         groups.setdefault(ws, {"remove": [], "kept": [], "failed": []})["failed"].append(repo)
     first, posted = None, 0
+    if s.get("unread"):                   # nothing could be offered anywhere: say why, once, instead of a silent week
+        who = s.get("unread_by")
+        board.add(db, "note", "The Sunday worktree survey offered nothing this week: "
+                  + (f"process {who} hides its current folder" if who else "a running process's folder could not be read")
+                  + ", so no worktree could be shown to be unused. Nothing was removed."
+                  + (" If that process never works in a worktree, add its name to [worktrees] skip_processes in "
+                     "config.toml." if who else ""), by="board")
+        posted += 1
+    for ws, g in groups.items():
+        if ws is not AMBIGUOUS and g["failed"] and not g["remove"]:
+            # a repository git could not list, in a workspace with nothing else to offer: named on its own line
+            board.add(db, "note", "The Sunday worktree survey could not list the worktrees of "
+                      + ", ".join(g["failed"]) + " (git did not answer three times). Nothing there was removed; "
+                      "it is tried again next Sunday.", workspace_id=ws, by="board")
+            posted += 1
     for ws, g in groups.items():
         if ws is AMBIGUOUS or not g["remove"]:
-            continue                      # nothing to offer there (a repository that could not be read waits)
+            continue                      # nothing to offer there
         try:
             item = _post_line(db, g, ws)
         except Exception:

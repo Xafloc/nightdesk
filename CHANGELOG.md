@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.92
+
+- **The Sunday survey says when it could not run.** If one of your processes hides its current folder, the survey
+  keeps everything. It now leaves a note on the board naming that process and the `[worktrees] skip_processes`
+  setting, instead of passing the week in silence. A repository git could not read is named in its own workspace's
+  note. The skip list now also applies to processes started inside a session.
+
 ## 0.1.91
 
 - **Sunday tidying, on your word.** Once a week a board line lists old worktrees Nightdesk made itself that are
