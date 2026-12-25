@@ -480,3 +480,26 @@ class CleanupTest(TempCase):
             item = cleanup.post(self.db, sunday(13, weeks=2))
         self.assertIn("vendor/caf\ufffd", board.get(self.db, item)["detail"])
 
+    def test_k_a_tag_named_like_the_working_branch_is_not_taken_for_it(self):
+        w = self.wt("tagged")
+        git(w["path"], "commit", "-q", "--allow-empty", "-m", "unmerged")
+        git(self.repo, "tag", "dev", w["branch"])                       # a tag shadowing the branch name
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertIn("commit(s) not in dev", kept[w["path"]])
+
+    def test_k_a_session_starting_during_the_checks_keeps_the_worktree(self):
+        w = self.wt("merged")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        press_yes(self.db, item)
+        real = cleanup.why_kept
+        def slow(db, repo, wt, live, now):
+            out = real(db, repo, wt, live, now)
+            with db as conn:                                            # a launch lands meanwhile, last_seen unset
+                ledger.ensure_session(conn, "claude", "s-new", status_if_new="starting", cwd=w["path"])
+            return out
+        from unittest import mock
+        with mock.patch.object(cleanup, "why_kept", slow):
+            said = cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertEqual(said, [f"Kept {w['path']}: a session started in it while it was being checked."])
+        self.assertTrue(os.path.isdir(w["path"]))
+

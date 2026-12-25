@@ -207,11 +207,12 @@ def _why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | 
         return "git could not read its commit"
     # its commit must already be in the working branch, by commit, not by branch name (a review too: a review
     # worktree sits at a pull request's head, which is only safe to drop once that head is merged)
-    anc = _run(repo, "merge-base", "--is-ancestor", head, working)
+    ref = f"refs/heads/{working}"         # never a tag or other ref of the same short name
+    anc = _run(repo, "merge-base", "--is-ancestor", head, ref)
     if anc is None or anc.returncode not in (0, 1):
         return "git could not compare it with the working branch"
     if anc.returncode == 1:
-        ahead = _git(repo, "rev-list", "--count", f"{working}..{head}")
+        ahead = _git(repo, "rev-list", "--count", f"{ref}..{head}")
         return (f"its pull request's head is not merged into {working} yet" if review_wt
                 else f"has {ahead or 'unknown'} commit(s) not in {working}")
     idle = REVIEW_IDLE_DAYS if review_wt else IDLE_DAYS
@@ -421,6 +422,9 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
         if w.get("last") is not None and (last_use(db, w["path"]) or 0) > w["last"] + 1:
             said.append(f"Kept {w['path']}: it was used again after it was listed.")
             continue
+        if any(_inside(c, w["path"]) for c in _live(db)) or UNREAD in _live(db):
+            said.append(f"Kept {w['path']}: a session started in it while it was being checked.")
+            continue                     # read once more after the slow git checks, just before removing
         b = _own_branch(db, {**w, "branch": cur.get("branch")})     # read before its row goes
         try:
             p = subprocess.run(["git", "-C", w["repo"], "worktree", "remove", w["path"]], capture_output=True, text=True,
