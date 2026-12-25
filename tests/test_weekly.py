@@ -363,7 +363,7 @@ class CleanupTest(TempCase):
                 cleanup.post(self.db, sunday(13, weeks=2))
         self.assertIsNotNone(cleanup.post(self.db, sunday(13, weeks=2)))
 
-    def test_h_python_caches_do_not_keep_a_worktree_and_are_cleared(self):
+    def test_h_python_caches_do_not_keep_a_worktree_and_go_with_it(self):
         open(self.repo / ".gitignore", "w").write("__pycache__/\n.env\n")
         git(self.repo, "add", ".gitignore")
         git(self.repo, "commit", "-q", "-m", "ignore")

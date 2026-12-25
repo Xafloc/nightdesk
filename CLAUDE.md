@@ -525,7 +525,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   (`last_use`). A check that raises keeps that worktree only; output is decoded with surrogateescape. Every git call has a timeout. `weekly.due(claim=False)`
   looks, the survey runs (a repository git cannot list is `failed`: nothing is claimed), then `weekly.due` claims the
   week; a board line that is refused gives it back (`weekly.release`). Python caches (`CACHES`, `*.pyc`) are the one
-  kind of ignored file that keeps nothing; prune clears them before removing. The line counts ended sessions in those folders (they
+  kind of ignored file that keeps nothing; `git worktree remove` deletes them itself (never cleared by hand: a
+  committed cache is tracked). The line counts ended sessions in those folders (they
   cannot resume). `cleanup.prune` checks each again, never `--force`, runs `git branch -d` only on the recorded
   `agent/...` branch the worktree is still on, uses the YES only once something was removed (git's refusal is quoted, and a `branch -d` refusal too), and marks the line
   tried (`worktree_tried_N`) either way so the next Sunday is not held; a YES line closed by `nd board done` (state `done`) holds nothing.

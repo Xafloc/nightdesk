@@ -78,19 +78,10 @@ CACHES = ("__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache")
 
 
 def _cache(entry: str) -> bool:
-    """An ignored entry that only a tool regenerates (Python's caches): it does not keep a worktree, and is cleared
-    before removal, as the review queue does. An .env or local data is never one."""
+    """An ignored entry that only a tool regenerates (Python's caches): it does not keep a worktree. `git worktree
+    remove` deletes ignored files itself, so nothing here touches them. An .env or local data is never one."""
     parts = [p for p in entry.strip().strip('"').split("/") if p]
     return bool(parts) and (any(p in CACHES for p in parts) or parts[-1].endswith((".pyc", ".pyo")))
-
-
-def _clear_caches(path: str) -> None:
-    import shutil
-    for root, dirs, _ in os.walk(path):
-        for d in [d for d in dirs if d in CACHES]:
-            shutil.rmtree(os.path.join(root, d), ignore_errors=True)
-            dirs.remove(d)
-        dirs[:] = [d for d in dirs if d != ".git"]
 
 
 def _hidden(path: str) -> str | None:
@@ -391,7 +382,6 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
             said.append(f"Kept {w['path']}: it was used again after it was listed.")
             continue
         b = _own_branch(db, {**w, "branch": cur.get("branch")})     # read before its row goes
-        _clear_caches(w["path"])                                    # only regenerable caches; checked just above
         try:
             p = subprocess.run(["git", "-C", w["repo"], "worktree", "remove", w["path"]], capture_output=True, text=True,
                                errors="replace", timeout=REMOVE_TIMEOUT)
