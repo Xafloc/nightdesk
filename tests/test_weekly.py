@@ -802,7 +802,10 @@ class CleanupTest(TempCase):
                         (".pytest_cache/v/cache/nodeids", True), (".pytest_cache/v/cache/.env", False),
                         (".pytest_cache/v/cache/notes.txt", False), (".mypy_cache/3.11/secrets.json", False),
                         (".mypy_cache/3.11/pkg/mod.data.json", True), (".mypy_cache/3.11/x.ff", False),
-                        (".mypy_cache/3.11/@plugins_snapshot.json", True)]:
+                        (".mypy_cache/3.11/@plugins_snapshot.json", True)] + [
+                        (f"{d}/{n}", False) for d in ("pkg/__pycache__", ".pytest_cache", ".pytest_cache/v/cache",
+                                                      ".mypy_cache", ".mypy_cache/3.11", ".ruff_cache",
+                                                      ".ruff_cache/0.6.9") for n in (".env", "secrets.json")]:
             self.assertEqual(cleanup._cache_file(rel), ok, rel)
 
     def test_v_an_env_inside_pycache_keeps_the_worktree(self):
