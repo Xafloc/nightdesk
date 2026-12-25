@@ -793,3 +793,22 @@ class CleanupTest(TempCase):
         os.utime(os.path.join(gd, "commondir"), (st, st))
         self.assertTrue(cleanup._ours(self.db, w["path"]))
 
+    def test_v_only_generated_files_in_a_cache_folder_are_disposable(self):
+        for rel, ok in [("pkg/__pycache__/m.cpython-313.pyc", True), ("pkg/__pycache__/secrets.env", False),
+                        (".pytest_cache/README.md", True), (".pytest_cache/v/cache/lastfailed", True),
+                        (".pytest_cache/notes.txt", False), (".mypy_cache/3.13/os.meta.json", True),
+                        (".mypy_cache/note.txt", False), (".ruff_cache/0.6.9/12345", True),
+                        (".ruff_cache/data.env", False), ("m.pyc", False), (".env", False)]:
+            self.assertEqual(cleanup._cache_file(rel), ok, rel)
+
+    def test_v_an_env_inside_pycache_keeps_the_worktree(self):
+        open(self.repo / ".gitignore", "w").write("__pycache__/\n")
+        git(self.repo, "add", ".gitignore")
+        git(self.repo, "commit", "-q", "-m", "ignore")
+        w = self.wt("hidden-env")
+        os.makedirs(os.path.join(w["path"], "pkg", "__pycache__"))
+        open(os.path.join(w["path"], "pkg", "__pycache__", "m.cpython-313.pyc"), "w").write("x")
+        open(os.path.join(w["path"], "pkg", "__pycache__", "secrets.env"), "w").write("LOCAL=1\n")
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertIn("ignored files", kept[w["path"]])
+

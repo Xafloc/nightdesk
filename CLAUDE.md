@@ -528,7 +528,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   (`last_use`). A check that raises keeps that worktree only; output is decoded with surrogateescape. Every git call has a timeout. `weekly.due(claim=False)`
   looks, the survey runs (a repository git cannot list is `failed`: nothing is claimed for `FAIL_TRIES` ticks, then the line lists
   what could be read and names the failed ones), then `weekly.due` claims the
-  week; a board line that is refused gives it back (`weekly.release`). Python caches (`CACHES`, `*.pyc`) are the one
+  week; a board line that is refused gives it back (`weekly.release`). Generated cache files (`_cache_file`: `*.pyc`/`*.pyo`
+  in `__pycache__`, and the files pytest, mypy and ruff write in their cache folders, by name, `TOOL_FILES`) are the one
   kind of ignored file that keeps nothing; `git worktree remove` deletes them itself (never cleared by hand: a
   committed cache is tracked). One line per workspace (`_workspace_of`: the
   nearest project row at or above the repository and any inside it or inside the worktree, by real path; folders in two workspaces get no line). The line counts

@@ -11,6 +11,7 @@ review worktree). The working branch is govkit's, else the remote's default; nev
 from __future__ import annotations
 
 import json
+import re
 import os
 import subprocess
 import time
@@ -76,18 +77,52 @@ def _working_branch(repo: str) -> str | None:
     return b if b and _git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{b}") else None
 
 
-CACHES = ("__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache")
 
 
-def _cache(entry: str) -> bool:
-    """An ignored entry that only a tool regenerates (Python's caches): it does not keep a worktree. `git worktree
-    remove` deletes ignored files itself, so nothing here touches them. An .env or local data is never one."""
-    parts = [p for p in entry.strip().strip('"').split("/") if p]
-    return bool(parts) and (any(p in CACHES for p in parts) or parts[-1].endswith((".pyc", ".pyo")))
+TOOL_FILES = {                            # what each tool writes in its cache folder, by known name
+    ".pytest_cache": (re.compile(r"(README\.md|\.gitignore|CACHEDIR\.TAG|v/cache/[A-Za-z0-9_.-]+)"),),
+    ".mypy_cache": (re.compile(r"(\.gitignore|CACHEDIR\.TAG|missing_stubs|cache\.db|\d+\.\d+/cache\.db"
+                               r"|\d+\.\d+/[A-Za-z0-9_./-]+\.(data\.json|meta\.json|json|ff))"),),
+    ".ruff_cache": (re.compile(r"(\.gitignore|CACHEDIR\.TAG|\d+\.\d+\.\d+/\d+)"),),
+}
+
+
+def _cache_file(rel: str) -> bool:
+    """One file, relative to the worktree, that a tool generated: *.pyc or *.pyo directly in a __pycache__ folder,
+    or a file a known tool writes in its own cache folder, by name. Anything else (an .env, notes) is not."""
+    parts = [p for p in rel.split("/") if p]
+    if len(parts) >= 2 and parts[-2] == "__pycache__":
+        return parts[-1].endswith((".pyc", ".pyo"))
+    for k, name in enumerate(parts[:-1]):
+        if name in TOOL_FILES:
+            return bool(TOOL_FILES[name][0].fullmatch("/".join(parts[k + 1:])))
+    return False
+
+
+def _cache(entry: str, root: str | None = None) -> bool:
+    """An ignored entry that only a tool regenerates: it does not keep a worktree (`git worktree remove` deletes it).
+    A folder entry counts only when every file inside it does; one that cannot be read does not."""
+    rel = entry.strip().strip('"')
+    if not rel.endswith("/"):
+        return _cache_file(rel)
+    if root is None:
+        return False
+    top = os.path.join(root, rel)
+    try:
+        for d, dirs, files in os.walk(top, onerror=_raise):
+            for f in files:
+                if not _cache_file(os.path.relpath(os.path.join(d, f), root).replace(os.sep, "/")):
+                    return False
+    except OSError:
+        return False
+    return True
+
+
+def _raise(e):
+    raise e
 
 
 REFLOG_MAX = 1000
-
 
 def _unreachable_reflog(path: str) -> str | None:
     """Commits this worktree's HEAD visited that no branch, tag or other ref reaches. Its own reflog holds them, and
@@ -219,7 +254,7 @@ def _why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | 
                   "--ignored", "--untracked-files=all")
     if status is None:
         return "git could not read it"
-    lines = [ln for ln in status.splitlines() if not (ln.startswith("!!") and _cache(ln[3:]))]
+    lines = [ln for ln in status.splitlines() if not (ln.startswith("!!") and _cache(ln[3:], path))]
     if any(ln.startswith("!!") for ln in lines):
         return "has ignored files (an .env or local data, say), which removing would delete"
     if lines:
