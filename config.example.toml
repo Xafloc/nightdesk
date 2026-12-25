@@ -33,3 +33,9 @@ remote_control = true
 # deny = ["Bash(git push*)", "Bash(gh pr merge*)", "Bash(gh release*)", "Bash(git remote*)"]
 # mode = "headless"   # or "acp": one long-lived `grok agent stdio`; Grok asks and Nightdesk answers from deny.
 #                      # Its cost may not be reported in ACP, and an unknown cost holds new work.
+
+# The Sunday worktree survey (docs/UPKEEP.md section 5). A process of yours that hides its current folder keeps every
+# worktree, since nothing can be shown unused, unless it is ssh-agent, gpg-agent or systemd. List here, by name (as
+# in /proc/PID/comm), any other of yours that hides its folder and never works in a worktree.
+# [worktrees]
+# skip_processes = []

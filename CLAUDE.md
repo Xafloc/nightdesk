@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-24 by Claude Code (the review queue and the Reviewer desks).
+Last worked on: 2026-12-25 by Claude Code (the Sunday worktree survey).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -107,6 +107,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/worktrees.py`, `handoff.py`, `budget.py` | a second agent's own worktree, its handoff report (from git, tests Nightdesk ran), its weekly budget. |
 | `nightdesk/upkeep.py`, `templates/upkeep.json` | weekly upkeep: routines the owner ticks on a project's card (`upkeep` table, page only), armed as night tasks on the chosen day, reported as a Done line or a branch for the chief to hand on. Plan: `docs/UPKEEP.md`. |
 | `nightdesk/checks.py` | verify runs and reviews recorded on a commit (`checks` table): `nd verify`, `nd reviewed`, `nd checks PR` for the chief. Plan: `docs/UPKEEP.md`. |
+| `nightdesk/weekly.py`, `cleanup.py` | Sunday chores: the survey of worktrees Nightdesk made, removed only on the owner's YES (`nd worktrees prune --item N`). Plan: `docs/UPKEEP.md`. |
 | `nightdesk/reviewq.py` | the review queue and its two desk slots, Reviewer (Claude's /code-review) and Grok Reviewer: one card per slot, one fresh read-only session per review, ended and its worktree removed once it has recorded. |
 | `nightdesk/allow.py` | which agents may work in a project: Claude Code always, others only by the owner's choice on the project's card (`projects.agents`). Plan: `docs/SECOND-AGENT.md`. |
 | `nightdesk/leaks.py` | key-shaped text (Anthropic, OpenAI, GitHub, AWS, Slack, Google, Stripe, private keys): refused by the board, mail and quick chat. |
@@ -511,7 +512,33 @@ Restart the real server only through systemd. Never kill by matching a name or c
   (`--session-id <id>`), never by a pid alone.
 - A second agent never shares a tree: `control.launch` makes a worktree beside the repository
   (`worktrees.create`: `<repo>.<agent>-<slug>`, branch `agent/<agent>/<slug>`) and refuses outside git;
-  `allow.project_of` maps a worktree to its repository's project. Nightdesk never removes a worktree by itself.
+  `allow.project_of` maps a worktree to its repository's project. Nightdesk never removes a worktree by itself:
+  only `nd worktrees prune --item N` does, after the owner's YES on the Sunday survey's line (`cleanup.py`).
+- The Sunday survey (`cleanup.py`, `weekly.py`; owner items 562 and 577): `cleanup.post` looks only at worktrees in the
+  `worktrees` table, and only the one Nightdesk made at that path (`_ours`: its admin folder's `commondir` was
+  written at most `SAME_WORKTREE` before the row's created_at and never after it); rows git no longer lists are dropped. Kept: a live session (its recorded folder, or the current folder of its proven process or its
+  descendants at any depth, `_proc_cwds`, every open run whatever its session's status, plus every process of this user (`_own_cwds`; one that hides its folder is unknown unless its comm is in `HIDDEN_DAEMONS` (ssh-agent, gpg-agent,
+  systemd) or the owner's `[worktrees] skip_processes` in config.toml (empty by default); the kept reason names the
+  process and that setting): /proc, lsof on macOS; one that cannot be read, or whose children cannot be listed, keeps every worktree, and the week is not claimed for
+  `FAIL_TRIES` ticks); submodule data in the worktree's git folder (`modules/`, left by a deinit); a git operation in progress (`IN_PROGRESS`: a rebase's autostash lives only there); HEAD reflog commits no ref reaches, a reflog over `REFLOG_MAX`, or refs of its own (`refs/worktree`, bisect,
+  rewritten) (`_unreachable_reflog`: remove deletes all of those), desk, enabled launch job or any night job (`jobs.target`; a night job waits disabled),
+  upkeep tick (`upkeep.cwd`) or unstarted Up next card (`plans.cwd`) inside; a checked-out submodule (gitlinks from
+  `ls-files --stage -z`; git refuses to remove one unforced); anything uncommitted, untracked or ignored (`--ignored`: an
+  `.env`); skip-worktree or assume-unchanged entries (`ls-files -v`); files in an uninitialised submodule's folder;
+  a commit not in the working branch (govkit's, else `origin/HEAD`'s, never HEAD; unknown keeps it; a review
+  worktree too); a use within 7 days (2 for `review/`): git's index, HEAD or reflog, or a session's `last_seen`/`ended_at` there
+  (`last_use`). A check that raises keeps that worktree only; output is decoded with surrogateescape. Every git call has a timeout. `weekly.due(claim=False)`
+  looks, the survey runs (a repository git cannot list is `failed`: nothing is claimed for `FAIL_TRIES` ticks, then the line lists
+  what could be read and names the failed ones), then `weekly.due` claims the
+  week; a board line that is refused gives it back (`weekly.release`). Generated cache files (`_cache_file`: `*.pyc`/`*.pyo`
+  in `__pycache__`, and the files pytest, mypy and ruff write in their cache folders, by name, `TOOL_FILES`) are the one
+  kind of ignored file that keeps nothing; `git worktree remove` deletes them itself (never cleared by hand: a
+  committed cache is tracked). One line per workspace (`_workspace_of`: the
+  nearest project row at or above the repository and any inside it or inside the worktree, by real path; folders in two workspaces get no line). The line counts
+  ended sessions in those folders (they
+  cannot resume). `cleanup.prune` checks each again, never `--force`, runs `git branch -d` only on the recorded
+  `agent/...` branch the worktree is still on, uses the YES only once something was removed (git's refusal is quoted, and a `branch -d` refusal too), and marks the line
+  tried (`worktree_tried_N`) before its first removal so the next Sunday is not held; a YES line closed by `nd board done` (state `done`) holds nothing.
 - A second agent's transcript path is known before it starts (`adapter.transcript_for`), so `control.launch` records
   it and `import_live` reads its turns at once. `handoff.signin`: a turn that failed for want of a sign-in posts one
   `screen` task line (kv `signin_item_<agent>`); the next turn that works finishes it.

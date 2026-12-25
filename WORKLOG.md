@@ -1732,3 +1732,15 @@ new CSP with no console errors (`scripts/shot.py --console`, on the demo).
   failed when its session would not end (stays done; an end-by-hand notice), every caller of a shared item getting the
   record, and a long record pushing the agent's words out of the mail (the record first, then the words cut to fit).
   `nd review --level low|medium|high`. Six more are in #159. The confirming review is /code-review low plus Grok.
+
+## 2026-12-25 · Upkeep phase E, cut down: the Sunday worktree survey · Claude Code
+
+The owner cut phase E back (item 577): the survey covers only worktrees Nightdesk made, and the allow-rule proposals
+are gone (a report-only list of commands allowed by hand comes later). Rebuilt on dev as its own branch, from #156's
+survey code with the chief's list applied: never HEAD as the working branch (govkit's, else the remote default,
+else nothing goes); `git branch -d` only on the recorded `agent/...` branch the worktree is still on; kept for
+skip-worktree or assume-unchanged entries and for files in an uninitialised submodule's folder; review worktrees
+only once merged; a timeout on every git call; the week claimed after the survey finishes; a YES that removed nothing
+no longer holds next week's line; ended sessions that cannot resume are counted on the line. Verified by
+`tests/test_weekly.py` (real git repositories in a temp folder, 22 tests). Not yet run against a real Sunday.
+
