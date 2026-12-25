@@ -634,3 +634,17 @@ class CleanupTest(TempCase):
         kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
         self.assertEqual(kept[w["path"]], "a session is running in it")
 
+    def test_o_an_open_run_of_an_ended_session_still_counts(self):
+        w = self.wt("ending")
+        from nightdesk import procs
+        p = subprocess.Popen(["sleep", "30"], cwd=w["path"])
+        self.addCleanup(p.kill)
+        if not os.path.isdir(f"/proc/{p.pid}"):
+            self.skipTest("no /proc here")
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "s-gone", status_if_new="ended", cwd=str(self.repo))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='s-gone'").fetchone()[0]
+            conn.execute("INSERT INTO runs(session_id, pid, proc_start, boot_id) VALUES (?,?,?,?)",
+                         (sid, p.pid, procs.proc_start(p.pid), procs.boot_id()))
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertEqual(kept[w["path"]], "a session is running in it")

@@ -278,9 +278,10 @@ def _proc_cwds(db: DB) -> list[str]:
     grandchildren (a session's shells): a session started elsewhere may have moved into a worktree since."""
     from . import procs
     out = []
-    # a session being ended is marked killed first; its process can outlive the wait, its run still open
+    # every open run, whatever its session's status: a session being ended is marked killed first, and its process
+    # can outlive the wait
     for r in db.query("SELECT r.pid, r.proc_start, r.boot_id, s.status FROM runs r JOIN sessions s USING(session_id)"
-                      " WHERE r.ended_at IS NULL AND s.status IN ('live','starting','killed')"):
+                      " WHERE r.ended_at IS NULL"):
         ok = procs.alive(r["pid"], r["proc_start"], r["boot_id"])
         if ok is not True:
             if r["boot_id"] is not None and procs.boot_id() not in (None, r["boot_id"]):
@@ -288,7 +289,7 @@ def _proc_cwds(db: DB) -> list[str]:
             st = procs.proc_start(r["pid"])
             if st is not None and r["proc_start"] is not None and st != int(r["proc_start"]):
                 continue                 # its pid now belongs to another process: gone
-            if (procs.MACOS and r["status"] != "killed") or (not procs.MACOS and os.path.exists(f"/proc/{int(r['pid'])}")):
+            if (procs.MACOS and r["status"] in ("live", "starting")) or (not procs.MACOS and os.path.exists(f"/proc/{int(r['pid'])}")):
                 return [UNREAD]          # there, or cannot tell: its folder is unknown
             continue
         pids = [r["pid"]]
