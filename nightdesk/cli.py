@@ -518,6 +518,33 @@ def cmd_checks(args):
 
 
 @_refusal
+def cmd_worktrees(args):
+    """The weekly worktree survey: list what could go, or remove it after the owner's YES on its board line."""
+    from . import cleanup
+    db = _db()
+    def say(text):                           # git's undecodable names must not crash the listing
+        print(text.encode("utf-8", "surrogateescape").decode("utf-8", "replace"))
+    if args.action == "prune":
+        if args.item is None:
+            sys.exit("Say which board line: --item N.")
+        for ln in cleanup.prune(db, paths.data_dir(), args.item, _me()):
+            say(ln)
+        return
+    s = cleanup.survey(db)
+    for w in s["remove"]:
+        say(f"could go: {w['path']} ({w['branch'] or 'detached'})"
+              + (f", {w['ended']} ended session(s) that could not be resumed after" if w["ended"] else ""))
+    for w in s["kept"]:
+        say(f"kept:     {w['path']}: {w['why']}")
+    for repo in s["failed"]:
+        say(f"unread:   {repo}: git could not list its worktrees")
+    if s.get("unread"):
+        say("A live session's current folder could not be read, so every worktree is kept for now.")
+    if not s["remove"] and not s["kept"] and not s["failed"]:
+        say("No worktrees Nightdesk made.")
+
+
+@_refusal
 def cmd_failover(args):
     """After the owner's YES on a board item, a stuck Claude session's task continues on a second agent."""
     from . import failover
@@ -971,6 +998,11 @@ def main(argv=None):
     s.add_argument("--findings", required=True)
     s.add_argument("text", nargs="+")
     s.set_defaults(fn=cmd_reviewed)
+
+    s = sub.add_parser("worktrees", help="worktrees Nightdesk made that could go (show), or remove them after the owner's YES (prune --item N)")
+    s.add_argument("action", nargs="?", choices=["show", "prune"], default="show")
+    s.add_argument("--item", type=int)
+    s.set_defaults(fn=cmd_worktrees)
 
     s = sub.add_parser("checks", help="verify runs and reviews recorded on a pull request's head commit")
     s.add_argument("pr", type=int)

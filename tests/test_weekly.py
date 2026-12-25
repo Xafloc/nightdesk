@@ -1,0 +1,935 @@
+"""Sunday chores (docs/UPKEEP.md section 5): the worktree survey, removing only on the owner's YES."""
+import json
+import os
+import subprocess
+import time
+from datetime import datetime, timedelta
+
+from nightdesk import board, cleanup, ledger, standing, weekly, worktrees
+from nightdesk.control import Refused
+from tests.util import TempCase
+
+ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+       "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+
+
+def git(cwd, *a):
+    return subprocess.run(["git", "-C", str(cwd), *a], check=True, capture_output=True, text=True, env=ENV).stdout.strip()
+
+
+def sunday(hour=13, weeks=0):
+    now = datetime.now().replace(minute=0, second=0, microsecond=0)
+    return (now + timedelta(days=6 - now.weekday(), weeks=weeks)).replace(hour=hour).timestamp()
+
+
+def press_yes(db, item):
+    with db as conn:
+        conn.execute("UPDATE items SET state='answered', answer='yes' WHERE id=?", (item,))
+        conn.execute("INSERT INTO presses(item_id, action, ts) VALUES (?, 'yes', ?)", (item, ledger.now_iso()))
+
+
+class WeeklyTest(TempCase):
+    def test_due_once_a_week_on_sunday_from_noon(self):
+        self.assertFalse(weekly.due(self.db, "x", sunday(9)))
+        self.assertFalse(weekly.due(self.db, "x", sunday(13) - 86400))          # Saturday
+        self.assertTrue(weekly.due(self.db, "x", sunday(13)))
+        self.assertFalse(weekly.due(self.db, "x", sunday(22)))
+        self.assertTrue(weekly.due(self.db, "x", sunday(13, weeks=1)))
+        self.assertTrue(weekly.due(self.db, "y", sunday(13)))                  # each chore its own week
+
+    def test_yes_once_needs_a_pressed_yes_from_chief_or_owner_and_is_used_once(self):
+        item = board.add(self.db, "decision", "Do it?", by="board")
+        with self.assertRaisesRegex(Refused, "Only the chief"):
+            weekly.yes_once(self.db, item, "someone", "k", "does it")
+        with self.assertRaisesRegex(Refused, "needs the owner's YES"):
+            weekly.yes_once(self.db, item, "owner", "k", "does it")
+        with self.db as conn:                                                  # answered, but no press recorded
+            conn.execute("UPDATE items SET state='answered', answer='yes' WHERE id=?", (item,))
+        with self.assertRaisesRegex(Refused, "needs the owner's YES"):
+            weekly.yes_once(self.db, item, "owner", "k", "does it")
+        press_yes(self.db, item)
+        weekly.yes_once(self.db, item, "owner", "k", "does it")
+        with self.assertRaisesRegex(Refused, "already been used"):
+            weekly.yes_once(self.db, item, "owner", "k", "does it")
+
+
+class _Every:
+    def __contains__(self, _):
+        return True
+
+
+class CleanupTest(TempCase):
+    def setUp(self):
+        super().setUp()
+        from unittest import mock
+        # this machine's own hidden processes (a user's server, say) must not decide these tests
+        p = mock.patch.object(cleanup, "HIDDEN_DAEMONS", _Every())
+        p.start()
+        self.addCleanup(p.stop)
+        self.repo = self.tmp / "orchard"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q", "-b", "dev")
+        open(self.repo / "govkit.json", "w").write(json.dumps({"branches": {"working": "dev"}}))
+        git(self.repo, "add", "govkit.json")
+        git(self.repo, "commit", "-q", "-m", "one")
+        with self.db as conn:
+            conn.execute("INSERT INTO projects(cwd, created_at) VALUES (?,?)", (str(self.repo.resolve()), ledger.now_iso()))
+        self.old = time.time() + 8 * 86400                                      # a week from now: all idle
+
+    def wt(self, name, **kw):
+        w = worktrees.create(self.db, str(self.repo), "grok", name, **kw)
+        return w
+
+    def test_e_a_detached_worktree_with_its_own_commit_is_kept(self):
+        w = self.wt("det")
+        git(w["path"], "checkout", "-q", "--detach")
+        git(w["path"], "commit", "-q", "--allow-empty", "-m", "only here")
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertIn("commit(s) not in dev", kept[w["path"]])
+
+    def test_e_ignored_files_and_a_desks_worktree_are_kept(self):
+        open(self.repo / ".gitignore", "w").write(".env\n")
+        git(self.repo, "add", ".gitignore")
+        git(self.repo, "commit", "-q", "-m", "ignore")
+        w = self.wt("secrets")
+        open(os.path.join(w["path"], ".env"), "w").write("LOCAL=1\n")
+        d = self.wt("desk")
+        standing.add(self.db, "claude", "desk-1", "Orchard desk", d["path"])
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertIn("ignored files", kept[w["path"]])
+        self.assertEqual(kept[d["path"]], "a desk works in it")
+
+    def test_e_a_review_worktree_at_an_open_prs_head_stays_until_it_is_merged(self):
+        feat = self.wt("feature")
+        git(feat["path"], "commit", "-q", "--allow-empty", "-m", "unmerged PR work")
+        r = worktrees.create(self.db, feat["path"], "claude", "pr-4", prefix="review")       # at the PR head
+        s = cleanup.survey(self.db, time.time() + 3 * 86400)
+        self.assertEqual(s["remove"], [])
+        kept = {k["path"]: k["why"] for k in s["kept"]}
+        self.assertIn("pull request's head is not merged into dev", kept[r["path"]])
+        git(self.repo, "merge", "-q", "--ff-only", feat["branch"])
+        self.assertIn(r["path"], [w["path"] for w in cleanup.survey(self.db, time.time() + 3 * 86400)["remove"]])
+
+    def test_e_a_failed_removal_does_not_use_up_the_yes(self):
+        merged = self.wt("merged")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        press_yes(self.db, item)
+        real = cleanup.subprocess.run
+        def stuck(argv, *a, **kw):
+            if "remove" in argv:
+                raise cleanup.subprocess.TimeoutExpired(argv, 600)
+            return real(argv, *a, **kw)
+        from unittest import mock
+        with mock.patch.object(cleanup.subprocess, "run", stuck):
+            said = cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertIn("was stopped; part of it may be gone", said[0])
+        said = cleanup.prune(self.db, self.data, item, "owner", self.old)           # the YES still works
+        self.assertTrue(said[0].startswith("Removed"), said)
+
+    def test_e2_only_nightdesks_own_worktrees_are_surveyed(self):
+        mine = self.tmp / "owner-side"
+        git(self.repo, "worktree", "add", "-q", "-b", "owner-branch", str(mine))       # the owner's, by hand
+        s = cleanup.survey(self.db, self.old)
+        self.assertNotIn(str(mine.resolve()), [w["path"] for w in s["remove"] + s["kept"]])
+
+    def test_e2_untracked_files_count_even_when_git_hides_them(self):
+        w = self.wt("hidden")
+        git(w["path"], "config", "status.showUntrackedFiles", "no")
+        open(os.path.join(w["path"], "draft.txt"), "w").write("not committed")
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertEqual(kept[w["path"]], "has uncommitted or untracked work")
+
+    def test_e2_no_new_survey_line_while_last_weeks_is_open(self):
+        self.wt("merged")
+        self.assertIsNotNone(cleanup.post(self.db, sunday(13, weeks=2)))
+        self.assertIsNone(cleanup.post(self.db, sunday(13, weeks=3)))
+
+    def test_e3_a_parked_or_unacted_survey_line_holds_the_next(self):
+        self.wt("merged")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        with self.db as conn:
+            conn.execute("UPDATE items SET state='parked' WHERE id=?", (item,))
+        self.assertIsNone(cleanup.post(self.db, sunday(13, weeks=3)))
+        press_yes(self.db, item)                                               # YES, not yet pruned
+        self.assertIsNone(cleanup.post(self.db, sunday(13, weeks=4)))
+
+    def test_e3_a_worktree_used_again_after_the_listing_is_kept(self):
+        merged = self.wt("merged")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        press_yes(self.db, item)
+        r = self.db.query("SELECT value FROM kv WHERE key=?", (f"worktree_survey_{item}",))[0]["value"]
+        listed = json.loads(r)
+        listed[0]["last"] -= 100                                              # as if listed before the latest use
+        with self.db as conn:
+            conn.execute("UPDATE kv SET value=? WHERE key=?", (json.dumps(listed), f"worktree_survey_{item}"))
+        said = cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertEqual(said, [f"Kept {merged['path']}: it was used again after it was listed."])
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key=?", (f"worktree_pruned_{item}",)))   # YES kept
+
+    def test_only_clean_merged_unused_worktrees_are_offered(self):
+        merged = self.wt("merged")
+        ahead = self.wt("ahead")
+        git(ahead["path"], "commit", "-q", "--allow-empty", "-m", "work")
+        dirty = self.wt("dirty")
+        open(os.path.join(dirty["path"], "notes.txt"), "w").write("unsaved")
+        busy = self.wt("busy")
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "s1", status_if_new="live", cwd=busy["path"])
+        s = cleanup.survey(self.db, self.old)
+        self.assertEqual([w["path"] for w in s["remove"]], [merged["path"]])
+        why = {os.path.basename(k["path"]): k["why"] for k in s["kept"]}
+        self.assertIn("commit(s) not in dev", why[os.path.basename(ahead["path"])])
+        self.assertEqual(why[os.path.basename(dirty["path"])], "has uncommitted or untracked work")
+        self.assertEqual(why[os.path.basename(busy["path"])], "a session is running in it")
+        now = {k["path"]: k["why"] for k in cleanup.survey(self.db)["kept"]}
+        self.assertEqual(now[merged["path"]], "used in the last 7 days")                       # not idle yet
+
+    def test_a_review_worktree_goes_after_two_days(self):
+        r = self.wt("pr-3", prefix="review")
+        self.assertEqual([w["path"] for w in cleanup.survey(self.db, time.time() + 3 * 86400)["remove"]], [r["path"]])
+
+    def test_posted_on_sunday_and_removed_only_on_yes(self):
+        merged = self.wt("merged")
+        self.assertIsNone(cleanup.post(self.db, self.old if datetime.fromtimestamp(self.old).weekday() != 6 else self.old - 86400))
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        self.assertIsNotNone(item)
+        self.assertIn("Remove 1 old worktree", board.get(self.db, item)["summary"])
+        with self.assertRaisesRegex(Refused, "needs the owner's YES"):
+            cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertTrue(os.path.isdir(merged["path"]))
+        press_yes(self.db, item)
+        said = cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertEqual(said, [f"Removed {merged['path']} and branch {merged['branch']}."])
+        self.assertFalse(os.path.exists(merged["path"]))
+        self.assertEqual(self.db.query("SELECT COUNT(*) n FROM worktrees")[0]["n"], 0)
+        with self.assertRaisesRegex(Refused, "already been used"):
+            cleanup.prune(self.db, self.data, item, "owner", self.old)
+
+    def test_work_added_after_the_listing_is_kept(self):
+        merged = self.wt("merged")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        press_yes(self.db, item)
+        open(os.path.join(merged["path"], "new.txt"), "w").write("started after the survey")
+        said = cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertEqual(said, [f"Kept {merged['path']}: has uncommitted or untracked work."])
+        self.assertTrue(os.path.isdir(merged["path"]))
+
+    def test_f_hidden_files_keep_a_worktree(self):
+        open(self.repo / "conf.txt", "w").write("a\n")
+        git(self.repo, "add", "conf.txt")
+        git(self.repo, "commit", "-q", "-m", "conf")
+        skip, assume = self.wt("skip"), self.wt("assume")
+        git(skip["path"], "update-index", "--skip-worktree", "conf.txt")
+        git(assume["path"], "update-index", "--assume-unchanged", "conf.txt")
+        for w in (skip, assume):
+            open(os.path.join(w["path"], "conf.txt"), "w").write("local change git will not show\n")
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        for w in (skip, assume):
+            self.assertIn("skip-worktree or assume-unchanged", kept[w["path"]])
+
+    def test_f_files_in_an_uninitialised_submodule_folder_keep_a_worktree(self):
+        lib = self.tmp / "lib"
+        lib.mkdir()
+        git(lib, "init", "-q", "-b", "main")
+        git(lib, "commit", "-q", "--allow-empty", "-m", "lib")
+        git(self.repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(lib), "vendor/lib")
+        git(self.repo, "commit", "-q", "-m", "sub")
+        w = self.wt("sub")                                         # a new worktree: the submodule is not initialised
+        os.makedirs(os.path.join(w["path"], "vendor", "lib"), exist_ok=True)
+        open(os.path.join(w["path"], "vendor", "lib", "notes.txt"), "w").write("kept here by hand")
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertIn("vendor/lib, a submodule that is not initialised", kept[w["path"]])
+
+    def test_f_no_working_branch_means_nothing_goes(self):
+        git(self.repo, "rm", "-q", "govkit.json")
+        git(self.repo, "commit", "-q", "-m", "no govkit")
+        w = self.wt("merged")
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertIn("working branch is unknown", kept[w["path"]])             # never HEAD
+
+    def test_f_only_the_agent_branch_nightdesk_made_is_deleted(self):
+        a = self.wt("merged")
+        r = self.wt("pr-5", prefix="review")
+        other = self.wt("moved")
+        git(other["path"], "checkout", "-q", "-b", "owner-named")                # no longer on Nightdesk's branch
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        detail = board.get(self.db, item)["detail"]
+        self.assertIn("`git branch -d` on the 1 agent/... branch Nightdesk created", detail)
+        press_yes(self.db, item)
+        said = cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertIn(f"Removed {a['path']} and branch {a['branch']}.", said)
+        self.assertIn(f"Removed {r['path']}.", said)
+        self.assertIn(f"Removed {other['path']}.", said)
+        branches = git(self.repo, "branch", "--format=%(refname:short)").split()
+        self.assertNotIn(a["branch"], branches)
+        self.assertIn(r["branch"], branches)
+        self.assertIn("owner-named", branches)
+
+    def test_f_ended_sessions_that_cannot_resume_are_named(self):
+        w = self.wt("merged")
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "s-old", status_if_new="ended", cwd=w["path"])
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        it = board.get(self.db, item)
+        self.assertIn("1 ended session worked in these folders", it["detail"])
+        self.assertIn("cannot be resumed", it["detail"])
+        self.assertIn(", 1 ended session", it["detail"])
+
+    def test_f_a_survey_that_fails_does_not_claim_the_week(self):
+        self.wt("merged")
+        from unittest import mock
+        with mock.patch.object(cleanup, "survey", side_effect=RuntimeError("git broke")):
+            with self.assertRaises(RuntimeError):
+                cleanup.post(self.db, sunday(13, weeks=2))
+        self.assertIsNotNone(cleanup.post(self.db, sunday(13, weeks=2)))        # the same Sunday, tried again
+
+    def test_f_a_yes_that_removed_nothing_does_not_stall_the_next_survey(self):
+        w = self.wt("merged")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        press_yes(self.db, item)
+        open(os.path.join(w["path"], "new.txt"), "w").write("busy again")
+        said = cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertTrue(said[0].startswith("Kept"))
+        os.remove(os.path.join(w["path"], "new.txt"))
+        self.assertIsNotNone(cleanup.post(self.db, sunday(13, weeks=3)))
+
+    def test_g_a_line_closed_with_board_done_does_not_hold_the_survey(self):
+        self.wt("merged")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        press_yes(self.db, item)
+        with self.db as conn:                                                  # nd board done N keeps the YES
+            conn.execute("UPDATE items SET state='done' WHERE id=?", (item,))
+        self.assertIsNotNone(cleanup.post(self.db, sunday(13, weeks=3)))
+
+    def test_g_a_name_git_cannot_decode_keeps_that_worktree_and_the_survey_goes_on(self):
+        bad = self.wt("bad")
+        good = self.wt("good")
+        from unittest import mock
+        real = cleanup._hidden
+        def boom(path):
+            if path == bad["path"]:
+                raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad")
+            return real(path)
+        with mock.patch.object(cleanup, "_hidden", boom):
+            s = cleanup.survey(self.db, self.old)
+        self.assertEqual([w["path"] for w in s["remove"]], [good["path"]])
+        self.assertIn("could not be checked", {k["path"]: k["why"] for k in s["kept"]}[bad["path"]])
+        name = os.path.join(good["path"], "caf\udce9.txt")                   # a real non-UTF-8 name, tracked
+        try:
+            open(os.fsencode(name), "w").close()
+        except (OSError, UnicodeEncodeError):
+            self.skipTest("this file system refuses non-UTF-8 names")
+        git(good["path"], "add", "-A")
+        git(good["path"], "commit", "-q", "-m", "odd name")
+        git(self.repo, "merge", "-q", "--ff-only", good["branch"])
+        self.assertIn(good["path"], [w["path"] for w in cleanup.survey(self.db, self.old)["remove"]])
+
+    def test_g_an_initialised_submodule_keeps_a_worktree(self):
+        lib = self.tmp / "lib"
+        lib.mkdir()
+        git(lib, "init", "-q", "-b", "main")
+        git(lib, "commit", "-q", "--allow-empty", "-m", "lib")
+        git(self.repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(lib), "vendor/lib")
+        git(self.repo, "commit", "-q", "-m", "sub")
+        w = self.wt("sub")
+        git(w["path"], "-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init")
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertIn("removes only by force", kept[w["path"]])
+
+    def test_g_a_session_seen_there_recently_counts_as_use(self):
+        w = self.wt("talked")
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "s-talk", status_if_new="ended", cwd=w["path"])
+            conn.execute("UPDATE sessions SET last_seen=?, ended_at=? WHERE cwd=?",
+                         (datetime.fromtimestamp(self.old - 86400).astimezone().isoformat(), None, w["path"]))
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertEqual(kept[w["path"]], "used in the last 7 days")
+
+    def test_g_routines_and_up_next_cards_keep_a_worktree(self):
+        j, p = self.wt("job"), self.wt("plan")
+        with self.db as conn:
+            conn.execute("INSERT INTO jobs(name, kind, target, sched, created_by, created_at) VALUES"
+                         " ('n', 'night', ?, 'night', 'owner', ?)", (j["path"], ledger.now_iso()))
+            conn.execute("INSERT INTO plans(name, cwd, created_at) VALUES ('p', ?, ?)", (p["path"], ledger.now_iso()))
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertEqual(kept[j["path"]], "a launch or night routine starts there")
+        self.assertEqual(kept[p["path"]], "an Up next card would start there")
+
+    def test_h_git_failing_to_list_worktrees_does_not_use_up_the_week(self):
+        self.wt("merged")
+        real = cleanup._git
+        def broken(cwd, *args, **kw):
+            return None if args[:2] == ("worktree", "list") else real(cwd, *args, **kw)
+        from unittest import mock
+        with mock.patch.object(cleanup, "_git", broken):
+            self.assertIsNone(cleanup.post(self.db, sunday(13, weeks=2)))
+        self.assertIsNotNone(cleanup.post(self.db, sunday(13, weeks=2)))
+
+    def test_h_a_repository_git_never_lists_does_not_hold_the_others(self):
+        self.wt("merged")
+        other = self.tmp / "pear"
+        other.mkdir()
+        git(other, "init", "-q", "-b", "dev")
+        git(other, "commit", "-q", "--allow-empty", "-m", "one")
+        worktrees.create(self.db, str(other), "grok", "p")
+        real = cleanup._git
+        def broken(cwd, *args, **kw):
+            if args[:2] == ("worktree", "list") and os.path.realpath(cwd) == str(other.resolve()):
+                return None
+            return real(cwd, *args, **kw)
+        from unittest import mock
+        with mock.patch.object(cleanup, "_git", broken):
+            for _ in range(cleanup.FAIL_TRIES - 1):
+                self.assertIsNone(cleanup.post(self.db, sunday(13, weeks=2)))
+            item = cleanup.post(self.db, sunday(13, weeks=2))
+        self.assertIsNotNone(item)
+        self.assertIn(f"Not surveyed (git could not list its worktrees): {other.resolve()}",
+                      board.get(self.db, item)["detail"])
+
+    def test_h_a_board_line_refused_gives_the_week_back(self):
+        self.wt("merged")
+        from unittest import mock
+        with mock.patch.object(cleanup.board, "add", side_effect=Refused("too long")):
+            with self.assertRaises(Refused):
+                cleanup.post(self.db, sunday(13, weeks=2))
+        self.assertIsNotNone(cleanup.post(self.db, sunday(13, weeks=2)))
+
+    def test_h_python_caches_do_not_keep_a_worktree_and_go_with_it(self):
+        open(self.repo / ".gitignore", "w").write("__pycache__/\n.env\n")
+        git(self.repo, "add", ".gitignore")
+        git(self.repo, "commit", "-q", "-m", "ignore")
+        w = self.wt("tested")
+        os.makedirs(os.path.join(w["path"], "pkg", "__pycache__"))
+        open(os.path.join(w["path"], "pkg", "__pycache__", "m.cpython-313.pyc"), "w").write("x")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        self.assertIsNotNone(item, cleanup.survey(self.db, sunday(13, weeks=2)))
+        press_yes(self.db, item)
+        said = cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertTrue(said[0].startswith("Removed"), said)
+        self.assertFalse(os.path.exists(w["path"]))
+        e = self.wt("env")
+        os.makedirs(os.path.join(e["path"], "__pycache__"))
+        open(os.path.join(e["path"], ".env"), "w").write("LOCAL=1\n")
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertIn("ignored files", kept[e["path"]])
+
+    def test_i_an_uninitialised_submodule_path_with_a_space_is_read_whole(self):
+        lib = self.tmp / "lib"
+        lib.mkdir()
+        git(lib, "init", "-q", "-b", "main")
+        git(lib, "commit", "-q", "--allow-empty", "-m", "lib")
+        git(self.repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(lib), "vendor/my lib")
+        git(self.repo, "commit", "-q", "-m", "sub")
+        w = self.wt("space")
+        os.makedirs(os.path.join(w["path"], "vendor", "my lib"), exist_ok=True)
+        open(os.path.join(w["path"], "vendor", "my lib", "notes.txt"), "w").write("by hand")
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertIn("files in vendor/my lib", kept[w["path"]])
+
+    def test_i_a_live_process_now_inside_a_worktree_keeps_it(self):
+        from nightdesk import procs
+        w = self.wt("moved-in")
+        p = subprocess.Popen(["sleep", "30"], cwd=w["path"])
+        self.addCleanup(p.kill)
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "s-elsewhere", status_if_new="live", cwd=str(self.repo))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE cwd=?", (str(self.repo),)).fetchone()[0]
+            conn.execute("INSERT INTO runs(session_id, pid, proc_start, boot_id) VALUES (?,?,?,?)",
+                         (sid, p.pid, procs.proc_start(p.pid), procs.boot_id()))
+        if not os.path.isdir(f"/proc/{p.pid}"):
+            self.skipTest("no /proc here")
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertEqual(kept[w["path"]], "a session is running in it")
+
+    def test_i_a_branch_git_will_not_delete_is_reported(self):
+        w = self.wt("merged-elsewhere")
+        git(w["path"], "commit", "-q", "--allow-empty", "-m", "work")
+        git(self.repo, "merge", "-q", "--ff-only", w["branch"])
+        git(self.repo, "checkout", "-q", "-b", "older", "HEAD~1")        # the main checkout lacks the commit
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        press_yes(self.db, item)
+        said = cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertTrue(said[0].startswith(f"Removed {w['path']}; branch {w['branch']} was kept: "), said)
+
+    def test_i_weekly_upkeep_and_a_waiting_night_job_keep_a_worktree(self):
+        u, n = self.wt("upkept"), self.wt("night")
+        with self.db as conn:
+            conn.execute("INSERT INTO upkeep(cwd, routine, day, chosen_at) VALUES (?, 'deps', 'mon', ?)",
+                         (u["path"], ledger.now_iso()))
+            conn.execute("INSERT INTO jobs(name, kind, target, sched, enabled, created_by, created_at) VALUES"
+                         " ('n', 'night', ?, 'night', 0, 'owner', ?)", (n["path"], ledger.now_iso()))
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertEqual(kept[u["path"]], "weekly upkeep is ticked for it")
+        self.assertEqual(kept[n["path"]], "a launch or night routine starts there")
+
+    def test_j_an_unreadable_live_folder_keeps_every_worktree(self):
+        w = self.wt("merged")
+        from unittest import mock
+        with mock.patch.object(cleanup, "_proc_cwds", return_value=[cleanup.UNREAD]):
+            kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertEqual(kept[w["path"]], "a live session's current folder could not be read")
+
+    def test_j_macos_reads_the_folder_with_lsof(self):
+        from unittest import mock
+        from nightdesk import procs
+        done = subprocess.CompletedProcess([], 0, stdout="p123\nfcwd\nn/srv/work/orchard.grok-a\n", stderr="")
+        with mock.patch.object(procs, "MACOS", True), mock.patch.object(cleanup.subprocess, "run", return_value=done):
+            self.assertEqual(cleanup._cwd_of(123), "/srv/work/orchard.grok-a")
+        with mock.patch.object(procs, "MACOS", True), mock.patch.object(cleanup.subprocess, "run", side_effect=OSError):
+            self.assertIs(cleanup._cwd_of(123), cleanup.UNREAD)
+
+    def test_j_an_undecodable_name_in_a_kept_reason_does_not_block_the_line(self):
+        self.wt("merged")
+        k = self.wt("odd")
+        from unittest import mock
+        real = cleanup.why_kept
+        def why(db, repo, w, live, now):
+            return "has files in vendor/caf\udce9, a submodule that is not initialised" if w["path"] == k["path"] \
+                else real(db, repo, w, live, now)
+        with mock.patch.object(cleanup, "why_kept", why):
+            item = cleanup.post(self.db, sunday(13, weeks=2))
+        self.assertIn("vendor/caf\ufffd", board.get(self.db, item)["detail"])
+
+    def test_k_a_tag_named_like_the_working_branch_is_not_taken_for_it(self):
+        w = self.wt("tagged")
+        git(w["path"], "commit", "-q", "--allow-empty", "-m", "unmerged")
+        git(self.repo, "tag", "dev", w["branch"])                       # a tag shadowing the branch name
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertIn("commit(s) not in dev", kept[w["path"]])
+
+    def test_k_a_session_starting_during_the_checks_keeps_the_worktree(self):
+        w = self.wt("merged")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        press_yes(self.db, item)
+        real = cleanup.why_kept
+        def slow(db, repo, wt, live, now):
+            out = real(db, repo, wt, live, now)
+            with db as conn:                                            # a launch lands meanwhile, last_seen unset
+                ledger.ensure_session(conn, "claude", "s-new", status_if_new="starting", cwd=w["path"])
+            return out
+        from unittest import mock
+        with mock.patch.object(cleanup, "why_kept", slow):
+            said = cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertEqual(said, [f"Kept {w['path']}: a session started in it while it was being checked."])
+        self.assertTrue(os.path.isdir(w["path"]))
+
+    def _repo_in(self, name, ws=None, project_at=None):
+        r = self.tmp / name
+        r.mkdir()
+        open(r / "govkit.json", "w").write(json.dumps({"branches": {"working": "dev"}}))
+        git(r, "init", "-q", "-b", "dev")
+        git(r, "add", "govkit.json")
+        git(r, "commit", "-q", "-m", "one")
+        folder = str((r / project_at).resolve()) if project_at else str(r.resolve())
+        os.makedirs(folder, exist_ok=True)
+        with self.db as conn:
+            conn.execute("INSERT INTO projects(cwd, workspace_id, created_at) VALUES (?,?,?)", (folder, ws, ledger.now_iso()))
+        return r
+
+    def _ws(self, name):
+        with self.db as conn:
+            return conn.execute("INSERT INTO workspaces(name, created_at) VALUES (?, ?)", (name, ledger.now_iso())).lastrowid
+
+    def test_l_one_line_per_workspace_never_mixed(self):
+        a, b = self._ws("Alpha"), self._ws("Beta")
+        ra, rb = self._repo_in("apple", a), self._repo_in("berry", b, project_at="app")   # b: a subfolder project
+        wa = worktrees.create(self.db, str(ra), "grok", "x")
+        wb = worktrees.create(self.db, str(rb), "grok", "y")
+        cleanup.post(self.db, sunday(13, weeks=2))
+        lines = {r["workspace_id"]: r["detail"] for r in self.db.query(
+            "SELECT workspace_id, detail FROM items WHERE kind='decision' AND summary LIKE 'Remove %'")}
+        self.assertEqual(set(lines) - {None}, {a, b})
+        self.assertIn(wa["path"], lines[a])
+        self.assertNotIn(wb["path"], lines[a])
+        self.assertIn(wb["path"], lines[b])
+        self.assertNotIn(wa["path"], lines[b])
+
+    def test_l_folders_filed_in_two_workspaces_get_no_line(self):
+        a, b = self._ws("Alpha"), self._ws("Beta")
+        r = self._repo_in("split", a)
+        with self.db as conn:
+            os.makedirs(r / "sub", exist_ok=True)
+            conn.execute("INSERT INTO projects(cwd, workspace_id, created_at) VALUES (?,?,?)",
+                         (str((r / "sub").resolve()), b, ledger.now_iso()))
+        worktrees.create(self.db, str(r), "grok", "z")
+        self.assertIsNone(cleanup.post(self.db, sunday(13, weeks=2)))
+        self.assertFalse([x for x in self.db.query("SELECT detail FROM items WHERE kind='decision'")
+                          if "split" in (x["detail"] or "")])
+
+    def test_m_a_live_process_that_cannot_be_read_keeps_everything(self):
+        w = self.wt("merged")
+        from nightdesk import procs
+        from unittest import mock
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "s-busy", status_if_new="live", cwd=str(self.repo))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='s-busy'").fetchone()[0]
+            conn.execute("INSERT INTO runs(session_id, pid, proc_start, boot_id) VALUES (?,?,?,?)",
+                         (sid, os.getpid(), procs.proc_start(os.getpid()), procs.boot_id()))
+        with mock.patch.object(cleanup, "_children", return_value=None):          # ps or /proc failed
+            self.assertEqual(cleanup._proc_cwds(self.db), [cleanup.UNREAD])
+        with mock.patch.object(procs, "proc_start", return_value=None):           # start time unreadable, still there
+            self.assertEqual(cleanup._proc_cwds(self.db), [cleanup.UNREAD])
+        with mock.patch.object(cleanup, "_proc_cwds", return_value=[cleanup.UNREAD]):
+            for _ in range(cleanup.FAIL_TRIES - 1):
+                self.assertIsNone(cleanup.post(self.db, sunday(13, weeks=2)))
+            self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key='weekly_worktrees'"))   # not claimed yet
+
+    def test_m_submodule_data_left_after_deinit_keeps_a_worktree(self):
+        w = self.wt("deinit")
+        gd = git(w["path"], "rev-parse", "--absolute-git-dir")
+        os.makedirs(os.path.join(gd, "modules", "vendor"))
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertIn("modules/", kept[w["path"]])
+
+    def test_m_an_interrupted_prune_does_not_hold_next_sunday(self):
+        self.wt("merged")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        press_yes(self.db, item)
+        from unittest import mock
+        with mock.patch.object(cleanup, "_linked", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertFalse(cleanup._pending(self.db))
+
+    def test_n_a_paused_rebase_keeps_a_worktree(self):
+        for n in ("rebase-merge", "MERGE_HEAD"):
+            w = self.wt(f"busy-{n.lower()}")
+            gd = git(w["path"], "rev-parse", "--absolute-git-dir")
+            target = os.path.join(gd, n)
+            os.makedirs(target) if n == "rebase-merge" else open(target, "w").close()
+            kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+            self.assertEqual(kept[w["path"]], f"a git operation is in progress in it ({n})")
+
+    def test_n_an_unreadable_folder_at_the_last_look_keeps_it_without_crashing(self):
+        w = self.wt("merged")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        press_yes(self.db, item)
+        from unittest import mock
+        calls = []
+        def live(db):
+            calls.append(1)
+            return [] if len(calls) == 1 else [cleanup.UNREAD]
+        with mock.patch.object(cleanup, "_live", live):
+            said = cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertEqual(said, [f"Kept {w['path']}: a live session's current folder could not be read just before removing."])
+
+    def test_n_a_project_stored_through_a_link_keeps_its_workspace(self):
+        with self.db as conn:
+            a = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Alpha', ?)", (ledger.now_iso(),)).lastrowid
+            link = self.tmp / "linked"
+            os.symlink(self.repo, link)
+            conn.execute("UPDATE projects SET cwd=?, workspace_id=? WHERE cwd=?", (str(link), a, str(self.repo.resolve())))
+        self.assertEqual(cleanup._workspace_of(self.db, str(self.repo.resolve())), a)
+
+    def test_o_commits_left_on_a_detached_head_keep_a_worktree(self):
+        w = self.wt("left")
+        git(w["path"], "checkout", "-q", "--detach")
+        git(w["path"], "commit", "-q", "--allow-empty", "-m", "only in the reflog")
+        git(w["path"], "checkout", "-q", w["branch"])                 # back on the merged agent branch
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertEqual(kept[w["path"]], "its HEAD history holds commits no branch or tag reaches")
+
+    def test_o_a_process_outliving_its_end_still_counts(self):
+        w = self.wt("ending")
+        from nightdesk import procs
+        p = subprocess.Popen(["sleep", "30"], cwd=w["path"])
+        self.addCleanup(p.kill)
+        if not os.path.isdir(f"/proc/{p.pid}"):
+            self.skipTest("no /proc here")
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "s-ending", status_if_new="killed", cwd=str(self.repo))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='s-ending'").fetchone()[0]
+            conn.execute("INSERT INTO runs(session_id, pid, proc_start, boot_id) VALUES (?,?,?,?)",
+                         (sid, p.pid, procs.proc_start(p.pid), procs.boot_id()))
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertEqual(kept[w["path"]], "a session is running in it")
+
+    def test_o_an_open_run_of_an_ended_session_still_counts(self):
+        w = self.wt("ending")
+        from nightdesk import procs
+        p = subprocess.Popen(["sleep", "30"], cwd=w["path"])
+        self.addCleanup(p.kill)
+        if not os.path.isdir(f"/proc/{p.pid}"):
+            self.skipTest("no /proc here")
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "s-gone", status_if_new="ended", cwd=str(self.repo))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='s-gone'").fetchone()[0]
+            conn.execute("INSERT INTO runs(session_id, pid, proc_start, boot_id) VALUES (?,?,?,?)",
+                         (sid, p.pid, procs.proc_start(p.pid), procs.boot_id()))
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertEqual(kept[w["path"]], "a session is running in it")
+
+    def test_p_a_reflog_too_long_to_check_keeps_the_worktree(self):
+        w = self.wt("long")
+        from unittest import mock
+        with mock.patch.object(cleanup, "REFLOG_MAX", 1):
+            kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertIn("too long to check", kept[w["path"]])
+
+    def test_p_refs_of_its_own_keep_the_worktree(self):
+        w = self.wt("own")
+        git(w["path"], "commit", "-q", "--allow-empty", "-m", "held by a worktree ref")
+        git(w["path"], "update-ref", "refs/worktree/keep", "HEAD")
+        git(w["path"], "reset", "-q", "--hard", "HEAD~1")
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertIn("refs of its own", kept[w["path"]])
+
+    def test_p_a_missing_children_file_on_a_live_thread_is_unread(self):
+        from unittest import mock
+        real_open = open
+        def no_children(f, *a, **kw):
+            if str(f).endswith("/children"):
+                raise FileNotFoundError(f)
+            return real_open(f, *a, **kw)
+        if not os.path.isdir(f"/proc/{os.getpid()}/task"):
+            self.skipTest("no /proc here")
+        with mock.patch("builtins.open", no_children):
+            self.assertIsNone(cleanup._children(os.getpid()))
+
+    def test_p_a_worktree_filed_in_its_own_workspace_is_not_listed_elsewhere(self):
+        with self.db as conn:
+            a = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Alpha', ?)", (ledger.now_iso(),)).lastrowid
+            b = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Beta', ?)", (ledger.now_iso(),)).lastrowid
+            conn.execute("UPDATE projects SET workspace_id=?", (a,))
+        w = self.wt("private")
+        with self.db as conn:
+            conn.execute("INSERT INTO projects(cwd, workspace_id, created_at) VALUES (?,?,?)", (w["path"], b, ledger.now_iso()))
+        cleanup.post(self.db, sunday(13, weeks=2))
+        self.assertFalse([x for x in self.db.query("SELECT detail FROM items WHERE kind='decision'")
+                          if w["path"] in (x["detail"] or "")])
+
+    def test_r_a_deeply_nested_process_inside_a_worktree_keeps_it(self):
+        from nightdesk import procs
+        w = self.wt("deep")
+        p = subprocess.Popen(["sh", "-c", f"sh -c 'sh -c \"cd {w['path']} && sleep 30\"'"])
+        self.addCleanup(lambda: subprocess.run(["pkill", "-P", str(p.pid)]) and None)
+        self.addCleanup(p.kill)
+        if not os.path.isdir(f"/proc/{p.pid}"):
+            self.skipTest("no /proc here")
+        time.sleep(0.3)
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "s-deep", status_if_new="live", cwd=str(self.repo))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='s-deep'").fetchone()[0]
+            conn.execute("INSERT INTO runs(session_id, pid, proc_start, boot_id) VALUES (?,?,?,?)",
+                         (sid, p.pid, procs.proc_start(p.pid), procs.boot_id()))
+        self.assertIn(os.path.realpath(w["path"]), cleanup._proc_cwds(self.db))
+
+    def test_s_an_owners_worktree_at_a_reused_path_is_never_offered(self):
+        w = self.wt("reused")
+        git(self.repo, "worktree", "remove", w["path"])                       # removed outside Nightdesk
+        git(self.repo, "worktree", "add", "-q", "-b", "owner-own", w["path"])  # the owner's, same path
+        gd = git(w["path"], "rev-parse", "--absolute-git-dir")
+        later = time.time() + 2 * 3600
+        os.utime(os.path.join(gd, "commondir"), (later, later))                # made well after Nightdesk's row
+        s = cleanup.survey(self.db, self.old)
+        self.assertNotIn(os.path.realpath(w["path"]), [x["path"] for x in s["remove"] + s["kept"]])
+
+    def test_s_rows_git_no_longer_lists_are_dropped(self):
+        w = self.wt("gone")
+        git(self.repo, "worktree", "remove", w["path"])
+        cleanup.survey(self.db, self.old)
+        self.assertFalse(self.db.query("SELECT 1 FROM worktrees WHERE path=?", (w["path"],)))
+
+    def cli(self, *argv):
+        import contextlib, io
+        from unittest import mock
+        from nightdesk import cli
+        out = io.StringIO()
+        with mock.patch.object(cli, "_me", lambda: "owner"), mock.patch.object(cli, "_db", lambda: self.db), \
+                contextlib.redirect_stdout(out):
+            cli.main(["worktrees", *argv])
+        return out.getvalue()
+
+    def test_t_nd_worktrees_lists_and_prunes_through_the_cli(self):
+        w = self.wt("merged")
+        from unittest import mock
+        real = cleanup.survey
+        with mock.patch.object(cleanup, "survey", lambda db, now=None: real(db, self.old)):
+            out = self.cli()
+        self.assertIn(f"could go: {w['path']}", out)
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        press_yes(self.db, item)
+        with mock.patch.object(cleanup.time, "time", lambda: self.old):
+            out = self.cli("prune", "--item", str(item))
+        self.assertIn(f"Removed {w['path']}", out)
+
+    def test_t_nd_worktrees_names_a_repository_git_could_not_list(self):
+        self.wt("merged")
+        from unittest import mock
+        with mock.patch.object(cleanup, "_linked", return_value=None):
+            out = self.cli()
+        self.assertIn("git could not list its worktrees", out)
+        self.assertNotIn("No worktrees Nightdesk made.", out)
+
+    def test_t_refs_of_its_own_count_even_with_an_empty_reflog(self):
+        w = self.wt("noreflog")
+        git(w["path"], "commit", "-q", "--allow-empty", "-m", "held by a worktree ref")
+        git(w["path"], "update-ref", "refs/worktree/keep", "HEAD")
+        git(w["path"], "reset", "-q", "--hard", "HEAD~1")
+        from unittest import mock
+        real = cleanup._git
+        def empty_reflog(cwd, *args, **kw):                         # as with reflogs off or expired
+            return "" if args[:2] == ("reflog", "show") else real(cwd, *args, **kw)
+        with mock.patch.object(cleanup, "_git", empty_reflog):
+            self.assertIn("refs of its own", cleanup._unreachable_reflog(w["path"]))
+
+    def test_t_a_session_filed_in_its_own_workspace_keeps_the_line_apart(self):
+        with self.db as conn:
+            a = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Alpha', ?)", (ledger.now_iso(),)).lastrowid
+            b = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Beta', ?)", (ledger.now_iso(),)).lastrowid
+            conn.execute("UPDATE projects SET workspace_id=?", (a,))
+        w = self.wt("moved-session")
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "s-private", status_if_new="ended", cwd=w["path"])
+            conn.execute("UPDATE sessions SET workspace_id=? WHERE cwd=?", (b, w["path"]))
+        self.assertIs(cleanup._workspace_of(self.db, str(self.repo.resolve()), w["path"]), cleanup.AMBIGUOUS)
+
+    def test_u_two_rows_for_one_folder_in_two_workspaces_are_ambiguous(self):
+        with self.db as conn:
+            a = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Alpha', ?)", (ledger.now_iso(),)).lastrowid
+            b = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Beta', ?)", (ledger.now_iso(),)).lastrowid
+            conn.execute("UPDATE projects SET workspace_id=?", (a,))
+            link = self.tmp / "same"
+            os.symlink(self.repo, link)
+            conn.execute("INSERT INTO projects(cwd, workspace_id, created_at) VALUES (?,?,?)", (str(link), b, ledger.now_iso()))
+        self.assertIs(cleanup._workspace_of(self.db, str(self.repo.resolve())), cleanup.AMBIGUOUS)
+
+    def test_u_a_worktree_added_again_minutes_later_is_not_ours(self):
+        w = self.wt("soon")
+        gd = git(w["path"], "rev-parse", "--absolute-git-dir")
+        st = os.stat(os.path.join(gd, "commondir")).st_mtime
+        os.utime(os.path.join(gd, "commondir"), (st + 60, st + 60))           # made a minute after the row
+        self.assertFalse(cleanup._ours(self.db, w["path"]))
+        os.utime(os.path.join(gd, "commondir"), (st, st))
+        self.assertTrue(cleanup._ours(self.db, w["path"]))
+
+    def test_v_only_generated_files_in_a_cache_folder_are_disposable(self):
+        for rel, ok in [("pkg/__pycache__/m.cpython-313.pyc", True), ("pkg/__pycache__/secrets.env", False),
+                        (".pytest_cache/README.md", True), (".pytest_cache/v/cache/lastfailed", True),
+                        (".pytest_cache/notes.txt", False), (".mypy_cache/3.13/os.meta.json", True),
+                        (".mypy_cache/note.txt", False), (".ruff_cache/0.6.9/12345", True),
+                        (".ruff_cache/data.env", False), ("m.pyc", False), (".env", False),
+                        (".pytest_cache/v/cache/nodeids", True), (".pytest_cache/v/cache/.env", False),
+                        (".pytest_cache/v/cache/notes.txt", False), (".mypy_cache/3.11/secrets.json", False),
+                        (".mypy_cache/3.11/pkg/mod.data.json", True), (".mypy_cache/3.11/x.ff", False),
+                        (".mypy_cache/3.11/@plugins_snapshot.json", True)] + [
+                        (f"{d}/{n}", False) for d in ("pkg/__pycache__", ".pytest_cache", ".pytest_cache/v/cache",
+                                                      ".mypy_cache", ".mypy_cache/3.11", ".ruff_cache",
+                                                      ".ruff_cache/0.6.9") for n in (".env", "secrets.json")]:
+            self.assertEqual(cleanup._cache_file(rel), ok, rel)
+
+    def test_v_an_env_inside_pycache_keeps_the_worktree(self):
+        open(self.repo / ".gitignore", "w").write("__pycache__/\n")
+        git(self.repo, "add", ".gitignore")
+        git(self.repo, "commit", "-q", "-m", "ignore")
+        w = self.wt("hidden-env")
+        os.makedirs(os.path.join(w["path"], "pkg", "__pycache__"))
+        open(os.path.join(w["path"], "pkg", "__pycache__", "m.cpython-313.pyc"), "w").write("x")
+        open(os.path.join(w["path"], "pkg", "__pycache__", "secrets.env"), "w").write("LOCAL=1\n")
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertIn("ignored files", kept[w["path"]])
+
+    def test_w_a_background_process_outside_any_session_keeps_the_worktree(self):
+        w = self.wt("nohup")
+        p = subprocess.Popen(["sleep", "30"], cwd=w["path"], start_new_session=True)   # no run row, no session
+        self.addCleanup(p.kill)
+        if not os.path.isdir(f"/proc/{p.pid}"):
+            self.skipTest("no /proc here")
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertEqual(kept[w["path"]], "a session is running in it")
+
+    def test_x_a_folder_git_cannot_open_keeps_the_worktree(self):
+        if os.getuid() == 0:
+            self.skipTest("root reads everything")
+        w = self.wt("locked-out")
+        d = os.path.join(w["path"], "private")
+        os.makedirs(d)
+        open(os.path.join(d, "notes.txt"), "w").write("mine")
+        os.chmod(d, 0)
+        try:
+            kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        finally:
+            os.chmod(d, 0o755)
+        self.assertTrue(kept[w["path"]].startswith("git could not read all of it"), kept[w["path"]])
+
+    def test_y_an_ignored_file_made_during_the_checks_keeps_the_worktree(self):
+        open(self.repo / ".gitignore", "w").write(".env\n")
+        git(self.repo, "add", ".gitignore")
+        git(self.repo, "commit", "-q", "-m", "ignore")
+        w = self.wt("late-env")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        press_yes(self.db, item)
+        real = cleanup._unreachable_reflog
+        def slow(path):
+            out = real(path)
+            open(os.path.join(path, ".env"), "w").write("LOCAL=1\n")        # made after the status check
+            return out
+        from unittest import mock
+        with mock.patch.object(cleanup, "_unreachable_reflog", slow):
+            said = cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertEqual(said, [f"Kept {w['path']}: has ignored files (an .env or local data, say), which removing would "
+                                "delete (seen just before removing)."])
+        self.assertTrue(os.path.exists(os.path.join(w["path"], ".env")))
+
+    def test_y_a_hidden_process_of_ours_is_unknown_unless_a_known_daemon(self):
+        from unittest import mock
+        import builtins
+        real_readlink, real_open = os.readlink, builtins.open
+        me = str(os.getpid())
+        def readlink(p, *a, **kw):
+            if p == f"/proc/{me}/cwd":
+                raise PermissionError(p)
+            return real_readlink(p, *a, **kw)
+        for comm, want in (("myjob", [cleanup.UNREAD, f"{cleanup.UNREAD}:myjob (pid {me})"]), ("ssh-agent", None)):
+            def fake_open(f, *a, _c=comm, **kw):
+                if str(f) == f"/proc/{me}/comm":
+                    import io
+                    return io.StringIO(_c + "\n")
+                return real_open(f, *a, **kw)
+            if not os.path.isdir(f"/proc/{me}"):
+                self.skipTest("no /proc here")
+            real_listdir = os.listdir
+            def listdir(d, *a, **kw):
+                return [me] if d == "/proc" else real_listdir(d, *a, **kw)
+            with mock.patch.object(cleanup.os, "readlink", readlink), mock.patch("builtins.open", fake_open), \
+                    mock.patch.object(cleanup, "HIDDEN_DAEMONS", {"ssh-agent", "gpg-agent", "systemd", "(sd-pam)"}), \
+                    mock.patch.object(cleanup.os, "listdir", listdir):
+                out = cleanup._own_cwds()
+            if want:
+                self.assertEqual(out, want, comm)
+            else:
+                self.assertNotIn(cleanup.UNREAD, out, comm)
+
+    def test_y_the_skip_setting_and_a_reason_that_names_the_process(self):
+        from unittest import mock
+        with mock.patch.object(cleanup, "HIDDEN_DAEMONS", set()):
+            open(self.config / "config.toml", "w").write('[worktrees]\nskip_processes = ["myserver"]\n')
+            self.assertEqual(cleanup._skip_setting(), ("myserver",))
+        w = self.wt("blocked")
+        with mock.patch.object(cleanup, "_own_cwds", return_value=[cleanup.UNREAD, f"{cleanup.UNREAD}:myjob (pid 42)"]):
+            why = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}[w["path"]]
+        self.assertIn("process myjob (pid 42) hides its current folder", why)
+        self.assertIn("[worktrees] skip_processes in config.toml", why)
+
+    def test_z_macos_a_process_lsof_does_not_show_is_unknown(self):
+        from unittest import mock
+        from nightdesk import procs
+        lsof = subprocess.CompletedProcess([], 0, stdout="p10\nn/srv/a\np11\nn/srv/b\n", stderr="")
+        def run(argv, *a, **kw):
+            if argv[0] == "lsof":
+                return lsof
+            return subprocess.CompletedProcess([], 0, stdout=ps_out, stderr="")
+        for ps_out, want in (("10 /bin/zsh\n11 /usr/bin/python3\n", ["/srv/a", "/srv/b"]),
+                             ("10 /bin/zsh\n11 x\n12 /usr/local/bin/job\n", "job (pid 12)"),
+                             ("10 /bin/zsh\n12 /usr/bin/ssh-agent\n", ["/srv/a", "/srv/b"])):
+            with mock.patch.object(procs, "MACOS", True), mock.patch.object(cleanup.subprocess, "run", run), \
+                    mock.patch.object(procs, "proc_start", return_value=1), \
+                    mock.patch.object(cleanup, "HIDDEN_DAEMONS", {"ssh-agent"}), \
+                    mock.patch.object(cleanup.os.path, "realpath", lambda p: p):
+                out = cleanup._own_cwds()
+            if isinstance(want, list):
+                self.assertEqual(sorted(out), want, ps_out)
+            else:
+                self.assertEqual(out[0], cleanup.UNREAD)
+                self.assertIn(want, out[1])
+

@@ -166,21 +166,38 @@ The flag is one line on the card. It is never on the board: it is information, n
 ### Worktree cleanup
 
 Nightdesk never removes a worktree by itself (Agent rules), and this design keeps that rule. A weekly clock part,
-`worktrees.survey`, lists cleanup candidates and posts one board line when there are any. A candidate is a worktree
-beside a repository that matches every condition below:
-- no live session's folder is inside it;
-- it is clean, with no uncommitted or untracked files;
-- its branch is merged into the working branch, or has no commits of its own;
-- it has not changed for 7 days.
+`cleanup.post`, lists cleanup candidates and posts one board line when there are any. As built (owner, item 577), it
+looks only at worktrees Nightdesk made itself (its `worktrees` table), never the owner's own. A candidate matches
+every condition below:
+- no live session is in it (by its recorded folder or its process's current one; when that cannot be read,
+  nothing is offered), and no desk, launch or night
+  routine, weekly upkeep tick or unstarted Up next card points into it;
+- it is clean: nothing uncommitted, untracked or ignored (Python's caches excepted; git removes them with the worktree), no file git is told to overlook (skip-worktree,
+  assume-unchanged), nothing inside the folder of a submodule that is not initialised, and no checked-out submodule
+  (git will not remove one without --force);
+- its commit is already in its project's working branch. The working branch is govkit's (`branches.working`), else the
+  remote's default branch; never whatever HEAD is. With neither, nothing goes;
+- it has not been used for 7 days, by git or by a session seen there (2 for a review worktree, which goes only once the pull request's head is merged).
 
-The board line, as an `ask`, reads: "Remove 4 worktrees (all clean, merged, idle 7+ days)? [list]". On the owner's YES,
-with the press verified, `nd worktrees prune --item N` runs `git worktree remove` on exactly the listed paths. It never
-uses `--force`.
-- A worktree with work in it is never offered. It is listed under "kept, has work" instead.
-- Branches are deleted only with `git branch -d` (merged only), and only when the owner ticks that in the same line.
-- Old review worktrees (`prefix="review"`) qualify after 2 days, since they are read-only by construction.
+There is one board line per workspace, filed in it, so a private workspace's worktrees are never listed beside
+another's; a repository whose folders are filed in two workspaces gets no line. The board line reads: "Remove 4 old worktrees Nightdesk made (clean, merged, unused for a week)?" with the list. It
+says how many ended sessions worked in those folders: Claude Code resumes a conversation only from its own folder, so
+they cannot be resumed afterwards. On the owner's YES, with the press verified, `nd worktrees prune --item N` checks
+each listed path again and runs `git worktree remove`. It never uses `--force`.
+- A worktree with work in it is never offered. It is listed under "Kept" with its reason instead.
+- A branch is deleted only when it is the `agent/...` branch Nightdesk created with that worktree and the worktree is
+  still on it, and only with `git branch -d` (merged only). The board has no ticks, so the one YES covers that, and
+  the line says which. Review branches stay.
+- Every git call has a time limit. The week is claimed only once the survey has finished (a repository git cannot list
+  is retried for 3 ticks, then named on the line while the rest are listed), and given back if the board line cannot be written, so a failed survey runs again on the next
+  tick. The YES is used up only once something was removed; a run that removed nothing still lets
+  next week's line be posted.
 
 ### Auto-mode roundup
+
+**Not built as designed.** The owner dropped the proposals (item 577): a list of programs that run other code is
+never complete, and Nightdesk will not suggest allow rules. A later, report-only list of the commands the owner
+allowed by hand is planned instead. The design below is kept as the record.
 
 **Where the blocks come from.** Claude Code keeps recent blocks in `/permissions`, "Recently blocked". Its docs show
 no log file or hook that records denials (*unconfirmed*), so a roundup cannot read Claude Code for them. Nightdesk
@@ -283,11 +300,11 @@ What to do instead:
 | B | Upkeep choices on the card, and weekly night jobs (section 2), with `verify-draft` and `security-doc` among them | medium |
 | C | `nd verify`, `nd reviewed`, `nd checks` (the `checks` table), and Claude's /code-review mode in `review.start`, mailed to the session and the chief (sections 1 and 3) | medium |
 | D | The chief's template conditions (verify run plus review on the head sha; Grok review over the threshold), after the owner agrees the rule text on the board | small |
-| E | Worktree survey and prune-on-YES; the `blocks` table and the weekly allow-rule roundup (section 5) | medium |
+| E | Worktree survey and prune-on-YES (section 5); the allow-rule roundup was dropped (item 577) | medium |
 | F | Only if the owner asks (decision 7): a one-project trial of a Claude Code Project with local threads. | owner |
 
 Built so far: **A** (0.1.85), **B** (0.1.86), **C** (0.1.87), **D** (0.1.89: template and `nd checks --start`; the rule text
-waits for the owner on the board).
+waits for the owner on the board), **E** (0.1.91: the worktree survey only).
 
 Each phase ships on its own release through the usual rules. A and B touch nothing excluded by rule 1. D changes the
 approval rules themselves, so it needs the owner's YES on the board, not the chief's.

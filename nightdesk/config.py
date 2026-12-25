@@ -25,6 +25,9 @@ class Settings:
     grok_permission_mode: str = "acceptEdits"
     grok_mode: str = "headless"         # or "acp": one long-lived `grok agent stdio` (docs/SECOND-AGENT.md, phase 4)
     grok_deny: tuple[str, ...] = ("Bash(git push*)", "Bash(gh pr merge*)", "Bash(gh release*)", "Bash(git remote*)")
+    # The Sunday worktree survey (cleanup.py): more process names (as in /proc/PID/comm) that hide their folder and
+    # work in no worktree, beside the built-in ssh-agent, gpg-agent and systemd. Empty by default.
+    worktree_skip_processes: tuple[str, ...] = ()
 
 
 def load(config: Path) -> Settings:
@@ -49,6 +52,7 @@ def load(config: Path) -> Settings:
             s.grok_mode = grok["mode"]
         if "deny" in grok:
             s.grok_deny = tuple(str(r) for r in grok["deny"])
+        s.worktree_skip_processes = tuple(str(n) for n in data.get("worktrees", {}).get("skip_processes", ()))
     if not s.launch_roots:
         s.launch_roots = (str(Path.home()),)
     if s.host not in LOOPBACK:
