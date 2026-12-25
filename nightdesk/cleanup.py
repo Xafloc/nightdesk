@@ -428,7 +428,8 @@ def _pending(db: DB) -> bool:
     return False
 
 
-SAME_WORKTREE = 3600
+SAME_WORKTREE = 300                       # worktrees.create writes its row right after `git worktree add`
+CLOCK_SLACK = 5
 
 
 def _ours(db: DB, path: str) -> bool:
@@ -445,7 +446,8 @@ def _ours(db: DB, path: str) -> bool:
         added = os.stat(os.path.join(gd, "commondir")).st_mtime
     except (OSError, ValueError, AttributeError):
         return False
-    return abs(added - made) <= SAME_WORKTREE
+    # added before the row, and not long before: one added again later at that path is always newer than the row
+    return -CLOCK_SLACK <= made - added <= SAME_WORKTREE
 
 
 def survey(db: DB, now: float | None = None) -> dict:

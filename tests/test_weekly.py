@@ -784,3 +784,12 @@ class CleanupTest(TempCase):
             conn.execute("INSERT INTO projects(cwd, workspace_id, created_at) VALUES (?,?,?)", (str(link), b, ledger.now_iso()))
         self.assertIs(cleanup._workspace_of(self.db, str(self.repo.resolve())), cleanup.AMBIGUOUS)
 
+    def test_u_a_worktree_added_again_minutes_later_is_not_ours(self):
+        w = self.wt("soon")
+        gd = git(w["path"], "rev-parse", "--absolute-git-dir")
+        st = os.stat(os.path.join(gd, "commondir")).st_mtime
+        os.utime(os.path.join(gd, "commondir"), (st + 60, st + 60))           # made a minute after the row
+        self.assertFalse(cleanup._ours(self.db, w["path"]))
+        os.utime(os.path.join(gd, "commondir"), (st, st))
+        self.assertTrue(cleanup._ours(self.db, w["path"]))
+
