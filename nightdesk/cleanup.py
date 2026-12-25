@@ -456,13 +456,36 @@ def _own_cwds() -> list[str]:
     uid, out = os.getuid(), []
     if procs.MACOS:
         try:
-            p = subprocess.run(["lsof", "-a", "-u", str(uid), "-d", "cwd", "-Fn"], capture_output=True, text=True,
+            p = subprocess.run(["lsof", "-a", "-u", str(uid), "-d", "cwd", "-Fpn"], capture_output=True, text=True,
                                errors="surrogateescape", timeout=20)
         except (OSError, subprocess.SubprocessError):
             return [UNREAD]
-        if p.returncode not in (0, 1) or (p.returncode == 1 and p.stderr.strip()):
+        if p.returncode not in (0, 1):
             return [UNREAD]
-        return [os.path.realpath(ln[1:]) for ln in p.stdout.splitlines() if ln.startswith("n")]
+        seen, pid = {}, None                  # -Fpn: a "p<pid>" line, then "n<folder>"
+        for ln in p.stdout.splitlines():
+            if ln.startswith("p"):
+                pid = ln[1:]
+            elif ln.startswith("n") and pid:
+                seen[pid] = os.path.realpath(ln[1:])
+        try:                                  # every process of ours; one lsof did not show is unknown
+            ps = subprocess.run(["ps", "-U", str(uid), "-o", "pid=,comm="], capture_output=True, text=True,
+                                errors="surrogateescape", timeout=20)
+        except (OSError, subprocess.SubprocessError):
+            return [UNREAD]
+        if ps.returncode != 0:
+            return [UNREAD]
+        for ln in ps.stdout.splitlines():
+            parts = ln.strip().split(None, 1)
+            if not parts or parts[0] in seen or parts[0] == str(os.getpid()):
+                continue
+            comm = os.path.basename(parts[1]) if len(parts) > 1 else "?"
+            if comm in HIDDEN_DAEMONS or comm in _skip_setting() or comm in ("ps", "lsof"):
+                continue
+            if procs.proc_start(int(parts[0])) is None:
+                continue                      # gone since
+            return [UNREAD, f"{UNREAD}:{comm} (pid {parts[0]})"]
+        return list(seen.values())
     try:
         pids = [n for n in os.listdir("/proc") if n.isdigit()]
     except OSError:

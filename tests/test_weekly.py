@@ -911,3 +911,25 @@ class CleanupTest(TempCase):
         self.assertIn("process myjob (pid 42) hides its current folder", why)
         self.assertIn("[worktrees] skip_processes in config.toml", why)
 
+    def test_z_macos_a_process_lsof_does_not_show_is_unknown(self):
+        from unittest import mock
+        from nightdesk import procs
+        lsof = subprocess.CompletedProcess([], 0, stdout="p10\nn/srv/a\np11\nn/srv/b\n", stderr="")
+        def run(argv, *a, **kw):
+            if argv[0] == "lsof":
+                return lsof
+            return subprocess.CompletedProcess([], 0, stdout=ps_out, stderr="")
+        for ps_out, want in (("10 /bin/zsh\n11 /usr/bin/python3\n", ["/srv/a", "/srv/b"]),
+                             ("10 /bin/zsh\n11 x\n12 /usr/local/bin/job\n", "job (pid 12)"),
+                             ("10 /bin/zsh\n12 /usr/bin/ssh-agent\n", ["/srv/a", "/srv/b"])):
+            with mock.patch.object(procs, "MACOS", True), mock.patch.object(cleanup.subprocess, "run", run), \
+                    mock.patch.object(procs, "proc_start", return_value=1), \
+                    mock.patch.object(cleanup, "HIDDEN_DAEMONS", {"ssh-agent"}), \
+                    mock.patch.object(cleanup.os.path, "realpath", lambda p: p):
+                out = cleanup._own_cwds()
+            if isinstance(want, list):
+                self.assertEqual(sorted(out), want, ps_out)
+            else:
+                self.assertEqual(out[0], cleanup.UNREAD)
+                self.assertIn(want, out[1])
+
