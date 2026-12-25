@@ -996,16 +996,26 @@ class CleanupTest(TempCase):
             cleanup._blocked_notes(self.db, cleanup.survey(self.db, sunday(13, weeks=3)), {}, sunday(13, weeks=3))
         self.assertEqual(len(self.db.query("SELECT 1 FROM items WHERE kind='note'")), 1)
 
-    def test_ab_a_refused_note_gives_the_week_back(self):
+    def test_ab_a_refused_note_stops_nothing_and_is_not_repeated(self):
         self.wt("merged")
         from unittest import mock
-        with mock.patch.object(cleanup, "_own_cwds", return_value=[cleanup.UNREAD]), \
-                mock.patch.object(cleanup.board, "add", side_effect=Refused("too long")):
-            for _ in range(cleanup.FAIL_TRIES - 1):
-                cleanup.post(self.db, sunday(13, weeks=2))
-            with self.assertRaises(Refused):
-                cleanup.post(self.db, sunday(13, weeks=2))
-        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key='weekly_worktrees'"))
+        real = cleanup.board.add
+        def add(db, kind, *a, **kw):
+            if kind == "note":
+                raise Refused("too long")
+            return real(db, kind, *a, **kw)
+        with mock.patch.object(cleanup.board, "add", add), \
+                mock.patch.object(cleanup, "_own_cwds", return_value=[cleanup.UNREAD]):
+            for _ in range(cleanup.FAIL_TRIES):
+                cleanup.post(self.db, sunday(13, weeks=2))               # no exception
+            cleanup.post(self.db, sunday(13, weeks=2))
+        self.assertTrue(self.db.query("SELECT 1 FROM kv WHERE key='weekly_worktrees'"))
+        self.assertEqual(len(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'worktree_note_%'")), 1)
+
+    def test_ab_the_advice_fits_the_process(self):
+        self.assertIn("end or restart that session", cleanup._unread_fix("claude (pid 5, a session's own agent)"))
+        self.assertIn("skip_processes", cleanup._unread_fix("myjob (pid 6)"))
+        self.assertNotIn("skip_processes", cleanup._unread_fix(None))
 
     def test_ab_the_agent_itself_is_never_skipped(self):
         from nightdesk import procs

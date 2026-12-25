@@ -255,8 +255,7 @@ def _why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | 
     if UNREAD in live:
         who = next((c[len(UNREAD) + 1:] for c in live if c.startswith(UNREAD + ":")), None)
         if who:
-            return (f"process {who} hides its current folder, so nothing can be shown unused; if it never works in a "
-                    "worktree, add its name to [worktrees] skip_processes in config.toml")
+            return f"process {who} hides its current folder, so nothing can be shown unused; " + _unread_fix(who)
         return "a live session's current folder could not be read"
     if any(c == path or c.startswith(path + os.sep) for c in live):
         return "a session is running in it"
@@ -381,7 +380,7 @@ def _proc_cwds(db: DB) -> list[str]:
                 if p != r["pid"] and comm and _skippable(comm):
                     continue             # a known daemon, or one the owner listed, under a session (never the agent)
                 # one live folder unknown: nothing can be shown to be unused; named, so the fix is clear
-                return [UNREAD, f"{UNREAD}:{comm or '?'} (pid {p})"]
+                return [UNREAD, f"{UNREAD}:{comm or '?'} (pid {p}" + (", a session's own agent)" if p == r["pid"] else ")")]
             if c:
                 out.append(os.path.realpath(c))
     return out
@@ -668,11 +667,6 @@ def post(db: DB, now: float | None = None) -> int | None:
         ws = _workspace_of(db, repo)
         groups.setdefault(ws, {"remove": [], "kept": [], "failed": []})["failed"].append(repo)
     first, posted = None, 0
-    try:
-        _blocked_notes(db, s, groups, now)
-    except Exception:
-        weekly.release(db, "worktrees", now)            # a note could not be written: try again next tick
-        raise
     for ws, g in groups.items():
         if ws is AMBIGUOUS or not g["remove"]:
             continue                      # nothing to offer there
@@ -684,37 +678,52 @@ def post(db: DB, now: float | None = None) -> int | None:
             raise
         posted += 1
         first = first or item
+    _blocked_notes(db, s, groups, now)    # after the decisions; a refused note never stops them
     return first
 
 
+def _unread_fix(who: str | None) -> str:
+    """What the owner can do about a process that hides its folder: the setting only where it applies."""
+    if who and "a session's own agent" in who:
+        return "end or restart that session (the setting never skips a session's own agent)"
+    if who:
+        return "if it never works in a worktree, add its name to [worktrees] skip_processes in config.toml"
+    return "see nd worktrees for which process it is"
+
+
 def _blocked_notes(db: DB, s: dict, groups: dict, now: float | None) -> None:
-    """Never a silent week: once the retries are spent, say on the board what held the survey back. Written once a
-    week (kv), so a retry after a refused decision does not repeat them. Paths go in the detail, filed in their own
-    workspace; a repository filed in two workspaces is mentioned without its path."""
+    """Never a silent week: once the retries are spent, say on the board what held the survey back. Each note is
+    written once a week (a kv marker per note, set as it is written); one that is refused is skipped and logged,
+    never stopping the decision lines or the others. Paths go in the detail, filed in their own workspace; a
+    repository filed in two workspaces is mentioned without its path."""
+    import logging
     t = datetime.fromtimestamp(time.time() if now is None else now).isocalendar()
-    key = f"worktree_notes_{t[0]}-W{t[1]:02d}"
-    if db.query("SELECT 1 FROM kv WHERE key=?", (key,)):
-        return
+    week = f"{t[0]}-W{t[1]:02d}"
+    notes = []
     if s.get("unread") and (s["kept"] or s["remove"]):  # only when it actually held a worktree back
         who = s.get("unread_by")
-        board.add(db, "note", "The Sunday worktree survey offered nothing this week: a running process hides its "
-                  "current folder. Nothing was removed.", by="board",
-                  detail=((f"The process: {who}. " if who else "")
-                          + "If it never works in a worktree, add its name to [worktrees] skip_processes in config.toml"
-                          " (nd worktrees shows it too).").encode("utf-8", "surrogateescape").decode("utf-8", "replace"))
+        notes.append(("unread", None, "The Sunday worktree survey offered nothing this week: a running process hides "
+                      "its current folder. Nothing was removed.",
+                      (f"The process: {who}. " if who else "") + _unread_fix(who)[0].upper() + _unread_fix(who)[1:] + "."))
     for ws, g in groups.items():
         if g["failed"] and not g["remove"]:
-            n = len(g["failed"])
-            private = ws is AMBIGUOUS
-            board.add(db, "note", f"The Sunday worktree survey could not list the worktrees of {n} "
-                      f"repositor{'ies' if n != 1 else 'y'} (git did not answer three times). Nothing there was removed; "
-                      "it is tried again next Sunday.", by="board", workspace_id=None if private else ws,
-                      detail=("Its folders are filed in more than one workspace, so it is not named here: see "
-                              "nd worktrees." if private else "\n".join(g["failed"])
-                              ).encode("utf-8", "surrogateescape").decode("utf-8", "replace"))
-    with db as conn:
-        conn.execute("INSERT OR IGNORE INTO kv(key, value) VALUES (?, '1')", (key,))
-
+            n, private = len(g["failed"]), ws is AMBIGUOUS
+            notes.append((f"failed-{'x' if private else ws}", None if private else ws,
+                          f"The Sunday worktree survey could not list the worktrees of {n} "
+                          f"repositor{'ies' if n != 1 else 'y'} (git did not answer three times). Nothing there was "
+                          "removed; it is tried again next Sunday.",
+                          "Its folders are filed in more than one workspace, so it is not named here: see nd worktrees."
+                          if private else "\n".join(g["failed"])))
+    for name, ws, summary, detail in notes:
+        key = f"worktree_note_{week}_{name}"
+        with db as conn:                  # claim the note first, so a later tick never writes it twice
+            if conn.execute("INSERT OR IGNORE INTO kv(key, value) VALUES (?, '1')", (key,)).rowcount != 1:
+                continue
+        try:
+            board.add(db, "note", summary, by="board", workspace_id=ws,
+                      detail=detail.encode("utf-8", "surrogateescape").decode("utf-8", "replace"))
+        except Exception:
+            logging.getLogger("nightdesk").exception("worktree survey note %s not written", name)
 
 def _post_line(db: DB, s: dict, ws) -> int:
     rm = s["remove"][:MAX_LISTED]
