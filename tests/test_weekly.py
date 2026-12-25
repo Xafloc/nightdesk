@@ -842,3 +842,22 @@ class CleanupTest(TempCase):
             os.chmod(d, 0o755)
         self.assertTrue(kept[w["path"]].startswith("git could not read all of it"), kept[w["path"]])
 
+    def test_y_an_ignored_file_made_during_the_checks_keeps_the_worktree(self):
+        open(self.repo / ".gitignore", "w").write(".env\n")
+        git(self.repo, "add", ".gitignore")
+        git(self.repo, "commit", "-q", "-m", "ignore")
+        w = self.wt("late-env")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        press_yes(self.db, item)
+        real = cleanup._unreachable_reflog
+        def slow(path):
+            out = real(path)
+            open(os.path.join(path, ".env"), "w").write("LOCAL=1\n")        # made after the status check
+            return out
+        from unittest import mock
+        with mock.patch.object(cleanup, "_unreachable_reflog", slow):
+            said = cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertEqual(said, [f"Kept {w['path']}: has ignored files (an .env or local data, say), which removing would "
+                                "delete (seen just before removing)."])
+        self.assertTrue(os.path.exists(os.path.join(w["path"], ".env")))
+

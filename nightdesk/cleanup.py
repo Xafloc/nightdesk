@@ -219,6 +219,23 @@ def last_use(db: DB, path: str) -> float | None:
     return max(times) if times else None
 
 
+def _status_reason(path: str) -> str | None:
+    """None when git status shows nothing that removing would lose; else why. Run in the survey and again just
+    before removing (git worktree remove deletes ignored files without --force)."""
+    st = _run(path, "--no-optional-locks", "-c", "status.showUntrackedFiles=all", "status", "--porcelain",
+              "--ignored", "--untracked-files=all")
+    if st is None or st.returncode != 0:
+        return "git could not read it"
+    if st.stderr.strip():                 # git exits 0 on a folder it cannot open, warning only here
+        return "git could not read all of it (" + (st.stderr.strip().splitlines()[-1][:120]) + ")"
+    lines = [ln for ln in st.stdout.strip().splitlines() if not (ln.startswith("!!") and _cache(ln[3:], path))]
+    if any(ln.startswith("!!") for ln in lines):
+        return "has ignored files (an .env or local data, say), which removing would delete"
+    if lines:
+        return "has uncommitted or untracked work"
+    return None
+
+
 def why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | None:
     """None if the worktree can go; otherwise the reason it stays, in a few words. A check that fails keeps it."""
     try:
@@ -251,18 +268,9 @@ def _why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | 
     if any(_inside(p["cwd"], path) for p in db.query("SELECT cwd FROM plans WHERE started_session_id IS NULL")):
         return "an Up next card would start there"
     last = last_use(db, path)            # read before git status, which may refresh the index
-    st = _run(path, "--no-optional-locks", "-c", "status.showUntrackedFiles=all", "status", "--porcelain",
-              "--ignored", "--untracked-files=all")
-    if st is None or st.returncode != 0:
-        return "git could not read it"
-    if st.stderr.strip():                 # git exits 0 on a folder it cannot open, warning only here
-        return "git could not read all of it (" + (st.stderr.strip().splitlines()[-1][:120]) + ")"
-    status = st.stdout.strip()
-    lines = [ln for ln in status.splitlines() if not (ln.startswith("!!") and _cache(ln[3:], path))]
-    if any(ln.startswith("!!") for ln in lines):
-        return "has ignored files (an .env or local data, say), which removing would delete"
-    if lines:
-        return "has uncommitted or untracked work"
+    dirty = _status_reason(path)
+    if dirty:
+        return dirty
     gd = _git(path, "rev-parse", "--absolute-git-dir")
     if gd is None:
         return "git could not find its git folder"
@@ -664,6 +672,10 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
         if any(_inside(c, w["path"]) for c in now_live):
             said.append(f"Kept {w['path']}: a session started in it while it was being checked.")
             continue                     # read once more after the slow git checks, just before removing
+        dirty = _status_reason(w["path"])          # again, last: a file made during the slower checks
+        if dirty:
+            said.append(f"Kept {w['path']}: {dirty} (seen just before removing).")
+            continue
         b = _own_branch(db, {**w, "branch": cur.get("branch")})     # read before its row goes
         try:
             p = subprocess.run(["git", "-C", w["repo"], "worktree", "remove", w["path"]], capture_output=True, text=True,
