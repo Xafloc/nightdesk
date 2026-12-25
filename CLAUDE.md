@@ -517,7 +517,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - The Sunday survey (`cleanup.py`, `weekly.py`; owner items 562 and 577): `cleanup.post` looks only at worktrees in the
   `worktrees` table, and only the one Nightdesk made at that path (`_ours`: its admin folder's `commondir` was
   written at most `SAME_WORKTREE` before the row's created_at and never after it); rows git no longer lists are dropped. Kept: a live session (its recorded folder, or the current folder of its proven process or its
-  descendants at any depth, `_proc_cwds`, every open run whatever its session's status: /proc, lsof on macOS; one that cannot be read, or whose children cannot be listed, keeps every worktree, and the week is not claimed for
+  descendants at any depth, `_proc_cwds`, every open run whatever its session's status, plus every process of this user (`_own_cwds`; one that hides its folder, like ssh-agent, is skipped): /proc, lsof on macOS; one that cannot be read, or whose children cannot be listed, keeps every worktree, and the week is not claimed for
   `FAIL_TRIES` ticks); submodule data in the worktree's git folder (`modules/`, left by a deinit); a git operation in progress (`IN_PROGRESS`: a rebase's autostash lives only there); HEAD reflog commits no ref reaches, a reflog over `REFLOG_MAX`, or refs of its own (`refs/worktree`, bisect,
   rewritten) (`_unreachable_reflog`: remove deletes all of those), desk, enabled launch job or any night job (`jobs.target`; a night job waits disabled),
   upkeep tick (`upkeep.cwd`) or unstarted Up next card (`plans.cwd`) inside; a checked-out submodule (gitlinks from

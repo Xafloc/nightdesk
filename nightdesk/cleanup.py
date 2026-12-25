@@ -428,7 +428,38 @@ def _cwd_of(pid: int):
 
 def _live(db: DB) -> list[str]:
     return [os.path.realpath(r["cwd"]) for r in db.query("SELECT cwd FROM sessions WHERE status IN ('live','starting')"
-                                                          " AND cwd IS NOT NULL")] + _proc_cwds(db)
+                                                          " AND cwd IS NOT NULL")] + _proc_cwds(db) + _own_cwds()
+
+
+def _own_cwds() -> list[str]:
+    """The current folder of every process this user runs, wherever it came from: a nohup or setsid job outlives its
+    session and leaves the process tree. Other users' processes cannot work in our worktrees' files unseen by us and
+    are skipped, and so is one of ours that will not show its folder (a non-dumpable daemon such as ssh-agent): it
+    did not cd into a worktree to do work there."""
+    from . import procs
+    uid, out = os.getuid(), []
+    if procs.MACOS:
+        try:
+            p = subprocess.run(["lsof", "-a", "-u", str(uid), "-d", "cwd", "-Fn"], capture_output=True, text=True,
+                               errors="surrogateescape", timeout=20)
+        except (OSError, subprocess.SubprocessError):
+            return [UNREAD]
+        if p.returncode not in (0, 1) or (p.returncode == 1 and p.stderr.strip()):
+            return [UNREAD]
+        return [os.path.realpath(ln[1:]) for ln in p.stdout.splitlines() if ln.startswith("n")]
+    try:
+        pids = [n for n in os.listdir("/proc") if n.isdigit()]
+    except OSError:
+        return [UNREAD]
+    for n in pids:
+        try:
+            if os.stat(f"/proc/{n}").st_uid != uid:
+                continue
+            out.append(os.path.realpath(os.readlink(f"/proc/{n}/cwd")))
+        except OSError:
+            continue                      # ended meanwhile, or a daemon that hides itself (ssh-agent, gpg-agent);
+                                          # the session trees in _proc_cwds keep the strict rule
+    return out
 
 
 def _ended(db: DB, path: str) -> int:

@@ -812,3 +812,12 @@ class CleanupTest(TempCase):
         kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
         self.assertIn("ignored files", kept[w["path"]])
 
+    def test_w_a_background_process_outside_any_session_keeps_the_worktree(self):
+        w = self.wt("nohup")
+        p = subprocess.Popen(["sleep", "30"], cwd=w["path"], start_new_session=True)   # no run row, no session
+        self.addCleanup(p.kill)
+        if not os.path.isdir(f"/proc/{p.pid}"):
+            self.skipTest("no /proc here")
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertEqual(kept[w["path"]], "a session is running in it")
+
