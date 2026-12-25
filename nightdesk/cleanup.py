@@ -195,6 +195,9 @@ def _why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | 
         return "has ignored files (an .env or local data, say), which removing would delete"
     if lines:
         return "has uncommitted or untracked work"
+    gd = _git(path, "rev-parse", "--absolute-git-dir")
+    if gd and os.path.isdir(os.path.join(gd, "modules")):
+        return "its git folder holds submodule data (modules/), which git removes only by force"
     hidden = _hidden(path)
     if hidden:
         return hidden
@@ -248,12 +251,25 @@ def _proc_cwds(db: DB) -> list[str]:
     out = []
     for r in db.query("SELECT r.pid, r.proc_start, r.boot_id FROM runs r JOIN sessions s USING(session_id)"
                       " WHERE r.ended_at IS NULL AND s.status IN ('live','starting')"):
-        if not procs.alive(r["pid"], r["proc_start"], r["boot_id"]):
+        ok = procs.alive(r["pid"], r["proc_start"], r["boot_id"])
+        if ok is not True:
+            if r["boot_id"] is not None and procs.boot_id() not in (None, r["boot_id"]):
+                continue                 # an earlier boot: that process is gone
+            st = procs.proc_start(r["pid"])
+            if st is not None and r["proc_start"] is not None and st != int(r["proc_start"]):
+                continue                 # its pid now belongs to another process: gone
+            if procs.MACOS or os.path.exists(f"/proc/{int(r['pid'])}"):
+                return [UNREAD]          # there, or cannot tell: its folder is unknown
             continue
         pids = [r["pid"]]
-        for p in list(pids):
-            kids = procs.children(p)
-            pids += kids + [g for k in kids for g in procs.children(k)]
+        kids = _children(r["pid"])
+        if kids is None:
+            return [UNREAD]
+        for k in kids:
+            g = _children(k)
+            if g is None:
+                return [UNREAD]
+            pids += [k] + g
         for p in pids:
             c = _cwd_of(p)
             if c is UNREAD:
@@ -264,6 +280,36 @@ def _proc_cwds(db: DB) -> list[str]:
 
 
 UNREAD = "\0unread"
+
+
+def _children(pid: int) -> list[int] | None:
+    """Direct children of a process; None when they cannot be read (procs.children says [] for that too)."""
+    from . import procs
+    if procs.MACOS:
+        try:
+            out = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if out.returncode != 0:
+            return None
+        rows = [ln.split() for ln in out.stdout.splitlines()]
+        return [int(a) for a, b in (r for r in rows if len(r) == 2) if b == str(int(pid))]
+    try:
+        tasks = os.listdir(f"/proc/{int(pid)}/task")
+    except FileNotFoundError:
+        return []                         # gone
+    except OSError:
+        return None
+    kids = []
+    for t in tasks:
+        try:
+            with open(f"/proc/{int(pid)}/task/{t}/children") as f:
+                kids += [int(x) for x in f.read().split()]
+        except FileNotFoundError:
+            continue                      # that thread ended
+        except (OSError, ValueError):
+            return None
+    return kids
 
 
 def _cwd_of(pid: int):
@@ -345,7 +391,7 @@ def survey(db: DB, now: float | None = None) -> dict:
             row = {"repo": repo, "path": path, "branch": w.get("branch"), "last": last_use(db, path),
                    "ended": _ended(db, path)}
             (kept if why else gone).append({**row, "why": why} if why else row)
-    return {"remove": gone, "kept": kept, "failed": failed}
+    return {"remove": gone, "kept": kept, "failed": failed, "unread": UNREAD in live}
 
 
 def post(db: DB, now: float | None = None) -> int | None:
@@ -356,7 +402,7 @@ def post(db: DB, now: float | None = None) -> int | None:
     if not weekly.due(db, "worktrees", now, claim=False) or _pending(db):
         return None
     s = survey(db, now)
-    if s["failed"]:
+    if s["failed"] or s.get("unread"):
         t = datetime.fromtimestamp(time.time() if now is None else now).isocalendar()
         key = f"worktree_fails_{t[0]}-W{t[1]:02d}"
         from .clock import get
@@ -440,6 +486,7 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
     if not r:
         raise Refused(f"Board item {item} is not a worktree survey.")
     weekly.yes_ok(db, item, caller, f"worktree_pruned_{item}", "removes worktrees")
+    weekly.mark_used(db, f"worktree_tried_{item}", caller)       # acted on, even if this run is cut short
     now = time.time() if now is None else now
     said = []
     for w in json.loads(r[0]["value"]):
@@ -486,7 +533,6 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
         control.log_action(data, f"worktree removed {w['path']!r} (board item {item}, by {caller})")
     if any(s.startswith("Removed") for s in said):
         weekly.mark_used(db, f"worktree_pruned_{item}", caller)  # used only once something was removed
-    weekly.mark_used(db, f"worktree_tried_{item}", caller)       # acted on: next week's survey may post again
     board.add(db, "task", f"Old worktrees: {sum(s.startswith('Removed') for s in said)} removed, "
               f"{sum(s.startswith('Kept') for s in said)} kept.", by="board", done=True, follows=item)
     return said

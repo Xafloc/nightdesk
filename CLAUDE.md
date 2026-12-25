@@ -516,7 +516,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   only `nd worktrees prune --item N` does, after the owner's YES on the Sunday survey's line (`cleanup.py`).
 - The Sunday survey (`cleanup.py`, `weekly.py`; owner items 562 and 577): `cleanup.post` looks only at worktrees in the
   `worktrees` table. Kept: a live session (its recorded folder, or the current folder of its proven process or its
-  children, `_proc_cwds`: /proc, lsof on macOS; one that cannot be read keeps every worktree), desk, enabled launch job or any night job (`jobs.target`; a night job waits disabled),
+  children, `_proc_cwds`: /proc, lsof on macOS; one that cannot be read, or whose children cannot be listed, keeps every worktree, and the week is not claimed for
+  `FAIL_TRIES` ticks); submodule data in the worktree's git folder (`modules/`, left by a deinit), desk, enabled launch job or any night job (`jobs.target`; a night job waits disabled),
   upkeep tick (`upkeep.cwd`) or unstarted Up next card (`plans.cwd`) inside; a checked-out submodule (gitlinks from
   `ls-files --stage -z`; git refuses to remove one unforced); anything uncommitted, untracked or ignored (`--ignored`: an
   `.env`); skip-worktree or assume-unchanged entries (`ls-files -v`); files in an uninitialised submodule's folder;
@@ -532,7 +533,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
   ended sessions in those folders (they
   cannot resume). `cleanup.prune` checks each again, never `--force`, runs `git branch -d` only on the recorded
   `agent/...` branch the worktree is still on, uses the YES only once something was removed (git's refusal is quoted, and a `branch -d` refusal too), and marks the line
-  tried (`worktree_tried_N`) either way so the next Sunday is not held; a YES line closed by `nd board done` (state `done`) holds nothing.
+  tried (`worktree_tried_N`) before its first removal so the next Sunday is not held; a YES line closed by `nd board done` (state `done`) holds nothing.
 - A second agent's transcript path is known before it starts (`adapter.transcript_for`), so `control.launch` records
   it and `import_live` reads its turns at once. `handoff.signin`: a turn that failed for want of a sign-in posts one
   `screen` task line (kv `signin_item_<agent>`); the next turn that works finishes it.

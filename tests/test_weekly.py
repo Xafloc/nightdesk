@@ -324,7 +324,7 @@ class CleanupTest(TempCase):
         w = self.wt("sub")
         git(w["path"], "-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init")
         kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
-        self.assertIn("checked-out submodule (vendor/lib)", kept[w["path"]])
+        self.assertIn("removes only by force", kept[w["path"]])
 
     def test_g_a_session_seen_there_recently_counts_as_use(self):
         w = self.wt("talked")
@@ -545,4 +545,39 @@ class CleanupTest(TempCase):
         self.assertIsNone(cleanup.post(self.db, sunday(13, weeks=2)))
         self.assertFalse([x for x in self.db.query("SELECT detail FROM items WHERE kind='decision'")
                           if "split" in (x["detail"] or "")])
+
+    def test_m_a_live_process_that_cannot_be_read_keeps_everything(self):
+        w = self.wt("merged")
+        from nightdesk import procs
+        from unittest import mock
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "s-busy", status_if_new="live", cwd=str(self.repo))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='s-busy'").fetchone()[0]
+            conn.execute("INSERT INTO runs(session_id, pid, proc_start, boot_id) VALUES (?,?,?,?)",
+                         (sid, os.getpid(), procs.proc_start(os.getpid()), procs.boot_id()))
+        with mock.patch.object(cleanup, "_children", return_value=None):          # ps or /proc failed
+            self.assertEqual(cleanup._proc_cwds(self.db), [cleanup.UNREAD])
+        with mock.patch.object(procs, "proc_start", return_value=None):           # start time unreadable, still there
+            self.assertEqual(cleanup._proc_cwds(self.db), [cleanup.UNREAD])
+        with mock.patch.object(cleanup, "_proc_cwds", return_value=[cleanup.UNREAD]):
+            for _ in range(cleanup.FAIL_TRIES - 1):
+                self.assertIsNone(cleanup.post(self.db, sunday(13, weeks=2)))
+            self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key='weekly_worktrees'"))   # not claimed yet
+
+    def test_m_submodule_data_left_after_deinit_keeps_a_worktree(self):
+        w = self.wt("deinit")
+        gd = git(w["path"], "rev-parse", "--absolute-git-dir")
+        os.makedirs(os.path.join(gd, "modules", "vendor"))
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertIn("modules/", kept[w["path"]])
+
+    def test_m_an_interrupted_prune_does_not_hold_next_sunday(self):
+        self.wt("merged")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        press_yes(self.db, item)
+        from unittest import mock
+        with mock.patch.object(cleanup, "_linked", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertFalse(cleanup._pending(self.db))
 

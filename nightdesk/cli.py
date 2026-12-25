@@ -522,6 +522,8 @@ def cmd_worktrees(args):
     """The weekly worktree survey: list what could go, or remove it after the owner's YES on its board line."""
     from . import cleanup
     db = _db()
+    def print(text, _p=print):                # git's undecodable names must not crash the listing
+        _p(text.encode("utf-8", "surrogateescape").decode("utf-8", "replace"))
     if args.action == "prune":
         if args.item is None:
             sys.exit("Say which board line: --item N.")
