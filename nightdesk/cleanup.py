@@ -193,6 +193,8 @@ def why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | N
 
 def _why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | None:
     path = os.path.realpath(w["path"])
+    if os.path.isdir(path) and not _ours(db, path):
+        return "not the worktree Nightdesk made (another was made at the same path)"
     if not os.path.isdir(path):
         return "folder is gone (git worktree prune tidies that)"
     if w.get("locked"):
@@ -420,6 +422,26 @@ def _pending(db: DB) -> bool:
     return False
 
 
+SAME_WORKTREE = 3600
+
+
+def _ours(db: DB, path: str) -> bool:
+    """The worktree at this path is the one Nightdesk made, not another made later at the same path: git writes its
+    admin folder's `commondir` once, when the worktree is added, so its time matches the row's created_at."""
+    from datetime import datetime
+    r = db.query("SELECT created_at FROM worktrees WHERE path=?", (os.path.realpath(path),)) or \
+        db.query("SELECT created_at FROM worktrees WHERE path=?", (path,))
+    gd = _git(path, "rev-parse", "--absolute-git-dir")
+    if not r or not gd:
+        return False
+    try:
+        made = datetime.fromisoformat(r[0]["created_at"].replace("Z", "+00:00")).timestamp()
+        added = os.stat(os.path.join(gd, "commondir")).st_mtime
+    except (OSError, ValueError, AttributeError):
+        return False
+    return abs(added - made) <= SAME_WORKTREE
+
+
 def survey(db: DB, now: float | None = None) -> dict:
     now = time.time() if now is None else now
     live = _live(db)
@@ -433,8 +455,13 @@ def survey(db: DB, now: float | None = None) -> dict:
         if linked is None:
             failed.append(repo)          # git could not list them: not the same as having none
             continue
+        listed = {os.path.realpath(w["path"]) for w in linked}
+        with db as conn:                 # a row git no longer lists is gone: its path may be reused by the owner
+            for r in conn.execute("SELECT path FROM worktrees WHERE repo IN (?, ?)", (repo, repo)).fetchall():
+                if os.path.realpath(r[0]) not in listed and not os.path.lexists(r[0]):
+                    conn.execute("DELETE FROM worktrees WHERE path=?", (r[0],))
         for w in linked:
-            if os.path.realpath(w["path"]) not in ours:
+            if os.path.realpath(w["path"]) not in ours or not _ours(db, w["path"]):
                 continue                 # only worktrees Nightdesk made: never the owner's own, never a release branch
             why = why_kept(db, repo, w, live, now)
             path = os.path.realpath(w["path"])

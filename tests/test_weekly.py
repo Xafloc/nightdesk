@@ -704,3 +704,19 @@ class CleanupTest(TempCase):
                          (sid, p.pid, procs.proc_start(p.pid), procs.boot_id()))
         self.assertIn(os.path.realpath(w["path"]), cleanup._proc_cwds(self.db))
 
+    def test_s_an_owners_worktree_at_a_reused_path_is_never_offered(self):
+        w = self.wt("reused")
+        git(self.repo, "worktree", "remove", w["path"])                       # removed outside Nightdesk
+        git(self.repo, "worktree", "add", "-q", "-b", "owner-own", w["path"])  # the owner's, same path
+        gd = git(w["path"], "rev-parse", "--absolute-git-dir")
+        later = time.time() + 2 * 3600
+        os.utime(os.path.join(gd, "commondir"), (later, later))                # made well after Nightdesk's row
+        s = cleanup.survey(self.db, self.old)
+        self.assertNotIn(os.path.realpath(w["path"]), [x["path"] for x in s["remove"] + s["kept"]])
+
+    def test_s_rows_git_no_longer_lists_are_dropped(self):
+        w = self.wt("gone")
+        git(self.repo, "worktree", "remove", w["path"])
+        cleanup.survey(self.db, self.old)
+        self.assertFalse(self.db.query("SELECT 1 FROM worktrees WHERE path=?", (w["path"],)))
+
