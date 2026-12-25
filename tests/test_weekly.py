@@ -355,6 +355,27 @@ class CleanupTest(TempCase):
             self.assertIsNone(cleanup.post(self.db, sunday(13, weeks=2)))
         self.assertIsNotNone(cleanup.post(self.db, sunday(13, weeks=2)))
 
+    def test_h_a_repository_git_never_lists_does_not_hold_the_others(self):
+        self.wt("merged")
+        other = self.tmp / "pear"
+        other.mkdir()
+        git(other, "init", "-q", "-b", "dev")
+        git(other, "commit", "-q", "--allow-empty", "-m", "one")
+        worktrees.create(self.db, str(other), "grok", "p")
+        real = cleanup._git
+        def broken(cwd, *args, **kw):
+            if args[:2] == ("worktree", "list") and os.path.realpath(cwd) == str(other.resolve()):
+                return None
+            return real(cwd, *args, **kw)
+        from unittest import mock
+        with mock.patch.object(cleanup, "_git", broken):
+            for _ in range(cleanup.FAIL_TRIES - 1):
+                self.assertIsNone(cleanup.post(self.db, sunday(13, weeks=2)))
+            item = cleanup.post(self.db, sunday(13, weeks=2))
+        self.assertIsNotNone(item)
+        self.assertIn(f"Not surveyed (git could not list its worktrees): {other.resolve()}",
+                      board.get(self.db, item)["detail"])
+
     def test_h_a_board_line_refused_gives_the_week_back(self):
         self.wt("merged")
         from unittest import mock

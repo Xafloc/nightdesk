@@ -14,6 +14,7 @@ import json
 import os
 import subprocess
 import time
+from datetime import datetime
 
 from . import board, control, ledger
 from .control import Refused
@@ -23,6 +24,7 @@ IDLE_DAYS = 7
 REMOVE_TIMEOUT = 600
 REVIEW_IDLE_DAYS = 2
 MAX_LISTED = 30
+FAIL_TRIES = 3
 
 
 def _run(cwd: str, *args, timeout: int = 20) -> subprocess.CompletedProcess | None:
@@ -310,17 +312,25 @@ def survey(db: DB, now: float | None = None) -> dict:
 
 def post(db: DB, now: float | None = None) -> int | None:
     """Clock: on Sunday from noon, one board decision listing the worktrees that can go, if any. The week is claimed
-    only once the survey has finished, so a survey that fails is tried again on the next tick."""
+    only once the survey has finished. A repository git cannot list is tried again on the next `FAIL_TRIES` ticks
+    (often a passing lock); after that the line lists what could be read and names the repositories that could not."""
     from . import weekly
     if not weekly.due(db, "worktrees", now, claim=False) or _pending(db):
         return None
     s = survey(db, now)
     if s["failed"]:
-        return None                       # git could not list a repository's worktrees: try again next tick
+        t = datetime.fromtimestamp(time.time() if now is None else now).isocalendar()
+        key = f"worktree_fails_{t[0]}-W{t[1]:02d}"
+        from .clock import get
+        tries = int(get(db, key) or 0) + 1
+        with db as conn:
+            conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (key, str(tries)))
+        if tries < FAIL_TRIES:
+            return None                   # try again next tick
     if not weekly.due(db, "worktrees", now):            # claim it now (compare-and-set): another tick may have won
         return None
     if not s["remove"]:
-        return None
+        return None                       # nothing to offer (a repository that could not be read waits for next week)
     try:
         return _post_line(db, s)
     except Exception:
@@ -346,7 +356,9 @@ def _post_line(db: DB, s: dict) -> int:
                                      + (f", {w['ended']} ended session{'s' if w['ended'] != 1 else ''}" if w["ended"] else "")
                                      for w in rm)
               + (f"\n\nKept: " + "; ".join(f"{os.path.basename(k['path'])}: {k['why']}"
-                 for k in s["kept"][:10]) if s["kept"] else ""))
+                 for k in s["kept"][:10]) if s["kept"] else "")
+              + (f"\n\nNot surveyed (git could not list its worktrees): " + ", ".join(s["failed"])
+                 if s.get("failed") else ""))
     n = len(rm)
     item = board.add(db, "decision", f"Remove {n} old worktree{'s' if n != 1 else ''} Nightdesk made "
                      "(clean, merged, unused for a week)?",
