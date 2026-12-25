@@ -253,6 +253,10 @@ def _why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | 
     if w.get("locked"):
         return "locked"
     if UNREAD in live:
+        who = next((c[len(UNREAD) + 1:] for c in live if c.startswith(UNREAD + ":")), None)
+        if who:
+            return (f"process {who} hides its current folder, so nothing can be shown unused; if it never works in a "
+                    "worktree, add its name to [worktrees] skip_processes in config.toml")
         return "a live session's current folder could not be read"
     if any(c == path or c.startswith(path + os.sep) for c in live):
         return "a session is running in it"
@@ -477,10 +481,19 @@ def _own_cwds() -> list[str]:
                 continue
             except OSError:
                 return [UNREAD]
-            if comm in HIDDEN_DAEMONS:
-                continue                  # a known daemon that hides itself; it works in no worktree
-            return [UNREAD]               # any other: its folder is unknown, so nothing can be shown unused
+            if comm in HIDDEN_DAEMONS or comm in _skip_setting():
+                continue                  # a known daemon that hides itself, or one the owner listed
+            return [UNREAD, f"{UNREAD}:{comm} (pid {n})"]   # its folder is unknown: nothing can be shown unused
     return out
+
+
+def _skip_setting() -> tuple[str, ...]:
+    """`[worktrees] skip_processes` in config.toml: the owner's own processes that hide their folder."""
+    try:
+        from . import config, paths
+        return config.load(paths.config_dir()).worktree_skip_processes
+    except (OSError, ValueError, SystemExit):
+        return ()
 
 
 HIDDEN_DAEMONS = {"ssh-agent", "gpg-agent", "systemd", "(sd-pam)"}

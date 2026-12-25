@@ -880,7 +880,7 @@ class CleanupTest(TempCase):
             if p == f"/proc/{me}/cwd":
                 raise PermissionError(p)
             return real_readlink(p, *a, **kw)
-        for comm, want in (("myjob", [cleanup.UNREAD]), ("ssh-agent", None)):
+        for comm, want in (("myjob", [cleanup.UNREAD, f"{cleanup.UNREAD}:myjob (pid {me})"]), ("ssh-agent", None)):
             def fake_open(f, *a, _c=comm, **kw):
                 if str(f) == f"/proc/{me}/comm":
                     import io
@@ -899,4 +899,15 @@ class CleanupTest(TempCase):
                 self.assertEqual(out, want, comm)
             else:
                 self.assertNotIn(cleanup.UNREAD, out, comm)
+
+    def test_y_the_skip_setting_and_a_reason_that_names_the_process(self):
+        from unittest import mock
+        with mock.patch.object(cleanup, "HIDDEN_DAEMONS", set()):
+            open(self.config / "config.toml", "w").write('[worktrees]\nskip_processes = ["myserver"]\n')
+            self.assertEqual(cleanup._skip_setting(), ("myserver",))
+        w = self.wt("blocked")
+        with mock.patch.object(cleanup, "_own_cwds", return_value=[cleanup.UNREAD, f"{cleanup.UNREAD}:myjob (pid 42)"]):
+            why = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}[w["path"]]
+        self.assertIn("process myjob (pid 42) hides its current folder", why)
+        self.assertIn("[worktrees] skip_processes in config.toml", why)
 
