@@ -499,8 +499,9 @@ def _post_line(db: DB, s: dict, ws) -> int:
     branches = [w for w in rm if _own_branch(db, w)]
     detail = ("Each was made by Nightdesk, is clean (nothing uncommitted, untracked, ignored or hidden from git), has its "
               "commit already in its project's working branch, has no session or desk in it, and has not changed for a "
-              "week (two days for a review worktree). On YES, `nd worktrees prune --item N` checks each again and runs "
-              "`git worktree remove` (never --force)"
+              "week (two days for a review worktree). On YES, `nd worktrees prune --item N` checks each again and moves it to "
+              f"an archive folder beside its repository (`{ARCHIVE_DIR}`, `git worktree move`: files, refs and history "
+              f"stay). A Sunday {ARCHIVE_DAYS} days later deletes it with `git worktree remove` (never --force)"
               + (f", then `git branch -d` on the {len(branches)} agent/... branch{'es' if len(branches) != 1 else ''} "
                  "Nightdesk created with them (merged only). Other branches stay." if branches else
                  ". No branch is deleted.")
@@ -528,7 +529,8 @@ def _post_line(db: DB, s: dict, ws) -> int:
 
 
 def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> list[str]:
-    """`nd worktrees prune --item N`: remove the listed worktrees after the owner's YES, each checked again."""
+    """`nd worktrees prune --item N`: after the owner's YES, move each listed worktree, checked again, to the archive
+    (`git worktree move`: its files, refs and reflogs stay); `sweep` deletes it after `ARCHIVE_DAYS`."""
     from . import weekly
     r = db.query("SELECT value FROM kv WHERE key=?", (f"worktree_survey_{item}",))
     if not r:
@@ -536,6 +538,8 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
     weekly.yes_ok(db, item, caller, f"worktree_pruned_{item}", "removes worktrees")
     weekly.mark_used(db, f"worktree_tried_{item}", caller)       # acted on, even if this run is cut short
     now = time.time() if now is None else now
+    it = db.query("SELECT workspace_id FROM items WHERE id=?", (item,))
+    ws = it[0]["workspace_id"] if it else None
     said = []
     for w in json.loads(r[0]["value"]):
         live = _live(db)                 # again for each: removals are slow
@@ -558,33 +562,90 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
             said.append(f"Kept {w['path']}: a session started in it while it was being checked.")
             continue                     # read once more after the slow git checks, just before removing
         b = _own_branch(db, {**w, "branch": cur.get("branch")})     # read before its row goes
+        dest = _archive_path(w["repo"], w["path"])
         try:
-            p = subprocess.run(["git", "-C", w["repo"], "worktree", "remove", w["path"]], capture_output=True, text=True,
-                               errors="replace", timeout=REMOVE_TIMEOUT)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            p = subprocess.run(["git", "-C", w["repo"], "worktree", "move", w["path"], dest], capture_output=True,
+                               text=True, errors="replace", timeout=REMOVE_TIMEOUT)
             ok = p.returncode == 0
             err = (p.stderr.strip().splitlines() or [""])[-1][:200]
         except subprocess.TimeoutExpired:
-            said.append(f"Kept {w['path']}: removing it took over {REMOVE_TIMEOUT // 60} minutes and was stopped; part of "
-                        "it may be gone. Look at it before the next survey.")
+            said.append(f"Kept {w['path']}: moving it took over {REMOVE_TIMEOUT // 60} minutes and was stopped. Look at "
+                        f"it and at {dest} before the next survey.")
             continue
-        except OSError:
-            ok, err = False, ""
+        except OSError as e:
+            ok, err = False, str(e)[:200]
         if not ok:
-            said.append(f"Kept {w['path']}: git would not remove it" + (f" ({err})." if err else "."))
+            said.append(f"Kept {w['path']}: git would not move it" + (f" ({err})." if err else "."))
             continue
         with db as conn:
             conn.execute("DELETE FROM worktrees WHERE path=?", (w["path"],))
-        bd = _run(w["repo"], "branch", "-d", b) if b else None
-        if b is None:
-            said.append(f"Removed {w['path']}.")
-        elif bd is not None and bd.returncode == 0:
-            said.append(f"Removed {w['path']} and branch {b}.")
+            conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (ARCHIVED + dest, json.dumps(
+                {"repo": w["repo"], "was": w["path"], "branch": b, "at": now, "item": item, "ws": ws})))
+        gone = time.strftime("%Y-%m-%d", time.localtime(now + ARCHIVE_DAYS * 86400))
+        said.append(f"Archived {w['path']} to {dest}; it is deleted on the first Sunday after {gone}.")
+        control.log_action(data, f"worktree archived {w['path']!r} to {dest!r} (board item {item}, by {caller})")
+    moved = [x for x in said if x.startswith("Archived")]
+    if moved:
+        weekly.mark_used(db, f"worktree_pruned_{item}", caller)  # used only once something was moved
+    where = sorted({os.path.dirname(_archive_path(w["repo"], w["path"])) for w in json.loads(r[0]["value"])})
+    board.add(db, "task", f"Old worktrees: {len(moved)} moved to the archive, {sum(x.startswith('Kept') for x in said)} kept."
+              + (f" They are in {', '.join(where)} and are deleted {ARCHIVE_DAYS} days from now, on a Sunday; until then"
+                 " each is a working folder with its git history." if moved else ""),
+              by="board", done=True, follows=item, workspace_id=ws)
+    return said
+
+
+ARCHIVED = "worktree_archived:"
+ARCHIVE_DAYS = 30
+ARCHIVE_DIR = ".nightdesk-archive"
+
+
+def _archive_path(repo: str, path: str) -> str:
+    """Beside the repository (same file system, so git moves it in place): <parent>/.nightdesk-archive/<name>."""
+    base = os.path.join(os.path.dirname(os.path.realpath(repo)), ARCHIVE_DIR)
+    dest = os.path.join(base, os.path.basename(path))
+    n = 2
+    while os.path.lexists(dest):
+        dest = os.path.join(base, f"{os.path.basename(path)}-{n}")
+        n += 1
+    return dest
+
+
+def sweep(db: DB, data, now: float | None = None) -> list[str]:
+    """Clock, Sundays: delete archived worktrees older than `ARCHIVE_DAYS` (the owner's YES on the survey line covered
+    it, and its Done line said when). `git worktree remove` without --force; a refusal keeps it and says so. Then
+    `git branch -d` on the agent/... branch Nightdesk created, if it was recorded at archive time."""
+    from . import weekly
+    now = time.time() if now is None else now
+    due = [(k["key"][len(ARCHIVED):], json.loads(k["value"])) for k in db.query(
+        "SELECT key, value FROM kv WHERE key LIKE ?", (ARCHIVED + "%",))]
+    due = [(d, v) for d, v in due if now - float(v.get("at") or now) >= ARCHIVE_DAYS * 86400]
+    if not due or not weekly.due(db, "worktree_archive", now):
+        return []
+    said, by_ws = [], {}
+    for dest, v in due:
+        if not os.path.isdir(dest):
+            with db as conn:
+                conn.execute("DELETE FROM kv WHERE key=?", (ARCHIVED + dest,))
+            line = f"{dest} was already gone."
         else:
-            why_b = ((bd.stderr.strip().splitlines() or [""])[-1][:200] if bd is not None else "git did not answer")
-            said.append(f"Removed {w['path']}; branch {b} was kept: {why_b or 'git refused'}.")
-        control.log_action(data, f"worktree removed {w['path']!r} (board item {item}, by {caller})")
-    if any(s.startswith("Removed") for s in said):
-        weekly.mark_used(db, f"worktree_pruned_{item}", caller)  # used only once something was removed
-    board.add(db, "task", f"Old worktrees: {sum(s.startswith('Removed') for s in said)} removed, "
-              f"{sum(s.startswith('Kept') for s in said)} kept.", by="board", done=True, follows=item)
+            p = _run(v["repo"], "worktree", "remove", dest, timeout=REMOVE_TIMEOUT)
+            if p is None or p.returncode != 0:
+                err = ((p.stderr.strip().splitlines() or [""])[-1][:200] if p is not None else "git did not answer")
+                line = f"Kept {dest}: git would not delete it ({err or 'refused'}). It stays until it can be."
+            else:
+                with db as conn:
+                    conn.execute("DELETE FROM kv WHERE key=?", (ARCHIVED + dest,))
+                b = v.get("branch")
+                bd = _run(v["repo"], "branch", "-d", b) if b else None
+                line = f"Deleted {dest}" + ("." if not b else f" and branch {b}." if bd is not None and bd.returncode == 0
+                                            else f"; branch {b} was kept.")
+                control.log_action(data, f"archived worktree deleted {dest!r} (board item {v.get('item')})")
+        said.append(line)
+        by_ws.setdefault(v.get("ws"), []).append(line)
+    for ws, lines in by_ws.items():          # one line per workspace, as the survey
+        board.add(db, "task", f"Archived worktrees: {sum(x.startswith('Deleted') for x in lines)} deleted after "
+                  f"{ARCHIVE_DAYS} days, {sum(x.startswith('Kept') for x in lines)} kept.", by="board", done=True,
+                  workspace_id=ws, detail="\n".join(lines).encode("utf-8", "surrogateescape").decode("utf-8", "replace"))
     return said
