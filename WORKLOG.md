@@ -1744,9 +1744,3 @@ only once merged; a timeout on every git call; the week claimed after the survey
 no longer holds next week's line; ended sessions that cannot resume are counted on the line. Verified by
 `tests/test_weekly.py` (real git repositories in a temp folder, 22 tests). Not yet run against a real Sunday.
 
-Later the same day, after nine review rounds (Claude and Grok), the chief had the removal become an archive: prune
-moves each worktree to `.nightdesk-archive` beside its repository with `git worktree move` (files, refs, reflogs kept)
-and a Sunday 30 days later deletes it, never forced. Every survey check stays; a finding that git holds work only
-inside a worktree is now covered by the archive and goes to #159. Verified by `tests/test_weekly.py` (56 tests, real
-git repositories: archive, sweep before and after 30 days, a refused delete kept).
-

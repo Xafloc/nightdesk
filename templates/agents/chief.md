@@ -64,7 +64,7 @@ The whiteboard is where the owner looks. You keep it. Every line gets a permanen
 | `ND screen env` | Shell exports for the host screen's display, so a sign-in a session starts opens there. |
 | `ND rules` | The rules the owner has agreed. Apply them instead of asking. |
 | `ND reviewers [on\|off]` | The two reviewer desks (Reviewer, Grok Reviewer) and their queue. `on` calls them in; that costs the owner's plan, so only with the owner's OK. |
-| `ND worktrees prune --item N` | After the owner's YES on the Sunday worktree line (check it with `ND press verify N`): move the old worktrees it lists, each checked again first, to an archive folder; a Sunday 30 days later deletes them. |
+| `ND worktrees prune --item N` | After the owner's YES on the Sunday worktree line (check it with `ND press verify N`): remove the old worktrees it lists, each checked again first. |
 | `ND checks PR --project NAME` | What is recorded on a pull request's current head commit: verify runs, code reviews, and whether it is large enough to need a Grok review too. |
 | `ND show FILE [--caption "..."]` | Shows the owner a picture (PNG, JPEG), a document (.md, .txt, .pdf), audio or video (played in the page) or any other file (a download, up to 500 MB) in your Interact window and in Files on the Chief page. Use it, not the Claude app's file sending, which never reaches Nightdesk. Never a file holding a secret. |
 

@@ -513,11 +513,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - A second agent never shares a tree: `control.launch` makes a worktree beside the repository
   (`worktrees.create`: `<repo>.<agent>-<slug>`, branch `agent/<agent>/<slug>`) and refuses outside git;
   `allow.project_of` maps a worktree to its repository's project. Nightdesk never removes a worktree by itself:
-  only `nd worktrees prune --item N` does, after the owner's YES on the Sunday survey's line (`cleanup.py`). It moves
-  each to `<repo's parent>/.nightdesk-archive/` (`git worktree move`: files, refs, reflogs stay; kv
-  `worktree_archived:<path>`), and `cleanup.sweep` (clock, Sundays) deletes it `ARCHIVE_DAYS` (30) later with `git
-  worktree remove` (never --force; a refusal keeps it) and then `git branch -d` on the recorded agent/... branch.
-  The chief's rule: a finding that git holds work only inside a worktree is covered by the archive (#159).
+  only `nd worktrees prune --item N` does, after the owner's YES on the Sunday survey's line (`cleanup.py`).
 - The Sunday survey (`cleanup.py`, `weekly.py`; owner items 562 and 577): `cleanup.post` looks only at worktrees in the
   `worktrees` table. Kept: a live session (its recorded folder, or the current folder of its proven process or its
   children, `_proc_cwds`, every open run whatever its session's status: /proc, lsof on macOS; one that cannot be read, or whose children cannot be listed, keeps every worktree, and the week is not claimed for
@@ -536,7 +532,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
   committed cache is tracked). One line per workspace (`_workspace_of`: the
   nearest project row at or above the repository and any inside it or inside the worktree, by real path; folders in two workspaces get no line). The line counts
   ended sessions in those folders (they
-  cannot resume). `cleanup.prune` checks each again, moves it to the archive (never `--force`), records for the sweep the
+  cannot resume). `cleanup.prune` checks each again, never `--force`, runs `git branch -d` only on the recorded
   `agent/...` branch the worktree is still on, uses the YES only once something was removed (git's refusal is quoted, and a `branch -d` refusal too), and marks the line
   tried (`worktree_tried_N`) before its first removal so the next Sunday is not held; a YES line closed by `nd board done` (state `done`) holds nothing.
 - A second agent's transcript path is known before it starts (`adapter.transcript_for`), so `control.launch` records

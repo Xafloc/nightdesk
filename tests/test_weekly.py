@@ -106,15 +106,15 @@ class CleanupTest(TempCase):
         press_yes(self.db, item)
         real = cleanup.subprocess.run
         def stuck(argv, *a, **kw):
-            if "move" in argv:
+            if "remove" in argv:
                 raise cleanup.subprocess.TimeoutExpired(argv, 600)
             return real(argv, *a, **kw)
         from unittest import mock
         with mock.patch.object(cleanup.subprocess, "run", stuck):
             said = cleanup.prune(self.db, self.data, item, "owner", self.old)
-        self.assertIn("moving it took over", said[0])
+        self.assertIn("was stopped; part of it may be gone", said[0])
         said = cleanup.prune(self.db, self.data, item, "owner", self.old)           # the YES still works
-        self.assertTrue(said[0].startswith("Archived"), said)
+        self.assertTrue(said[0].startswith("Removed"), said)
 
     def test_e2_only_nightdesks_own_worktrees_are_surveyed(self):
         mine = self.tmp / "owner-side"
@@ -189,23 +189,9 @@ class CleanupTest(TempCase):
         self.assertTrue(os.path.isdir(merged["path"]))
         press_yes(self.db, item)
         said = cleanup.prune(self.db, self.data, item, "owner", self.old)
-        dest = os.path.join(os.path.dirname(str(self.repo.resolve())), ".nightdesk-archive", os.path.basename(merged["path"]))
-        self.assertEqual(len(said), 1)
-        self.assertTrue(said[0].startswith(f"Archived {merged['path']} to {dest}; it is deleted on the first Sunday after"), said)
+        self.assertEqual(said, [f"Removed {merged['path']} and branch {merged['branch']}."])
         self.assertFalse(os.path.exists(merged["path"]))
-        self.assertTrue(os.path.isdir(dest))                                   # files, refs and reflog kept
-        self.assertIn(dest, git(self.repo, "worktree", "list"))
-        self.assertIn(merged["branch"], git(self.repo, "branch", "--format=%(refname:short)").split())
         self.assertEqual(self.db.query("SELECT COUNT(*) n FROM worktrees")[0]["n"], 0)
-        done = self.db.query("SELECT summary FROM items WHERE follows=? ORDER BY id DESC", (item,))[0]["summary"]
-        self.assertIn("1 moved to the archive", done)
-        self.assertIn("deleted 30 days from now", done)
-        self.assertEqual(cleanup.sweep(self.db, self.data, sunday(13, weeks=3)), [])          # not 30 days yet
-        self.assertTrue(os.path.isdir(dest))
-        said = cleanup.sweep(self.db, self.data, sunday(13, weeks=7))
-        self.assertEqual(said, [f"Deleted {dest} and branch {merged['branch']}."])
-        self.assertFalse(os.path.exists(dest))
-        self.assertNotIn(merged["branch"], git(self.repo, "branch", "--format=%(refname:short)").split())
         with self.assertRaisesRegex(Refused, "already been used"):
             cleanup.prune(self.db, self.data, item, "owner", self.old)
 
@@ -261,10 +247,9 @@ class CleanupTest(TempCase):
         self.assertIn("`git branch -d` on the 1 agent/... branch Nightdesk created", detail)
         press_yes(self.db, item)
         said = cleanup.prune(self.db, self.data, item, "owner", self.old)
-        self.assertEqual(sum(x.startswith("Archived") for x in said), 3, said)
-        said = cleanup.sweep(self.db, self.data, sunday(13, weeks=7))
-        self.assertEqual(sorted(x.split(" and branch ")[-1] for x in said if " and branch " in x), [a["branch"] + "."])
-        self.assertEqual(sum(x.startswith("Deleted") for x in said), 3, said)
+        self.assertIn(f"Removed {a['path']} and branch {a['branch']}.", said)
+        self.assertIn(f"Removed {r['path']}.", said)
+        self.assertIn(f"Removed {other['path']}.", said)
         branches = git(self.repo, "branch", "--format=%(refname:short)").split()
         self.assertNotIn(a["branch"], branches)
         self.assertIn(r["branch"], branches)
@@ -410,9 +395,8 @@ class CleanupTest(TempCase):
         self.assertIsNotNone(item, cleanup.survey(self.db, sunday(13, weeks=2)))
         press_yes(self.db, item)
         said = cleanup.prune(self.db, self.data, item, "owner", self.old)
-        self.assertTrue(said[0].startswith("Archived"), said)
-        said = cleanup.sweep(self.db, self.data, sunday(13, weeks=7))
-        self.assertTrue(said[0].startswith("Deleted"), said)                  # git deletes the ignored cache itself
+        self.assertTrue(said[0].startswith("Removed"), said)
+        self.assertFalse(os.path.exists(w["path"]))
         e = self.wt("env")
         os.makedirs(os.path.join(e["path"], "__pycache__"))
         open(os.path.join(e["path"], ".env"), "w").write("LOCAL=1\n")
@@ -454,9 +438,8 @@ class CleanupTest(TempCase):
         git(self.repo, "checkout", "-q", "-b", "older", "HEAD~1")        # the main checkout lacks the commit
         item = cleanup.post(self.db, sunday(13, weeks=2))
         press_yes(self.db, item)
-        cleanup.prune(self.db, self.data, item, "owner", self.old)
-        said = cleanup.sweep(self.db, self.data, sunday(13, weeks=7))
-        self.assertTrue(said[0].endswith(f"; branch {w['branch']} was kept."), said)
+        said = cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertTrue(said[0].startswith(f"Removed {w['path']}; branch {w['branch']} was kept: "), said)
 
     def test_i_weekly_upkeep_and_a_waiting_night_job_keep_a_worktree(self):
         u, n = self.wt("upkept"), self.wt("night")
@@ -704,18 +687,4 @@ class CleanupTest(TempCase):
         cleanup.post(self.db, sunday(13, weeks=2))
         self.assertFalse([x for x in self.db.query("SELECT detail FROM items WHERE kind='decision'")
                           if w["path"] in (x["detail"] or "")])
-
-    def test_q_an_archived_worktree_git_will_not_delete_stays(self):
-        w = self.wt("merged")
-        item = cleanup.post(self.db, sunday(13, weeks=2))
-        press_yes(self.db, item)
-        said = cleanup.prune(self.db, self.data, item, "owner", self.old)
-        dest = said[0].split(" to ", 1)[1].split(";")[0]
-        open(os.path.join(dest, "notes.txt"), "w").write("written in the archive")
-        said = cleanup.sweep(self.db, self.data, sunday(13, weeks=7))
-        self.assertTrue(said[0].startswith(f"Kept {dest}: git would not delete it"), said)
-        self.assertTrue(os.path.exists(os.path.join(dest, "notes.txt")))
-        self.assertEqual(cleanup.sweep(self.db, self.data, sunday(13, weeks=7)), [])      # once a week
-        os.remove(os.path.join(dest, "notes.txt"))
-        self.assertTrue(cleanup.sweep(self.db, self.data, sunday(13, weeks=8))[0].startswith("Deleted"))
 
