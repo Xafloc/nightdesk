@@ -452,3 +452,31 @@ class CleanupTest(TempCase):
         self.assertEqual(kept[u["path"]], "weekly upkeep is ticked for it")
         self.assertEqual(kept[n["path"]], "a launch or night routine starts there")
 
+    def test_j_an_unreadable_live_folder_keeps_every_worktree(self):
+        w = self.wt("merged")
+        from unittest import mock
+        with mock.patch.object(cleanup, "_proc_cwds", return_value=[cleanup.UNREAD]):
+            kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertEqual(kept[w["path"]], "a live session's current folder could not be read")
+
+    def test_j_macos_reads_the_folder_with_lsof(self):
+        from unittest import mock
+        from nightdesk import procs
+        done = subprocess.CompletedProcess([], 0, stdout="p123\nfcwd\nn/Users/x/orchard.grok-a\n", stderr="")
+        with mock.patch.object(procs, "MACOS", True), mock.patch.object(cleanup.subprocess, "run", return_value=done):
+            self.assertEqual(cleanup._cwd_of(123), "/Users/x/orchard.grok-a")
+        with mock.patch.object(procs, "MACOS", True), mock.patch.object(cleanup.subprocess, "run", side_effect=OSError):
+            self.assertIs(cleanup._cwd_of(123), cleanup.UNREAD)
+
+    def test_j_an_undecodable_name_in_a_kept_reason_does_not_block_the_line(self):
+        self.wt("merged")
+        k = self.wt("odd")
+        from unittest import mock
+        real = cleanup.why_kept
+        def why(db, repo, w, live, now):
+            return "has files in vendor/caf\udce9, a submodule that is not initialised" if w["path"] == k["path"] \
+                else real(db, repo, w, live, now)
+        with mock.patch.object(cleanup, "why_kept", why):
+            item = cleanup.post(self.db, sunday(13, weeks=2))
+        self.assertIn("vendor/caf\ufffd", board.get(self.db, item)["detail"])
+

@@ -170,6 +170,8 @@ def _why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | 
         return "folder is gone (git worktree prune tidies that)"
     if w.get("locked"):
         return "locked"
+    if UNREAD in live:
+        return "a live session's current folder could not be read"
     if any(c == path or c.startswith(path + os.sep) for c in live):
         return "a session is running in it"
     if any(os.path.realpath(d["cwd"] or "") in (path,) or os.path.realpath(d["cwd"] or "").startswith(path + os.sep)
@@ -242,11 +244,36 @@ def _proc_cwds(db: DB) -> list[str]:
             kids = procs.children(p)
             pids += kids + [g for k in kids for g in procs.children(k)]
         for p in pids:
-            try:
-                out.append(os.path.realpath(os.readlink(f"/proc/{p}/cwd")))
-            except OSError:
-                pass                     # macOS, or gone: the recorded folder still counts
+            c = _cwd_of(p)
+            if c is UNREAD:
+                return [UNREAD]          # one live folder unknown: nothing can be shown to be unused
+            if c:
+                out.append(os.path.realpath(c))
     return out
+
+
+UNREAD = "\0unread"
+
+
+def _cwd_of(pid: int):
+    """A process's current folder; None when it has gone; UNREAD when it is there but its folder cannot be read."""
+    from . import procs
+    if not procs.MACOS:
+        try:
+            return os.readlink(f"/proc/{pid}/cwd")
+        except FileNotFoundError:
+            return None
+        except OSError:
+            return UNREAD
+    try:                                  # macOS has no /proc: lsof names the cwd ('n' field)
+        p = subprocess.run(["lsof", "-a", "-p", str(int(pid)), "-d", "cwd", "-Fn"], capture_output=True, text=True,
+                           errors="surrogateescape", timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return UNREAD
+    name = next((ln[1:] for ln in p.stdout.splitlines() if ln.startswith("n")), None)
+    if name:
+        return name
+    return None if procs.proc_start(pid) is None else UNREAD
 
 
 def _live(db: DB) -> list[str]:
@@ -359,6 +386,7 @@ def _post_line(db: DB, s: dict) -> int:
                  for k in s["kept"][:10]) if s["kept"] else "")
               + (f"\n\nNot surveyed (git could not list its worktrees): " + ", ".join(s["failed"])
                  if s.get("failed") else ""))
+    detail = detail.encode("utf-8", "surrogateescape").decode("utf-8", "replace")   # git's undecodable names
     n = len(rm)
     item = board.add(db, "decision", f"Remove {n} old worktree{'s' if n != 1 else ''} Nightdesk made "
                      "(clean, merged, unused for a week)?",
