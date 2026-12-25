@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.91
+
+- **Sunday tidying, on your word.** Once a week a board line lists old worktrees Nightdesk made itself that are
+  clean, merged and unused for a week. Your own worktrees are never looked at. A worktree is kept if anything in it
+  could be lost: uncommitted, untracked or ignored files (an `.env`), files git is told to overlook, or files in a
+  submodule folder. The line says when ended sessions worked there, since they cannot be resumed once the folder is
+  gone. On your YES the chief removes exactly those (never forced), each checked again first, and deletes only the
+  branches Nightdesk itself created for them.
+
 ## 0.1.90
 
 - **One card per reviewer.** Reviews no longer open a card each. `nd review` and `nd checks PR --start` add the review

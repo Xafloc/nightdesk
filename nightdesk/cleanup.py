@@ -1,0 +1,319 @@
+"""The weekly worktree survey (docs/UPKEEP.md section 5). Nightdesk never removes a worktree by itself: the survey
+only lists candidates in one board decision, and `nd worktrees prune --item N` removes exactly those, after the
+owner's YES, each one checked again first. Never `--force`; a branch goes only with `git branch -d` (merged only).
+
+A candidate is a worktree Nightdesk made (its `worktrees` table) with no live session or desk inside it, nothing
+uncommitted, untracked, ignored, hidden from git (skip-worktree, assume-unchanged) or in an uninitialised submodule's
+folder, a commit already in the project's working branch, and no change for `IDLE_DAYS` (`REVIEW_IDLE_DAYS` for a
+review worktree). The working branch is govkit's, else the remote's default; never whatever HEAD is. Only the
+`agent/...` branch Nightdesk created with that worktree is deleted, and only with `git branch -d`.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import time
+
+from . import board, control, ledger
+from .control import Refused
+from .db import DB
+
+IDLE_DAYS = 7
+REMOVE_TIMEOUT = 600
+REVIEW_IDLE_DAYS = 2
+MAX_LISTED = 30
+
+
+def _run(cwd: str, *args, timeout: int = 20) -> subprocess.CompletedProcess | None:
+    try:
+        return subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _git(cwd: str, *args, timeout: int = 20) -> str | None:
+    p = _run(cwd, *args, timeout=timeout)
+    return p.stdout.strip() if p is not None and p.returncode == 0 else None
+
+
+def _linked(repo: str) -> list[dict]:
+    """Linked worktrees of a repository (not the main one), from git's own list."""
+    out = _git(repo, "worktree", "list", "--porcelain")
+    if not out:
+        return []
+    items, cur = [], {}
+    for ln in out.splitlines() + [""]:
+        if not ln:
+            if cur:
+                items.append(cur)
+            cur = {}
+        elif ln.startswith("worktree "):
+            cur["path"] = ln[9:]
+        elif ln.startswith("branch "):
+            cur["branch"] = ln[7:].removeprefix("refs/heads/")
+        elif ln.startswith(("locked", "prunable", "bare", "detached")):
+            cur[ln.split()[0]] = True
+    return [w for w in items[1:] if w.get("path")]
+
+
+def _working_branch(repo: str) -> str | None:
+    try:
+        gk = json.loads(open(os.path.join(repo, "govkit.json")).read())
+        b = (gk.get("branches") or {}).get("working")
+        if b and _git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{b}"):
+            return b
+    except (OSError, ValueError, AttributeError):
+        pass
+    # the remote's default branch, as a local branch; never whatever HEAD happens to be checked out
+    d = _git(repo, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
+    b = d.split("/", 1)[1] if d and "/" in d else None
+    return b if b and _git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{b}") else None
+
+
+def _hidden(path: str) -> str | None:
+    """Files git would not report: skip-worktree or assume-unchanged entries, and anything inside the folder of a
+    submodule that is not initialised (git status does not look there). None when there are none."""
+    out = _run(path, "ls-files", "-v", "-z")
+    if out is None or out.returncode != 0:
+        return "git could not list its files"
+    for e in out.stdout.split("\0"):
+        if e[:1] == "S" or (e[:1].islower() and e[1:2] == " "):
+            return "has files git is told to ignore changes in (skip-worktree or assume-unchanged)"
+    sub = _run(path, "submodule", "status")
+    if sub is None or sub.returncode != 0:
+        return "git could not read its submodules"
+    for ln in sub.stdout.splitlines():
+        if ln.startswith("-"):
+            parts = ln[1:].split()
+            folder = os.path.join(path, parts[1]) if len(parts) > 1 else None
+            try:
+                if folder and os.path.isdir(folder) and os.listdir(folder):
+                    return f"has files in {parts[1]}, a submodule that is not initialised"
+            except OSError:
+                return f"could not read {parts[1]}"
+    return None
+
+
+def _last_change(path: str) -> float | None:
+    gd = _git(path, "rev-parse", "--absolute-git-dir")
+    times = []
+    for f in ((os.path.join(gd, "index"), os.path.join(gd, "logs", "HEAD"), os.path.join(gd, "HEAD")) if gd else ()):
+        try:
+            times.append(os.stat(f).st_mtime)
+        except OSError:
+            pass
+    return max(times) if times else None
+
+
+def _repos(db: DB) -> list[str]:
+    """Main repositories of known projects, and every repository Nightdesk made a worktree from."""
+    seen = []
+    for r in db.query("SELECT repo FROM worktrees UNION SELECT cwd FROM projects"):
+        p = r[0]
+        if not p or not os.path.isdir(p):
+            continue
+        top = _git(p, "rev-parse", "--show-toplevel")
+        common = _git(p, "rev-parse", "--path-format=absolute", "--git-common-dir")
+        if top and common and os.path.realpath(os.path.dirname(common)) == os.path.realpath(top):
+            top = os.path.realpath(top)
+            if top not in seen:
+                seen.append(top)
+    return seen
+
+
+def why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | None:
+    """None if the worktree can go; otherwise the reason it stays, in a few words."""
+    path = os.path.realpath(w["path"])
+    if not os.path.isdir(path):
+        return "folder is gone (git worktree prune tidies that)"
+    if w.get("locked"):
+        return "locked"
+    if any(c == path or c.startswith(path + os.sep) for c in live):
+        return "a session is running in it"
+    if any(os.path.realpath(d["cwd"] or "") in (path,) or os.path.realpath(d["cwd"] or "").startswith(path + os.sep)
+           for d in db.query("SELECT cwd FROM standing")):
+        return "a desk works in it"                     # a stopped desk is restored there
+    last = _last_change(path)            # read before git status, which may refresh the index
+    status = _git(path, "--no-optional-locks", "-c", "status.showUntrackedFiles=all", "status", "--porcelain",
+                  "--ignored", "--untracked-files=all")
+    if status is None:
+        return "git could not read it"
+    if any(ln.startswith("!!") for ln in status.splitlines()):
+        return "has ignored files (an .env or local data, say), which removing would delete"
+    if status != "":
+        return "has uncommitted or untracked work"
+    hidden = _hidden(path)
+    if hidden:
+        return hidden
+    branch, working = w.get("branch"), _working_branch(repo)
+    review_wt = (branch or "").startswith("review/")
+    if not working:
+        return "its project's working branch is unknown (no govkit.json branch, no remote default)"
+    head = _git(path, "rev-parse", "HEAD")
+    if not head:
+        return "git could not read its commit"
+    # its commit must already be in the working branch, by commit, not by branch name (a review too: a review
+    # worktree sits at a pull request's head, which is only safe to drop once that head is merged)
+    anc = _run(repo, "merge-base", "--is-ancestor", head, working)
+    if anc is None or anc.returncode not in (0, 1):
+        return "git could not compare it with the working branch"
+    if anc.returncode == 1:
+        ahead = _git(repo, "rev-list", "--count", f"{working}..{head}")
+        return (f"its pull request's head is not merged into {working} yet" if review_wt
+                else f"has {ahead or 'unknown'} commit(s) not in {working}")
+    idle = REVIEW_IDLE_DAYS if review_wt else IDLE_DAYS
+    if last is None or now - last < idle * 86400:
+        return f"changed in the last {idle} days"
+    return None
+
+
+def _one_workspace(db: DB, folders: list[str]) -> int | None:
+    """The workspace of these projects when they share one, so a private workspace's line is worded for it."""
+    from .queries import FOLDER_WS
+    ws = set()
+    for f in folders:
+        r = db.query(f"SELECT {FOLDER_WS.format(col='?')} AS w", (f,))
+        ws.add(r[0]["w"] if r else None)
+    return ws.pop() if len(ws) == 1 else None
+
+
+def _ended(db: DB, path: str) -> int:
+    """Ended sessions that worked in this folder: Claude Code resumes a conversation only from its own folder, so
+    once the worktree is gone they cannot be resumed."""
+    n = 0
+    for r in db.query("SELECT cwd FROM sessions WHERE status NOT IN ('live','starting') AND cwd IS NOT NULL"):
+        c = os.path.realpath(r["cwd"])
+        n += c == path or c.startswith(path + os.sep)
+    return n
+
+
+def _own_branch(db: DB, w: dict) -> str | None:
+    """The agent/... branch Nightdesk created with this worktree, if the worktree is still on it; else None."""
+    r = db.query("SELECT branch FROM worktrees WHERE path=?", (w["path"],))
+    b = r[0]["branch"] if r else None
+    return b if b and b.startswith("agent/") and b == w.get("branch") else None
+
+
+def _pending(db: DB) -> bool:
+    """An earlier survey line not settled: open, parked, or answered YES and never acted on."""
+    for k in db.query("SELECT key FROM kv WHERE key LIKE 'worktree_survey_%'"):
+        n = int(k["key"].rsplit("_", 1)[-1])
+        it = db.query("SELECT state, answer FROM items WHERE id=?", (n,))
+        if not it:
+            continue
+        if it[0]["state"] in ("open", "parked"):
+            return True
+        if it[0]["answer"] == "yes" and not db.query("SELECT 1 FROM kv WHERE key IN (?, ?)",
+                                                      (f"worktree_pruned_{n}", f"worktree_tried_{n}")):
+            return True
+    return False
+
+
+def survey(db: DB, now: float | None = None) -> dict:
+    now = time.time() if now is None else now
+    live = [os.path.realpath(r["cwd"]) for r in db.query("SELECT cwd FROM sessions WHERE status IN ('live','starting')"
+                                                          " AND cwd IS NOT NULL")]
+    gone, kept = [], []
+    ours = {r["path"] for r in db.query("SELECT path FROM worktrees")}
+    for repo in _repos(db):
+        for w in _linked(repo):
+            if os.path.realpath(w["path"]) not in ours:
+                continue                 # only worktrees Nightdesk made: never the owner's own, never a release branch
+            why = why_kept(db, repo, w, live, now)
+            path = os.path.realpath(w["path"])
+            row = {"repo": repo, "path": path, "branch": w.get("branch"), "last": _last_change(path),
+                   "ended": _ended(db, path)}
+            (kept if why else gone).append({**row, "why": why} if why else row)
+    return {"remove": gone, "kept": kept}
+
+
+def post(db: DB, now: float | None = None) -> int | None:
+    """Clock: on Sunday from noon, one board decision listing the worktrees that can go, if any. The week is claimed
+    only once the survey has finished, so a survey that fails is tried again on the next tick."""
+    from . import weekly
+    if not weekly.due(db, "worktrees", now, claim=False) or _pending(db):
+        return None
+    s = survey(db, now)
+    if not weekly.due(db, "worktrees", now):            # claim it now (compare-and-set): another tick may have won
+        return None
+    if not s["remove"]:
+        return None
+    rm = s["remove"][:MAX_LISTED]
+    ended = sum(w["ended"] for w in rm)
+    branches = [w for w in rm if _own_branch(db, w)]
+    detail = ("Each was made by Nightdesk, is clean (nothing uncommitted, untracked, ignored or hidden from git), has its "
+              "commit already in its project's working branch, has no session or desk in it, and has not changed for a "
+              "week (two days for a review worktree). On YES, `nd worktrees prune --item N` checks each again and runs "
+              "`git worktree remove` (never --force)"
+              + (f", then `git branch -d` on the {len(branches)} agent/... branch{'es' if len(branches) != 1 else ''} "
+                 "Nightdesk created with them (merged only). Other branches stay." if branches else
+                 ". No branch is deleted.")
+              + (f"\n\n{ended} ended session{'s' if ended != 1 else ''} worked in these folders. Claude Code resumes a "
+                 "conversation only from its own folder, so they cannot be resumed once the folder is gone."
+                 if ended else "")
+              + "\n\n" + "\n".join(f"- {w['path']} ({w['branch'] or 'detached'})"
+                                     + (f", {w['ended']} ended session{'s' if w['ended'] != 1 else ''}" if w["ended"] else "")
+                                     for w in rm)
+              + (f"\n\nKept: " + "; ".join(f"{os.path.basename(k['path'])}: {k['why']}"
+                 for k in s["kept"][:10]) if s["kept"] else ""))
+    n = len(rm)
+    item = board.add(db, "decision", f"Remove {n} old worktree{'s' if n != 1 else ''} Nightdesk made "
+                     "(clean, merged, unused for a week)?",
+                     workspace_id=_one_workspace(db, [w["repo"] for w in rm]),
+                     by="board", detail=detail, recommendation="Yes",
+                     reasoning="Nothing in them is unsaved or unmerged." + (
+                         " Their ended sessions cannot be resumed afterwards." if ended else ""))
+    with db as conn:
+        conn.execute("INSERT INTO kv(key, value) VALUES (?, ?)", (f"worktree_survey_{item}", json.dumps(rm)))
+    return item
+
+
+def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> list[str]:
+    """`nd worktrees prune --item N`: remove the listed worktrees after the owner's YES, each checked again."""
+    from . import weekly
+    r = db.query("SELECT value FROM kv WHERE key=?", (f"worktree_survey_{item}",))
+    if not r:
+        raise Refused(f"Board item {item} is not a worktree survey.")
+    weekly.yes_ok(db, item, caller, f"worktree_pruned_{item}", "removes worktrees")
+    now = time.time() if now is None else now
+    live = [os.path.realpath(x["cwd"]) for x in db.query("SELECT cwd FROM sessions WHERE status IN ('live','starting')"
+                                                          " AND cwd IS NOT NULL")]
+    said = []
+    for w in json.loads(r[0]["value"]):
+        live = [os.path.realpath(x["cwd"]) for x in db.query("SELECT cwd FROM sessions WHERE status IN ('live','starting')"
+                                                              " AND cwd IS NOT NULL")]   # again for each: removals are slow
+        listed = {x.get("path") and os.path.realpath(x["path"]): x for x in _linked(w["repo"])}
+        cur = listed.get(w["path"])
+        why = "no longer a worktree of its repository" if cur is None else why_kept(db, w["repo"], cur, live, now)
+        if why and not why.startswith("changed in the last"):      # the week counted when it was listed
+            said.append(f"Kept {w['path']}: {why}.")
+            continue
+        if w.get("last") is not None and (_last_change(w["path"]) or 0) > w["last"] + 1:
+            said.append(f"Kept {w['path']}: it was used again after it was listed.")
+            continue
+        b = _own_branch(db, {**w, "branch": cur.get("branch")})     # read before its row goes
+        try:
+            p = subprocess.run(["git", "-C", w["repo"], "worktree", "remove", w["path"]], capture_output=True, text=True,
+                               timeout=REMOVE_TIMEOUT)
+            ok = p.returncode == 0
+        except subprocess.TimeoutExpired:
+            said.append(f"Kept {w['path']}: removing it took over {REMOVE_TIMEOUT // 60} minutes and was stopped; part of "
+                        "it may be gone. Look at it before the next survey.")
+            continue
+        except OSError:
+            ok = False
+        if not ok:
+            said.append(f"Kept {w['path']}: git would not remove it.")
+            continue
+        with db as conn:
+            conn.execute("DELETE FROM worktrees WHERE path=?", (w["path"],))
+        gone = b is not None and _git(w["repo"], "branch", "-d", b) is not None
+        said.append(f"Removed {w['path']}" + (f" and branch {b}." if gone else "."))
+        control.log_action(data, f"worktree removed {w['path']!r} (board item {item}, by {caller})")
+    if any(s.startswith("Removed") for s in said):
+        weekly.mark_used(db, f"worktree_pruned_{item}", caller)  # used only once something was removed
+    weekly.mark_used(db, f"worktree_tried_{item}", caller)       # acted on: next week's survey may post again
+    board.add(db, "task", f"Old worktrees: {sum(s.startswith('Removed') for s in said)} removed, "
+              f"{sum(s.startswith('Kept') for s in said)} kept.", by="board", done=True, follows=item)
+    return said

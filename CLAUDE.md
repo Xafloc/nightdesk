@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-24 by Claude Code (the review queue and the Reviewer desks).
+Last worked on: 2026-12-25 by Claude Code (the Sunday worktree survey).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -107,6 +107,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/worktrees.py`, `handoff.py`, `budget.py` | a second agent's own worktree, its handoff report (from git, tests Nightdesk ran), its weekly budget. |
 | `nightdesk/upkeep.py`, `templates/upkeep.json` | weekly upkeep: routines the owner ticks on a project's card (`upkeep` table, page only), armed as night tasks on the chosen day, reported as a Done line or a branch for the chief to hand on. Plan: `docs/UPKEEP.md`. |
 | `nightdesk/checks.py` | verify runs and reviews recorded on a commit (`checks` table): `nd verify`, `nd reviewed`, `nd checks PR` for the chief. Plan: `docs/UPKEEP.md`. |
+| `nightdesk/weekly.py`, `cleanup.py` | Sunday chores: the survey of worktrees Nightdesk made, removed only on the owner's YES (`nd worktrees prune --item N`). Plan: `docs/UPKEEP.md`. |
 | `nightdesk/reviewq.py` | the review queue and its two desk slots, Reviewer (Claude's /code-review) and Grok Reviewer: one card per slot, one fresh read-only session per review, ended and its worktree removed once it has recorded. |
 | `nightdesk/allow.py` | which agents may work in a project: Claude Code always, others only by the owner's choice on the project's card (`projects.agents`). Plan: `docs/SECOND-AGENT.md`. |
 | `nightdesk/leaks.py` | key-shaped text (Anthropic, OpenAI, GitHub, AWS, Slack, Google, Stripe, private keys): refused by the board, mail and quick chat. |
@@ -511,7 +512,17 @@ Restart the real server only through systemd. Never kill by matching a name or c
   (`--session-id <id>`), never by a pid alone.
 - A second agent never shares a tree: `control.launch` makes a worktree beside the repository
   (`worktrees.create`: `<repo>.<agent>-<slug>`, branch `agent/<agent>/<slug>`) and refuses outside git;
-  `allow.project_of` maps a worktree to its repository's project. Nightdesk never removes a worktree by itself.
+  `allow.project_of` maps a worktree to its repository's project. Nightdesk never removes a worktree by itself:
+  only `nd worktrees prune --item N` does, after the owner's YES on the Sunday survey's line (`cleanup.py`).
+- The Sunday survey (`cleanup.py`, `weekly.py`; owner items 562 and 577): `cleanup.post` looks only at worktrees in the
+  `worktrees` table. Kept: a live session or desk inside; anything uncommitted, untracked or ignored (`--ignored`: an
+  `.env`); skip-worktree or assume-unchanged entries (`ls-files -v`); files in an uninitialised submodule's folder;
+  a commit not in the working branch (govkit's, else `origin/HEAD`'s, never HEAD; unknown keeps it; a review
+  worktree too); a change within 7 days (2 for `review/`). Every git call has a timeout. `weekly.due(claim=False)`
+  looks, the survey runs, then `weekly.due` claims the week. The line counts ended sessions in those folders (they
+  cannot resume). `cleanup.prune` checks each again, never `--force`, runs `git branch -d` only on the recorded
+  `agent/...` branch the worktree is still on, uses the YES only once something was removed, and marks the line
+  tried (`worktree_tried_N`) either way so the next Sunday is not held.
 - A second agent's transcript path is known before it starts (`adapter.transcript_for`), so `control.launch` records
   it and `import_live` reads its turns at once. `handoff.signin`: a turn that failed for want of a sign-in posts one
   `screen` task line (kv `signin_item_<agent>`); the next turn that works finishes it.
