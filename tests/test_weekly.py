@@ -720,3 +720,57 @@ class CleanupTest(TempCase):
         cleanup.survey(self.db, self.old)
         self.assertFalse(self.db.query("SELECT 1 FROM worktrees WHERE path=?", (w["path"],)))
 
+    def cli(self, *argv):
+        import contextlib, io
+        from unittest import mock
+        from nightdesk import cli
+        out = io.StringIO()
+        with mock.patch.object(cli, "_me", lambda: "owner"), mock.patch.object(cli, "_db", lambda: self.db), \
+                contextlib.redirect_stdout(out):
+            cli.main(["worktrees", *argv])
+        return out.getvalue()
+
+    def test_t_nd_worktrees_lists_and_prunes_through_the_cli(self):
+        w = self.wt("merged")
+        from unittest import mock
+        real = cleanup.survey
+        with mock.patch.object(cleanup, "survey", lambda db, now=None: real(db, self.old)):
+            out = self.cli()
+        self.assertIn(f"could go: {w['path']}", out)
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        press_yes(self.db, item)
+        with mock.patch.object(cleanup.time, "time", lambda: self.old):
+            out = self.cli("prune", "--item", str(item))
+        self.assertIn(f"Removed {w['path']}", out)
+
+    def test_t_nd_worktrees_names_a_repository_git_could_not_list(self):
+        self.wt("merged")
+        from unittest import mock
+        with mock.patch.object(cleanup, "_linked", return_value=None):
+            out = self.cli()
+        self.assertIn("git could not list its worktrees", out)
+        self.assertNotIn("No worktrees Nightdesk made.", out)
+
+    def test_t_refs_of_its_own_count_even_with_an_empty_reflog(self):
+        w = self.wt("noreflog")
+        git(w["path"], "commit", "-q", "--allow-empty", "-m", "held by a worktree ref")
+        git(w["path"], "update-ref", "refs/worktree/keep", "HEAD")
+        git(w["path"], "reset", "-q", "--hard", "HEAD~1")
+        from unittest import mock
+        real = cleanup._git
+        def empty_reflog(cwd, *args, **kw):                         # as with reflogs off or expired
+            return "" if args[:2] == ("reflog", "show") else real(cwd, *args, **kw)
+        with mock.patch.object(cleanup, "_git", empty_reflog):
+            self.assertIn("refs of its own", cleanup._unreachable_reflog(w["path"]))
+
+    def test_t_a_session_filed_in_its_own_workspace_keeps_the_line_apart(self):
+        with self.db as conn:
+            a = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Alpha', ?)", (ledger.now_iso(),)).lastrowid
+            b = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Beta', ?)", (ledger.now_iso(),)).lastrowid
+            conn.execute("UPDATE projects SET workspace_id=?", (a,))
+        w = self.wt("moved-session")
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "s-private", status_if_new="ended", cwd=w["path"])
+            conn.execute("UPDATE sessions SET workspace_id=? WHERE cwd=?", (b, w["path"]))
+        self.assertIs(cleanup._workspace_of(self.db, str(self.repo.resolve()), w["path"]), cleanup.AMBIGUOUS)
+

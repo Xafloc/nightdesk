@@ -522,22 +522,26 @@ def cmd_worktrees(args):
     """The weekly worktree survey: list what could go, or remove it after the owner's YES on its board line."""
     from . import cleanup
     db = _db()
-    def print(text, _p=print):                # git's undecodable names must not crash the listing
-        _p(text.encode("utf-8", "surrogateescape").decode("utf-8", "replace"))
+    def say(text):                           # git's undecodable names must not crash the listing
+        print(text.encode("utf-8", "surrogateescape").decode("utf-8", "replace"))
     if args.action == "prune":
         if args.item is None:
             sys.exit("Say which board line: --item N.")
         for ln in cleanup.prune(db, paths.data_dir(), args.item, _me()):
-            print(ln)
+            say(ln)
         return
     s = cleanup.survey(db)
     for w in s["remove"]:
-        print(f"could go: {w['path']} ({w['branch'] or 'detached'})"
+        say(f"could go: {w['path']} ({w['branch'] or 'detached'})"
               + (f", {w['ended']} ended session(s) that could not be resumed after" if w["ended"] else ""))
     for w in s["kept"]:
-        print(f"kept:     {w['path']}: {w['why']}")
-    if not s["remove"] and not s["kept"]:
-        print("No worktrees Nightdesk made.")
+        say(f"kept:     {w['path']}: {w['why']}")
+    for repo in s["failed"]:
+        say(f"unread:   {repo}: git could not list its worktrees")
+    if s.get("unread"):
+        say("A live session's current folder could not be read, so every worktree is kept for now.")
+    if not s["remove"] and not s["kept"] and not s["failed"]:
+        say("No worktrees Nightdesk made.")
 
 
 @_refusal

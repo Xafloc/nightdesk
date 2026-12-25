@@ -98,13 +98,13 @@ def _unreachable_reflog(path: str) -> str | None:
     shas = list(dict.fromkeys(x for x in log.split() if x))
     if len(log.split()) >= REFLOG_MAX:
         return f"its HEAD history is longer than {REFLOG_MAX} entries, too long to check"
-    if not shas:
-        return None
     own = _git(path, "for-each-ref", "--format=%(refname)", "refs/worktree", "refs/bisect", "refs/rewritten")
     if own is None:
         return "git could not list its own refs"
-    if own:
+    if own:                               # checked first: with reflogs off or expired, these are all that hold a commit
         return "it has refs of its own (refs/worktree, bisect or rewritten), which removing deletes"
+    if not shas:
+        return None
     out = _run(path, "rev-list", "-n1", *shas, "--not", "--all", timeout=60)
     if out is None or out.returncode != 0:
         return "git could not check its HEAD history"
@@ -283,6 +283,10 @@ def _workspace_of(db: DB, repo: str, worktree: str | None = None):
         for r in db.query("SELECT cwd, workspace_id FROM projects WHERE cwd IS NOT NULL"):
             rp = os.path.realpath(r["cwd"])
             if rp == wt or rp.startswith(wt + os.sep):
+                ws.add(r["workspace_id"])
+        # and a session there filed on its own (queries.SESSION_WS's override)
+        for r in db.query("SELECT cwd, workspace_id FROM sessions WHERE workspace_id IS NOT NULL AND cwd IS NOT NULL"):
+            if _inside(r["cwd"], wt):
                 ws.add(r["workspace_id"])
     if len(ws) > 1:
         return AMBIGUOUS
