@@ -462,9 +462,9 @@ class CleanupTest(TempCase):
     def test_j_macos_reads_the_folder_with_lsof(self):
         from unittest import mock
         from nightdesk import procs
-        done = subprocess.CompletedProcess([], 0, stdout="p123\nfcwd\nn/Users/x/orchard.grok-a\n", stderr="")
+        done = subprocess.CompletedProcess([], 0, stdout="p123\nfcwd\nn/srv/work/orchard.grok-a\n", stderr="")
         with mock.patch.object(procs, "MACOS", True), mock.patch.object(cleanup.subprocess, "run", return_value=done):
-            self.assertEqual(cleanup._cwd_of(123), "/Users/x/orchard.grok-a")
+            self.assertEqual(cleanup._cwd_of(123), "/srv/work/orchard.grok-a")
         with mock.patch.object(procs, "MACOS", True), mock.patch.object(cleanup.subprocess, "run", side_effect=OSError):
             self.assertIs(cleanup._cwd_of(123), cleanup.UNREAD)
 
