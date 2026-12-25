@@ -169,12 +169,13 @@ Nightdesk never removes a worktree by itself (Agent rules), and this design keep
 `cleanup.post`, lists cleanup candidates and posts one board line when there are any. As built (owner, item 577), it
 looks only at worktrees Nightdesk made itself (its `worktrees` table), never the owner's own. A candidate matches
 every condition below:
-- no live session's folder and no desk is inside it;
+- no live session's folder, no desk, no enabled launch or night routine and no unstarted Up next card is inside it;
 - it is clean: nothing uncommitted, untracked or ignored, no file git is told to overlook (skip-worktree,
-  assume-unchanged), and nothing inside the folder of a submodule that is not initialised;
+  assume-unchanged), nothing inside the folder of a submodule that is not initialised, and no initialised submodule
+  (git will not remove one without --force);
 - its commit is already in its project's working branch. The working branch is govkit's (`branches.working`), else the
   remote's default branch; never whatever HEAD is. With neither, nothing goes;
-- it has not changed for 7 days (2 for a review worktree, which goes only once the pull request's head is merged).
+- it has not been used for 7 days, by git or by a session seen there (2 for a review worktree, which goes only once the pull request's head is merged).
 
 The board line reads: "Remove 4 old worktrees Nightdesk made (clean, merged, unused for a week)?" with the list. It
 says how many ended sessions worked in those folders: Claude Code resumes a conversation only from its own folder, so

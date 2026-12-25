@@ -27,8 +27,9 @@ MAX_LISTED = 30
 
 def _run(cwd: str, *args, timeout: int = 20) -> subprocess.CompletedProcess | None:
     try:
-        return subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, timeout=timeout)
-    except (OSError, subprocess.SubprocessError):
+        return subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, errors="surrogateescape",
+                              timeout=timeout)
+    except (OSError, subprocess.SubprocessError, ValueError):
         return None
 
 
@@ -84,6 +85,9 @@ def _hidden(path: str) -> str | None:
     if sub is None or sub.returncode != 0:
         return "git could not read its submodules"
     for ln in sub.stdout.splitlines():
+        if ln[:1] != "-":            # initialised: git worktree remove refuses it without --force, which we never pass
+            parts = ln[1:].split()
+            return f"has an initialised submodule ({parts[1] if len(parts) > 1 else '?'}), which git removes only by force"
         if ln.startswith("-"):
             parts = ln[1:].split()
             folder = os.path.join(path, parts[1]) if len(parts) > 1 else None
@@ -122,8 +126,45 @@ def _repos(db: DB) -> list[str]:
     return seen
 
 
+def _inside(c: str | None, path: str) -> bool:
+    if not c:
+        return False
+    c = os.path.realpath(c)
+    return c == path or c.startswith(path + os.sep)
+
+
+def _last_session(db: DB, path: str) -> float | None:
+    """The newest time a session was seen in this folder or ended there: reading and talking change no git file."""
+    from datetime import datetime
+    newest = None
+    for r in db.query("SELECT cwd, last_seen, ended_at FROM sessions WHERE cwd IS NOT NULL"):
+        if not _inside(r["cwd"], path):
+            continue
+        for v in (r["last_seen"], r["ended_at"]):
+            try:
+                t = datetime.fromisoformat(v.replace("Z", "+00:00")).timestamp() if v else None
+            except ValueError:
+                t = None
+            if t is not None and (newest is None or t > newest):
+                newest = t
+    return newest
+
+
+def last_use(db: DB, path: str) -> float | None:
+    """The later of git's last change and a session's last sign of life there; None when neither is known."""
+    times = [t for t in (_last_change(path), _last_session(db, path)) if t is not None]
+    return max(times) if times else None
+
+
 def why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | None:
-    """None if the worktree can go; otherwise the reason it stays, in a few words."""
+    """None if the worktree can go; otherwise the reason it stays, in a few words. A check that fails keeps it."""
+    try:
+        return _why_kept(db, repo, w, live, now)
+    except Exception as e:                  # one odd worktree never stops the survey of the rest
+        return f"could not be checked ({type(e).__name__})"
+
+
+def _why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | None:
     path = os.path.realpath(w["path"])
     if not os.path.isdir(path):
         return "folder is gone (git worktree prune tidies that)"
@@ -134,7 +175,12 @@ def why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | N
     if any(os.path.realpath(d["cwd"] or "") in (path,) or os.path.realpath(d["cwd"] or "").startswith(path + os.sep)
            for d in db.query("SELECT cwd FROM standing")):
         return "a desk works in it"                     # a stopped desk is restored there
-    last = _last_change(path)            # read before git status, which may refresh the index
+    if any(_inside(j["target"], path) for j in db.query("SELECT target FROM jobs WHERE enabled=1 AND kind IN"
+                                                          " ('launch','night')")):
+        return "a launch or night routine starts there"
+    if any(_inside(p["cwd"], path) for p in db.query("SELECT cwd FROM plans WHERE started_session_id IS NULL")):
+        return "an Up next card would start there"
+    last = last_use(db, path)            # read before git status, which may refresh the index
     status = _git(path, "--no-optional-locks", "-c", "status.showUntrackedFiles=all", "status", "--porcelain",
                   "--ignored", "--untracked-files=all")
     if status is None:
@@ -164,7 +210,7 @@ def why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | N
                 else f"has {ahead or 'unknown'} commit(s) not in {working}")
     idle = REVIEW_IDLE_DAYS if review_wt else IDLE_DAYS
     if last is None or now - last < idle * 86400:
-        return f"changed in the last {idle} days"
+        return f"used in the last {idle} days"
     return None
 
 
@@ -204,7 +250,7 @@ def _pending(db: DB) -> bool:
             continue
         if it[0]["state"] in ("open", "parked"):
             return True
-        if it[0]["answer"] == "yes" and not db.query("SELECT 1 FROM kv WHERE key IN (?, ?)",
+        if it[0]["state"] == "answered" and it[0]["answer"] == "yes" and not db.query("SELECT 1 FROM kv WHERE key IN (?, ?)",
                                                       (f"worktree_pruned_{n}", f"worktree_tried_{n}")):
             return True
     return False
@@ -222,7 +268,7 @@ def survey(db: DB, now: float | None = None) -> dict:
                 continue                 # only worktrees Nightdesk made: never the owner's own, never a release branch
             why = why_kept(db, repo, w, live, now)
             path = os.path.realpath(w["path"])
-            row = {"repo": repo, "path": path, "branch": w.get("branch"), "last": _last_change(path),
+            row = {"repo": repo, "path": path, "branch": w.get("branch"), "last": last_use(db, path),
                    "ended": _ended(db, path)}
             (kept if why else gone).append({**row, "why": why} if why else row)
     return {"remove": gone, "kept": kept}
@@ -286,25 +332,26 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
         listed = {x.get("path") and os.path.realpath(x["path"]): x for x in _linked(w["repo"])}
         cur = listed.get(w["path"])
         why = "no longer a worktree of its repository" if cur is None else why_kept(db, w["repo"], cur, live, now)
-        if why and not why.startswith("changed in the last"):      # the week counted when it was listed
+        if why and not why.startswith("used in the last"):      # the week counted when it was listed
             said.append(f"Kept {w['path']}: {why}.")
             continue
-        if w.get("last") is not None and (_last_change(w["path"]) or 0) > w["last"] + 1:
+        if w.get("last") is not None and (last_use(db, w["path"]) or 0) > w["last"] + 1:
             said.append(f"Kept {w['path']}: it was used again after it was listed.")
             continue
         b = _own_branch(db, {**w, "branch": cur.get("branch")})     # read before its row goes
         try:
             p = subprocess.run(["git", "-C", w["repo"], "worktree", "remove", w["path"]], capture_output=True, text=True,
-                               timeout=REMOVE_TIMEOUT)
+                               errors="replace", timeout=REMOVE_TIMEOUT)
             ok = p.returncode == 0
+            err = (p.stderr.strip().splitlines() or [""])[-1][:200]
         except subprocess.TimeoutExpired:
             said.append(f"Kept {w['path']}: removing it took over {REMOVE_TIMEOUT // 60} minutes and was stopped; part of "
                         "it may be gone. Look at it before the next survey.")
             continue
         except OSError:
-            ok = False
+            ok, err = False, ""
         if not ok:
-            said.append(f"Kept {w['path']}: git would not remove it.")
+            said.append(f"Kept {w['path']}: git would not remove it" + (f" ({err})." if err else "."))
             continue
         with db as conn:
             conn.execute("DELETE FROM worktrees WHERE path=?", (w["path"],))

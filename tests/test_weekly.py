@@ -172,7 +172,7 @@ class CleanupTest(TempCase):
         self.assertEqual(why[os.path.basename(dirty["path"])], "has uncommitted or untracked work")
         self.assertEqual(why[os.path.basename(busy["path"])], "a session is running in it")
         now = {k["path"]: k["why"] for k in cleanup.survey(self.db)["kept"]}
-        self.assertEqual(now[merged["path"]], "changed in the last 7 days")                       # not idle yet
+        self.assertEqual(now[merged["path"]], "used in the last 7 days")                       # not idle yet
 
     def test_a_review_worktree_goes_after_two_days(self):
         r = self.wt("pr-3", prefix="review")
@@ -282,3 +282,66 @@ class CleanupTest(TempCase):
         self.assertTrue(said[0].startswith("Kept"))
         os.remove(os.path.join(w["path"], "new.txt"))
         self.assertIsNotNone(cleanup.post(self.db, sunday(13, weeks=3)))
+
+    def test_g_a_line_closed_with_board_done_does_not_hold_the_survey(self):
+        self.wt("merged")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        press_yes(self.db, item)
+        with self.db as conn:                                                  # nd board done N keeps the YES
+            conn.execute("UPDATE items SET state='done' WHERE id=?", (item,))
+        self.assertIsNotNone(cleanup.post(self.db, sunday(13, weeks=3)))
+
+    def test_g_a_name_git_cannot_decode_keeps_that_worktree_and_the_survey_goes_on(self):
+        bad = self.wt("bad")
+        good = self.wt("good")
+        from unittest import mock
+        real = cleanup._hidden
+        def boom(path):
+            if path == bad["path"]:
+                raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad")
+            return real(path)
+        with mock.patch.object(cleanup, "_hidden", boom):
+            s = cleanup.survey(self.db, self.old)
+        self.assertEqual([w["path"] for w in s["remove"]], [good["path"]])
+        self.assertIn("could not be checked", {k["path"]: k["why"] for k in s["kept"]}[bad["path"]])
+        name = os.path.join(good["path"], "caf\udce9.txt")                   # a real non-UTF-8 name, tracked
+        try:
+            open(os.fsencode(name), "w").close()
+        except (OSError, UnicodeEncodeError):
+            self.skipTest("this file system refuses non-UTF-8 names")
+        git(good["path"], "add", "-A")
+        git(good["path"], "commit", "-q", "-m", "odd name")
+        git(self.repo, "merge", "-q", "--ff-only", good["branch"])
+        self.assertIn(good["path"], [w["path"] for w in cleanup.survey(self.db, self.old)["remove"]])
+
+    def test_g_an_initialised_submodule_keeps_a_worktree(self):
+        lib = self.tmp / "lib"
+        lib.mkdir()
+        git(lib, "init", "-q", "-b", "main")
+        git(lib, "commit", "-q", "--allow-empty", "-m", "lib")
+        git(self.repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(lib), "vendor/lib")
+        git(self.repo, "commit", "-q", "-m", "sub")
+        w = self.wt("sub")
+        git(w["path"], "-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init")
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertIn("initialised submodule (vendor/lib)", kept[w["path"]])
+
+    def test_g_a_session_seen_there_recently_counts_as_use(self):
+        w = self.wt("talked")
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "s-talk", status_if_new="ended", cwd=w["path"])
+            conn.execute("UPDATE sessions SET last_seen=?, ended_at=? WHERE cwd=?",
+                         (datetime.fromtimestamp(self.old - 86400).astimezone().isoformat(), None, w["path"]))
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertEqual(kept[w["path"]], "used in the last 7 days")
+
+    def test_g_routines_and_up_next_cards_keep_a_worktree(self):
+        j, p = self.wt("job"), self.wt("plan")
+        with self.db as conn:
+            conn.execute("INSERT INTO jobs(name, kind, target, sched, created_by, created_at) VALUES"
+                         " ('n', 'night', ?, 'night', 'owner', ?)", (j["path"], ledger.now_iso()))
+            conn.execute("INSERT INTO plans(name, cwd, created_at) VALUES ('p', ?, ?)", (p["path"], ledger.now_iso()))
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, self.old)["kept"]}
+        self.assertEqual(kept[j["path"]], "a launch or night routine starts there")
+        self.assertEqual(kept[p["path"]], "an Up next card would start there")
+
