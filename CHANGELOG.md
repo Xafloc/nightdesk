@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **A blocked survey's notes are never lost.** If the board refuses a weekly worktree line, the notes about what
+  held the survey back are still written, and a repository git could not read is named in a note whenever its
+  workspace's line did not get written.
+
 ## 0.1.92
 
 - **The Sunday survey says when it could not run.** If one of your processes hides its current folder, the survey

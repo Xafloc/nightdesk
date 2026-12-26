@@ -1034,6 +1034,44 @@ class CleanupTest(TempCase):
                 mock.patch.object(cleanup, "_skip_setting", return_value=("node",)):
             self.assertEqual(cleanup._proc_cwds(self.db)[0], cleanup.UNREAD)
 
+    def _two_in_alpha(self):
+        with self.db as conn:
+            a = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Alpha', ?)", (ledger.now_iso(),)).lastrowid
+        pear, quince = self._repo_in("pear", a), self._repo_in("quince", a)
+        worktrees.create(self.db, str(pear), "grok", "p")
+        worktrees.create(self.db, str(quince), "grok", "q")
+        real = cleanup._linked
+        return a, quince, lambda repo: None if repo == str(quince.resolve()) else real(repo)
+
+    def test_ad_notes_are_written_when_the_first_line_is_refused(self):
+        a, quince, linked = self._two_in_alpha()
+        def refuse(db, g, ws):
+            raise Refused("refused")
+        from unittest import mock
+        with mock.patch.object(cleanup, "_linked", linked), mock.patch.object(cleanup, "_post_line", refuse):
+            for _ in range(cleanup.FAIL_TRIES - 1):
+                cleanup.post(self.db, sunday(13, weeks=2))
+            with self.assertRaises(Refused):
+                cleanup.post(self.db, sunday(13, weeks=2))
+            with self.assertRaises(Refused):
+                cleanup.post(self.db, sunday(13, weeks=2))               # tried again: the week was given back
+        r = self.db.query("SELECT detail, workspace_id FROM items WHERE kind='note'")
+        self.assertEqual(len(r), 1)                                       # written once, not on every retry
+        self.assertEqual(r[0]["workspace_id"], a)
+        self.assertIn(str(quince.resolve()), r[0]["detail"])
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key='weekly_worktrees'"))
+
+    def test_ad_a_workspace_whose_line_was_written_gets_no_failed_note(self):
+        a, quince, linked = self._two_in_alpha()
+        from unittest import mock
+        with mock.patch.object(cleanup, "_linked", linked):
+            for _ in range(cleanup.FAIL_TRIES):
+                cleanup.post(self.db, sunday(13, weeks=2))
+        self.assertFalse(self.db.query("SELECT 1 FROM items WHERE kind='note'"))
+        d = self.db.query("SELECT detail FROM items WHERE kind='decision'")
+        self.assertEqual(len(d), 1)
+        self.assertIn(str(quince.resolve()), d[0]["detail"])              # the line names it instead
+
     def test_ac_notes_are_written_when_a_later_decision_fails_and_the_week_stays(self):
         with self.db as conn:
             a = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Alpha', ?)", (ledger.now_iso(),)).lastrowid

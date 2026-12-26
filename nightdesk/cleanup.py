@@ -666,21 +666,20 @@ def post(db: DB, now: float | None = None) -> int | None:
     for repo in s.get("failed") or []:
         ws = _workspace_of(db, repo)
         groups.setdefault(ws, {"remove": [], "kept": [], "failed": []})["failed"].append(repo)
-    first, posted = None, 0
+    first, lined = None, set()            # the workspaces that actually got a line
     for ws, g in groups.items():
         if ws is AMBIGUOUS or not g["remove"]:
             continue                      # nothing to offer there
         try:
             item = _post_line(db, g, ws)
         except Exception:
-            if not posted:
+            if not lined:
                 weekly.release(db, "worktrees", now)    # no line was written: the week is not used up
-            else:
-                _blocked_notes(db, s, groups, now)      # the week stays claimed: its notes must not be lost
+            _blocked_notes(db, s, groups, now, lined)   # either way its notes are not lost (each is written once)
             raise
-        posted += 1
+        lined.add(ws)
         first = first or item
-    _blocked_notes(db, s, groups, now)    # after the decisions; a refused note never stops them
+    _blocked_notes(db, s, groups, now, lined)   # after the decisions; a refused note never stops them
     return first
 
 
@@ -693,10 +692,11 @@ def _unread_fix(who: str | None) -> str:
     return "it is tried again next Sunday"
 
 
-def _blocked_notes(db: DB, s: dict, groups: dict, now: float | None) -> None:
+def _blocked_notes(db: DB, s: dict, groups: dict, now: float | None, lined: set = frozenset()) -> None:
     """Never a silent week: once the retries are spent, say on the board what held the survey back. Each note is
     written once a week (a kv marker per note, set as it is written); one that is refused is skipped and logged,
-    never stopping the decision lines or the others. Paths go in the detail, filed in their own workspace; a
+    never stopping the decision lines or the others. A repository git could not list gets a note unless its
+    workspace's line was written (`lined`): that line names it. Paths go in the detail, filed in their own workspace; a
     repository filed in two workspaces is mentioned without its path."""
     import logging
     t = datetime.fromtimestamp(time.time() if now is None else now).isocalendar()
@@ -709,7 +709,7 @@ def _blocked_notes(db: DB, s: dict, groups: dict, now: float | None) -> None:
                          "it could not tell which folders running processes are in.") + " Nothing was removed.",
                       (f"The process: {who}. " if who else "") + _unread_fix(who)[0].upper() + _unread_fix(who)[1:] + "."))
     for ws, g in groups.items():
-        if g["failed"] and not g["remove"]:
+        if g["failed"] and ws not in lined:
             n, private = len(g["failed"]), ws is AMBIGUOUS
             notes.append((f"failed-{'x' if private else ws}", None if private else ws,
                           f"The Sunday worktree survey could not list the worktrees of {n} "

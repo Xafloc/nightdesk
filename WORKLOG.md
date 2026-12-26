@@ -1744,3 +1744,12 @@ only once merged; a timeout on every git call; the week claimed after the survey
 no longer holds next week's line; ended sessions that cannot resume are counted on the line. Verified by
 `tests/test_weekly.py` (real git repositories in a temp folder, 22 tests). Not yet run against a real Sunday.
 
+
+## 2026-12-26 · Survey notes survive a refused line (#159) · Claude Code
+
+From #164's last review: when the first decision line was refused, `post` released the week and raised before writing
+any note, and a repository git could not list was noted only in a workspace with nothing to offer, so one whose line
+was refused was never named. `post` now tracks the workspaces that actually got a line (`lined`) and writes the notes
+on every path; each note is still written once a week (its kv marker). Verified by two new tests in
+`tests/test_weekly.py` (a refused first line: one note, filed in its workspace, not repeated on the retry; a written
+line: no note, the line names the repository).
