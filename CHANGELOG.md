@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.93
 
 - **A blocked survey's notes are never lost.** If the board refuses one of the weekly worktree lines after another
   was written, the notes about what held the survey back are still written, and a repository git could not read is
