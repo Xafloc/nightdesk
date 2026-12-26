@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-25 by Claude Code (the survey says when it is blocked; #159).
+Last worked on: 2026-12-26 by Claude Code (survey notes survive a refused line; #159).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -522,8 +522,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   process and that setting; `_proc_cwds` applies the same list to a session's descendants, never the agent itself, `_skippable`). A
   survey still blocked after `FAIL_TRIES` posts one note naming the process and what fixes it (`_unread_fix`: the
   setting, or ending a session whose own agent hides its folder), and a repository git could not list, in a workspace
-  with nothing to offer, gets its own note filed there: never a silent week. Notes come after the decision lines,
-  each claimed once a week by a kv marker before it is written; a refused one is logged, never raised): /proc, lsof on macOS; one that cannot be read, or whose children cannot be listed, keeps every worktree, and the week is not claimed for
+  whose line was not written (nothing to offer, or refused), gets its own note filed there: never a silent week. Notes come after the decision lines,
+  each claimed once a week by a kv marker before it is written; a refused one is logged, never raised; a refused later line still writes them; a refused first line gives the week back and holds them, since the next tick may write the line, until it has been refused `FAIL_TRIES` times or the week cannot be given back): /proc, lsof on macOS; one that cannot be read, or whose children cannot be listed, keeps every worktree, and the week is not claimed for
   `FAIL_TRIES` ticks); submodule data in the worktree's git folder (`modules/`, left by a deinit); a git operation in progress (`IN_PROGRESS`: a rebase's autostash lives only there); HEAD reflog commits no ref reaches, a reflog over `REFLOG_MAX`, or refs of its own (`refs/worktree`, bisect,
   rewritten) (`_unreachable_reflog`: remove deletes all of those), desk, enabled launch job or any night job (`jobs.target`; a night job waits disabled),
   upkeep tick (`upkeep.cwd`) or unstarted Up next card (`plans.cwd`) inside; a checked-out submodule (gitlinks from
