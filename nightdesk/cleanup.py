@@ -676,12 +676,23 @@ def post(db: DB, now: float | None = None) -> int | None:
             if lined:
                 _blocked_notes(db, s, groups, now, lined)   # the week stays claimed: its notes must not be lost
                 raise
-            try:                          # no line was written: the week is given back and tried on the next tick,
-                weekly.release(db, "worktrees", now)    # which writes the notes then (none now: a line may follow)
+            # No line was written: the week is given back and tried on the next tick. The notes wait, since that tick
+            # may write the line, until the board has refused it FAIL_TRIES times (each note is still written once).
+            t = datetime.fromtimestamp(time.time() if now is None else now).isocalendar()
+            key = f"worktree_line_fails_{t[0]}-W{t[1]:02d}"
+            from .clock import get
+            refusals = int(get(db, key) or 0) + 1
+            with db as conn:
+                conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (key, str(refusals)))
+            try:
+                weekly.release(db, "worktrees", now)
             except Exception:
                 import logging
                 logging.getLogger("nightdesk").exception("worktree survey week not given back")
-                _blocked_notes(db, s, groups, now, lined)   # the week stays claimed after all: say what was held
+                refusals = FAIL_TRIES     # the week stays claimed after all: say what was held now
+            finally:
+                if refusals >= FAIL_TRIES:
+                    _blocked_notes(db, s, groups, now, lined)
             raise
         lined.add(ws)
         first = first or item

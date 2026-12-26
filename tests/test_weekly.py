@@ -1064,6 +1064,26 @@ class CleanupTest(TempCase):
         self.assertEqual(len(d), 1)
         self.assertIn(str(quince.resolve()), d[0]["detail"])
 
+    def test_ad_a_line_refused_on_every_tick_gets_its_notes_once_the_retries_are_spent(self):
+        a, quince, linked = self._two_in_alpha()
+        def refuse(*a, **kw):
+            raise Refused("database is locked")
+        from unittest import mock
+        with mock.patch.object(cleanup, "_linked", linked), mock.patch.object(cleanup, "_post_line", refuse):
+            for _ in range(cleanup.FAIL_TRIES - 1):
+                cleanup.post(self.db, sunday(13, weeks=2))
+            for _ in range(cleanup.FAIL_TRIES - 1):
+                with self.assertRaises(Refused):
+                    cleanup.post(self.db, sunday(13, weeks=2))
+            self.assertFalse(self.db.query("SELECT 1 FROM items"))             # held while a line may follow
+            for _ in range(2):
+                with self.assertRaises(Refused):
+                    cleanup.post(self.db, sunday(13, weeks=2))
+        r = self.db.query("SELECT detail, workspace_id FROM items WHERE kind='note'")
+        self.assertEqual(len(r), 1)                                            # once, not on every refusal
+        self.assertEqual(r[0]["workspace_id"], a)
+        self.assertIn(str(quince.resolve()), r[0]["detail"])
+
     def test_ad_a_week_that_cannot_be_given_back_still_gets_its_notes(self):
         a, quince, linked = self._two_in_alpha()
         def refuse(*a, **kw):
