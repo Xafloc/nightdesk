@@ -1752,7 +1752,8 @@ any note, and a repository git could not list was noted only in a workspace with
 was refused was never named. `post` now tracks the workspaces that actually got a line (`lined`). A refused later line
 writes the notes at once (the week stays claimed). A refused first line gives the week back and holds the notes, since
 the next tick may write the line, until the line has been refused `FAIL_TRIES` times (kv `worktree_line_fails_<week>`);
-if the week cannot be given back, the notes are written in a `finally`. Each note is still written once a week (its kv
-marker). Verified by four new tests in `tests/test_weekly.py`: refused once then written (no note, the line names the
-repository), refused on every tick (one note after the third), the release failing too (the note is filed in its
-workspace), and a written line (no note).
+if the week cannot be given back or the refusal cannot be counted, the notes are written at once. Each note is still
+written once a week (its kv marker), and a note whose claim fails is logged like a refused one, never raised. Verified
+by six new tests in `tests/test_weekly.py`: refused once then written (no note, the line names the repository), refused
+on every tick (one note after the third), the release failing too, the count failing, a note's claim failing (the
+other note is still written), and a written line (no note).

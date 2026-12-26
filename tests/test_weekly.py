@@ -1,3 +1,4 @@
+import sqlite3
 """Sunday chores (docs/UPKEEP.md section 5): the worktree survey, removing only on the owner's YES."""
 import json
 import os
@@ -1083,6 +1084,37 @@ class CleanupTest(TempCase):
         self.assertEqual(len(r), 1)                                            # once, not on every refusal
         self.assertEqual(r[0]["workspace_id"], a)
         self.assertIn(str(quince.resolve()), r[0]["detail"])
+
+    def test_ad_a_refusal_that_cannot_be_counted_writes_the_notes_at_once(self):
+        a, quince, linked = self._two_in_alpha()
+        def refuse(*a, **kw):
+            raise Refused("database is locked")
+        from unittest import mock
+        with mock.patch.object(cleanup, "_linked", linked), mock.patch.object(cleanup, "_post_line", refuse):
+            for _ in range(cleanup.FAIL_TRIES - 1):
+                cleanup.post(self.db, sunday(13, weeks=2))
+            with mock.patch.object(cleanup, "_count_refusal", refuse), self.assertRaises(Refused):
+                cleanup.post(self.db, sunday(13, weeks=2))
+        self.assertEqual(len(self.db.query("SELECT 1 FROM items WHERE kind='note'")), 1)
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key='weekly_worktrees'"))
+
+    def test_ad_a_note_that_cannot_be_claimed_stops_no_other_note(self):
+        with self.db as conn:
+            a = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Alpha', ?)", (ledger.now_iso(),)).lastrowid
+            b = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Beta', ?)", (ledger.now_iso(),)).lastrowid
+        for name, ws in (("pear", a), ("quince", b)):
+            worktrees.create(self.db, str(self._repo_in(name, ws)), "grok", name[0])
+        real, calls = cleanup._claim_note, []
+        def claim(db, key):
+            calls.append(key)
+            if len(calls) == 1:
+                raise sqlite3.OperationalError("database is locked")
+            return real(db, key)
+        from unittest import mock
+        with mock.patch.object(cleanup, "_linked", return_value=None), mock.patch.object(cleanup, "_claim_note", claim):
+            for _ in range(cleanup.FAIL_TRIES):
+                cleanup.post(self.db, sunday(13, weeks=2))                    # never raises
+        self.assertEqual(len(self.db.query("SELECT 1 FROM items WHERE kind='note'")), 1)
 
     def test_ad_a_week_that_cannot_be_given_back_still_gets_its_notes(self):
         a, quince, linked = self._two_in_alpha()

@@ -678,21 +678,21 @@ def post(db: DB, now: float | None = None) -> int | None:
                 raise
             # No line was written: the week is given back and tried on the next tick. The notes wait, since that tick
             # may write the line, until the board has refused it FAIL_TRIES times (each note is still written once).
-            t = datetime.fromtimestamp(time.time() if now is None else now).isocalendar()
-            key = f"worktree_line_fails_{t[0]}-W{t[1]:02d}"
-            from .clock import get
-            refusals = int(get(db, key) or 0) + 1
-            with db as conn:
-                conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (key, str(refusals)))
+            # Any error here writes the notes now rather than risk a silent week; _blocked_notes never raises.
+            import logging
+            refusals = FAIL_TRIES
             try:
                 weekly.release(db, "worktrees", now)
             except Exception:
-                import logging
                 logging.getLogger("nightdesk").exception("worktree survey week not given back")
-                refusals = FAIL_TRIES     # the week stays claimed after all: say what was held now
-            finally:
-                if refusals >= FAIL_TRIES:
-                    _blocked_notes(db, s, groups, now, lined)
+            else:
+                try:
+                    refusals = _count_refusal(db, now)
+                except Exception:
+                    logging.getLogger("nightdesk").exception("worktree survey refusal not counted")
+                    refusals = FAIL_TRIES
+            if refusals >= FAIL_TRIES:
+                _blocked_notes(db, s, groups, now, lined)
             raise
         lined.add(ws)
         first = first or item
@@ -735,15 +735,29 @@ def _blocked_notes(db: DB, s: dict, groups: dict, now: float | None, lined: set 
                           "Its folders are filed in more than one workspace, so it is not named here: see nd worktrees."
                           if private else "\n".join(g["failed"])))
     for name, ws, summary, detail in notes:
-        key = f"worktree_note_{week}_{name}"
-        with db as conn:                  # claim the note first, so a later tick never writes it twice
-            if conn.execute("INSERT OR IGNORE INTO kv(key, value) VALUES (?, '1')", (key,)).rowcount != 1:
-                continue
         try:
+            if not _claim_note(db, f"worktree_note_{week}_{name}"):
+                continue                  # claimed first, so a later tick never writes it twice
             board.add(db, "note", summary, by="board", workspace_id=ws,
                       detail=detail.encode("utf-8", "surrogateescape").decode("utf-8", "replace"))
         except Exception:
             logging.getLogger("nightdesk").exception("worktree survey note %s not written", name)
+
+def _count_refusal(db: DB, now: float | None) -> int:
+    """How many times this week the board refused the survey's first line, counting this one."""
+    t = datetime.fromtimestamp(time.time() if now is None else now).isocalendar()
+    key = f"worktree_line_fails_{t[0]}-W{t[1]:02d}"
+    from .clock import get
+    n = int(get(db, key) or 0) + 1
+    with db as conn:
+        conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (key, str(n)))
+    return n
+
+
+def _claim_note(db: DB, key: str) -> bool:
+    with db as conn:
+        return conn.execute("INSERT OR IGNORE INTO kv(key, value) VALUES (?, '1')", (key,)).rowcount == 1
+
 
 def _post_line(db: DB, s: dict, ws) -> int:
     rm = s["remove"][:MAX_LISTED]
