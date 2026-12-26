@@ -1749,7 +1749,10 @@ no longer holds next week's line; ended sessions that cannot resume are counted 
 
 From #164's last review: when the first decision line was refused, `post` released the week and raised before writing
 any note, and a repository git could not list was noted only in a workspace with nothing to offer, so one whose line
-was refused was never named. `post` now tracks the workspaces that actually got a line (`lined`) and writes the notes
-on every path; each note is still written once a week (its kv marker). Verified by two new tests in
-`tests/test_weekly.py` (a refused first line: one note, filed in its workspace, not repeated on the retry; a written
-line: no note, the line names the repository).
+was refused was never named. `post` now tracks the workspaces that actually got a line (`lined`). A refused later line
+writes the notes at once (the week stays claimed). A refused first line gives the week back and holds the notes, since
+the next tick may write the line, until the line has been refused `FAIL_TRIES` times (kv `worktree_line_fails_<week>`);
+if the week cannot be given back, the notes are written in a `finally`. Each note is still written once a week (its kv
+marker). Verified by four new tests in `tests/test_weekly.py`: refused once then written (no note, the line names the
+repository), refused on every tick (one note after the third), the release failing too (the note is filed in its
+workspace), and a written line (no note).
