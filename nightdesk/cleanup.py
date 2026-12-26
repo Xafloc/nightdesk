@@ -673,9 +673,15 @@ def post(db: DB, now: float | None = None) -> int | None:
         try:
             item = _post_line(db, g, ws)
         except Exception:
-            if not lined:
-                weekly.release(db, "worktrees", now)    # no line was written: the week is not used up
-            _blocked_notes(db, s, groups, now, lined)   # either way its notes are not lost (each is written once)
+            if lined:
+                _blocked_notes(db, s, groups, now, lined)   # the week stays claimed: its notes must not be lost
+                raise
+            try:                          # no line was written: the week is given back and tried on the next tick,
+                weekly.release(db, "worktrees", now)    # which writes the notes then (none now: a line may follow)
+            except Exception:
+                import logging
+                logging.getLogger("nightdesk").exception("worktree survey week not given back")
+                _blocked_notes(db, s, groups, now, lined)   # the week stays claimed after all: say what was held
             raise
         lined.add(ws)
         first = first or item

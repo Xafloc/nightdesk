@@ -190,7 +190,8 @@ each listed path again and runs `git worktree remove`. It never uses `--force`.
   the line says which. Review branches stay.
 - Every git call has a time limit. The week is claimed only once the survey has finished (a repository git cannot list
   is retried for 3 ticks, then named on the line while the rest are listed, or on a note of its own when its workspace's
-  line was not written (nothing to offer, or the line was refused); a process whose folder cannot be read, still there after 3 ticks, is named on a note with
+  line was not written (nothing to offer, or a later line was refused; a refused first line gives the week back, so the
+  next tick decides); a process whose folder cannot be read, still there after 3 ticks, is named on a note with
   the setting that skips it), and given back if the board line cannot be written, so a failed survey runs again on the next
   tick. The YES is used up only once something was removed; a run that removed nothing still lets
   next week's line be posted.

@@ -523,7 +523,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
   survey still blocked after `FAIL_TRIES` posts one note naming the process and what fixes it (`_unread_fix`: the
   setting, or ending a session whose own agent hides its folder), and a repository git could not list, in a workspace
   whose line was not written (nothing to offer, or refused), gets its own note filed there: never a silent week. Notes come after the decision lines,
-  each claimed once a week by a kv marker before it is written; a refused one is logged, never raised; a refused decision line still writes them): /proc, lsof on macOS; one that cannot be read, or whose children cannot be listed, keeps every worktree, and the week is not claimed for
+  each claimed once a week by a kv marker before it is written; a refused one is logged, never raised; a refused later line still writes them; a refused first line gives the week back and writes none, since the next tick may write the line): /proc, lsof on macOS; one that cannot be read, or whose children cannot be listed, keeps every worktree, and the week is not claimed for
   `FAIL_TRIES` ticks); submodule data in the worktree's git folder (`modules/`, left by a deinit); a git operation in progress (`IN_PROGRESS`: a rebase's autostash lives only there); HEAD reflog commits no ref reaches, a reflog over `REFLOG_MAX`, or refs of its own (`refs/worktree`, bisect,
   rewritten) (`_unreachable_reflog`: remove deletes all of those), desk, enabled launch job or any night job (`jobs.target`; a night job waits disabled),
   upkeep tick (`upkeep.cwd`) or unstarted Up next card (`plans.cwd`) inside; a checked-out submodule (gitlinks from

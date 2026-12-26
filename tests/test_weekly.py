@@ -1043,23 +1043,42 @@ class CleanupTest(TempCase):
         real = cleanup._linked
         return a, quince, lambda repo: None if repo == str(quince.resolve()) else real(repo)
 
-    def test_ad_notes_are_written_when_the_first_line_is_refused(self):
+    def test_ad_a_refused_first_line_writes_no_note_and_the_retry_names_the_repository(self):
         a, quince, linked = self._two_in_alpha()
-        def refuse(db, g, ws):
-            raise Refused("refused")
+        real, calls = cleanup._post_line, []
+        def once(db, g, ws):
+            calls.append(ws)
+            if len(calls) == 1:
+                raise Refused("database is locked")
+            return real(db, g, ws)
         from unittest import mock
-        with mock.patch.object(cleanup, "_linked", linked), mock.patch.object(cleanup, "_post_line", refuse):
+        with mock.patch.object(cleanup, "_linked", linked), mock.patch.object(cleanup, "_post_line", once):
             for _ in range(cleanup.FAIL_TRIES - 1):
                 cleanup.post(self.db, sunday(13, weeks=2))
             with self.assertRaises(Refused):
                 cleanup.post(self.db, sunday(13, weeks=2))
+            self.assertFalse(self.db.query("SELECT 1 FROM items"))             # the week was given back
+            cleanup.post(self.db, sunday(13, weeks=2))
+        self.assertFalse(self.db.query("SELECT 1 FROM items WHERE kind='note'"))
+        d = self.db.query("SELECT detail FROM items WHERE kind='decision'")
+        self.assertEqual(len(d), 1)
+        self.assertIn(str(quince.resolve()), d[0]["detail"])
+
+    def test_ad_a_week_that_cannot_be_given_back_still_gets_its_notes(self):
+        a, quince, linked = self._two_in_alpha()
+        def refuse(*a, **kw):
+            raise Refused("database is locked")
+        from unittest import mock
+        with mock.patch.object(cleanup, "_linked", linked), mock.patch.object(cleanup, "_post_line", refuse), \
+                mock.patch("nightdesk.weekly.release", refuse):
+            for _ in range(cleanup.FAIL_TRIES - 1):
+                cleanup.post(self.db, sunday(13, weeks=2))
             with self.assertRaises(Refused):
-                cleanup.post(self.db, sunday(13, weeks=2))               # tried again: the week was given back
+                cleanup.post(self.db, sunday(13, weeks=2))
         r = self.db.query("SELECT detail, workspace_id FROM items WHERE kind='note'")
-        self.assertEqual(len(r), 1)                                       # written once, not on every retry
+        self.assertEqual(len(r), 1)
         self.assertEqual(r[0]["workspace_id"], a)
         self.assertIn(str(quince.resolve()), r[0]["detail"])
-        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key='weekly_worktrees'"))
 
     def test_ad_a_workspace_whose_line_was_written_gets_no_failed_note(self):
         a, quince, linked = self._two_in_alpha()
