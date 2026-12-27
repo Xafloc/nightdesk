@@ -49,6 +49,12 @@ def add(db: DB, agent: str, agent_session_id: str, name: str, cwd: str, remote_c
             (agent_session_id, agent, name, cwd, int(remote_control), pos, role))
         ledger.ensure_session(conn, agent, agent_session_id, status_if_new="ended", cwd=cwd,
                               name=name, name_source="user", overwrite=("name", "name_source"))
+        from . import ids                 # a desk now: its worker record goes when the desk may have Remote Control;
+        k = f"remote_control_{ids.session_id(agent, agent_session_id)}"   # a desk set off keeps an "off" record, so
+        if remote_control:                # it stays off after /clear or nd standing rm (control.remote_of)
+            conn.execute("DELETE FROM kv WHERE key=?", (k,))
+        else:
+            conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, '0')", (k,))
 
 
 def remove(db: DB, key: str) -> int:
@@ -85,9 +91,13 @@ def restore(db: DB, tmux: tmuxctl.Tmux, adapters: dict, log=print) -> list[dict]
         else:
             token = secrets.token_hex(8)
             try:
+                from . import guard, ids        # every block its launch had, and the guard rules, as control.resume
+                rules = guard.resume_rules(db, ids.session_id(row["agent"], asid), row["agent"],
+                                           getattr(adapter, "typed", True) is not False, row["cwd"])
+                argv = adapter.resume_argv(asid, name=name, remote_control=remote_allowed(row), **rules)
                 tmux.new_session(
                     tname, row["cwd"],
-                    claude_token.wrap(adapter.resume_argv(asid, name=name, remote_control=remote_allowed(row))),
+                    claude_token.wrap(argv) if row["agent"] == "claude" else argv,   # never another agent
                     env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name, **_session_env(db)})
                 res.update(action="started", reason=f"tmux session {tname}")
             except Exception as e:

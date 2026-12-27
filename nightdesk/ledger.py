@@ -156,16 +156,34 @@ def apply_event(conn: sqlite3.Connection, ev: dict) -> bool:
         set_live(conn, sid)
         set_activity(conn, sid, "idle", ts)
         open_run(conn, sid, pid, pstart, boot, ev.get("launch_token"), ts)
-        if ev.get("source") == "clear" and pid is not None and pstart is not None:
+        prev_sid = None
+        if pid is not None and pstart is not None:
+            # this process's current conversation, kept per process (pid and start), so /clear knows exactly which
+            # conversation it replaces, whatever other processes did meanwhile
+            key = f"proc_conv_{int(pid)}_{int(pstart)}"
+            r = conn.execute("SELECT value FROM kv WHERE key=?", (key,)).fetchone()
+            prev_sid = r[0] if r and r[0] != sid else None
+            if r is None and ev.get("source") == "clear":   # a process started before this was kept: its latest event
+                p = conn.execute(
+                    "SELECT e.session_id FROM events e WHERE e.session_id<>? AND e.session_id IN"
+                    " (SELECT session_id FROM runs WHERE pid=? AND proc_start=?) ORDER BY e.ts DESC, e.rowid DESC LIMIT 1",
+                    (sid, int(pid), int(pstart))).fetchone()
+                prev_sid = p[0] if p else None
+            conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (key, sid))
+        if ev.get("source") == "clear" and prev_sid:
             # /clear: the same process goes on under a new id. A worker's Remote Control record goes with it, or the
             # new id would resume with the project setting (control.remote_of). Claude Code ends the old id first,
             # so its run may be closed already: the previous id is found by the process, open or not. Only /clear:
             # a /resume opens another conversation, which is not this worker.
-            prev = conn.execute("SELECT session_id FROM runs WHERE pid=? AND proc_start=? AND session_id<>?"
-                                " ORDER BY run_id DESC LIMIT 1", (int(pid), int(pstart), sid)).fetchone()
-            if prev:
-                conn.execute("INSERT OR IGNORE INTO kv(key, value) SELECT ?, value FROM kv WHERE key=?",
-                             (f"remote_control_{sid}", f"remote_control_{prev['session_id']}"))
+            conn.execute("INSERT OR IGNORE INTO kv(key, value) SELECT ?, value FROM kv WHERE key=?",
+                         (f"remote_control_{sid}", f"remote_control_{prev_sid}"))
+            g = conn.execute("SELECT value FROM kv WHERE key=?", (f"guard_{prev_sid}",)).fetchone()
+            if g:                         # its guard rules and launch blocks, but never a one-time rewrite approval:
+                try:                      # that belongs to the session it was given for
+                    gv = {**json.loads(g[0]), "rewrite_item": None}
+                    conn.execute("INSERT OR IGNORE INTO kv(key, value) VALUES (?, ?)", (f"guard_{sid}", json.dumps(gv)))
+                except (ValueError, TypeError):
+                    pass
         if pid is not None and pstart is not None:
             # /clear starts a new session id inside the same process: the old id's run is over.
             for run in conn.execute(

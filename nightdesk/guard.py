@@ -10,7 +10,8 @@ board for that session (`nd launch --allow-rewrite N`, checked by `rewrite_ok`).
 The rules are given in each agent's own syntax and enforced where Nightdesk has a hand on the controls:
 - Grok: `--deny` rules on each headless turn; in ACP mode the runner itself answers each permission request from the
   same rules (`grok_runner._rule_match`), and refuses a guest's edits outside its worktree (`--confine`).
-- Claude Code: `--disallowedTools` on every session Nightdesk starts or resumes.
+- Claude Code: `--disallowedTools` on every session Nightdesk starts, resumes or restores, with every block its launch
+  had (`record(..., blocks=)`, `resume_rules`), and through `/clear` (the ledger carries the record to the new id).
 What this cannot stop is written down in docs/SECOND-AGENT.md: a command hidden in a script, a session Nightdesk did
 not start, anything an agent's shell can do as the owner's Unix user.
 """
@@ -67,13 +68,31 @@ def rewrite_ok(db: DB, item_id: int | None, caller: str | None) -> bool:
     return True
 
 
-def record(db: DB, sid: str, guest: bool, rewrite_item: int | None, repo: str | None) -> None:
+def record(db: DB, sid: str, guest: bool, rewrite_item: int | None, repo: str | None,
+           blocks: list[str] | None = None) -> None:
+    """`blocks`: the launch's own --disallowedTools beyond these rules (the night shift's list, a review's read-only
+    list), so a resume or a restore gives the session every block it started with (`resume_rules`)."""
     with db as conn:
         conn.execute("INSERT INTO kv(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                      (f"guard_{sid}", json.dumps({"guest": guest, "rewrite_item": rewrite_item, "repo": repo,
-                                                  "at": ledger.now_iso()})))
+                                                  "blocks": list(blocks or []), "at": ledger.now_iso()})))
         if rewrite_item is not None:
             conn.execute("INSERT OR IGNORE INTO kv(key, value) VALUES (?, ?)", (f"rewrite_item_{rewrite_item}", sid))
+
+
+def resume_rules(db: DB, sid: str, adapter_name: str, typed: bool, cwd: str | None) -> dict:
+    """The rules a resumed or restored session starts with: the guard rules, plus every block its launch had. One
+    builder for `control.resume` and `standing.restore`, so no path starts a session with fewer blocks."""
+    from . import worktrees
+    g = of(db, sid)
+    if g is None:                         # started before records were kept: a worktree makes it a guest
+        wt = worktrees.of(db, cwd) if cwd else None
+        g = {"guest": wt is not None, "rewrite_item": None, "repo": (wt or {}).get("repo")}
+    rewrite = bool(g.get("rewrite_item"))
+    if not typed:                         # a second agent (Grok): its own rule syntax
+        return {"deny": grok_rules(g["guest"], rewrite), "confine": g["guest"]}
+    rules = claude_rules(g["guest"], rewrite, g.get("repo") if g["guest"] else None)
+    return {"disallowed": list(dict.fromkeys(list(g.get("blocks") or []) + rules))}
 
 
 def of(db: DB, sid: str) -> dict | None:

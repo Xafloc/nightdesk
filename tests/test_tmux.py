@@ -18,7 +18,10 @@ class FakeAdapter:
     def live(self):
         return self.running
 
-    def resume_argv(self, asid, name=None, remote_control=True):
+    name = "claude"
+
+    def resume_argv(self, asid, name=None, remote_control=True, disallowed=None):
+        self.last_disallowed = disallowed
         return ["sleep", "300"]
 
 
@@ -53,6 +56,28 @@ class TmuxTest(TempCase):
         self.tmux.new_session("nd-inject", str(self.tmp), ["sleep", f"300; touch {marker}"])
         time.sleep(0.5)
         self.assertFalse(marker.exists())
+
+    def test_restore_never_gives_the_claude_token_to_another_agent(self):
+        from nightdesk import standing as st
+        from unittest import mock
+        st.add(self.db, "grok", "grok-desk", "Grokdesk", str(self.tmp))
+        g = FakeAdapter()
+        g.name = "grok"
+        wrapped = []
+        with mock.patch.object(st.claude_token, "wrap", lambda argv, **kw: wrapped.append(argv) or argv):
+            st.restore(self.db, self.tmux, {"grok": g}, log=lambda *x: None)
+        self.assertEqual(wrapped, [])
+
+    def test_restore_gives_a_desk_every_block_its_launch_had(self):
+        from nightdesk import guard, ids, standing as st
+        st.add(self.db, "claude", "desk-blocks", "Blocks", str(self.tmp))
+        guard.record(self.db, ids.session_id("claude", "desk-blocks"), False, None, str(self.tmp),
+                     blocks=["Bash(git push *)"])
+        a = FakeAdapter()
+        st.restore(self.db, self.tmux, {"claude": a}, log=lambda *x: None)
+        self.assertIn("Bash(git push *)", a.last_disallowed)
+        for b in guard.CLAUDE_REWRITE:                    # the guard rules, which restore never gave before
+            self.assertIn(b, a.last_disallowed)
 
     def test_restore_starts_only_what_is_not_running(self):
         a = FakeAdapter()
