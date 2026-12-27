@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.97
 
 - **Sunday survey edge cases.** One lsof failure on a skipped process no longer cuts an otherwise readable scan
   (only a minute of such failures does); a session's agent is recognised by its start time and boot, never by its
