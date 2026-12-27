@@ -366,6 +366,10 @@ def _proc_cwds(db: DB) -> list[str]:
             continue
         pids, todo = [], [r["pid"]]
         while todo:                      # every descendant: a job's shell can cd anywhere, at any depth
+            if unknown and deadline is None:
+                deadline = time.monotonic() + SCAN_BUDGET
+            if deadline is not None and time.monotonic() > deadline:   # ps per process on macOS: out of time
+                return _unknown(named, others + ["time ran out reading sessions' folders"])
             p = todo.pop()
             pids.append(p)
             if len(pids) > MAX_PROCS:
@@ -384,14 +388,14 @@ def _proc_cwds(db: DB) -> list[str]:
             if deadline is not None and time.monotonic() > deadline:   # out of time: the rest are unknown
                 return _unknown(named, others + ["time ran out reading sessions' folders"])
             c = _cwd_of(p)
+            comm = _comm_of(p) if c is UNREAD or c is LSOF_FAILED else None
+            if c in (UNREAD, LSOF_FAILED) and p != r["pid"] and comm and _skippable(comm):
+                continue                 # a known daemon, or one the owner listed, under a session (never the agent)
             if c is LSOF_FAILED:
                 unknown = True
-                others.append("lsof could not read a process's folder")
+                others.append(_lsof_failed(comm, p))
                 continue
             if c is UNREAD:
-                comm = _comm_of(p)
-                if p != r["pid"] and comm and _skippable(comm):
-                    continue             # a known daemon, or one the owner listed, under a session (never the agent)
                 # one live folder unknown: nothing can be shown to be unused; every one is named, so the owner
                 # can fix them all at once rather than one a week
                 unknown = True
@@ -405,6 +409,12 @@ def _proc_cwds(db: DB) -> list[str]:
             if c:
                 out.append(os.path.realpath(c))
     return _unknown(named, others) if unknown else out
+
+
+def _lsof_failed(comm, pid) -> str:
+    """lsof failed on a process: named so the owner knows which, as information only. It is never advised as a
+    setting, since nothing says it hides its folder."""
+    return f"lsof could not read the folder of {comm} (pid {pid})" if comm else "lsof could not read a process's folder"
 
 
 def _unknown(named: list[str], others: list[str]) -> list[str]:
@@ -542,12 +552,16 @@ def _own_cwds() -> list[str]:
             # naming them would advise skipping ordinary programs
             return _unknown([], ["lsof could not read most processes' folders"])
         named, others = [], []
+        deadline = time.monotonic() + SCAN_BUDGET   # one lsof each, 10 s timeout: hung ones must not hold the clock
         for pid_s, comm in missing:       # each one lsof left out, read again on its own before it is named
+            if time.monotonic() > deadline:
+                others.append("time ran out reading processes' folders")
+                break
             c = _cwd_of(int(pid_s))
             if c is None:
                 continue                  # gone since
             if c is LSOF_FAILED:
-                others.append("lsof could not read a process's folder")
+                others.append(_lsof_failed(comm, pid_s))
                 continue
             if c is not UNREAD:
                 seen[pid_s] = os.path.realpath(c)
@@ -817,14 +831,14 @@ def _unknown_text(live: list[str], when: str = "") -> str:
         parts.append(f"processes {_listed(who)} " + (f"hid their current folders{when}" if when else
                                                        "hide their current folders"))
     if others:
-        parts.append(("also " if who else "") + "; ".join(others) + when)
+        parts.append(("also " if who else "") + _listed(others, sep="; ") + when)
     text = "; ".join(parts) or "a live session's current folder could not be read" + when
     return text + (", so nothing can be shown unused; " + _unread_fix(who) if who else "")
 
 
-def _listed(who: list[str], most: int = 10) -> str:
+def _listed(who: list[str], most: int = 10, sep: str = ", ") -> str:
     more = len(who) - most
-    return ", ".join(who[:most]) + (f" and {more} more" if more > 0 else "")
+    return sep.join(who[:most]) + (f" and {more} more" if more > 0 else "")
 
 
 def _unread_fix(who) -> str:
@@ -870,8 +884,8 @@ def _blocked_notes(db: DB, s: dict, groups: dict, now: float | None, lined: set 
                       + (", and others could not be read" if who and others else "") + ". Nothing was removed.",
                       (f"The process: {who[0]}. " if len(who) == 1 else
                        f"The processes: {_listed(who, MAX_NAMED)}. " if who else "")
-                      + (f"Also: {'; '.join(others)} (tried again next Sunday). " if who and others else
-                         f"Why: {'; '.join(others)}. " if others else "")
+                      + (f"Also: {_listed(others, MAX_NAMED, '; ')} (tried again next Sunday). " if who and others else
+                         f"Why: {_listed(others, MAX_NAMED, '; ')}. " if others else "")
                       + fix[0].upper() + fix[1:] + "."))
     for ws, g in groups.items():
         if g["failed"] and ws not in lined:
