@@ -471,7 +471,7 @@ def _cwd_of(pid: int):
     except (OSError, subprocess.SubprocessError):
         return None if procs.proc_start(pid) is None else LSOF_FAILED
     name = next((ln[1:] for ln in p.stdout.splitlines() if ln.startswith("n")), None)
-    if name:
+    if name and name.startswith("/"):
         return name
     if procs.proc_start(pid) is None:
         return None
@@ -515,7 +515,9 @@ def _own_cwds() -> list[str]:
         for ln in p.stdout.splitlines():
             if ln.startswith("p"):
                 pid = ln[1:]
-            elif ln.startswith("n") and pid:
+            elif ln.startswith("n") and pid and ln[1:].startswith("/"):
+                # only a path is a folder: lsof writes an error ("cwd|rtd info error: ...") where it cannot read one,
+                # and that process is left for the re-read below, never counted as somewhere else
                 seen[pid] = os.path.realpath(ln[1:])
         try:                                  # every process of ours; one lsof did not show is unknown
             ps = subprocess.run(["ps", "-U", str(uid), "-o", "pid=,comm="], capture_output=True, text=True,

@@ -1834,6 +1834,12 @@ failed or did not list the process, and UNREAD only when lsof listed it without 
 reason, so a child is never advised for skip_processes because lsof failed. Its 1 and 5 were already fixed in
 f4c7a83; its 3 (no rescan) is intended; its 4 is in #159. Tests: 1 new, the lsof test extended; full suite 732 OK.
 
+From the final Grok review (0332367, a possible wrong removal): macOS lsof writes an error ("cwd|rtd info error:
+...") in the name field where it cannot read a folder, and both the bulk listing and `_cwd_of` took any name as the
+folder (the bulk one before this PR too), so a process in a worktree could count as being somewhere else. Only an
+absolute path is a folder now; that process is read again and, listed without one, named as hiding. Not seen on a
+real Mac: the lsof wording is the reviewer's. Test: 1 new, the lsof test extended; full suite 733 OK.
+
 ### Assumed
 
 - No live check: what blocks the real survey depends on the owner's processes, so it is shown by the unit tests only.

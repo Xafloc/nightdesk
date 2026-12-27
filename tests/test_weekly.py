@@ -480,6 +480,7 @@ class CleanupTest(TempCase):
                 mock.patch.object(procs, "proc_start", return_value=1):
             self.assertIs(cleanup._cwd_of(123), cleanup.LSOF_FAILED)       # lsof failing is not a hidden folder
         for out, code, want in (("p123\nfcwd\n", 1, cleanup.UNREAD),          # listed without a folder: hidden
+                                ("p123\nfcwd\nncwd|rtd info error: Operation not permitted\n", 0, cleanup.UNREAD),
                                 ("", 1, cleanup.LSOF_FAILED), ("p123\n", 2, cleanup.LSOF_FAILED)):
             r = subprocess.CompletedProcess([], code, stdout=out, stderr="")
             with mock.patch.object(procs, "MACOS", True), mock.patch.object(cleanup.subprocess, "run", return_value=r), \
@@ -1306,6 +1307,25 @@ class CleanupTest(TempCase):
             out = cleanup._proc_cwds(self.db)
         self.assertEqual(out, [cleanup.UNREAD, cleanup.UNNAMED + "lsof could not read a process's folder"])
         self.assertEqual(cleanup._blockers(out), [])
+
+    def test_ag_macos_an_lsof_error_in_the_name_field_is_never_a_folder(self):
+        from unittest import mock
+        from nightdesk import procs
+        U = cleanup.UNREAD
+        lsof = subprocess.CompletedProcess([], 0, stdout="p10\nn/srv/a\np11\nncwd|rtd info error: Operation not permitted\n"
+                                                         "p20\nn/srv/c\n", stderr="")
+        ps_out = "10 /bin/zsh\n11 /usr/local/bin/myjob\n20 /bin/zsh\n"
+        def run(argv, *a, **kw):
+            return lsof if argv[0] == "lsof" else subprocess.CompletedProcess([], 0, stdout=ps_out, stderr="")
+        reread = []
+        with mock.patch.object(procs, "MACOS", True), mock.patch.object(cleanup.subprocess, "run", run), \
+                mock.patch.object(procs, "proc_start", return_value=1), \
+                mock.patch.object(cleanup, "_cwd_of", lambda p: reread.append(p) or U), \
+                mock.patch.object(cleanup, "HIDDEN_DAEMONS", set()), mock.patch.object(cleanup, "_skip_setting", return_value=()), \
+                mock.patch.object(cleanup.os.path, "realpath", lambda p: p):
+            out = cleanup._own_cwds()
+        self.assertEqual(reread, [11])
+        self.assertEqual(out, [U, f"{U}:myjob (pid 11)"])
 
     def _two_in_alpha(self):
         with self.db as conn:
