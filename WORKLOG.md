@@ -2126,3 +2126,9 @@ now off that line: `control.launch` puts a marker in its place and runs `with_pr
 holds; the token wrapper still wraps it). Verified: the inline form at this size is refused by tmux ("command too
 long"); the test launches with a 15,000-character prompt and the full night list and finds the whole prompt in the
 started process's argv. Full suite: 796 OK.
+
+From the code review on ad5350f (the chief: all three): `control.launch` refuses a prompt the kernel would refuse as
+one argument, by UTF-8 bytes (`MAX_PROMPT_BYTES`, 120,000, with room kept for a guest's preamble so the refusal comes
+before any worktree) or a NUL, again on the final prompt; `with_prompt.py` says why if exec still fails; the prompt
+file's path is resolved (a relative data folder broke it, the pane starts in the project's folder); the long-prompt
+test skips where there is no /proc (the Mac). Full suite: 798 OK.

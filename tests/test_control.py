@@ -1,4 +1,5 @@
 """Launch, resume, end and reply, on a throwaway tmux socket with `sleep` and `cat` as stand-ins."""
+import inspect
 import json
 import os
 import shutil
@@ -248,6 +249,7 @@ class ControlTest(TempCase):
         relabel.detach(self.db, self.data, w2["session_id"], "owner")                # now the owner's
         self.assertIs(control.remote_of(self.db, w2["session_id"], self.settings), True)
 
+    @unittest.skipUnless(os.path.isdir("/proc"), "no /proc here")
     def test_a_long_prompt_with_the_full_night_list_still_starts(self):
         from nightdesk import clock, guard, procs as P
         class PromptAdapter(FakeAdapter):                # puts the prompt last on its command, as Claude Code's does
@@ -272,6 +274,23 @@ class ControlTest(TempCase):
         self.assertNotIn(b"@nightdesk-prompt-from-file", args)
         for b in guard.CLAUDE_REWRITE:
             self.assertIn(b, a.last["disallowed"])
+
+    def test_a_prompt_the_kernel_would_refuse_is_refused_at_launch(self):
+        for prompt, said in (("й" * 80_000, "KB once written out"), ("a\0b", "NUL")):
+            with self.assertRaisesRegex(control.Refused, said):
+                self.launch(name="big", prompt=prompt)
+        self.assertFalse(self.db.query("SELECT 1 FROM sessions WHERE name='big'"))   # refused before anything was made
+
+    def test_the_prompt_file_path_is_absolute_and_a_failed_start_says_why(self):
+        import subprocess as sp, sys as _sys
+        from nightdesk import with_prompt
+        f = self.tmp / "p.txt"
+        f.write_text("hello", encoding="utf-8")
+        r = sp.run([_sys.executable, "-I", with_prompt.__file__, str(f), "--", "/no/such/program", with_prompt.MARK],
+                   capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("Nightdesk could not start this session", r.stderr)
+        self.assertIn(".resolve()", inspect.getsource(control.launch))
 
     def test_launch_then_end(self):
         res = self.launch(prompt="do the thing; rm -rf /", model="model-a", effort="high")

@@ -21,6 +21,18 @@ from .config import Settings
 from .db import DB
 
 MAX_PROMPT_CHARS = 100_000      # one argv element; the kernel's limit is about 128 KB
+MAX_PROMPT_BYTES = 120_000      # the same, in UTF-8 bytes (the kernel counts bytes), with the guest preamble in it
+PREAMBLE_ROOM = 8_000           # what a guest's handoff preamble may add, so a refusal comes before any worktree
+
+
+def _prompt_problem(prompt: str, room: int = 0) -> str | None:
+    """Why the kernel would refuse this prompt as one argument, in a sentence; None when it is fine."""
+    if "\0" in prompt:
+        return "That prompt holds a NUL character, which a program's arguments cannot carry. Remove it and send it again."
+    if len(prompt.encode("utf-8")) > MAX_PROMPT_BYTES - room:
+        return (f"That prompt is over {(MAX_PROMPT_BYTES - room) // 1000} KB once written out. Put the long part in a "
+                "file and point the session at it.")
+    return None
 MAX_NAME_CHARS = 80
 START_GRACE_SECONDS = 120
 
@@ -141,6 +153,8 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
     if prompt and len(prompt) > MAX_PROMPT_CHARS:
         raise Refused(f"That prompt is over {MAX_PROMPT_CHARS:,} characters. Put the long part in a file "
                       "and point the session at it.")
+    if prompt and (why := _prompt_problem(prompt, PREAMBLE_ROOM if worktree is not None or check_root else 0)):
+        raise Refused(why)                  # by bytes, before anything is made; the kernel counts bytes
     # Options must be ones the agent itself lists; anything else adds no flag at all.
     if model and model not in {m["id"] for m in adapter.models()}:
         raise Refused(f"Claude Code does not list a model called {model!r}.")
@@ -159,6 +173,8 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
         cwd = wt["path"]
         if prompt:
             prompt = handoff.preamble(db, cwd, nd_command(), by_mail=not second) + "\n\n" + prompt
+    if prompt and (why := _prompt_problem(prompt)):   # the final prompt, the preamble in it
+        raise Refused(why)
     if prompt:
         (data / "launches" / f"{token}.prompt.txt").write_text(prompt, encoding="utf-8")   # the record of what was asked
     known_path = getattr(adapter, "transcript_for", None)
@@ -196,7 +212,8 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
         # 16 KB, and the session's rules already take part of it
         from . import with_prompt
         argv = [sys.executable, "-I", str(Path(with_prompt.__file__).resolve()),
-                str(data / "launches" / f"{token}.prompt.txt"), "--", *argv[:-1], with_prompt.MARK]
+                str((data / "launches" / f"{token}.prompt.txt").resolve()), "--", *argv[:-1], with_prompt.MARK]   # the
+        # pane starts in the project's folder, so a relative data folder must not leave a relative path
     try:
         tmux.new_session(tname, cwd, claude_token.wrap(argv) if adapter.name == "claude" else argv, env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name,
                                                 **_session_env(db)})
