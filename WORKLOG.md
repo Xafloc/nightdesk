@@ -2095,8 +2095,10 @@ commit had it only on `/api/sessions/{sid}`, so the button never showed). Full s
 From the review on 1df6b1f (the chief: all five, it is what the owner reads before lifting): the dialog lists the
 session's actual blocks in plain groups (`guard.limit_groups`: pushing, publishing and releases, deploying and cloud
 tools, remote hosts, editing files and commits; anything else named as is); the force-push rules also list the flag
-and a +refspec later in the command for Claude Code (Grok already had them), and the promise reads "as far as Claude
-Code's command rules reach", with the reason in docs/SECOND-AGENT.md; "Keep at a desk" asks first when it would lift
+and a +refspec later in the command for Claude Code (Grok already had them). Verified on the installed Claude Code
+2.1.358 (the chief asked): a print-mode haiku turn in a throwaway repository with a local bare remote, only the new
+rules blocked, was refused `git push origin HEAD:main --force`, `git push origin +HEAD:main` and `... -f`, and the
+remote did not change; the same push with no rule went through. So the promise stays firm; "Keep at a desk" asks first when it would lift
 limits; the desk path logs the lift; the guard docstring says only the page lifts them. Checked on a demo copy with
 shot.py at 1600x1000 and 390x844: a night task's dialog lists pushing, publishing and releases, deploying and cloud
 tools, remote hosts. Full suite: 792 OK.

@@ -36,8 +36,8 @@ GROK_GUEST = ("Bash(*git merge*)", "Bash(*git rebase*)", "Bash(*git reset*)", "B
 # Claude Code's `--disallowedTools` form (as the night shift uses): a command prefix.
 CLAUDE_REWRITE = ("Bash(git filter-repo *)", "Bash(git filter-branch *)", "Bash(git push --force *)",
                   "Bash(git push -f *)", "Bash(git push --force-with-lease *)", "Bash(git reflog expire *)",
-                  # the flag or a +refspec later in the command (Claude Code's `*` matches anywhere in a Bash rule;
-                  # not confirmed for every version, so the page and docs promise only "as far as the rules reach")
+                  # the flag or a +refspec later in the command: Claude Code matches `*` anywhere in a Bash rule
+                  # (checked on 2.1.358: --force later, +refspec and -f were refused; the same push unblocked went)
                   "Bash(git push * --force*)", "Bash(git push * -f*)", "Bash(git push * +*)")
 CLAUDE_GUEST = ("Bash(git merge *)", "Bash(git rebase *)", "Bash(git reset *)", "Bash(git checkout main *)",
                 "Bash(git checkout dev *)", "Bash(git switch *)", "Bash(git branch -f *)", "Bash(git branch -D *)",

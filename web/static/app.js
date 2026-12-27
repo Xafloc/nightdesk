@@ -713,7 +713,7 @@ async function interact(sid) {
     else left.appendChild(btn("Resume", "primary", async () => { await resumeSession(sid); refresh(true); }));
     const limits = (sess.limits && sess.limits.length) ? sess.limits : null;   // what its starting limits stop, in plain groups
     const limitText = limits ? "It was started with limits on: " + limits.join("; ") + ". " : "";
-    const keepNote = "The rules against rewriting history and force-pushing stay, as far as Claude Code's command rules reach.";
+    const keepNote = "The rules against rewriting history and force-pushing stay.";
     const desk = btn(sess.standing ? "Remove its desk" : "Keep at a desk", "", async () => {
       if (!sess.standing && limits && !await confirmBox("Keep it at a desk? That lifts the limits it was started with. " + limitText + keepNote, "Keep at a desk")) return;
       try { const r = await post("/api/sessions/" + sid + "/standing", { on: !sess.standing });
