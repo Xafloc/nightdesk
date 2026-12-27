@@ -346,7 +346,9 @@ def _proc_cwds(db: DB) -> list[str]:
     grandchildren (a session's shells): a session started elsewhere may have moved into a worktree since."""
     from . import procs
     out, named, others, unknown = [], [], [], False
-    deadline = time.monotonic() + SCAN_BUDGET     # lsof per process on macOS: a hang must not hold the clock
+    # lsof per process on macOS: hung reads must not hold the clock. The limit starts only once something is unknown
+    # (the survey is blocked then anyway, and more time only names more), so a healthy scan is never cut short.
+    deadline = None
     # every open run, whatever its session's status: a session being ended is marked killed first, and its process
     # can outlive the wait
     for r in db.query("SELECT r.pid, r.proc_start, r.boot_id, s.status FROM runs r JOIN sessions s USING(session_id)"
@@ -377,7 +379,9 @@ def _proc_cwds(db: DB) -> list[str]:
                 break
             todo += [k for k in kids if k not in pids]
         for p in pids:
-            if time.monotonic() > deadline:   # out of time: the rest are unknown
+            if unknown and deadline is None:
+                deadline = time.monotonic() + SCAN_BUDGET
+            if deadline is not None and time.monotonic() > deadline:   # out of time: the rest are unknown
                 return _unknown(named, others + ["time ran out reading sessions' folders"])
             c = _cwd_of(p)
             if c is UNREAD:
@@ -409,7 +413,7 @@ UNREAD = "\0unread"
 UNNAMED = UNREAD + "?"                    # + a reason: something unknown that no process name explains
 MAX_PROCS = 2000
 MAX_NAMED = 20                            # hidden processes shown in a note; every one is counted and its name advised
-SCAN_BUDGET = 60                          # seconds _proc_cwds may spend reading session processes' folders
+SCAN_BUDGET = 60                          # seconds _proc_cwds goes on naming once a folder is unknown
 IN_PROGRESS = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG",
                "sequencer", "AUTO_MERGE")
 

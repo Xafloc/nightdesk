@@ -1819,8 +1819,9 @@ From the second review (the chief: fix 1, 3, 4 and 5; 2 to #159): anything unkno
 process with no readable name is never advised as a setting, and a real name wins over "?" for the same pid; on
 macOS, lsof exiting 1 with no output or fewer folders than missing processes names nobody and says lsof could not
 read them; prune keeps the rest with the first blocked reason without rescanning. Tests: 4 new; full suite 729 OK.
-Deferred to #159: SCAN_BUDGET is a total that counts good reads, so a busy healthy Mac could run over it (not
-measured).
+Then 2 as well (the chief, mails crossed): SCAN_BUDGET starts only at the first unknown folder, when the survey is
+blocked anyway, so a healthy scan is never cut short; hung reads still cannot hold the clock. Tests: a healthy scan
+with a spent budget reads every folder; once one is unknown, nothing more is read. Full suite 729 OK.
 
 ### Assumed
 

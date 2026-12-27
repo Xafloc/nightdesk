@@ -1132,12 +1132,20 @@ class CleanupTest(TempCase):
             sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='s-slow'").fetchone()[0]
             conn.execute("INSERT INTO runs(session_id, pid, proc_start, boot_id) VALUES (?,?,?,?)",
                          (sid, os.getpid(), procs.proc_start(os.getpid()), procs.boot_id()))
-        calls = []
+        calls, root = [], os.getpid()
         with mock.patch.object(cleanup, "SCAN_BUDGET", -1), mock.patch.object(cleanup, "_children", return_value=[]), \
                 mock.patch.object(cleanup, "_cwd_of", lambda p: calls.append(p) or "/srv/x"):
-            self.assertEqual(cleanup._proc_cwds(self.db),
-                             [cleanup.UNREAD, cleanup.UNNAMED + "time ran out reading sessions' folders"])
-        self.assertEqual(calls, [])
+            self.assertEqual(cleanup._proc_cwds(self.db), [os.path.realpath("/srv/x")])   # healthy: never cut short
+        self.assertEqual(calls, [root])
+        calls.clear()
+        with mock.patch.object(cleanup, "SCAN_BUDGET", -1), \
+                mock.patch.object(cleanup, "_children", lambda p: [999990, 999991] if p == root else []), \
+                mock.patch.object(cleanup, "_comm_of", return_value="myjob"), \
+                mock.patch.object(cleanup, "_skip_setting", return_value=()), mock.patch.object(cleanup, "HIDDEN_DAEMONS", set()), \
+                mock.patch.object(cleanup, "_cwd_of", lambda p: calls.append(p) or cleanup.UNREAD):
+            out = cleanup._proc_cwds(self.db)
+        self.assertEqual(len(calls), 1)            # the first unknown starts the limit; nothing more is read
+        self.assertEqual(out[-1], cleanup.UNNAMED + "time ran out reading sessions' folders")
 
     def test_ad_a_name_cut_mid_character_is_still_named(self):
         from unittest import mock
