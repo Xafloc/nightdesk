@@ -248,6 +248,31 @@ class ControlTest(TempCase):
         relabel.detach(self.db, self.data, w2["session_id"], "owner")                # now the owner's
         self.assertIs(control.remote_of(self.db, w2["session_id"], self.settings), True)
 
+    def test_a_long_prompt_with_the_full_night_list_still_starts(self):
+        from nightdesk import clock, guard, procs as P
+        class PromptAdapter(FakeAdapter):                # puts the prompt last on its command, as Claude Code's does
+            def launch_argv(self, asid, **kw):
+                self.last = kw
+                rules = kw.get("disallowed") or []
+                return ["sh", "-c", "sleep 300", "x", "--disallowedTools", ",".join(rules), kw["prompt"]]
+        a = PromptAdapter()
+        prompt = "Tidy the notes. " + "x" * 15_000
+        res = control.launch(self.db, self.data, self.tmux, a, self.settings, cwd=str(self.work), name="long",
+                             prompt=prompt, disallowed=list(clock.NIGHT_BLOCK))
+        pane = next(p for p in self.tmux.panes() if p.session == res["tmux_session"])
+        args, deadline = [], time.time() + 10
+        while time.time() < deadline:                    # with_prompt.py execs the command in place
+            with open(f"/proc/{pane.pid}/cmdline", "rb") as f:
+                args = f.read().split(b"\0")
+            if args and args[0] == b"sh":
+                break
+            time.sleep(0.2)
+        self.assertEqual(args[0], b"sh")
+        self.assertTrue(prompt.encode() in args, "the whole prompt reached the session, from its file")
+        self.assertNotIn(b"@nightdesk-prompt-from-file", args)
+        for b in guard.CLAUDE_REWRITE:
+            self.assertIn(b, a.last["disallowed"])
+
     def test_launch_then_end(self):
         res = self.launch(prompt="do the thing; rm -rf /", model="model-a", effort="high")
         self.assertEqual(self.status(res["session_id"]), "starting")

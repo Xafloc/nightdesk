@@ -102,6 +102,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/relabel.py` | `nd session SESSION --rename NAME / --detach`: Nightdesk's name for a session (never a desk's or a running session's), and clearing a worker's parent. `nd launch --for-owner` starts one with no parent. |
 | `nightdesk/moves.py` | `nd projects NAME --move NEWPATH [--rename NAME]`: every record follows a folder that already moved, in one transaction. `--workspace WS` files it (`workspaces.file_by_name`). |
 | `nightdesk/logins.py` | a session asking for /login: restarted with the token when safe, or one host-screen line. |
+| `nightdesk/with_prompt.py` | a launch's first prompt, read from `<data>/launches/<token>.prompt.txt` and exec'd in place: never on tmux's command line (capped near 16 KB). Stdlib, run with `-I`. |
 | `nightdesk/claude_token.py`, `with_token.py` | the owner's long-lived Claude token (`<config>/claude-token`, 600): read inside each new session's own process, never passed on a command line. |
 | `nightdesk/grok_runner.py`, `adapters/grok.py` | a Grok Build session: the runner in its pane, and the adapter that reads its files. |
 | `nightdesk/worktrees.py`, `handoff.py`, `budget.py` | a second agent's own worktree, its handoff report (from git, tests Nightdesk ran), its weekly budget. |

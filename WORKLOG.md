@@ -2118,3 +2118,11 @@ not a sandbox; branch protection on GitHub is what really stops a force push. Th
 allowed" and names what stays (history and force-push rules, a guest's rules, Grok's own deny list). Lifting or Keep
 at a desk is refused while the night shift still runs the session (a running job_runs row), as for reviews.
 Full suite: 795 OK.
+
+From the code review on cff2c56 (the chief: a regression, fix it): the 97 rules (~2 KB) sat on tmux's command line
+beside the prompt, which tmux caps near 16 KB, so prompts of 14,000-15,000 characters no longer started. The prompt is
+now off that line: `control.launch` puts a marker in its place and runs `with_prompt.py` (stdlib, -I), which reads
+`<data>/launches/<token>.prompt.txt` (written as UTF-8) and execs the command in place (same pid and start, so proof
+holds; the token wrapper still wraps it). Verified: the inline form at this size is refused by tmux ("command too
+long"); the test launches with a 15,000-character prompt and the full night list and finds the whole prompt in the
+started process's argv. Full suite: 796 OK.

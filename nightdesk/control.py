@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import re
 import secrets
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -159,7 +160,7 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
         if prompt:
             prompt = handoff.preamble(db, cwd, nd_command(), by_mail=not second) + "\n\n" + prompt
     if prompt:
-        (data / "launches" / f"{token}.prompt.txt").write_text(prompt)   # the record of what was asked
+        (data / "launches" / f"{token}.prompt.txt").write_text(prompt, encoding="utf-8")   # the record of what was asked
     known_path = getattr(adapter, "transcript_for", None)
     with db as conn:
         sid, _ = ledger.ensure_session(conn, adapter.name, asid, status_if_new="starting", cwd=cwd,
@@ -190,6 +191,12 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
                                **({"read_only": True} if read_only and second else {}), **extra)
     if second and prompt:
         adapter.send(asid, prompt, from_session=parent_session_id, from_label="prompt")
+    if prompt and argv and argv[-1] == prompt:
+        # the prompt is read from its file by with_prompt.py, never put on tmux's command line: tmux caps that near
+        # 16 KB, and the session's rules already take part of it
+        from . import with_prompt
+        argv = [sys.executable, "-I", str(Path(with_prompt.__file__).resolve()),
+                str(data / "launches" / f"{token}.prompt.txt"), "--", *argv[:-1], with_prompt.MARK]
     try:
         tmux.new_session(tname, cwd, claude_token.wrap(argv) if adapter.name == "claude" else argv, env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name,
                                                 **_session_env(db)})

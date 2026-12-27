@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A session started with a long first prompt starts again: the prompt is read from a file instead of going on
+  tmux's command line, which is capped near 16 KB and now also carries the longer force-push rules.
 - **You can lift a session's starting limits on the page** (your YES on item 620). A night task or a review session
   started with limits (no pushing; read-only) shows "Lift its starting limits" on its card, and "Keep at a desk" lifts
   them too. A running session keeps them until its next start (end it, then resume it). The dialog lists what
