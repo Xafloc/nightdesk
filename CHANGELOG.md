@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **A session keeps its blocked tools when it comes back.** A resumed review desk stays read-only, and a resumed night
+  task keeps its blocks (no pushing or merging), as when they started. Standing desks restored at start-up now get
+  the same no-history-rewrite rules as any other session. `/clear` keeps a session's blocks too.
+- A worker that runs `/clear` after switching conversations keeps Remote Control off; a session made a desk loses
+  its worker setting.
+
 ## 0.1.100
 
 - **Remote Control only where it is useful.** Project and standing sessions start with Remote Control on, as

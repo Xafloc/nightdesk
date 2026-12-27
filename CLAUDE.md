@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-27 by Claude Code (Remote Control off for workers; archive wording).
+Last worked on: 2026-12-27 by Claude Code (every launch's blocks kept on resume and restore).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -246,7 +246,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - The HTTP gate does not cover WebSockets. `ws_term` checks the cookie and the Origin itself.
 - Remote Control by kind (owner, via the chief): project sessions get `[launch] remote_control` (on), workers get
   `remote_control_workers` (off): `control.launch(..., worker=True)` for review desks, night tasks, handoffs, failovers
-  and `nd launch` from a session. Recorded for workers only (kv `remote_control_<sid>`, which can only keep it off, and follows `/clear` (only) to the new
+  and `nd launch` from a session. Recorded for workers only (kv `remote_control_<sid>`, which can only keep it off, and follows `/clear` (only, to the conversation the process ran last) to the new
   id in `ledger.apply_event`, found by the process even after the old id's SessionEnd; project sessions follow the current setting) so `control.resume` keeps it
   (`remote_of`: a standing desk's own column first, and only while `[launch] remote_control` is on too, as in
   `standing.remote_allowed` for restore and reconnect; `relabel.detach` clears the record, parent or not, so a worker the owner takes
@@ -364,6 +364,11 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - Autopilot is the free pulse plus a gated wake. Never make the chief poll: a model on a loop
   spends the owner's limit and fills its own context.
 - Claim before fire: `fire_due` writes the next time with a compare-and-set before firing.
+- A session's blocks last: `guard.record(..., blocks=)` keeps the launch's own `--disallowedTools` (the night list, a
+  review's read-only list), and `guard.resume_rules` gives them, with the guard rules, to `control.resume` and to
+  `standing.restore` (which gave none before). `/clear` carries the guard record to the new id, found as the
+  conversation the process ran last by its latest event (`ledger.apply_event`); `standing.add` clears a worker's
+  Remote Control record.
 - Night workers get `--disallowedTools` early in their argv: it takes a list, and anything after
   it that is not an option (the prompt) would be swallowed.
 - Claude Code asks to trust a folder again when it becomes a git repository. Unattended work

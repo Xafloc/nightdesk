@@ -161,11 +161,16 @@ def apply_event(conn: sqlite3.Connection, ev: dict) -> bool:
             # new id would resume with the project setting (control.remote_of). Claude Code ends the old id first,
             # so its run may be closed already: the previous id is found by the process, open or not. Only /clear:
             # a /resume opens another conversation, which is not this worker.
-            prev = conn.execute("SELECT session_id FROM runs WHERE pid=? AND proc_start=? AND session_id<>?"
-                                " ORDER BY run_id DESC LIMIT 1", (int(pid), int(pstart), sid)).fetchone()
-            if prev:
-                conn.execute("INSERT OR IGNORE INTO kv(key, value) SELECT ?, value FROM kv WHERE key=?",
-                             (f"remote_control_{sid}", f"remote_control_{prev['session_id']}"))
+            # the conversation this process ran last, by its latest event (a conversation returned to with /resume
+            # keeps its first run, so the run order says nothing)
+            prev = conn.execute(
+                "SELECT e.session_id FROM events e WHERE e.session_id<>? AND e.session_id IN"
+                " (SELECT session_id FROM runs WHERE pid=? AND proc_start=?) ORDER BY e.ts DESC, e.rowid DESC LIMIT 1",
+                (sid, int(pid), int(pstart))).fetchone()
+            if prev:                      # its Remote Control record and its guard rules (with its launch's blocks)
+                for k in ("remote_control_", "guard_"):
+                    conn.execute("INSERT OR IGNORE INTO kv(key, value) SELECT ?, value FROM kv WHERE key=?",
+                                 (k + sid, k + prev["session_id"]))
         if pid is not None and pstart is not None:
             # /clear starts a new session id inside the same process: the old id's run is over.
             for run in conn.execute(
