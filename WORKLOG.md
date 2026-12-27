@@ -2108,4 +2108,4 @@ straight after push and `-f` joined with push's one-letter options (-uf, -fu, -v
 tested on command strings (every force form caught, ordinary pushes such as `-u` and `feature-fix` not); pull
 requests are their own group ("opening and merging pull requests", and a whole-`gh` rule shows both); a read-only
 Grok session's groups come from its READ_ONLY_DENY; lifting or Keep at a desk is refused while the review queue
-still runs the session (`reviewq.owns`), since the queue removes its folder when the review ends. Full suite: 795 OK.
+still runs the session (`reviewq.owns`), since the queue removes its folder when the review ends. Full suite: 794 OK.
