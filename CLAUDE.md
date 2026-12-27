@@ -246,7 +246,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - The HTTP gate does not cover WebSockets. `ws_term` checks the cookie and the Origin itself.
 - Remote Control by kind (owner, via the chief): project sessions get `[launch] remote_control` (on), workers get
   `remote_control_workers` (off): `control.launch(..., worker=True)` for review desks, night tasks, handoffs, failovers
-  and `nd launch` from a session. Recorded for workers only (kv `remote_control_<sid>`; project sessions follow the current setting) so `control.resume` keeps it
+  and `nd launch` from a session. Recorded for workers only (kv `remote_control_<sid>`, which can only keep it off, and follows `/clear` to the new
+  id in `ledger.apply_event`; project sessions follow the current setting) so `control.resume` keeps it
   (`remote_of`: a standing desk's own column first, and only while `[launch] remote_control` is on too, as in
   `standing.remote_allowed` for restore and reconnect; `relabel.detach` clears the record, parent or not, so a worker the owner takes
   over resumes with the project setting). "Off" only omits the flag: Claude Code's `remoteControlAtStartup` overrides it.

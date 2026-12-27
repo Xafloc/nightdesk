@@ -2020,3 +2020,9 @@ From #181's final review (the chief: access, fix it): a desk gets Remote Control
 `[launch] remote_control` are both on (`control.remote_of`, and `standing.remote_allowed` for the start-up restore
 and the /remote-control reconnect, which read the column alone before), and calling in a role desk or making a desk
 from the page stores the setting. Tests with remote_control = false. Full suite: 778 OK.
+
+From the review on deb8588 (the chief: fix 2 and 3, they turn access on): a worker's record can only keep Remote
+Control off (a "1" counts only while `remote_control_workers` is still on), and `/clear` carries the record to the
+new session id where the ledger closes the old run. Tests: a worker started while workers were on loses it when
+the setting is turned off; a worker after /clear stays off. Deferred to #159: a desk created while the setting is
+off keeps 0 in its column after the setting is turned on (safe direction). Full suite: 779 OK.

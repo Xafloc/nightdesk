@@ -209,7 +209,9 @@ def remote_of(db: DB, sid: str, settings: Settings) -> bool:
     if d:                                 # its column, and the setting: both must be on
         return bool(d[0]["remote_control"]) and settings.remote_control
     r = db.query("SELECT value FROM kv WHERE key=?", (f"remote_control_{sid}",))
-    return r[0]["value"] == "1" if r else settings.remote_control
+    if r:                                 # a worker: the record can only keep it off; on only while workers may have it
+        return r[0]["value"] == "1" and settings.remote_control_workers
+    return settings.remote_control
 
 
 def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, sid: str,

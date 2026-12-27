@@ -163,6 +163,10 @@ def apply_event(conn: sqlite3.Connection, ev: dict) -> bool:
                 " AND session_id<>?", (int(pid), int(pstart), sid),
             ).fetchall():
                 close_run(conn, run["run_id"], ts)
+                # the same process goes on under the new id: a worker's Remote Control record goes with it, or
+                # the new id would resume with the project setting (control.remote_of)
+                conn.execute("INSERT OR IGNORE INTO kv(key, value) SELECT ?, value FROM kv WHERE key=?",
+                             (f"remote_control_{sid}", f"remote_control_{run['session_id']}"))
                 if not open_runs(conn, run["session_id"]):
                     if _status(conn, run["session_id"])[0] == "live":
                         set_ended(conn, run["session_id"], "ended", ev.get("source") or "replaced", ts)

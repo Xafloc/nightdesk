@@ -83,8 +83,24 @@ class ControlTest(TempCase):
         self.assertIs(control.remote_of(self.db, work["session_id"], self.settings), False)   # the worker keeps its own
         self.settings.remote_control = True
         self.settings.remote_control_workers = True
-        self.launch(name="worker2", worker=True)
+        w2 = self.launch(name="worker2", worker=True)
         self.assertIs(self.a.last["remote_control"], True)
+        self.assertIs(control.remote_of(self.db, w2["session_id"], self.settings), True)
+        self.settings.remote_control_workers = False     # turned off later: it reaches workers started while on
+        self.assertIs(control.remote_of(self.db, w2["session_id"], self.settings), False)
+
+    def test_a_worker_that_runs_clear_keeps_remote_control_off(self):
+        self.settings.remote_control = True
+        work = self.launch(name="worker", worker=True)
+        pane = self.come_alive(work)
+        from nightdesk import ledger as L
+        ev = {"agent": "claude", "agent_session_id": "after-clear", "event": "SessionStart", "event_id": "clear-1",
+              "source": "clear", "agent_pid": pane.pid, "agent_proc_start": procs.proc_start(pane.pid),
+              "boot_id": procs.boot_id(), "cwd": str(self.work)}
+        with self.db as conn:
+            L.apply_event(conn, ev)
+        new = self.db.query("SELECT session_id FROM sessions WHERE agent_session_id='after-clear'")[0]["session_id"]
+        self.assertIs(control.remote_of(self.db, new, self.settings), False)
 
     def test_a_desk_that_began_as_a_worker_and_a_detached_worker_get_remote_control_back(self):
         self.settings.remote_control = True
