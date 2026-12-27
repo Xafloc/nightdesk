@@ -45,24 +45,30 @@ function hostScreen() {
   m.foot.appendChild(el("span", "cmeta", "Only while this window is open. Other remote desktops keep working."));
   m.foot.appendChild(btn("Close", "", () => m.close()));
   const ctx = cv.getContext("2d");
-  // Zoom: null is Fit (the whole screen in the window); otherwise screen pixels per CSS pixel, up to ZOOM_MAX.
+  // Zoom: null is Fit (the whole screen in the window, never enlarged); otherwise screen pixels per CSS pixel.
   let scale = null;
-  const fitScale = () => (W && H ? Math.min(box.clientWidth / W, box.clientHeight / H) : 1);
+  const fitScale = () => (W && H ? Math.min(1, box.clientWidth / W, box.clientHeight / H) : 1);
   const cur = () => (scale === null ? fitScale() : scale);
-  const zoom = btn("Fit", "tiny", () => setScale(null));
+  const zoom = btn("Fit", "tiny", () => { setScale(null); cv.focus(); });
   zoom.title = "Back to the whole screen";
-  // The screen point under (fx, fy) ends up under (tx, ty), both in page coordinates: the fingers' midpoint stays put.
+  const unzoom = () => { scale = null; cv.style.cssText = ""; box.classList.add("fit"); zoom.textContent = "Fit"; };
+  // The screen point under (fx, fy) ends up under (tx, ty), both in page coordinates: the fingers' midpoint stays
+  // put. A picture smaller than the window stays centred, as it is at Fit, so zooming in from Fit never jumps.
   function setScale(s, fx, fy, tx = fx, ty = fy) {
-    const b = box.getBoundingClientRect(), c = cv.getBoundingClientRect(), old = cur();
-    if (fx === undefined) { fx = tx = b.left + box.clientLeft + box.clientWidth / 2; fy = ty = b.top + box.clientTop + box.clientHeight / 2; }
-    const ix = (fx - c.left) / old, iy = (fy - c.top) / old;
-    scale = s === null || s <= fitScale() * 1.01 ? null : Math.min(ZOOM_MAX, s);
-    box.classList.toggle("fit", scale === null);
-    zoom.textContent = scale === null ? "Fit" : Math.round(scale * 100) + "%";
-    if (scale === null) { cv.style.width = cv.style.height = ""; return; }
-    cv.style.width = Math.round(W * scale) + "px"; cv.style.height = Math.round(H * scale) + "px";
-    box.scrollLeft = ix * scale - (tx - b.left - box.clientLeft);
-    box.scrollTop = iy * scale - (ty - b.top - box.clientTop);
+    if (!W || !H) return;
+    const b = box.getBoundingClientRect(), c = cv.getBoundingClientRect(), old = c.width / W || cur();
+    const bx = b.left + box.clientLeft, by = b.top + box.clientTop;
+    if (fx === undefined) { fx = tx = bx + box.clientWidth / 2; fy = ty = by + box.clientHeight / 2; }
+    const ix = Math.max(0, Math.min(W, (fx - c.left) / old)), iy = Math.max(0, Math.min(H, (fy - c.top) / old));
+    if (s === null || s <= fitScale() * 1.01) { unzoom(); return; }
+    scale = Math.min(ZOOM_MAX, s);
+    box.classList.remove("fit");
+    zoom.textContent = Math.round(scale * 100) + "%";
+    const cw = W * scale, ch = H * scale;
+    const mx = Math.max(0, (box.clientWidth - cw) / 2), my = Math.max(0, (box.clientHeight - ch) / 2);
+    Object.assign(cv.style, { width: cw + "px", height: ch + "px", marginLeft: mx + "px", marginTop: my + "px" });
+    box.scrollLeft = mx + ix * scale - (tx - bx);
+    box.scrollTop = my + iy * scale - (ty - by);
   }
   const step = (f) => setScale(cur() * f);
   box.classList.add("fit");
@@ -74,8 +80,8 @@ function hostScreen() {
   const key = (down, sym) => send([4, down ? 1 : 0, 0, 0, (sym >>> 24) & 255, (sym >> 16) & 255, (sym >> 8) & 255, sym & 255]);
   const tap = (sym) => { key(true, sym); key(false, sym); };
   [["Enter", 0xff0d], ["Tab", 0xff09], ["⌫", 0xff08], ["Esc", 0xff1b]].forEach(([t, s]) => keys.appendChild(btn(t, "tiny", () => { tap(s); cv.focus(); })));
-  keys.appendChild(btn("−", "tiny", () => step(1 / ZOOM_STEP))); keys.appendChild(zoom);
-  keys.appendChild(btn("+", "tiny", () => step(ZOOM_STEP))); bar.appendChild(keys);
+  keys.appendChild(btn("−", "tiny", () => { step(1 / ZOOM_STEP); cv.focus(); })); keys.appendChild(zoom);
+  keys.appendChild(btn("+", "tiny", () => { step(ZOOM_STEP); cv.focus(); })); bar.appendChild(keys);
   const sendText = () => { for (const ch of ti.value) { const s = keysymOf(ch); if (s) tap(s); } ti.value = ""; };
   ti.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); sendText(); tap(0xff0d); } e.stopPropagation(); });
   typing.appendChild(btn("Send text", "tiny", sendText));
@@ -89,7 +95,7 @@ function hostScreen() {
       else if (stage === "secres") { const r = q.take(4); if (!r) return; if (u32(r, 0) !== 0) return fail("The screen refused the connection.");
         send([1]); stage = "init"; }
       else if (stage === "init") { const h = q.peek(24); if (!h || !q.peek(24 + u32(h, 20))) return; const b = q.take(24 + u32(h, 20));
-        W = u16(b, 0); H = u16(b, 2); cv.width = W; cv.height = H;
+        W = u16(b, 0); H = u16(b, 2); cv.width = W; cv.height = H; unzoom();
         stat.textContent = "Display " + new TextDecoder().decode(b.subarray(24)) + " · " + W + "×" + H;
         // 32 bits, little-endian, red in the lowest byte: the bytes land as R,G,B,x.
         send([0, 0, 0, 0, 32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 0, 8, 16, 0, 0, 0]);
@@ -111,7 +117,7 @@ function hostScreen() {
     if (r.e === 0) { const n = r.w * r.h * 4; const d = q.take(n); if (!d) return false;
       if (n) { for (let i = 3; i < n; i += 4) d[i] = 255; ctx.putImageData(new ImageData(new Uint8ClampedArray(d.buffer, d.byteOffset, n), r.w, r.h), r.x, r.y); } }
     else if (r.e === 1) { const d = q.take(4); if (!d) return false; ctx.drawImage(cv, u16(d, 0), u16(d, 2), r.w, r.h, r.x, r.y, r.w, r.h); }
-    else if (r.e === -223) { W = r.w; H = r.h; cv.width = W; cv.height = H; }
+    else if (r.e === -223) { W = r.w; H = r.h; cv.width = W; cv.height = H; unzoom(); }   // a new size: back to Fit
     else { fail("The screen used an encoding this viewer does not ask for (" + r.e + ")."); return false; }
     pending.hdr = null; pending.n -= 1;
     if (!pending.n) { pending = null; req(true); }
@@ -128,45 +134,58 @@ function hostScreen() {
   const ptr = (e, m2) => { const [x, y] = pos(e); send([5, m2, x >> 8, x & 255, y >> 8, y & 255]); };
   const bit = (b) => (b === 0 ? 1 : b === 1 ? 2 : b === 2 ? 4 : 0);
   // A mouse or pen goes straight to the screen. A finger is read as a gesture first: a tap clicks; a drag pans the
-  // picture when zoomed in, and drags on the screen at Fit; two fingers pinch to zoom and move the picture.
+  // picture when zoomed in, and drags on the screen at Fit; two fingers pinch to zoom and move the picture. Fingers
+  // are read on the whole box, so a pinch works when one lands on the black around a small picture.
   const touches = new Map(); let g = null;
   const mid = () => { const [a, b] = [...touches.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1 }; };
-  cv.addEventListener("pointerdown", (e) => {
+  const onPicture = (x, y) => { const r = cv.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; };
+  const at = (t) => ({ clientX: t.x, clientY: t.y });
+  box.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "touch") { if (e.target !== cv) return; cv.focus(); e.preventDefault(); mask |= bit(e.button); ptr(e, mask); return; }
     cv.focus(); e.preventDefault();
-    if (e.pointerType !== "touch") { mask |= bit(e.button); ptr(e, mask); return; }
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (touches.size === 1) g = { kind: "tap", x: e.clientX, y: e.clientY };
     else if (touches.size === 2) {
-      if (g && g.kind === "drag") { mask = 0; ptr(e, 0); }
-      const m2 = mid(); g = { kind: "pinch", s: cur(), d: m2.d, x: m2.x, y: m2.y };
+      if (g && g.kind === "drag") {            // the drag ends where the first finger is, not where the second landed
+        mask = 0; ptr(at([...touches].find(([id]) => id !== e.pointerId)[1]), 0);
+      }
+      const m2 = mid(); g = { kind: "pinch", s0: cur(), d0: m2.d, x: m2.x, y: m2.y };
     }
   });
-  cv.addEventListener("pointermove", (e) => {
-    if (e.pointerType !== "touch") { if (e.pointerType === "mouse" || mask) ptr(e, mask); return; }
+  box.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "touch") { if (e.target === cv && (e.pointerType === "mouse" || mask)) ptr(e, mask); return; }
     const t = touches.get(e.pointerId); if (!t || !g) return;
     const dx = e.clientX - t.x, dy = e.clientY - t.y; t.x = e.clientX; t.y = e.clientY;
     if (g.kind === "tap" && Math.hypot(e.clientX - g.x, e.clientY - g.y) > TAP_SLOP) {
       if (scale !== null) g.kind = "pan";
-      else { g.kind = "drag"; mask = 1; ptr({ clientX: g.x, clientY: g.y }, 1); }
+      else if (onPicture(g.x, g.y)) { g.kind = "drag"; mask = 1; ptr({ clientX: g.x, clientY: g.y }, 1); }
+      else g.kind = "done";
     }
     if (g.kind === "pan") { box.scrollLeft -= dx; box.scrollTop -= dy; }
     else if (g.kind === "drag") ptr(e, 1);
-    else if (g.kind === "pinch" && touches.size === 2) { const m2 = mid(); setScale(g.s * m2.d / g.d, g.x, g.y, m2.x, m2.y);
-      g = { kind: "pinch", s: cur(), d: m2.d, x: m2.x, y: m2.y }; }
+    else if (g.kind === "pinch" && touches.size === 2) {   // scaled from the pinch's start, so slow pinches add up
+      const m2 = mid(); setScale(g.s0 * m2.d / g.d0, g.x, g.y, m2.x, m2.y); g.x = m2.x; g.y = m2.y;
+    }
   });
   const lift = (e, cancelled) => {
-    if (e.pointerType !== "touch") { if (cancelled) mask = 0; else mask &= ~bit(e.button); ptr(e, mask); return; }
+    if (e.pointerType !== "touch") { if (e.target !== cv && !mask) return; if (cancelled) mask = 0; else mask &= ~bit(e.button); ptr(e, mask); return; }
     if (!touches.delete(e.pointerId) || !g) return;
-    if (g.kind === "tap" && !cancelled) { ptr(e, 1); ptr(e, 0); }
+    if (g.kind === "tap" && !cancelled && onPicture(e.clientX, e.clientY)) { ptr(e, 1); ptr(e, 0); }
     else if (g.kind === "drag") { mask = 0; ptr(e, 0); }
     g = touches.size ? { kind: "done" } : null;            // a pinch ends when every finger is up
   };
-  cv.addEventListener("pointerup", (e) => lift(e, false));
-  cv.addEventListener("pointercancel", (e) => lift(e, true));
+  box.addEventListener("pointerup", (e) => lift(e, false));
+  box.addEventListener("pointercancel", (e) => lift(e, true));
   cv.addEventListener("contextmenu", (e) => e.preventDefault());
-  cv.addEventListener("wheel", (e) => {
+  box.addEventListener("wheel", (e) => {
+    if (e.ctrlKey) {                       // a trackpad pinch, or Ctrl+wheel: about the pointer, by how far it moved
+      e.preventDefault();
+      const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
+      setScale(cur() * Math.min(ZOOM_STEP, Math.max(1 / ZOOM_STEP, Math.exp(-dy / 100))), e.clientX, e.clientY);
+      return;
+    }
+    if (e.target !== cv) return;
     e.preventDefault();
-    if (e.ctrlKey) { setScale(cur() * (e.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP), e.clientX, e.clientY); return; }   // a trackpad pinch, or Ctrl+wheel: about the pointer
     const b = e.deltaY < 0 ? 8 : 16; ptr(e, mask | b); ptr(e, mask);
   }, { passive: false });
   // Keys go to the screen, Escape included, while the picture has the focus.

@@ -199,13 +199,13 @@ class ScreenViewerTest(TempCase):
 
     def test_the_picture_handles_every_touch_itself(self):
         css = (self.WEB / "app.css").read_text()
-        rule = next(line for line in css.splitlines() if line.startswith(".scrcanvas {"))
-        self.assertIn("touch-action: none", rule)
+        rule = next(line for line in css.splitlines() if line.startswith(".scrbox {"))
+        self.assertIn("touch-action: none", rule)            # the whole box: a finger may land beside the picture
         self.assertNotIn("pan-x", css.split("/* The host screen */")[1].split(".toasts")[0])
 
     def test_zoom_steps_pinch_and_pan(self):
         js = (self.WEB / "screen.js").read_text()
         for part in ('btn("−"', 'btn("+"', "ZOOM_MAX", "ZOOM_STEP", 'g.kind === "pinch"', 'g.kind === "pan"',
-                     "box.scrollLeft -= dx", "e.ctrlKey"):
+                     "box.scrollLeft -= dx", "e.ctrlKey", "g.s0 * m2.d / g.d0", "Math.min(1, box.clientWidth / W"):
             self.assertIn(part, js)
         self.assertNotIn("Actual size", js)          # replaced by the steps and Fit

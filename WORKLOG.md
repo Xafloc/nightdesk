@@ -1772,3 +1772,11 @@ remote pointer at 800,451 of 1600×900; + went from Fit to 27%; a pinch spreadin
 point under the fingers kept; a drag scrolled 100,50 px and left the remote pointer alone; a tap while zoomed
 landed on the expected pixel; Fit went back; the page never got wider than the window. Headless Chrome sends only
 one finger from emulated touches, so the pinch was sent as two pointer streams. Not yet tried on a real phone.
+
+From #168's review (eight, all in this PR's own code): a picture smaller than the window stays centred when zoomed
+(zooming in from Fit jumped); a pinch scales from its start (a slow one never left Fit); Ctrl+wheel moves by how far
+the wheel or trackpad moved, at most one step; a drag interrupted by a second finger ends where the first finger is;
+fingers are read on the whole box, so a pinch works with one finger on the black beside a thin picture; a new screen
+size or + before connecting goes back to Fit; Fit never enlarges, so it is at most 100%; the zoom buttons hand the
+focus back to the picture. Checked again on the throwaway display: a slow 60-step pinch from Fit with one finger
+below the picture reached 51%; + from Fit stayed centred.
