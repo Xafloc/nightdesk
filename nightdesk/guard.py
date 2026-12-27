@@ -28,7 +28,7 @@ from .db import DB
 # git push's one-letter options that can be bundled before -f (-uf, -uvf, -4f, ...), one or two of them. Rules are a
 # guard against the usual force-push forms, not a sandbox: a longer bundle, or a command run some other way, gets past
 # them (docs/SECOND-AGENT.md); branch protection on GitHub is what really stops a force push.
-_CLUSTERS = tuple(dict.fromkeys([a for a in "uvqn46"] + [a + b for a in "uvqn46" for b in "uvqn46"]))
+_CLUSTERS = tuple(dict.fromkeys([a for a in "uvqnd46"] + [a + b for a in "uvqnd46" for b in "uvqnd46"]))   # d: -df
 
 # Grok's rule syntax, a glob over the whole command. A leading * catches `cd elsewhere && git ...`.
 GROK_REWRITE = ("Bash(*git filter-repo*)", "Bash(*git filter-branch*)", "Bash(*git push*--force*)",

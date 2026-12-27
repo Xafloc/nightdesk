@@ -96,10 +96,12 @@ class LimitWordsTest(TempCase):
                  "git push origin main --force-with-lease=main", "git push -uf origin main", "git push -fu origin main",
                  "git push origin main -uf", "git push origin main -fu", "git push -vf origin main",
                  "git push --force-with-lease origin main", "git push -uvf origin main", "git push -4f origin main",
-                 "git push origin main -6f", 'git push origin "+main"', "git push origin '+main'"]
+                 "git push origin main -6f", 'git push origin "+main"', "git push origin '+main'",
+                 "git push -df origin branch", "git push origin branch -udf"]
         fine = ["git push origin main", "git push -u origin main", "git push origin feature-fix",
                 "git push --follow-tags origin main", "git push origin main --tags", "git push -v origin main",
-                "git push -4 origin main", "git push origin 'main'", 'git push origin "main"', "git push -uv origin main"]
+                "git push -4 origin main", "git push origin 'main'", 'git push origin "main"', "git push -uv origin main",
+                "git push -d origin branch"]
         for rules in (guard.CLAUDE_REWRITE, guard.GROK_REWRITE):
             for c in force:
                 self.assertTrue(caught(rules, c), (c, rules is guard.CLAUDE_REWRITE))

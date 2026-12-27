@@ -713,7 +713,7 @@ async function interact(sid) {
     else left.appendChild(btn("Resume", "primary", async () => { await resumeSession(sid); refresh(true); }));
     const limits = (sess.limits && sess.limits.length) ? sess.limits : null;   // what its starting limits stop, in plain groups
     const limitText = limits ? "It was started with limits on: " + limits.join("; ") + ". " : "";
-    const keepNote = "Nightdesk's other rules stay: no history rewrites and the usual force-push forms, a guest agent's own rules, and Grok's own deny list for a Grok session. They are a guard, not a sandbox: branch protection on GitHub is what really stops a force push.";
+    const keepNote = (live ? "It keeps them while it runs: they go once it is ended and resumed. " : "") + "Nightdesk's other rules stay: no history rewrites and the usual force-push forms, a guest agent's own rules, and Grok's own deny list for a Grok session. They are a guard, not a sandbox: branch protection on GitHub is what really stops a force push.";
     const desk = btn(sess.standing ? "Remove its desk" : "Keep at a desk", "", async () => {
       if (!sess.standing && limits && !await confirmBox("Keep it at a desk? That lifts the limits it was started with. " + limitText + keepNote, "Keep at a desk")) return;
       try { const r = await post("/api/sessions/" + sid + "/standing", { on: !sess.standing });

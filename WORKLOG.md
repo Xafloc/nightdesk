@@ -2132,3 +2132,7 @@ one argument, by UTF-8 bytes (`MAX_PROMPT_BYTES`, 120,000, with room kept for a 
 before any worktree) or a NUL, again on the final prompt; `with_prompt.py` says why if exec still fails; the prompt
 file's path is resolved (a relative data folder broke it, the pane starts in the project's folder); the long-prompt
 test skips where there is no /proc (the Mac). Full suite: 798 OK.
+
+From Grok's review of 8947402 (the chief): `-df` (a force delete) is caught too (d among the bundled letters); both
+confirms say a running session keeps its limits until it is ended and resumed. Deferred to #159: the later-in-line
+rules also refuse an ordinary push followed by `&& rm -f x` or `1 + 2` on the same line (safe side). Full suite: 798 OK.
