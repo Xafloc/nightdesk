@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.98
+
+- **The Sunday survey remembers a NO.** Worktrees you declined are not offered again until they are used. While an
+  earlier survey line is still open, that week is skipped, so answering it on Sunday afternoon does not bring the
+  question straight back. A survey note the board refuses is tried again on the next ticks (three tries in all).
+
 ## 0.1.97
 
 - **Sunday survey edge cases.** One lsof failure on a skipped process no longer cuts an otherwise readable scan

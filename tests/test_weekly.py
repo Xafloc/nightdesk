@@ -1010,21 +1010,121 @@ class CleanupTest(TempCase):
             cleanup._blocked_notes(self.db, cleanup.survey(self.db, sunday(13, weeks=3)), {}, sunday(13, weeks=3))
         self.assertEqual(len(self.db.query("SELECT 1 FROM items WHERE kind='note'")), 1)
 
-    def test_ab_a_refused_note_stops_nothing_and_is_not_repeated(self):
+    def test_ab_a_refused_note_stops_nothing_and_is_tried_only_note_tries_times(self):
         self.wt("merged")
         from unittest import mock
         real = cleanup.board.add
+        tried = []
         def add(db, kind, *a, **kw):
             if kind == "note":
+                tried.append(1)
                 raise Refused("too long")
             return real(db, kind, *a, **kw)
         with mock.patch.object(cleanup.board, "add", add), \
                 mock.patch.object(cleanup, "_own_cwds", return_value=[cleanup.UNREAD]):
             for _ in range(cleanup.FAIL_TRIES):
                 cleanup.post(self.db, sunday(13, weeks=2))               # no exception
-            cleanup.post(self.db, sunday(13, weeks=2))
+            for _ in range(cleanup.NOTE_TRIES + 2):
+                cleanup.post(self.db, sunday(13, weeks=2))
         self.assertTrue(self.db.query("SELECT 1 FROM kv WHERE key='weekly_worktrees'"))
         self.assertEqual(len(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'worktree_note_%'")), 1)
+        self.assertEqual(len(tried), cleanup.NOTE_TRIES)                 # then given up, never forever
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'worktree_retry_note_%'"))
+
+    def test_ak_a_note_refused_once_is_written_on_the_next_tick(self):
+        self.wt("merged")
+        from unittest import mock
+        real = cleanup.board.add
+        refuse = [True]
+        def add(db, kind, *a, **kw):
+            if kind == "note" and refuse[0]:
+                refuse[0] = False
+                raise Refused("database is locked")
+            return real(db, kind, *a, **kw)
+        with mock.patch.object(cleanup.board, "add", add), \
+                mock.patch.object(cleanup, "_own_cwds", return_value=[cleanup.UNREAD]):
+            for _ in range(cleanup.FAIL_TRIES):
+                cleanup.post(self.db, sunday(13, weeks=2))
+            self.assertFalse(self.db.query("SELECT 1 FROM items WHERE kind='note'"))
+            cleanup.post(self.db, sunday(13, weeks=2))
+        self.assertEqual(len(self.db.query("SELECT 1 FROM items WHERE kind='note'")), 1)
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'worktree_retry_note_%'"))
+
+    def test_ak_a_worktree_the_owner_said_no_to_is_not_offered_again_until_used(self):
+        w = self.wt("merged")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        self.assertIsNotNone(item)
+        with self.db as conn:
+            conn.execute("UPDATE items SET state='answered', answer='no' WHERE id=?", (item,))
+        self.assertIsNone(cleanup.post(self.db, sunday(13, weeks=3)))
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, sunday(13, weeks=3))["kept"]}
+        self.assertIn(f"you said no to removing it (item {item})", kept[w["path"]])
+        from unittest import mock
+        last = json.loads(self.db.query("SELECT value FROM kv WHERE key=?", (f"worktree_survey_{item}",))[0]["value"])[0]["last"]
+        with mock.patch.object(cleanup, "last_use", return_value=(last or 0) + 60):   # used since: asked again
+            self.assertIn(w["path"], [x["path"] for x in cleanup.survey(self.db, sunday(13, weeks=5))["remove"]])
+
+    def test_al_a_no_stays_a_no_when_its_line_is_closed(self):
+        w = self.wt("merged")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        with self.db as conn:
+            conn.execute("UPDATE items SET state='done', answer='no' WHERE id=?", (item,))   # as nd board done N leaves it
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, sunday(13, weeks=3))["kept"]}
+        self.assertIn("you said no", kept[w["path"]])
+
+    def test_al_a_retried_note_already_on_the_board_is_not_written_twice(self):
+        from nightdesk import ledger as L
+        kept_at = L.now_iso()
+        cleanup.board.add(self.db, "note", "The Sunday worktree survey offered nothing this week.", by="board", detail="d")
+        with self.db as conn:
+            conn.execute("INSERT INTO kv(key, value) VALUES (?, ?)", ("worktree_retry_note_2027-W01_unread", json.dumps(
+                {"ws": None, "summary": "The Sunday worktree survey offered nothing this week.", "detail": "d",
+                 "tries": 1, "kept_at": kept_at})))
+        cleanup._retry_notes(self.db)
+        self.assertEqual(len(self.db.query("SELECT 1 FROM items WHERE kind='note'")), 1)
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'worktree_retry_note_%'"))
+
+    def test_al_two_workspaces_with_the_same_note_each_get_theirs(self):
+        from nightdesk import ledger as L
+        with self.db as conn:
+            a = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Alpha', ?)", (L.now_iso(),)).lastrowid
+            b = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Beta', ?)", (L.now_iso(),)).lastrowid
+        kept_at = L.now_iso()
+        summary = "The Sunday worktree survey could not list the worktrees of 1 repository."
+        cleanup.board.add(self.db, "note", summary, by="board", workspace_id=a, detail="/srv/alpha/repo")
+        with self.db as conn:
+            for ws, d in ((a, "/srv/alpha/repo"), (b, "/srv/beta/repo")):
+                conn.execute("INSERT INTO kv(key, value) VALUES (?, ?)", (f"worktree_retry_note_2027-W01_failed-{ws}",
+                             json.dumps({"ws": ws, "summary": summary, "detail": d, "tries": 1, "kept_at": kept_at})))
+        cleanup._retry_notes(self.db)
+        notes = self.db.query("SELECT workspace_id FROM items WHERE kind='note' ORDER BY workspace_id")
+        self.assertEqual([n["workspace_id"] for n in notes], [a, b])        # Alpha's was already there; Beta's written
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'worktree_retry_note_%'"))
+
+    def test_al_a_note_refused_as_key_shaped_is_never_kept(self):
+        self.wt("merged")
+        from unittest import mock
+        real = cleanup.board.add
+        def add(db, kind, *a, **kw):
+            if kind == "note":
+                raise Refused("looks like a key")
+            return real(db, kind, *a, **kw)
+        with mock.patch.object(cleanup.board, "add", add), mock.patch.object(cleanup.leaks, "find", return_value=["a key"]), \
+                mock.patch.object(cleanup, "_own_cwds", return_value=[cleanup.UNREAD]):
+            for _ in range(cleanup.FAIL_TRIES):
+                cleanup.post(self.db, sunday(13, weeks=2))
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'worktree_retry_note_%'"))
+
+    def test_ak_a_pending_line_claims_the_week_so_a_no_on_sunday_is_not_asked_again(self):
+        self.wt("merged")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        self.assertIsNone(cleanup.post(self.db, sunday(13, weeks=3)))      # last week's line still open
+        self.assertEqual(self.db.query("SELECT value FROM kv WHERE key='weekly_worktrees'")[0]["value"],
+                         datetime.fromtimestamp(sunday(13, weeks=3)).strftime("%G-W%V"))
+        with self.db as conn:
+            conn.execute("UPDATE items SET state='answered', answer='no' WHERE id=?", (item,))
+        self.assertIsNone(cleanup.post(self.db, sunday(15, weeks=3)))      # the same Sunday afternoon: not asked again
+        self.assertEqual(len(self.db.query("SELECT 1 FROM items WHERE kind='decision'")), 1)
 
     def test_ab_the_advice_fits_the_process(self):
         self.assertIn("end or restart that session", cleanup._unread_fix("claude (pid 5, a session's own agent)"))
