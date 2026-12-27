@@ -421,7 +421,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   closes only as above. Its chip is `asker_name`/`asker_activity` from `_row`.
 - The viewer zooms itself (`screen.js`: −, Fit, +, a two-finger pinch, Ctrl+wheel); the picture has `touch-action:
   none`, so a finger never scrolls the page and drags on the screen at once. A touch is a gesture first: a tap clicks,
-  a drag pans when zoomed in and drags on the screen at Fit. A mouse or pen goes straight to the screen.
+  a drag pans when zoomed in and drags on the screen at Fit, a finger held still `HOLD_MS` is a press held until it
+  lifts. A mouse or pen goes straight to the screen.
 - One viewer at a time, `-once`; Nightdesk stops x11vnc by its own process group, never by name.
 - Check input on a throwaway display (`Xvfb :77` with an xterm, `screen.find_display` patched),
   never on the owner's real desktop. Screenshots of the real one are blurred and deleted.

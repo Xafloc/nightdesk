@@ -206,6 +206,6 @@ class ScreenViewerTest(TempCase):
     def test_zoom_steps_pinch_and_pan(self):
         js = (self.WEB / "screen.js").read_text()
         for part in ('btn("−"', 'btn("+"', "ZOOM_MAX", "ZOOM_STEP", 'g.kind === "pinch"', 'g.kind === "pan"',
-                     "box.scrollLeft -= dx", "e.ctrlKey", "g.s0 * m2.d / g.d0", "Math.min(1, box.clientWidth / W"):
+                     "box.scrollLeft = g.sl - (e.clientX - g.px)", "HOLD_MS", "new ResizeObserver", "e.ctrlKey", "g.s0 * m2.d / g.d0", "Math.min(1, box.clientWidth / W"):
             self.assertIn(part, js)
         self.assertNotIn("Actual size", js)          # replaced by the steps and Fit

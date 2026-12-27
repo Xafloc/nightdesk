@@ -1780,3 +1780,10 @@ fingers are read on the whole box, so a pinch works with one finger on the black
 size or + before connecting goes back to Fit; Fit never enlarges, so it is at most 100%; the zoom buttons hand the
 focus back to the picture. Checked again on the throwaway display: a slow 60-step pinch from Fit with one finger
 below the picture reached 51%; + from Fit stayed centred.
+From the second review (the chief: fix all three): a finger held still for half a second is a press held down until it
+lifts, as it was before this PR (a "press and hold" check during a sign-in); a zoomed picture follows the window when
+it changes size or the phone is turned (ResizeObserver); a one-finger pan scrolls by the finger's whole movement from
+the pan's start, so rounded scroll offsets never add up. Checked on the throwaway display: held 0.8 s, the remote
+pointer moved to the finger before it lifted; zoomed to 34% in portrait, then turned to landscape: same zoom, picture
+re-centred. Seen, not changed: in landscape on a phone the picture's box is about 107 px tall (the window's bar and
+typing row take the rest).

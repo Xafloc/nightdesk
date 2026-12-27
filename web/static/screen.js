@@ -31,7 +31,7 @@ const u16 = (b, o) => (b[o] << 8) | b[o + 1];
 const u32 = (b, o) => ((b[o] << 24) >>> 0) + (b[o + 1] << 16) + (b[o + 2] << 8) + b[o + 3];
 const s32 = (b, o) => u32(b, o) | 0;
 
-const ZOOM_MAX = 4, ZOOM_STEP = 1.25, TAP_SLOP = 8;
+const ZOOM_MAX = 4, ZOOM_STEP = 1.25, TAP_SLOP = 8, HOLD_MS = 500;
 
 function hostScreen() {
   const m = modal("Host screen", "wide term screenwin");
@@ -127,7 +127,10 @@ function hostScreen() {
   function fail(text) { failed = true; stat.textContent = text; stat.className = "err"; try { ws.close(); } catch (_) {} }
   ws.onmessage = (e) => { if (typeof e.data === "string") { try { fail(JSON.parse(e.data).error || "Closed."); } catch (_) { fail("Closed."); } return; } q.push(e.data); parse(); };
   ws.onclose = () => { if (!failed) { stat.textContent = "Closed."; stat.className = "cmeta"; } };
-  m.onclose = () => { try { ws.close(); } catch (_) {} };
+  // A zoomed picture follows the window when it changes size (a phone turned round): same zoom, same centre.
+  const resized = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (scale !== null) setScale(scale); }) : null;
+  if (resized) resized.observe(box);
+  m.onclose = () => { unhold(); if (resized) resized.disconnect(); try { ws.close(); } catch (_) {} };
 
   const pos = (e) => { const r = cv.getBoundingClientRect(); return [Math.max(0, Math.min(W - 1, Math.round((e.clientX - r.left) * W / r.width))),
     Math.max(0, Math.min(H - 1, Math.round((e.clientY - r.top) * H / r.height)))]; };
@@ -136,7 +139,11 @@ function hostScreen() {
   // A mouse or pen goes straight to the screen. A finger is read as a gesture first: a tap clicks; a drag pans the
   // picture when zoomed in, and drags on the screen at Fit; two fingers pinch to zoom and move the picture. Fingers
   // are read on the whole box, so a pinch works when one lands on the black around a small picture.
-  const touches = new Map(); let g = null;
+  const touches = new Map(); let g = null, hold = 0;
+  const unhold = () => { clearTimeout(hold); hold = 0; };
+  // A finger held still is a press held down (a "press and hold" check): after HOLD_MS it becomes a drag.
+  const startHold = () => { unhold(); if (!onPicture(g.x, g.y)) return;
+    hold = setTimeout(() => { hold = 0; if (g && g.kind === "tap" && touches.size === 1) { g.kind = "drag"; mask = 1; ptr(at(g), 1); } }, HOLD_MS); };
   const mid = () => { const [a, b] = [...touches.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1 }; };
   const onPicture = (x, y) => { const r = cv.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; };
   const at = (t) => ({ clientX: t.x, clientY: t.y });
@@ -144,8 +151,9 @@ function hostScreen() {
     if (e.pointerType !== "touch") { if (e.target !== cv) return; cv.focus(); e.preventDefault(); mask |= bit(e.button); ptr(e, mask); return; }
     cv.focus(); e.preventDefault();
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (touches.size === 1) g = { kind: "tap", x: e.clientX, y: e.clientY };
+    if (touches.size === 1) { g = { kind: "tap", x: e.clientX, y: e.clientY }; startHold(); }
     else if (touches.size === 2) {
+      unhold();
       if (g && g.kind === "drag") {            // the drag ends where the first finger is, not where the second landed
         mask = 0; ptr(at([...touches].find(([id]) => id !== e.pointerId)[1]), 0);
       }
@@ -155,13 +163,15 @@ function hostScreen() {
   box.addEventListener("pointermove", (e) => {
     if (e.pointerType !== "touch") { if (e.target === cv && (e.pointerType === "mouse" || mask)) ptr(e, mask); return; }
     const t = touches.get(e.pointerId); if (!t || !g) return;
-    const dx = e.clientX - t.x, dy = e.clientY - t.y; t.x = e.clientX; t.y = e.clientY;
+    t.x = e.clientX; t.y = e.clientY;
     if (g.kind === "tap" && Math.hypot(e.clientX - g.x, e.clientY - g.y) > TAP_SLOP) {
-      if (scale !== null) g.kind = "pan";
+      unhold();
+      // a pan scrolls by the finger's whole movement from its start, so rounding never adds up
+      if (scale !== null) Object.assign(g, { kind: "pan", sl: box.scrollLeft, st: box.scrollTop, px: e.clientX, py: e.clientY });
       else if (onPicture(g.x, g.y)) { g.kind = "drag"; mask = 1; ptr({ clientX: g.x, clientY: g.y }, 1); }
       else g.kind = "done";
     }
-    if (g.kind === "pan") { box.scrollLeft -= dx; box.scrollTop -= dy; }
+    if (g.kind === "pan") { box.scrollLeft = g.sl - (e.clientX - g.px); box.scrollTop = g.st - (e.clientY - g.py); }
     else if (g.kind === "drag") ptr(e, 1);
     else if (g.kind === "pinch" && touches.size === 2) {   // scaled from the pinch's start, so slow pinches add up
       const m2 = mid(); setScale(g.s0 * m2.d / g.d0, g.x, g.y, m2.x, m2.y); g.x = m2.x; g.y = m2.y;
@@ -170,6 +180,7 @@ function hostScreen() {
   const lift = (e, cancelled) => {
     if (e.pointerType !== "touch") { if (e.target !== cv && !mask) return; if (cancelled) mask = 0; else mask &= ~bit(e.button); ptr(e, mask); return; }
     if (!touches.delete(e.pointerId) || !g) return;
+    unhold();
     if (g.kind === "tap" && !cancelled && onPicture(e.clientX, e.clientY)) { ptr(e, 1); ptr(e, 0); }
     else if (g.kind === "drag") { mask = 0; ptr(e, 0); }
     g = touches.size ? { kind: "done" } : null;            // a pinch ends when every finger is up
