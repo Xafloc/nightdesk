@@ -305,11 +305,11 @@ button.th:hover { color: var(--accent); }
 .modal.term .termbox { flex: 1; min-height: 0; }
 /* The host screen */
 .scrbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding-bottom: 6px; }
-.scrbox { flex: 1; min-height: 0; overflow: auto; background: #000; border: 1px solid var(--line); }
-.scrcanvas { display: block; touch-action: pan-x pan-y; outline: none; cursor: default; }
+.scrbox { flex: 1; min-height: 0; overflow: auto; background: #000; border: 1px solid var(--line); touch-action: none; }
+.scrcanvas { display: block; outline: none; cursor: default; }
 .scrbox, .modal.wide .mbody > .scrbox { position: relative; flex: 1 1 0; }
 .scrbox.fit { overflow: hidden; }
-.scrbox.fit .scrcanvas { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; width: auto; height: auto; touch-action: none; }
+.scrbox.fit .scrcanvas { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; width: auto; height: auto; }
 .modal.screenwin .scrbar, .modal.screenwin .scrtype { flex: none; }
 .scrcanvas:focus { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent); }
 .scrtype { display: flex; gap: 6px; padding-top: 6px; } .scrtype .finput { flex: 1; }

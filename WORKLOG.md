@@ -1757,3 +1757,33 @@ written once a week (its kv marker), and a note whose claim fails is logged like
 by six new tests in `tests/test_weekly.py`: refused once then written (no note, the line names the repository), refused
 on every tick (one note after the third), the release failing too, the count failing, a note's claim failing (the
 other note is still written), and a written line (no note).
+
+## 2026-12-26 · Zoom and pan on the host screen · Claude Code
+
+The owner, on a phone: the host screen could not zoom by steps, and could not be moved around once zoomed. It had
+two sizes (Fit, Actual size), and the picture allowed the browser's own panning while every touch also went to the
+screen as a press. Now `screen.js` zooms itself: −, Fit, + (steps of 1.25, up to 400%), a two-finger pinch about
+the fingers' midpoint, Ctrl+wheel or a trackpad pinch about the pointer. A touch is a gesture first: a tap clicks,
+a one-finger drag pans when zoomed in (and drags on the screen at Fit). Mouse and pen are unchanged.
+
+Verified live on a throwaway display (Xvfb :77 with an xterm, a scratch server on port 4799 with
+`screen.find_display` patched, headless Chrome at 390×844 with touch): a tap at the picture's centre put the
+remote pointer at 800,451 of 1600×900; + went from Fit to 27%; a pinch spreading 40 to 200 px went to 136% with the
+point under the fingers kept; a drag scrolled 100,50 px and left the remote pointer alone; a tap while zoomed
+landed on the expected pixel; Fit went back; the page never got wider than the window. Headless Chrome sends only
+one finger from emulated touches, so the pinch was sent as two pointer streams. Not yet tried on a real phone.
+
+From #168's review (eight, all in this PR's own code): a picture smaller than the window stays centred when zoomed
+(zooming in from Fit jumped); a pinch scales from its start (a slow one never left Fit); Ctrl+wheel moves by how far
+the wheel or trackpad moved, at most one step; a drag interrupted by a second finger ends where the first finger is;
+fingers are read on the whole box, so a pinch works with one finger on the black beside a thin picture; a new screen
+size or + before connecting goes back to Fit; Fit never enlarges, so it is at most 100%; the zoom buttons hand the
+focus back to the picture. Checked again on the throwaway display: a slow 60-step pinch from Fit with one finger
+below the picture reached 51%; + from Fit stayed centred.
+From the second review (the chief: fix all three): a finger held still for half a second is a press held down until it
+lifts, as it was before this PR (a "press and hold" check during a sign-in); a zoomed picture follows the window when
+it changes size or the phone is turned (ResizeObserver); a one-finger pan scrolls by the finger's whole movement from
+the pan's start, so rounded scroll offsets never add up. Checked on the throwaway display: held 0.8 s, the remote
+pointer moved to the finger before it lifted; zoomed to 34% in portrait, then turned to landscape: same zoom, picture
+re-centred. Seen, not changed: in landscape on a phone the picture's box is about 107 px tall (the window's bar and
+typing row take the rest).

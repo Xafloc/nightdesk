@@ -1,9 +1,15 @@
 # Changelog
 
+## 0.1.94
+
+- **Zoom and pan on the host screen.** − and + zoom in steps, and Fit goes back to the whole screen. On a phone,
+  pinch to zoom; when zoomed in, drag with one finger to move around, and tap to click. On a computer,
+  Ctrl+wheel or a trackpad pinch zooms around the pointer.
+
 ## 0.1.93
 
-- **A blocked survey's notes are never lost.** If the board refuses one of the weekly worktree lines after another
-  was written, the notes about what held the survey back are still written, and a repository git could not read is
+- **A blocked survey's notes survive a refused line.** If the board refuses one of the weekly worktree lines after
+  another was written, the notes about what held the survey back are still written, and a repository git could not read is
   named in a note whenever its workspace's line did not get written.
 
 ## 0.1.92
