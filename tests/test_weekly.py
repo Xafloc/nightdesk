@@ -1644,10 +1644,9 @@ class CleanupTest(TempCase):
         self.assertTrue(os.path.isdir(dest))
         self.assertTrue(cleanup.archived(self.db))                              # still recorded: next Sunday again
         os.remove(os.path.join(dest, "notes.txt"))
-        gd = git(dest, "rev-parse", "--absolute-git-dir").strip()
-        t = self.old + 3 * 86400                                                # used after it was archived
-        os.utime(os.path.join(gd, "index"), (t, t))
-        self.assertEqual(self.sweep(weeks=8), [f"Kept {dest}: used since it was archived."])
+        from unittest import mock
+        with mock.patch.object(cleanup, "_last_session", return_value=self.old + 3 * 86400):   # a session there since
+            self.assertEqual(self.sweep(weeks=8), [f"Kept {dest}: used since it was archived."])
         self.assertTrue(os.path.isdir(dest))
 
     def test_am_the_sweep_keeps_one_a_session_works_in_or_that_cannot_be_read(self):
@@ -1829,6 +1828,22 @@ class CleanupTest(TempCase):
                 while not (t.weekday() == 6 and t.hour >= 12 and t.timestamp() - at >= 30 * 86400):
                     t += timedelta(hours=1)
                 self.assertEqual(named.date(), t.date(), (weekday, hour))
+
+    def test_aq_git_gc_after_the_move_is_not_use(self):
+        w, dest = self._archived_one()                                          # archived at self.old
+        git(self.repo, "gc", "-q")                                              # rewrites logs/HEAD
+        gd = git(dest, "rev-parse", "--absolute-git-dir").strip()
+        later = self.old + 86400                                                # housekeeping after the move
+        for f in ("logs/HEAD", "index", "HEAD"):
+            os.utime(os.path.join(gd, f), (later, later))
+        self.assertEqual(self.sweep(), [f"Deleted {dest} and branch {w['branch']}."])
+
+    def test_aq_something_git_did_in_it_since_is_use(self):
+        w, dest = self._archived_one()
+        env = {**os.environ, "GIT_COMMITTER_DATE": f"@{int(self.old + 86400)} +0000"}   # a reflog entry after it
+        subprocess.run(["git", "-C", dest, "reset", "-q", "--hard", "HEAD"], check=True, env=env)
+        self.assertEqual(self.sweep(), [f"Kept {dest}: used since it was archived."])
+        self.assertTrue(os.path.isdir(dest))
 
     def test_am_the_clock_runs_the_sweep(self):
         import inspect

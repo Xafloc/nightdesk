@@ -219,6 +219,18 @@ def last_use(db: DB, path: str) -> float | None:
     return max(times) if times else None
 
 
+def _archived_use(db: DB, path: str) -> float | None:
+    """When an archived worktree was last used: the newest HEAD reflog entry's own time (what git did there, which
+    git gc and reflog expire keep, unlike the file's mtime) and a session's last sign of life there. 0 when there is
+    neither; None when git cannot read the reflog."""
+    p = _run(path, "log", "-g", "-1", "--date=unix", "--format=%gd")
+    if p is None or p.returncode != 0:
+        return None
+    m = re.search(r"@\{(\d+)\}", p.stdout)
+    times = [float(m.group(1)) if m else 0.0, _last_session(db, path) or 0.0]
+    return max(times)
+
+
 def _status_reason(path: str) -> str | None:
     """None when git status shows nothing that removing would lose; else why. Run in the survey and again just
     before removing (git worktree remove deletes ignored files without --force)."""
@@ -304,9 +316,10 @@ def _why_kept(db: DB, repo: str, w: dict, live: list[str], now: float, archived_
         return (f"its pull request's head is not merged into {working} yet" if review_wt
                 else f"has {ahead or 'unknown'} commit(s) not in {working}")
     if archived_at is not None:          # in the archive: anything since it was moved there keeps it
-        if last is None:
+        used = _archived_use(db, path)
+        if used is None:
             return "when it was last used is unknown"
-        if last > archived_at + ARCHIVE_SLACK:
+        if used > archived_at + ARCHIVE_SLACK:
             return "used since it was archived"
         return None
     idle = REVIEW_IDLE_DAYS if review_wt else IDLE_DAYS

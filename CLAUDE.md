@@ -521,7 +521,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   each to `<worktree's parent>/.nightdesk-archive/` (`git worktree move`: files, refs and reflogs stay; kv
   `worktree_archived:<path>`, read by `cleanup.archived`), and `cleanup.sweep` (clock, Sundays) deletes it `ARCHIVE_DAYS`
   (30) later, owner item 610: `why_kept(..., archived_at=)` again (every survey check except `_ours`, plus "used since it
-  was archived"), the live and status checks just before, then `git worktree remove` (never --force; a refusal or
+  was archived", from the newest HEAD reflog entry's own time and sessions' last_seen, `_archived_use`, never file
+  times: git gc rewrites logs/HEAD), the live and status checks just before, then `git worktree remove` (never --force; a refusal or
   any reason keeps it and says so) and `git branch -d` on the recorded agent/... branch if it is still on it. A
   record whose folder is gone is dropped; a folder git no longer lists is never deleted. The record is written before
   the move; Done lines (`_report`) carry counts in the summary and paths in the detail, a refused one is kept for

@@ -1966,6 +1966,11 @@ used by the archive line, the Done line and `nd worktrees`, and the question now
 after 30 days". Its 3 was already fixed (record before the move); its 2 (a refused branch -d is never retried) is in
 #159. Tests: every weekday at 10:00, 15:00 and 23:00 names the sweep's own first day. Full suite 764 OK.
 
+From Grok's review of 163475b (the chief: fix its 1, since it defeats the YES): "used since it was archived" is
+`_archived_use`, the newest HEAD reflog entry's own time (`git log -g -1 --date=unix`) and sessions' last_seen,
+never file mtimes, which `git gc` and `reflog expire` rewrite. Tests: git gc after the move (and later file times)
+still deletes; a reflog entry dated after the archive keeps it. Its 3 (no second look at the last check) is in #159.
+
 ### Assumed
 
 - Beside the worktree is the same file system, so `git worktree move` renames in place; a refusal keeps the worktree.
