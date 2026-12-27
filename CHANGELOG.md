@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.94
 
 - **Zoom and pan on the host screen.** − and + zoom in steps, and Fit goes back to the whole screen. On a phone,
   pinch to zoom; when zoomed in, drag with one finger to move around, and tap to click. On a computer,
