@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.95
 
 - **A blocked Sunday survey names every process that hides its folder**, not only the first, with the exact names
   to add to `[worktrees] skip_processes`, so they can all be fixed in one go rather than one a week.
