@@ -1075,7 +1075,7 @@ class CleanupTest(TempCase):
     def test_al_a_retried_note_already_on_the_board_is_not_written_twice(self):
         from nightdesk import ledger as L
         kept_at = L.now_iso()
-        cleanup.board.add(self.db, "note", "The Sunday worktree survey offered nothing this week.", by="board")
+        cleanup.board.add(self.db, "note", "The Sunday worktree survey offered nothing this week.", by="board", detail="d")
         with self.db as conn:
             conn.execute("INSERT INTO kv(key, value) VALUES (?, ?)", ("worktree_retry_note_2027-W01_unread", json.dumps(
                 {"ws": None, "summary": "The Sunday worktree survey offered nothing this week.", "detail": "d",
