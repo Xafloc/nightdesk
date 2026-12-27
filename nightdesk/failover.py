@@ -99,7 +99,7 @@ def start(db: DB, data, tmux, adapters: dict, settings, *, session: str, to: str
                                         "is left.", name, s["cwd"])
               + "\n\nIts last turns, for context (its words, not checked):\n\n" + (_last_turns(db, sid) or "(none recorded)"))
     out = control.launch(db, data, tmux, adapters[to], settings, cwd=s["cwd"], name=f"{display} for {name}",
-                         prompt=prompt, parent_session_id=sid)
+                         prompt=prompt, parent_session_id=sid, worker=True)
     with db as conn:
         conn.execute("INSERT INTO kv(key, value) VALUES (?, ?)", (f"failover_item_{item}", out["session_id"]))
     control.log_action(data, f"failover session={sid} to={to} item={item} new={out['session_id']}")

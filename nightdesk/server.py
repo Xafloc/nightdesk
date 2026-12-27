@@ -689,7 +689,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             while name.lower() in taken:
                 name, n = f"{base[:36]} {n}", n + 1
             try:
-                standing.add(db, s["agent"], s["agent_session_id"], name, s["cwd"])
+                standing.add(db, s["agent"], s["agent_session_id"], name, s["cwd"])   # the setting is checked on use
             except ValueError as e:
                 raise control.Refused(str(e))
             control.log_action(data, f"desk added session={s['agent_session_id']} name={name!r}")

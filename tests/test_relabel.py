@@ -32,9 +32,16 @@ class RelabelTest(TempCase):
         self.assertEqual(self.row(self.kid)["name"], "Tunes")
 
     def test_detach_clears_the_parent_once(self):
-        self.assertTrue(relabel.detach(self.db, self.data, self.kid, "some-session"))
+        self.assertEqual(relabel.detach(self.db, self.data, self.kid, "some-session"), {"detached": True, "remote": False})
         self.assertIsNone(self.row(self.kid)["parent_session_id"])
-        self.assertFalse(relabel.detach(self.db, self.data, self.kid, "some-session"))
+        self.assertEqual(relabel.detach(self.db, self.data, self.kid, "some-session"), {"detached": False, "remote": False})
+
+    def test_detach_clears_a_parentless_workers_remote_control_record(self):
+        with self.db as conn:                            # a night task the owner queued: a worker with no parent
+            conn.execute("UPDATE sessions SET parent_session_id=NULL WHERE session_id=?", (self.kid,))
+            conn.execute("INSERT INTO kv(key, value) VALUES (?, '0')", (f"remote_control_{self.kid}",))
+        self.assertEqual(relabel.detach(self.db, self.data, self.kid, "owner"), {"detached": False, "remote": True})
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key=?", (f"remote_control_{self.kid}",)))
         with self.assertRaises(Refused):
             relabel.detach(self.db, self.data, "no-such-session", "owner")
 

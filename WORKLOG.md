@@ -1986,3 +1986,48 @@ archived folder's lost project link. Full suite: 769 OK.
 ### Assumed
 
 - Beside the worktree is the same file system, so `git worktree move` renames in place; a refusal keeps the worktree.
+
+## 2026-12-27 · Remote Control off for workers; archive wording · Claude Code
+
+### Done
+
+- The owner noticed review desks and other short-lived workers started with Remote Control on: `control.launch`
+  used the global `[launch] remote_control` for every session. Now `worker=True` (review desks, night tasks,
+  handoffs, failovers, `nd launch` from a session) uses `remote_control_workers`, off by default; project sessions
+  (the page, Up next, launch routines, `nd launch` by the owner or `--for-owner`) keep `remote_control`. Each choice
+  is recorded (kv `remote_control_<sid>`) and `control.resume` reapplies it (`remote_of`; unrecorded sessions keep
+  the project setting). Standing desks keep their own column.
+- From #179's last Grok review, before next Sunday's survey: the question's Why line says ended sessions cannot be
+  resumed once the worktrees are archived, and the module docstring and UPKEEP section 5 describe the archive.
+
+### Verified
+
+- Tests: defaults (project on, workers off) and the config key; a worker launch passes remote_control False, a
+  project one True, and `remote_of` returns what each started with; every worker caller passes worker=True; the
+  Why line's wording. Full suite: 774 OK.
+
+From #181's review (both from this PR): `remote_of` takes a standing desk's own column first, so a session that
+began as a worker and became a desk resumes with Remote Control; `nd session X --detach` clears the record, so a
+worker the owner takes over resumes with the project setting. config.example.toml says that Claude Code's
+`remoteControlAtStartup` setting overrides "off". Tests: both paths; full suite 775 OK.
+
+From #181's last review (the chief: fix both): only workers are recorded, so project sessions follow the current
+`[launch] remote_control` on resume, as before this PR; `--detach` clears a worker's record even when it has no
+parent (a night task the owner queued, a review or handoff the owner started) and says so. Tests: a changed project
+setting reaches existing project sessions; a parentless worker's record is cleared. Full suite 776 OK.
+
+From #181's final review (the chief: access, fix it): a desk gets Remote Control only when its column and
+`[launch] remote_control` are both on (`control.remote_of`, and `standing.remote_allowed` for the start-up restore
+and the /remote-control reconnect, which read the column alone before), and calling in a role desk or making a desk
+from the page stores the setting. Tests with remote_control = false. Full suite: 778 OK.
+
+From the review on deb8588 (the chief: fix 2 and 3, they turn access on): a worker's record can only keep Remote
+Control off (a "1" counts only while `remote_control_workers` is still on), and `/clear` carries the record to the
+new session id where the ledger closes the old run. Tests: a worker started while workers were on loses it when
+the setting is turned off; a worker after /clear stays off. Then, on the chief's later word, 1 too: new desks keep the column's default again (the setting is checked on use), so a
+desk made while the setting is off gets Remote Control once it is turned on. Full suite: 779 OK.
+
+From the review on eb6d752: the /clear copy only looked at runs still open, but Claude Code sends the old id's
+SessionEnd first, so it never fired. It now runs only for `source: clear` and finds the previous id by the process
+(pid and start), open or closed; a /resume in a worker's window is another conversation and gets nothing. Test in
+Claude Code's order (SessionEnd, then SessionStart clear), plus a /resume. Full suite: 779 OK.

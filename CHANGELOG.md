@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.100
+
+- **Remote Control only where it is useful.** Project and standing sessions start with Remote Control on, as
+  before; short-lived workers (review desks, night tasks, sessions another session starts) start with it off. Set
+  `[launch] remote_control_workers = true` to turn it on for them. A resumed session keeps what it started with.
+- The Sunday survey's question now says ended sessions cannot be resumed once the worktrees are archived.
+
 ## 0.1.99
 
 - **Old worktrees go to an archive for 30 days.** On your YES to the Sunday survey, each worktree is moved into a
