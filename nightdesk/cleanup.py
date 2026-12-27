@@ -219,6 +219,18 @@ def last_use(db: DB, path: str) -> float | None:
     return max(times) if times else None
 
 
+def _archived_use(db: DB, path: str) -> float | None:
+    """When an archived worktree was last used: the newest HEAD reflog entry's own time (what git did there, which
+    git gc and reflog expire keep, unlike the file's mtime) and a session's last sign of life there. 0 when there is
+    neither; None when git cannot read the reflog."""
+    p = _run(path, "log", "-g", "-1", "--date=unix", "--format=%gd")
+    if p is None or p.returncode != 0:
+        return None
+    m = re.search(r"@\{(\d+)\}", p.stdout)
+    times = [float(m.group(1)) if m else 0.0, _last_session(db, path) or 0.0]
+    return max(times)
+
+
 def _status_reason(path: str) -> str | None:
     """None when git status shows nothing that removing would lose; else why. Run in the survey and again just
     before removing (git worktree remove deletes ignored files without --force)."""
@@ -236,17 +248,18 @@ def _status_reason(path: str) -> str | None:
     return None
 
 
-def why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | None:
-    """None if the worktree can go; otherwise the reason it stays, in a few words. A check that fails keeps it."""
+def why_kept(db: DB, repo: str, w: dict, live: list[str], now: float, archived_at: float | None = None) -> str | None:
+    """None if the worktree can go; otherwise the reason it stays, in a few words. A check that fails keeps it.
+    With `archived_at` it is an archived worktree (its record proves it is ours) that must not have been used since."""
     try:
-        return _why_kept(db, repo, w, live, now)
+        return _why_kept(db, repo, w, live, now, archived_at)
     except Exception as e:                  # one odd worktree never stops the survey of the rest
         return f"could not be checked ({type(e).__name__})"
 
 
-def _why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | None:
+def _why_kept(db: DB, repo: str, w: dict, live: list[str], now: float, archived_at: float | None = None) -> str | None:
     path = os.path.realpath(w["path"])
-    if os.path.isdir(path) and not _ours(db, path):
+    if archived_at is None and os.path.isdir(path) and not _ours(db, path):
         return "not the worktree Nightdesk made (another was made at the same path)"
     if not os.path.isdir(path):
         return "folder is gone (git worktree prune tidies that)"
@@ -302,6 +315,13 @@ def _why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | 
         ahead = _git(repo, "rev-list", "--count", f"{ref}..{head}")
         return (f"its pull request's head is not merged into {working} yet" if review_wt
                 else f"has {ahead or 'unknown'} commit(s) not in {working}")
+    if archived_at is not None:          # in the archive: anything since it was moved there keeps it
+        used = _archived_use(db, path)
+        if used is None:
+            return "when it was last used is unknown"
+        if used > archived_at + ARCHIVE_SLACK:
+            return "used since it was archived"
+        return None
     idle = REVIEW_IDLE_DAYS if review_wt else IDLE_DAYS
     if last is None or now - last < idle * 86400:
         return f"used in the last {idle} days"
@@ -1029,13 +1049,16 @@ def _post_line(db: DB, s: dict, ws) -> int:
     branches = [w for w in rm if _own_branch(db, w)]
     detail = ("Each was made by Nightdesk, is clean (nothing uncommitted, untracked, ignored or hidden from git), has its "
               "commit already in its project's working branch, has no session or desk in it, and has not changed for a "
-              "week (two days for a review worktree). On YES, `nd worktrees prune --item N` checks each again and runs "
-              "`git worktree remove` (never --force)"
+              "week (two days for a review worktree). On YES, `nd worktrees prune --item N` checks each again and moves "
+              f"it to an archive folder beside it (`{ARCHIVE_DIR}`, `git worktree move`: its files, refs and "
+              f"history stay). A Sunday {ARCHIVE_DAYS} days later checks it all again and deletes it with `git worktree "
+              "remove` (never --force)"
               + (f", then `git branch -d` on the {len(branches)} agent/... branch{'es' if len(branches) != 1 else ''} "
                  "Nightdesk created with them (merged only). Other branches stay." if branches else
                  ". No branch is deleted.")
               + (f"\n\n{ended} ended session{'s' if ended != 1 else ''} worked in these folders. Claude Code resumes a "
-                 "conversation only from its own folder, so they cannot be resumed once the folder is gone."
+                 "conversation only from its own folder, so they cannot be resumed once it is archived (on YES), unless "
+                 "the worktree is moved back."
                  if ended else "")
               + "\n\n" + "\n".join(f"- {w['path']} ({w['branch'] or 'detached'})"
                                      + (f", {w['ended']} ended session{'s' if w['ended'] != 1 else ''}" if w["ended"] else "")
@@ -1046,7 +1069,8 @@ def _post_line(db: DB, s: dict, ws) -> int:
                  if s.get("failed") else ""))
     detail = detail.encode("utf-8", "surrogateescape").decode("utf-8", "replace")   # git's undecodable names
     n = len(rm)
-    item = board.add(db, "decision", f"Remove {n} old worktree{'s' if n != 1 else ''} Nightdesk made "
+    item = board.add(db, "decision", f"Archive {n} old worktree{'s' if n != 1 else ''} Nightdesk made, to be deleted "
+                     f"after {ARCHIVE_DAYS} days "
                      "(clean, merged, unused for a week)?",
                      workspace_id=ws,
                      by="board", detail=detail, recommendation="Yes",
@@ -1058,7 +1082,8 @@ def _post_line(db: DB, s: dict, ws) -> int:
 
 
 def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> list[str]:
-    """`nd worktrees prune --item N`: remove the listed worktrees after the owner's YES, each checked again."""
+    """`nd worktrees prune --item N`: after the owner's YES, move each listed worktree, checked again, to the archive
+    (`git worktree move`: its files, refs and reflogs stay); `sweep` deletes it `ARCHIVE_DAYS` later, checked again."""
     from . import weekly
     r = db.query("SELECT value FROM kv WHERE key=?", (f"worktree_survey_{item}",))
     if not r:
@@ -1066,6 +1091,8 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
     weekly.yes_ok(db, item, caller, f"worktree_pruned_{item}", "removes worktrees")
     weekly.mark_used(db, f"worktree_tried_{item}", caller)       # acted on, even if this run is cut short
     now = time.time() if now is None else now
+    it = db.query("SELECT workspace_id FROM items WHERE id=?", (item,))
+    ws = it[0]["workspace_id"] if it else None
     said, blocked = [], None
     for w in json.loads(r[0]["value"]):
         if blocked:                      # blocked twice in a row: lasting; the rest are held without a slow rescan
@@ -1102,33 +1129,272 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
             said.append(f"Kept {w['path']}: {dirty} (seen just before removing).")
             continue
         b = _own_branch(db, {**w, "branch": cur.get("branch")})     # read before its row goes
+        dest = _archive_path(w["repo"], w["path"])
+        with db as conn:                 # recorded before the move, so a crash or timeout after git's rename never
+            conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (ARCHIVED + dest, json.dumps(  # loses it
+                {"repo": w["repo"], "was": w["path"], "branch": b, "at": now, "item": item, "ws": ws})))
         try:
-            p = subprocess.run(["git", "-C", w["repo"], "worktree", "remove", w["path"]], capture_output=True, text=True,
-                               errors="replace", timeout=REMOVE_TIMEOUT)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            p = subprocess.run(["git", "-C", w["repo"], "worktree", "move", w["path"], dest], capture_output=True,
+                               text=True, errors="replace", timeout=REMOVE_TIMEOUT)
             ok = p.returncode == 0
             err = (p.stderr.strip().splitlines() or [""])[-1][:200]
         except subprocess.TimeoutExpired:
-            said.append(f"Kept {w['path']}: removing it took over {REMOVE_TIMEOUT // 60} minutes and was stopped; part of "
-                        "it may be gone. Look at it before the next survey.")
+            said.append(f"Kept {w['path']}: moving it took over {REMOVE_TIMEOUT // 60} minutes and was stopped. Look at "
+                        f"it and at {dest} before the next survey.")
             continue
-        except OSError:
-            ok, err = False, ""
+        except OSError as e:
+            ok, err = False, str(e)[:200]
         if not ok:
-            said.append(f"Kept {w['path']}: git would not remove it" + (f" ({err})." if err else "."))
+            said.append(f"Kept {w['path']}: git would not move it" + (f" ({err})." if err else "."))
+            if not os.path.lexists(dest):
+                with db as conn:         # nothing was moved: no record (the sweep drops a stray one anyway)
+                    conn.execute("DELETE FROM kv WHERE key=?", (ARCHIVED + dest,))
             continue
-        with db as conn:
+        with db as conn:                 # the record, written above, lets the sweep find it and proves it is ours
             conn.execute("DELETE FROM worktrees WHERE path=?", (w["path"],))
-        bd = _run(w["repo"], "branch", "-d", b) if b else None
-        if b is None:
-            said.append(f"Removed {w['path']}.")
-        elif bd is not None and bd.returncode == 0:
-            said.append(f"Removed {w['path']} and branch {b}.")
-        else:
-            why_b = ((bd.stderr.strip().splitlines() or [""])[-1][:200] if bd is not None else "git did not answer")
-            said.append(f"Removed {w['path']}; branch {b} was kept: {why_b or 'git refused'}.")
-        control.log_action(data, f"worktree removed {w['path']!r} (board item {item}, by {caller})")
-    if any(s.startswith("Removed") for s in said):
-        weekly.mark_used(db, f"worktree_pruned_{item}", caller)  # used only once something was removed
-    board.add(db, "task", f"Old worktrees: {sum(s.startswith('Removed') for s in said)} removed, "
-              f"{sum(s.startswith('Kept') for s in said)} kept.", by="board", done=True, follows=item)
+        said.append(f"Archived {w['path']} to {dest}; it is deleted no sooner than {deletion_day(now)}, once it is "
+                    "checked again.")
+        control.log_action(data, f"worktree archived {w['path']!r} to {dest!r} (board item {item}, by {caller})")
+    moved = [x for x in said if x.startswith("Archived")]
+    if moved:
+        weekly.mark_used(db, f"worktree_pruned_{item}", caller)  # used only once something was moved
+    _report(db, f"Old worktrees: {len(moved)} moved to the archive, {sum(x.startswith('Kept') for x in said)} kept.",
+            (f"They are deleted no sooner than {deletion_day(now)} ({ARCHIVE_DAYS} days or more, on a Sunday), after the "
+             "same checks; until then each is a "
+             "working folder with its git history (`nd worktrees` lists them).\n\n" if moved else "") + "\n".join(said),
+            ws, follows=item)
     return said
+
+
+REPORT_MAX = board.MAX_TEXT - 500       # room for the line that says how many were left out
+
+
+def _capped(detail: str) -> str:
+    """Whole lines up to the board's limit, then how many were left out: a long report is shortened, never refused."""
+    if len(detail) <= REPORT_MAX:
+        return detail
+    lines, out, size = detail.split("\n"), [], 0
+    for ln in lines:
+        if size + len(ln) + 1 > REPORT_MAX:
+            break
+        out.append(ln)
+        size += len(ln) + 1
+    left = len(lines) - len(out)
+    return "\n".join(out) + f"\n... and {left} more line{'s' if left != 1 else ''} (nd worktrees and the actions log have them all)."
+
+
+def _report(db: DB, summary: str, detail: str, ws, follows: int | None = None) -> None:
+    """A Done line for prune or the sweep: counts in the summary (it has a length limit), paths in the detail. A
+    refused one is logged and kept for `_retry_notes` (as a note), never raised after work was done."""
+    import logging
+    detail = _capped(detail.encode("utf-8", "surrogateescape").decode("utf-8", "replace"))
+    try:
+        board.add(db, "task", summary, by="board", done=True, follows=follows, workspace_id=ws, detail=detail)
+        return
+    except Exception:
+        logging.getLogger("nightdesk").exception("worktree report not written: %s", summary)
+    if leaks.find(summary + "\n" + detail):
+        return                            # refused as key-shaped: never stored
+    try:
+        with db as conn:
+            conn.execute("INSERT INTO kv(key, value) VALUES (?, ?)", (f"worktree_retry_note_report-{time.time_ns()}",
+                         json.dumps({"ws": ws, "summary": summary, "detail": detail, "tries": 1,
+                                     "kept_at": ledger.now_iso()})))
+    except Exception:
+        logging.getLogger("nightdesk").exception("worktree report not kept for a retry: %s", summary)
+
+
+ARCHIVED = "worktree_archived:"
+ARCHIVE_DAYS = 30
+ARCHIVE_DIR = ".nightdesk-archive"
+ARCHIVE_SLACK = 300                       # seconds: the move itself, and clocks a little apart
+
+
+def deletion_day(at: float) -> str:
+    """The first day the sweep can delete a worktree archived at `at`: the Sunday on which it is `ARCHIVE_DAYS` old
+    (the sweep runs all that Sunday from noon, and age counts to the second), else the Sunday after. Never earlier
+    than the day it names."""
+    from datetime import timedelta
+    from . import weekly
+    d = datetime.fromtimestamp(at + ARCHIVE_DAYS * 86400)
+    days = (weekly.DAY - d.weekday()) % 7
+    return (d + timedelta(days=days)).strftime("%A %Y-%m-%d")
+
+
+def _archive_path(repo: str, path: str) -> str:
+    """Beside the worktree itself (the same file system, so git moves it in place, wherever it was made):
+    <worktree's parent>/.nightdesk-archive/<name>, numbered when that name is taken."""
+    base = os.path.join(os.path.dirname(os.path.realpath(path)), ARCHIVE_DIR)
+    dest = os.path.join(base, os.path.basename(path))
+    n = 2
+    while os.path.lexists(dest):
+        dest = os.path.join(base, f"{os.path.basename(path)}-{n}")
+        n += 1
+    return dest
+
+
+def archived(db: DB) -> list[tuple[str, dict]]:
+    """Every archived worktree's path and record (repo, was, branch, at, item, ws); a record that cannot be read is
+    listed with an empty record, so it is shown and never deleted."""
+    out = []
+    for k in db.query("SELECT key, value FROM kv WHERE key LIKE ? ORDER BY key", (ARCHIVED + "%",)):
+        try:
+            v = json.loads(k["value"])
+            if not isinstance(v, dict):
+                v = {}
+        except ValueError:
+            v = {}
+        out.append((k["key"][len(ARCHIVED):], v))
+    return out
+
+
+def sweep(db: DB, data, now: float | None = None) -> list[str]:
+    """Clock, Sundays: delete archived worktrees `ARCHIVE_DAYS` after they were moved (the owner's YES on the survey
+    line covered it, and its Done line said when). Each is checked again first, as in the survey, and must not have
+    been used since it was archived; `git worktree remove` without --force; a refusal or a reason keeps it and says
+    so. Then `git branch -d` on the agent/... branch recorded when it was archived, only if it is still on it."""
+    from . import weekly
+    now = time.time() if now is None else now
+    due = [(d, v) for d, v in archived(db)
+           if v.get("repo") and isinstance(v.get("at"), (int, float)) and now - v["at"] >= ARCHIVE_DAYS * 86400]
+    if not due or not weekly.due(db, "worktree_archive", now):
+        return []
+    said, by_ws = [], {}
+    for dest, v in due:
+        said_one = _sweep_one(db, data, dest, v, now)
+        said.append(said_one)
+        by_ws.setdefault(_sweep_workspace(db, dest, v), []).append(said_one)
+    for ws, lines in by_ws.items():       # one line per workspace, as the survey
+        summary = (f"Archived worktrees: {sum(x.startswith('Deleted') for x in lines)} deleted after {ARCHIVE_DAYS} days,"
+                   f" {sum(x.startswith('Kept') for x in lines)} kept.")
+        if ws is AMBIGUOUS:               # filed in two workspaces, or nowhere it can be checked: no paths
+            _report(db, summary, "Their folders are not named here, since where they are filed could not be settled "
+                    "(two workspaces, or a project that no longer matches): see nd worktrees.", None)
+        else:
+            _report(db, summary, "\n".join(lines), ws)
+    return said
+
+
+def _sweep_workspace(db: DB, dest: str, v: dict):
+    """Where an archived worktree's Done line goes, with its paths: every workspace it could belong to (the project's
+    now, through the archive folder or the folder it was made in, and the one recorded when it was archived). One
+    gives that workspace; two different ones, or no project found and none recorded, give AMBIGUOUS (no paths)."""
+    found, any_project, unfiled = set(), False, False
+    try:
+        for folder in (dest, v.get("was")):
+            w = _workspace_of(db, v["repo"], folder)
+            if w is AMBIGUOUS:
+                return AMBIGUOUS
+            if w is not None:
+                found.add(w)
+            else:
+                unfiled = True
+        repo = os.path.realpath(v["repo"])
+        any_project = any(repo == os.path.realpath(r["cwd"]) or repo.startswith(os.path.realpath(r["cwd"]).rstrip(os.sep) + os.sep)
+                          for r in db.query("SELECT cwd FROM projects WHERE cwd IS NOT NULL"))
+    except Exception:
+        return AMBIGUOUS
+    rec = v.get("ws")
+    if rec is not None:
+        if not db.query("SELECT 1 FROM workspaces WHERE id=?", (rec,)):
+            rec = None                    # deleted since (and its id may be reused): it says nothing
+        elif not found and unfiled and any_project:
+            return AMBIGUOUS              # unfiled now, filed then: the project left that workspace
+        else:
+            found.add(rec)
+    if len(found) > 1:
+        return AMBIGUOUS
+    if found:
+        return found.pop()
+    return None if any_project else AMBIGUOUS   # unfiled, as the survey would file it; or nothing to go by
+
+
+def _yes_taken_back(db: DB, item) -> str | None:
+    """The deletion rests on the owner's YES on the survey line: None while it still stands (answered or closed with
+    YES), else why not. The owner can reopen the line and answer NO during the 30 days."""
+    if not isinstance(item, int):
+        return "its board line is unknown, so the owner's YES cannot be checked"
+    r = db.query("SELECT state, answer FROM items WHERE id=?", (item,))
+    if not r:
+        return f"its board line (item {item}) is gone, so the owner's YES cannot be checked"
+    if r[0]["state"] in ("answered", "done") and r[0]["answer"] == "yes":
+        return None
+    return f"the YES on item {item} was taken back" + (" (now NO)" if r[0]["answer"] == "no" else "")
+
+
+def _sweep_one(db: DB, data, dest: str, v: dict, now: float) -> str:
+    try:
+        repo = v["repo"]
+        linked = _linked(repo)
+        if linked is None:
+            return f"Kept {dest}: git could not list its repository's worktrees."
+        cur = next((x for x in linked if x.get("path") and os.path.realpath(x["path"]) == os.path.realpath(dest)), None)
+        if cur is None:
+            if not os.path.lexists(dest):
+                with db as conn:
+                    conn.execute("DELETE FROM kv WHERE key=?", (ARCHIVED + dest,))
+                return f"Gone already: {dest}."
+            return f"Kept {dest}: it is no longer a worktree of its repository, so it is left as it is."
+        taken_back = _yes_taken_back(db, v.get("item"))
+        if taken_back:
+            return f"Kept {dest}: {taken_back}."
+        live = _live(db)
+        if UNREAD in live:
+            live = _live(db)              # one more look: a passing failure must not keep it for another week
+        why = why_kept(db, repo, cur, live, now, archived_at=v["at"])
+        if why:
+            return f"Kept {dest}: {why}."
+        now_live = _live(db)              # again, after the slow git checks, just before deleting
+        if UNREAD in now_live or any(_inside(c, os.path.realpath(dest)) for c in now_live):
+            return f"Kept {dest}: " + (_unknown_text(now_live, " just before deleting") if UNREAD in now_live
+                                       else "a session started in it while it was being checked") + "."
+        dirty = _status_reason(dest)
+        if dirty:
+            return f"Kept {dest}: {dirty} (seen just before deleting)."
+        try:
+            p = subprocess.run(["git", "-C", repo, "worktree", "remove", dest], capture_output=True, text=True,
+                               errors="replace", timeout=REMOVE_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            return (f"Kept {dest}: deleting it took over {REMOVE_TIMEOUT // 60} minutes and was stopped, so part of it "
+                    "may already be deleted. Look at it before next Sunday.")
+        except OSError as e:
+            return f"Kept {dest}: git could not be run ({type(e).__name__}); it stays until it can be."
+        if p.returncode != 0:
+            err = (p.stderr.strip().splitlines() or [""])[-1][:200]
+            return f"Kept {dest}: git would not delete it ({err or 'refused'}); it stays until it can be."
+    except Exception as e:                # one odd record never stops the sweep of the rest, and keeps its worktree
+        return f"Kept {dest}: could not be checked ({type(e).__name__})."
+    return _after_delete(db, data, dest, v, cur)
+
+
+def _after_delete(db: DB, data, dest: str, v: dict, cur: dict) -> str:
+    """After git deleted the worktree: forget its record, delete its branch, log it. Each step on its own, so a
+    failure here never reads as the worktree being kept, and never skips the rest."""
+    import logging
+    notes = []
+    try:
+        with db as conn:
+            conn.execute("DELETE FROM kv WHERE key=?", (ARCHIVED + dest,))
+    except Exception as e:                # next Sunday finds the folder gone and drops it
+        logging.getLogger("nightdesk").exception("archive record of %s not cleared", dest)
+        notes.append(f"its record could not be cleared ({type(e).__name__}); next Sunday drops it")
+    try:
+        control.log_action(data, f"archived worktree deleted {dest!r} (board item {v.get('item')})")
+    except Exception:
+        logging.getLogger("nightdesk").exception("archive deletion of %s not logged", dest)
+    b = v.get("branch")
+    if b and cur.get("branch") != b:
+        b = None                          # it moved to another branch since: that one is not ours to delete
+    try:
+        bd = _run(v["repo"], "branch", "-d", b) if b else None
+    except Exception:
+        bd = None
+    if b is None:
+        line = f"Deleted {dest}"
+    elif bd is not None and bd.returncode == 0:
+        line = f"Deleted {dest} and branch {b}"
+    else:
+        why_b = ((bd.stderr.strip().splitlines() or [""])[-1][:200] if bd is not None else "git did not answer")
+        line = f"Deleted {dest}; branch {b} was kept: {why_b or 'git refused'}"
+    return line + ("; " + "; ".join(notes) if notes else "") + "."
