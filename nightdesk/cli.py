@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import sys
+import time
 from pathlib import Path
 
 from . import auth, config as config_mod, hooks_install, importer, inbox, liveness, paths, queries
@@ -540,7 +541,14 @@ def cmd_worktrees(args):
         say(f"unread:   {repo}: git could not list its worktrees")
     if s.get("unread"):
         say("A live session's current folder could not be read, so every worktree is kept for now.")
-    if not s["remove"] and not s["kept"] and not s["failed"]:
+    arch = cleanup.archived(db)
+    for dest, v in arch:
+        at = v.get("at")
+        when = (time.strftime("%Y-%m-%d", time.localtime(at + cleanup.ARCHIVE_DAYS * 86400))
+                if isinstance(at, (int, float)) else "unknown")
+        say(f"archived: {dest} (was {v.get('was') or 'unknown'}): deleted on the first Sunday after {when}, "
+            "once checked again")
+    if not s["remove"] and not s["kept"] and not s["failed"] and not arch:
         say("No worktrees Nightdesk made.")
 
 

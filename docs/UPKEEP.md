@@ -183,10 +183,14 @@ There is one board line per workspace, filed in it, so a private workspace's wor
 another's; a repository whose folders are filed in two workspaces gets no line. The board line reads: "Remove 4 old worktrees Nightdesk made (clean, merged, unused for a week)?" with the list. It
 says how many ended sessions worked in those folders: Claude Code resumes a conversation only from its own folder, so
 they cannot be resumed afterwards. On the owner's YES, with the press verified, `nd worktrees prune --item N` checks
-each listed path again and runs `git worktree remove`. It never uses `--force`.
+each listed path again and moves it to an archive folder beside its repository (`.nightdesk-archive`, with `git
+worktree move`, so its files, refs and history stay). A Sunday 30 days later checks it all again, as the survey does,
+and also that nothing was used or added there since; only then does it run `git worktree remove`. Neither step ever
+uses `--force`, and a worktree git refuses, or any check keeps, stays and is named on the Done line (owner, item 610:
+any way git holds work only inside a worktree gets a 30-day backstop).
 - A worktree with work in it is never offered. It is listed under "Kept" with its reason instead.
 - A branch is deleted only when it is the `agent/...` branch Nightdesk created with that worktree and the worktree is
-  still on it, and only with `git branch -d` (merged only). The board has no ticks, so the one YES covers that, and
+  still on it, and only with `git branch -d` (merged only), when the archived worktree is deleted. The board has no ticks, so the one YES covers that, and
   the line says which. Review branches stay.
 - Every git call has a time limit. The week is claimed only once the survey has finished (a repository git cannot list
   is retried for 3 ticks, then named on the line while the rest are listed, or on a note of its own when its workspace's

@@ -1923,3 +1923,28 @@ suite 749 OK.
 ### Assumed
 
 - The 30-day archive backstop is the owner's call: put on the board, not built.
+
+## 2026-12-27 · Worktree archive: 30 days before deletion (owner item 610) · Claude Code
+
+### Done
+
+- `cleanup.prune` moves each worktree (`git worktree move`, never forced) to `<repo's parent>/.nightdesk-archive/`,
+  numbered when the name is taken, and records it (kv `worktree_archived:<path>`: repo, old path, branch, time, item,
+  workspace). The branch stays. `cleanup.sweep` (clock part `archive`, Sundays, claimed once a week) takes those
+  `ARCHIVE_DAYS` (30) old and runs every survey check again (`why_kept(..., archived_at=)`: `_ours` is replaced by the
+  record, and the idle rule by "not used since it was archived"), the live and status checks again just before, then
+  `git worktree remove` without --force and `git branch -d` on the recorded branch if the worktree is still on it.
+  A record whose folder is gone is dropped; a folder git no longer lists is never deleted; an unreadable record is
+  shown and skipped. One Done line per workspace. `nd worktrees` lists the archive. Started from the saved
+  `archive/worktree-archive` commit, rebuilt on today's code with the re-checks added.
+
+### Verified
+
+- Tests: YES archives (folder and branch kept, record written), nothing is deleted before 30 days, then the sweep
+  deletes it and its branch; new work, use since archiving, a session in it, or an unreadable process keep it; a
+  folder removed by hand drops its record, one git no longer lists is left alone; once a week; never overwrites an
+  archive name; the clock runs it. Full suite: 755 OK.
+
+### Assumed
+
+- Same file system beside the repository, so `git worktree move` renames in place; a refusal keeps the worktree.
