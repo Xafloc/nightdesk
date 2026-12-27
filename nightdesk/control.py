@@ -175,8 +175,9 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
         disallowed = list(disallowed or []) + list(READ_ONLY_DISALLOWED)
     guard.record(db, sid, guest, allow_rewrite if rewrite else None, project_cwd)
     remote = settings.remote_control_workers if worker else settings.remote_control
-    with db as conn:
-        conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (f"remote_control_{sid}", "1" if remote else "0"))
+    if worker:                            # recorded for workers only: project sessions follow the current setting
+        with db as conn:
+            conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (f"remote_control_{sid}", "1" if remote else "0"))
     if second:
         extra = {"deny": guard.grok_rules(guest, rewrite), "confine": guest}
     else:

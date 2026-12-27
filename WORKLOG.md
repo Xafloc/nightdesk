@@ -2010,3 +2010,8 @@ From #181's review (both from this PR): `remote_of` takes a standing desk's own 
 began as a worker and became a desk resumes with Remote Control; `nd session X --detach` clears the record, so a
 worker the owner takes over resumes with the project setting. config.example.toml says that Claude Code's
 `remoteControlAtStartup` setting overrides "off". Tests: both paths; full suite 775 OK.
+
+From #181's last review (the chief: fix both): only workers are recorded, so project sessions follow the current
+`[launch] remote_control` on resume, as before this PR; `--detach` clears a worker's record even when it has no
+parent (a night task the owner queued, a review or handoff the owner started) and says so. Tests: a changed project
+setting reaches existing project sessions; a parentless worker's record is cleared. Full suite 776 OK.

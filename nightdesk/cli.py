@@ -358,8 +358,10 @@ def cmd_session(args):
         sys.exit("Say what to change: nd session SESSION --rename NAME, --detach, or both.")
     sid, me = mail.resolve(db, " ".join(args.session)), _me()
     if args.detach:
-        print("Detached: it is now filed like any session in its project." if relabel.detach(db, paths.data_dir(), sid, me)
-              else "It was not anyone's worker.")
+        d = relabel.detach(db, paths.data_dir(), sid, me)
+        print(("Detached: it is now filed like any session in its project." if d["detached"]
+               else "It was not anyone's worker.")
+              + (" It resumes with the project's Remote Control setting from now on." if d["remote"] else ""))
     if args.rename is not None:
         print(f"Named it {relabel.rename(db, paths.data_dir(), sid, args.rename, me)}.")
 

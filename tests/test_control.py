@@ -78,6 +78,10 @@ class ControlTest(TempCase):
         self.assertIs(control.remote_of(self.db, proj["session_id"], self.settings), True)
         self.assertIs(control.remote_of(self.db, work["session_id"], self.settings), False)
         self.assertIs(control.remote_of(self.db, "no-such-session", self.settings), True)   # unrecorded: as before
+        self.settings.remote_control = False             # the owner changes the project setting:
+        self.assertIs(control.remote_of(self.db, proj["session_id"], self.settings), False)   # project sessions follow
+        self.assertIs(control.remote_of(self.db, work["session_id"], self.settings), False)   # the worker keeps its own
+        self.settings.remote_control = True
         self.settings.remote_control_workers = True
         self.launch(name="worker2", worker=True)
         self.assertIs(self.a.last["remote_control"], True)
