@@ -17,7 +17,7 @@ import subprocess
 import time
 from datetime import datetime
 
-from . import board, control, ledger
+from . import board, control, ledger, leaks
 from .control import Refused
 from .db import DB
 
@@ -676,7 +676,8 @@ def _declined(db: DB) -> dict:
     for k in db.query("SELECT key, value FROM kv WHERE key LIKE 'worktree_survey_%' ORDER BY key"):
         try:
             n = int(k["key"].rsplit("_", 1)[-1])
-            if not db.query("SELECT 1 FROM items WHERE id=? AND state='answered' AND answer='no'", (n,)):
+            # a NO stays a NO when the line is closed afterwards (`nd board done N` keeps the answer)
+            if not db.query("SELECT 1 FROM items WHERE id=? AND state IN ('answered','done') AND answer='no'", (n,)):
                 continue
             for w in json.loads(k["value"]):
                 old = out.get(w["path"])
@@ -958,12 +959,15 @@ def _blocked_notes(db: DB, s: dict, groups: dict, now: float | None, lined: set 
             board.add(db, "note", summary, by="board", workspace_id=ws, detail=detail)
         except Exception:
             logging.getLogger("nightdesk").exception("worktree survey note %s not written", name)
-            if claimed:                   # refused: kept to try again on the next ticks (_retry_notes)
+            if claimed and not leaks.find(summary + "\n" + detail):
+                # refused: kept to try again on the next ticks (_retry_notes); never one refused as key-shaped, which
+                # would be refused again and must never be stored
                 try:
                     with db as conn:
                         conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)",
                                      (f"worktree_retry_note_{week}_{name}",
-                                      json.dumps({"ws": ws, "summary": summary, "detail": detail, "tries": 1})))
+                                      json.dumps({"ws": ws, "summary": summary, "detail": detail, "tries": 1,
+                                                  "kept_at": ledger.now_iso()})))
                 except Exception:
                     logging.getLogger("nightdesk").exception("worktree survey note %s not kept for a retry", name)
 
@@ -978,6 +982,12 @@ def _retry_notes(db: DB) -> None:
     for k in db.query("SELECT key, value FROM kv WHERE key LIKE 'worktree_retry_note_%'"):
         try:
             n = json.loads(k["value"])
+            if n.get("kept_at") and db.query(
+                    "SELECT 1 FROM items WHERE kind='note' AND created_by='board' AND summary=? AND created_at>=?",
+                    (n["summary"].strip(), n["kept_at"])):
+                with db as conn:          # already written (a restart between writing it and forgetting it)
+                    conn.execute("DELETE FROM kv WHERE key=?", (k["key"],))
+                continue
             board.add(db, "note", n["summary"], by="board", workspace_id=n["ws"], detail=n["detail"])
         except Exception:
             try:

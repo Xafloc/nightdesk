@@ -1910,6 +1910,11 @@ the start time instead of depending on whether pid 4242 exists on the host. Full
   afternoon brings nothing back; a note refused once is written on the next tick; one always refused is tried 3
   times and dropped. Full suite: 745 OK.
 
+From #177's review (all three from this PR): a NO stays remembered when its line is closed with `nd board done`
+(state done keeps the answer); a retried note is looked for on the board first (same summary, written since it
+was kept), so a restart between writing it and forgetting it never posts it twice; a note refused as key-shaped
+text is never kept for a retry (Leak rules). Tests: 3 new; full suite 748 OK.
+
 ### Assumed
 
 - The 30-day archive backstop is the owner's call: put on the board, not built.

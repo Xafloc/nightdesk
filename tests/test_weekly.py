@@ -1064,6 +1064,40 @@ class CleanupTest(TempCase):
         with mock.patch.object(cleanup, "last_use", return_value=(last or 0) + 60):   # used since: asked again
             self.assertIn(w["path"], [x["path"] for x in cleanup.survey(self.db, sunday(13, weeks=5))["remove"]])
 
+    def test_al_a_no_stays_a_no_when_its_line_is_closed(self):
+        w = self.wt("merged")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        with self.db as conn:
+            conn.execute("UPDATE items SET state='done', answer='no' WHERE id=?", (item,))   # as nd board done N leaves it
+        kept = {k["path"]: k["why"] for k in cleanup.survey(self.db, sunday(13, weeks=3))["kept"]}
+        self.assertIn("you said no", kept[w["path"]])
+
+    def test_al_a_retried_note_already_on_the_board_is_not_written_twice(self):
+        from nightdesk import ledger as L
+        kept_at = L.now_iso()
+        cleanup.board.add(self.db, "note", "The Sunday worktree survey offered nothing this week.", by="board")
+        with self.db as conn:
+            conn.execute("INSERT INTO kv(key, value) VALUES (?, ?)", ("worktree_retry_note_2027-W01_unread", json.dumps(
+                {"ws": None, "summary": "The Sunday worktree survey offered nothing this week.", "detail": "d",
+                 "tries": 1, "kept_at": kept_at})))
+        cleanup._retry_notes(self.db)
+        self.assertEqual(len(self.db.query("SELECT 1 FROM items WHERE kind='note'")), 1)
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'worktree_retry_note_%'"))
+
+    def test_al_a_note_refused_as_key_shaped_is_never_kept(self):
+        self.wt("merged")
+        from unittest import mock
+        real = cleanup.board.add
+        def add(db, kind, *a, **kw):
+            if kind == "note":
+                raise Refused("looks like a key")
+            return real(db, kind, *a, **kw)
+        with mock.patch.object(cleanup.board, "add", add), mock.patch.object(cleanup.leaks, "find", return_value=["a key"]), \
+                mock.patch.object(cleanup, "_own_cwds", return_value=[cleanup.UNREAD]):
+            for _ in range(cleanup.FAIL_TRIES):
+                cleanup.post(self.db, sunday(13, weeks=2))
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'worktree_retry_note_%'"))
+
     def test_ak_a_pending_line_claims_the_week_so_a_no_on_sunday_is_not_asked_again(self):
         self.wt("merged")
         item = cleanup.post(self.db, sunday(13, weeks=2))
