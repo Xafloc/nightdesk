@@ -98,6 +98,8 @@ class LimitWordsTest(TempCase):
                  "git push origin main -uf", "git push origin main -fu", "git push -vf origin main",
                  "git push --force-with-lease origin main", "git push -uvf origin main", "git push -4f origin main",
                  "git push origin main -6f", 'git push origin "+main"', "git push origin '+main'",
+                 "git push +main", "git push +HEAD:main", 'git push "+main"', "git push '+main'",
+                 'git push "+HEAD:main"',
                  "git push -df origin branch", "git push origin branch -udf"]
         fine = ["git push origin main", "git push -u origin main", "git push origin feature-fix",
                 "git push --follow-tags origin main", "git push origin main --tags", "git push -v origin main",

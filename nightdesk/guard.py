@@ -49,6 +49,7 @@ CLAUDE_REWRITE = ("Bash(git filter-repo *)", "Bash(git filter-branch *)", "Bash(
                   # straight after push with no space before the rest (--force-with-lease=main, -fu), and -f joined
                   # with push's other one-letter options (-uf, -vf, ...), at the start or later
                   "Bash(git push --force*)", "Bash(git push -f*)", "Bash(git push * \"+*)", "Bash(git push * '+*)",
+                  "Bash(git push +*)", "Bash(git push \"+*)", "Bash(git push '+*)",     # +refspec with no remote
                   *(f"Bash(git push -{x}f*)" for x in _CLUSTERS), *(f"Bash(git push * -{x}f*)" for x in _CLUSTERS))
 CLAUDE_GUEST = ("Bash(git merge *)", "Bash(git rebase *)", "Bash(git reset *)", "Bash(git checkout main *)",
                 "Bash(git checkout dev *)", "Bash(git switch *)", "Bash(git branch -f *)", "Bash(git branch -D *)",
