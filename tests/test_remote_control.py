@@ -27,6 +27,22 @@ def _cli_fn(name):
     return src[start:end]
 
 
+class DeskRemoteControlTest(TempCase):
+    def test_a_desk_gets_remote_control_only_when_the_setting_is_on_too(self):
+        from nightdesk import standing
+        row = {"remote_control": 1}
+        self.assertIs(standing.remote_allowed(row), True)                  # default config: on
+        (self.config / "config.toml").write_text("[launch]\nremote_control = false\n")
+        self.assertIs(standing.remote_allowed(row), False)                 # the setting off wins over the column
+        self.assertIs(standing.remote_allowed({"remote_control": 0}), False)
+
+    def test_new_desks_store_the_setting(self):
+        from nightdesk import agents, server
+        self.assertIn("remote_control=settings.remote_control", inspect.getsource(agents.call))
+        self.assertIn('standing.add(db, s["agent"], s["agent_session_id"], name, s["cwd"], remote_control=settings.remote_control)',
+                      inspect.getsource(server))
+
+
 class WorkerCallersTest(unittest.TestCase):
     """Every short-lived start passes worker=True; the page's New session, Up next, launch routines and the chief's
     own desk do not (they are project or standing sessions)."""

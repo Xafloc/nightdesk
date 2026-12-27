@@ -22,6 +22,18 @@ def _session_env(db: DB) -> dict:
     return session_env(db)
 
 
+def remote_allowed(row) -> bool:
+    """A desk gets Remote Control only when its own column and `[launch] remote_control` are both on: the column
+    defaults to on, so the setting must be able to turn it off. A config that cannot be read allows nothing."""
+    if not row["remote_control"]:
+        return False
+    try:
+        from . import config, paths
+        return bool(config.load(paths.config_dir()).remote_control)
+    except BaseException:                 # config.load exits on a bad host setting: never on by default
+        return False
+
+
 def add(db: DB, agent: str, agent_session_id: str, name: str, cwd: str, remote_control: bool = True,
         role: str | None = None):
     tmuxctl.session_name(name)  # validates the name
@@ -75,7 +87,7 @@ def restore(db: DB, tmux: tmuxctl.Tmux, adapters: dict, log=print) -> list[dict]
             try:
                 tmux.new_session(
                     tname, row["cwd"],
-                    claude_token.wrap(adapter.resume_argv(asid, name=name, remote_control=bool(row["remote_control"]))),
+                    claude_token.wrap(adapter.resume_argv(asid, name=name, remote_control=remote_allowed(row))),
                     env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name, **_session_env(db)})
                 res.update(action="started", reason=f"tmux session {tname}")
             except Exception as e:
@@ -168,7 +180,7 @@ def reconnect_remote(db: DB, tmux: tmuxctl.Tmux, adapters: dict, now: float | No
     now = time.time() if now is None else now
     done = []
     for row in rows(db):
-        if not row["remote_control"]:
+        if not remote_allowed(row):
             continue
         adapter = adapters.get(row["agent"])
         info = adapter.live().get(row["agent_session_id"]) if adapter else None

@@ -206,8 +206,8 @@ def remote_of(db: DB, sid: str, settings: Settings) -> bool:
     before this was recorded, or a worker the owner took over with --detach)."""
     d = db.query("SELECT st.remote_control FROM standing st JOIN sessions s ON s.agent_session_id = st.agent_session_id"
                  " WHERE s.session_id=?", (sid,))
-    if d:
-        return bool(d[0]["remote_control"])
+    if d:                                 # its column, and the setting: both must be on
+        return bool(d[0]["remote_control"]) and settings.remote_control
     r = db.query("SELECT value FROM kv WHERE key=?", (f"remote_control_{sid}",))
     return r[0]["value"] == "1" if r else settings.remote_control
 

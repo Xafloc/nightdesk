@@ -176,7 +176,8 @@ def call(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, ro
         name = f"{name} desk"
     out = control.launch(db, data, tmux, adapter, settings, cwd=str(folder), name=name, prompt=GREETING,
                          agent_name=role, check_root=False)
-    standing.add(db, adapter.name, out["agent_session_id"], name, str(folder), role=role)
+    standing.add(db, adapter.name, out["agent_session_id"], name, str(folder), role=role,
+                 remote_control=settings.remote_control)
     control.log_action(data, f"desk created role={role} session={out['agent_session_id']}")
     return {**out, "created": True}
 

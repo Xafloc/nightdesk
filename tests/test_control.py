@@ -96,6 +96,10 @@ class ControlTest(TempCase):
         self.assertIs(control.remote_of(self.db, sid, self.settings), True)        # the desk's own column wins
         standing.add(self.db, "claude", asid, "Desk", str(self.work), remote_control=False)
         self.assertIs(control.remote_of(self.db, sid, self.settings), False)
+        standing.add(self.db, "claude", asid, "Desk", str(self.work), remote_control=True)
+        self.settings.remote_control = False             # the owner turned Remote Control off: no desk gets it
+        self.assertIs(control.remote_of(self.db, sid, self.settings), False)
+        self.settings.remote_control = True
         w2 = self.launch(name="worker2", worker=True)
         with self.db as conn:
             conn.execute("UPDATE sessions SET parent_session_id=? WHERE session_id=?", (sid, w2["session_id"]))

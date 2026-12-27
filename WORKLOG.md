@@ -2015,3 +2015,8 @@ From #181's last review (the chief: fix both): only workers are recorded, so pro
 `[launch] remote_control` on resume, as before this PR; `--detach` clears a worker's record even when it has no
 parent (a night task the owner queued, a review or handoff the owner started) and says so. Tests: a changed project
 setting reaches existing project sessions; a parentless worker's record is cleared. Full suite 776 OK.
+
+From #181's final review (the chief: access, fix it): a desk gets Remote Control only when its column and
+`[launch] remote_control` are both on (`control.remote_of`, and `standing.remote_allowed` for the start-up restore
+and the /remote-control reconnect, which read the column alone before), and calling in a role desk or making a desk
+from the page stores the setting. Tests with remote_control = false. Full suite: 778 OK.
