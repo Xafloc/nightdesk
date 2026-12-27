@@ -82,6 +82,24 @@ class ControlTest(TempCase):
         self.launch(name="worker2", worker=True)
         self.assertIs(self.a.last["remote_control"], True)
 
+    def test_a_desk_that_began_as_a_worker_and_a_detached_worker_get_remote_control_back(self):
+        self.settings.remote_control = True
+        work = self.launch(name="worker", worker=True, parent_session_id=None)
+        sid = work["session_id"]
+        asid = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (sid,))[0]["agent_session_id"]
+        from nightdesk import standing
+        standing.add(self.db, "claude", asid, "Desk", str(self.work), remote_control=True)
+        self.assertIs(control.remote_of(self.db, sid, self.settings), True)        # the desk's own column wins
+        standing.add(self.db, "claude", asid, "Desk", str(self.work), remote_control=False)
+        self.assertIs(control.remote_of(self.db, sid, self.settings), False)
+        w2 = self.launch(name="worker2", worker=True)
+        with self.db as conn:
+            conn.execute("UPDATE sessions SET parent_session_id=? WHERE session_id=?", (sid, w2["session_id"]))
+        from nightdesk import relabel
+        self.assertIs(control.remote_of(self.db, w2["session_id"], self.settings), False)
+        relabel.detach(self.db, self.data, w2["session_id"], "owner")                # now the owner's
+        self.assertIs(control.remote_of(self.db, w2["session_id"], self.settings), True)
+
     def test_launch_then_end(self):
         res = self.launch(prompt="do the thing; rm -rf /", model="model-a", effort="high")
         self.assertEqual(self.status(res["session_id"]), "starting")

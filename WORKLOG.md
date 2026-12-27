@@ -2005,3 +2005,8 @@ archived folder's lost project link. Full suite: 769 OK.
 - Tests: defaults (project on, workers off) and the config key; a worker launch passes remote_control False, a
   project one True, and `remote_of` returns what each started with; every worker caller passes worker=True; the
   Why line's wording. Full suite: 774 OK.
+
+From #181's review (both from this PR): `remote_of` takes a standing desk's own column first, so a session that
+began as a worker and became a desk resumes with Remote Control; `nd session X --detach` clears the record, so a
+worker the owner takes over resumes with the project setting. config.example.toml says that Claude Code's
+`remoteControlAtStartup` setting overrides "off". Tests: both paths; full suite 775 OK.

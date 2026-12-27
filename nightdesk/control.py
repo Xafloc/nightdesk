@@ -200,8 +200,13 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
 
 
 def remote_of(db: DB, sid: str, settings: Settings) -> bool:
-    """Remote Control for a session being resumed: what it was started with (a worker keeps it off), else the
-    project setting (sessions started before this was recorded)."""
+    """Remote Control for a session being resumed: a standing desk's own column first (it may have begun as a
+    worker), else what it was started with (a worker keeps it off), else the project setting (sessions started
+    before this was recorded, or a worker the owner took over with --detach)."""
+    d = db.query("SELECT st.remote_control FROM standing st JOIN sessions s ON s.agent_session_id = st.agent_session_id"
+                 " WHERE s.session_id=?", (sid,))
+    if d:
+        return bool(d[0]["remote_control"])
     r = db.query("SELECT value FROM kv WHERE key=?", (f"remote_control_{sid}",))
     return r[0]["value"] == "1" if r else settings.remote_control
 

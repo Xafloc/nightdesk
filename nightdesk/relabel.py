@@ -36,5 +36,7 @@ def detach(db: DB, data, sid: str, by: str) -> bool:
         return False
     with db as conn:
         conn.execute("UPDATE sessions SET parent_session_id=NULL WHERE session_id=?", (sid,))
+        # no longer a worker: it resumes with the project's Remote Control setting (control.remote_of)
+        conn.execute("DELETE FROM kv WHERE key=?", (f"remote_control_{sid}",))
     control.log_action(data, f"session {sid} detached from {had[0]['parent_session_id']} by {by}")
     return True

@@ -247,7 +247,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - Remote Control by kind (owner, via the chief): project sessions get `[launch] remote_control` (on), workers get
   `remote_control_workers` (off): `control.launch(..., worker=True)` for review desks, night tasks, handoffs, failovers
   and `nd launch` from a session. Recorded per session (kv `remote_control_<sid>`) so `control.resume` keeps it
-  (`remote_of`); standing desks keep their own column.
+  (`remote_of`: a standing desk's own column first; `relabel.detach` clears the record, so a worker the owner takes
+  over resumes with the project setting). "Off" only omits the flag: Claude Code's `remoteControlAtStartup` overrides it.
 - Options offered in New session come from Claude Code: models from its catalogue cache,
   effort levels from `claude --help`. "Default" adds no flag.
 - Live checks that need a real agent use a scratch data folder, a scratch tmux socket, the
