@@ -1281,7 +1281,7 @@ class CleanupTest(TempCase):
             conn.execute("INSERT INTO runs(session_id, pid, proc_start, boot_id) VALUES (?,?,?,?)",
                          (sid, 4242, 1, procs.boot_id()))        # pid 4242's start unreadable: still marked
         U = cleanup.UNREAD
-        with mock.patch.object(cleanup, "_proc_cwds", return_value=[]), \
+        with mock.patch.object(cleanup, "_proc_cwds", return_value=[]), mock.patch.object(procs, "proc_start", return_value=None), \
                 mock.patch.object(cleanup, "_own_cwds", return_value=[U, f"{U}:claude (pid 4242)", f"{U}:myjob (pid 7)"]):
             live = cleanup._live(self.db)
         who = cleanup._blockers(live)
@@ -1492,9 +1492,9 @@ class CleanupTest(TempCase):
         answers = iter([[U, f"{U}:myjob (pid 7)"]])
         with mock.patch.object(cleanup, "_own_cwds", lambda: next(answers, [])):
             said = cleanup.prune(self.db, self.data, item, "owner", self.old)
-        self.assertEqual(len(said), 2)
-        self.assertTrue(said[0].startswith("Kept"), said)
-        self.assertTrue(said[1].startswith("Removed"), said)
+        self.assertEqual(len(said), 2)                   # the same worktree got its second look: both removed
+        self.assertTrue(all(x.startswith("Removed") for x in said), said)
+        self.assertFalse(os.path.exists(a["path"]) or os.path.exists(b["path"]))
 
     def _two_in_alpha(self):
         with self.db as conn:

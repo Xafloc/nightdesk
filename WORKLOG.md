@@ -1886,6 +1886,10 @@ re-read with a spent budget reads every process; hung skipped children stop afte
   a blank name is never named or advised; prune removes the next worktree after one passing failure, and takes two
   blocked scans as lasting. Full suite: 742 OK.
 
+From #175's review (both from this PR): the second look now goes to the same worktree (one rescan before it is
+kept), so a passing failure no longer keeps it while the next is removed and the YES used up; the agent test pins
+the start time instead of depending on whether pid 4242 exists on the host. Full suite 742 OK.
+
 ### Assumed
 
 - Not run on a Mac.

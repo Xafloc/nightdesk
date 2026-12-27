@@ -986,16 +986,16 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
     weekly.yes_ok(db, item, caller, f"worktree_pruned_{item}", "removes worktrees")
     weekly.mark_used(db, f"worktree_tried_{item}", caller)       # acted on, even if this run is cut short
     now = time.time() if now is None else now
-    said, blocked, strikes = [], None, 0
+    said, blocked = [], None
     for w in json.loads(r[0]["value"]):
-        if strikes >= 2:                 # blocked twice in a row: it is lasting; the rest are held without a slow rescan
+        if blocked:                      # blocked twice in a row: lasting; the rest are held without a slow rescan
             said.append(f"Kept {w['path']}: {blocked}.")
             continue
         live = _live(db)                 # again for each: removals are slow
         if UNREAD in live:
-            blocked, strikes = _unknown_text(live), strikes + 1
-        else:
-            strikes = 0                  # a passing failure: the next one gets its own look
+            live = _live(db)             # one more look for this same worktree: a passing failure must not keep it
+        if UNREAD in live:
+            blocked = _unknown_text(live)
         linked = _linked(w["repo"])
         listed = {x.get("path") and os.path.realpath(x["path"]): x for x in linked or []}
         cur = listed.get(w["path"])
@@ -1009,7 +1009,9 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
             continue
         now_live = _live(db)
         if UNREAD in now_live:
-            blocked, strikes = _unknown_text(now_live, " just before removing"), strikes + 1
+            now_live = _live(db)         # one more look, as above
+        if UNREAD in now_live:
+            blocked = _unknown_text(now_live, " just before removing")
             said.append(f"Kept {w['path']}: {blocked}.")
             continue
         if any(_inside(c, w["path"]) for c in now_live):
