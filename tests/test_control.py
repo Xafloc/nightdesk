@@ -163,53 +163,23 @@ class ControlTest(TempCase):
         standing.remove(self.db, asid)
         self.assertIs(control.remote_of(self.db, work["session_id"], self.settings), False)
 
-    def test_a_takeover_lifts_the_launchs_own_limits_and_keeps_the_guard_rules(self):
+    def test_no_terminal_takeover_lifts_limits_only_the_page(self):
         from nightdesk import guard, relabel, standing
         night = self.launch(name="night", disallowed=["Bash(git push *)"], worker=True)
         rev = self.launch(name="review", read_only=True, worker=True)
-        self.assertIs(relabel.detach(self.db, self.data, night["session_id"], night["session_id"])["blocks"], False)
-        from nightdesk import standing as st
-        st.add(self.db, "claude", "chief-desk", "Chief", str(self.work), role="chief")
-        chief = self.db.query("SELECT session_id FROM sessions WHERE agent_session_id='chief-desk'")[0]["session_id"]
-        self.assertIs(relabel.detach(self.db, self.data, night["session_id"], chief)["blocks"], False)   # not the chief
-        self.assertIn("Bash(git push *)",                   # a session detaching itself frees nothing
-                      guard.resume_rules(self.db, night["session_id"], "claude", True, str(self.work))["disallowed"])
-        res = relabel.detach(self.db, self.data, night["session_id"], "owner")     # the owner takes the night task over
-        self.assertIs(res["blocks"], True)
-        rules = guard.resume_rules(self.db, night["session_id"], "claude", True, str(self.work))["disallowed"]
-        self.assertNotIn("Bash(git push *)", rules)
-        for b in guard.CLAUDE_REWRITE:                       # no history rewrite or force push, still
-            self.assertIn(b, rules)
+        for by in ("owner", night["session_id"]):                # the owner at a terminal, or the session itself
+            res = relabel.detach(self.db, self.data, night["session_id"], by)
+            self.assertIs(res["blocks"], True)                   # still there, and the CLI says where to lift them
+            self.assertIn("Bash(git push *)",
+                          guard.resume_rules(self.db, night["session_id"], "claude", True, str(self.work))["disallowed"])
         asid = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (rev["session_id"],))[0]["agent_session_id"]
-        standing.add(self.db, "claude", asid, "Kept review", str(self.work))        # by a session: nothing lifted
+        standing.add(self.db, "claude", asid, "Kept review", str(self.work))         # a terminal's nd standing add
+        self.assertIs(guard.has_limits(self.db, rev["session_id"]), True)
+        standing.add(self.db, "claude", asid, "Kept review", str(self.work), by_owner=True)   # the page's Keep at a desk
+        self.assertIs(guard.has_limits(self.db, rev["session_id"]), False)
         rules = guard.resume_rules(self.db, rev["session_id"], "claude", True, str(self.work))["disallowed"]
-        for b in control.READ_ONLY_DISALLOWED:
+        for b in guard.CLAUDE_REWRITE:                           # no history rewrite or force push, still
             self.assertIn(b, rules)
-        standing.add(self.db, "claude", asid, "Kept review", str(self.work), by_owner=True)   # the owner made it a desk
-        rules = guard.resume_rules(self.db, rev["session_id"], "claude", True, str(self.work))["disallowed"]
-        for b in control.READ_ONLY_DISALLOWED:
-            if b not in guard.CLAUDE_REWRITE:
-                self.assertNotIn(b, rules)
-        self.assertIs(relabel.detach(self.db, self.data, night["session_id"], "owner")["blocks"], False)   # once
-
-    def test_a_shell_under_a_session_is_never_the_owner(self):
-        from nightdesk import guard
-        self.assertIs(guard.under_a_session(self.db), False)              # this test process: no session above it
-        res = self.launch(name="above")
-        pane = self.come_alive(res)                                       # an open run for the pane's process
-        child = subprocess.Popen(["sleep", "30"])                         # stands in for a shell under it:
-        try:                                                              # its parent chain is read from /proc
-            self.assertIs(guard.under_a_session(self.db, child.pid), False)
-            from unittest import mock
-            from nightdesk import procs
-            real = procs.parent
-            with mock.patch.object(procs, "parent", lambda p: pane.pid if p == child.pid else real(p)):
-                self.assertIs(guard.under_a_session(self.db, child.pid), True)
-            with mock.patch.object(procs, "parent", return_value=None):
-                self.assertIs(guard.under_a_session(self.db, child.pid), True)   # cannot tell: never lift
-        finally:
-            child.kill()
-            child.wait()
 
     def test_a_takeover_lifts_a_grok_reviews_read_only_marker_only(self):
         from nightdesk import guard, ledger as L

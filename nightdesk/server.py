@@ -274,7 +274,26 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         await asyncio.to_thread(mark_managed, [d])
         adapter = adapters.get(d["agent"])
         d["resume_hint"] = adapter.resume_hint(d["agent_session_id"]) if adapter else None
+        from . import guard
+        d["limits"] = await asyncio.to_thread(guard.has_limits, db, d["session_id"], data)   # its launch's own limits
         return JSONResponse(d)
+
+    async def api_session_lift_limits(request: Request):
+        """The owner lifts the limits a session was started with (owner, item 620): only here, signed in and same
+        origin, since a terminal cannot prove it is the owner. The no-rewrite and guest rules stay."""
+        sid = request.path_params["sid"]
+
+        def do():
+            from . import guard
+            rows = db.query("SELECT status FROM sessions WHERE session_id=?", (sid,))
+            if not rows:
+                raise control.Refused("There is no such session.")
+            with db as conn:
+                lifted = guard.lift_blocks(conn, sid, data)
+            if lifted:
+                control.log_action(data, f"session {sid}: its launch's limits lifted by the owner on the page")
+            return {"lifted": lifted, "running": rows[0]["status"] in ("live", "starting")}
+        return await act(do)
 
     async def api_search(request: Request):
         q = request.query_params.get("q", "")
@@ -1124,6 +1143,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/workspaces/{wid:int}", api_workspace, methods=["POST"]),
         Route("/api/sessions/{sid}/workspace", api_session_workspace, methods=["POST"]),
         Route("/api/sessions/{sid}/standing", api_session_standing, methods=["POST"]),
+        Route("/api/sessions/{sid}/lift-limits", api_session_lift_limits, methods=["POST"]),
         Route("/api/heatmap", api_heatmap),
         Route("/api/tokens", api_tokens),
         Route("/api/options", api_options),

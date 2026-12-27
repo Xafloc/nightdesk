@@ -20,6 +20,20 @@ class ServerTest(TempCase):
         r = self.client.post("/api/login", json={"passphrase": "correct horse battery"}, headers=ORIGIN)
         self.assertEqual(r.status_code, 200)
 
+    def test_only_the_signed_in_page_lifts_a_sessions_starting_limits(self):
+        from nightdesk import guard
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "night-1", status_if_new="live", cwd=str(self.tmp))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='night-1'").fetchone()[0]
+        guard.record(self.db, sid, False, None, str(self.tmp), blocks=["Bash(git push *)"])
+        self.sign_in()
+        self.assertIs(self.client.get(f"/api/sessions/{sid}").json()["limits"], True)
+        r = self.client.post(f"/api/sessions/{sid}/lift-limits", json={}, headers=ORIGIN).json()
+        self.assertEqual((r["lifted"], r["running"]), (True, True))   # it keeps them until its next start
+        self.assertIs(self.client.get(f"/api/sessions/{sid}").json()["limits"], False)
+        for b in guard.CLAUDE_REWRITE:                                # the no-rewrite rules stay
+            self.assertIn(b, guard.resume_rules(self.db, sid, "claude", True, str(self.tmp))["disallowed"])
+
     def test_nothing_is_readable_without_signing_in(self):
         for path in ("/api/sessions", "/api/live", "/api/search?q=x", "/api/health", "/api/sessions/abc",
                      "/api/standing", "/api/shell"):
@@ -29,7 +43,8 @@ class ServerTest(TempCase):
 
     def test_control_routes_need_a_signed_in_browser(self):
         for path in ("/api/launch", "/api/plans", "/api/sessions/x/resume", "/api/sessions/x/end",
-                     "/api/sessions/x/reply", "/api/sessions/x/archive", "/api/messages/1/cancel"):
+                     "/api/sessions/x/reply", "/api/sessions/x/archive", "/api/messages/1/cancel",
+                     "/api/sessions/x/lift-limits"):
             self.assertEqual(self.client.post(path, json={}, headers=ORIGIN).status_code, 401, path)
             self.assertEqual(self.client.post(path, json={}).status_code, 403, path)     # and never cross-site
         for path in ("/api/options", "/api/plans", "/api/sessions/x/turns", "/api/projects", "/api/heatmap",

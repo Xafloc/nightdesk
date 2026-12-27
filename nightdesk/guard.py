@@ -96,29 +96,24 @@ def resume_rules(db: DB, sid: str, adapter_name: str, typed: bool, cwd: str | No
     return {"disallowed": list(dict.fromkeys(list(g.get("blocks") or []) + rules))}
 
 
-def under_a_session(db: DB, pid: int | None = None) -> bool:
-    """True when this process (or `pid`) runs under a session Nightdesk knows: any ancestor is an open run's agent
-    process (pid and start time). A session's shell can drop its id from the environment and fake a terminal, so
-    "the owner at a terminal" also needs this. A parent chain that cannot be read counts as under a session."""
+def has_limits(db: DB, sid: str, data=None) -> bool:
+    """Whether the session still has limits its launch gave it (a night task's list, a review's read-only list, or
+    Grok's read-only marker), which only the owner can lift, from the session's card on the page."""
     import os
-    from . import procs
-    runs = {(int(r["pid"]), int(r["proc_start"])) for r in db.query(
-        "SELECT pid, proc_start FROM runs WHERE ended_at IS NULL AND pid IS NOT NULL AND proc_start IS NOT NULL")}
-    p = procs.parent(os.getpid() if pid is None else pid)
-    for _ in range(128):
-        if p is None:
-            return True                   # cannot tell: never lift
-        if p <= 1:
-            return False
-        if (p, procs.proc_start(p)) in runs:
-            return True
-        p = procs.parent(p)
-    return True
+    g = of(db, sid)
+    if g and g.get("blocks"):
+        return True
+    s = db.query("SELECT agent, agent_session_id FROM sessions WHERE session_id=?", (sid,))
+    if s and s[0]["agent"] == "grok" and s[0]["agent_session_id"] and "/" not in s[0]["agent_session_id"]:
+        from .paths import data_dir
+        return os.path.isfile(os.path.join(str(data or data_dir()), "grok", "readonly", s[0]["agent_session_id"]))
+    return False
 
 
 def lift_blocks(conn, sid: str, data=None) -> bool:
-    """The owner took the session over (`nd session --detach`, or made it a desk; owner, item 620): the blocks its
-    launch had (a night task's, a review's read-only list) are lifted. The guard rules stay: no history rewrite or
+    """The owner took the session over on the signed-in page (its card's "Lift its starting limits", or "Keep at a
+    desk"; owner, items 620 and the chief's ruling): the blocks its launch had (a night task's, a review's read-only
+    list) are lifted. Never from a terminal: nothing there proves it is the owner. The guard rules stay: no history rewrite or
     force push, and a guest's rules. Grok's read-only marker for that session goes too. True if anything was lifted."""
     import os
     lifted = False

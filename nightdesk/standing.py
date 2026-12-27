@@ -36,8 +36,8 @@ def remote_allowed(row) -> bool:
 
 def add(db: DB, agent: str, agent_session_id: str, name: str, cwd: str, remote_control: bool = True,
         role: str | None = None, by_owner: bool = False):
-    """`by_owner`: the owner made it a desk (the page, or `nd standing add` at a terminal), which lifts its launch's
-    own limits (owner, item 620). Never from a session: a night task must not free itself by becoming a desk."""
+    """`by_owner`: the owner made it a desk on the signed-in page, which lifts its launch's own limits (owner, item
+    620). Never from a terminal or a session: nothing there proves it is the owner."""
     tmuxctl.session_name(name)  # validates the name
     if name.startswith("-"):
         raise ValueError("A standing session's name cannot start with a dash.")

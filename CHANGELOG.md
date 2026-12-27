@@ -2,10 +2,11 @@
 
 ## Unreleased
 
-- **Taking over lifts a session's starting limits** (your YES on item 620). When you take over a night task or a review
-  session (`nd session X --detach`, or make it a desk), it loses the limits it started with (no pushing; read-only).
-  A running session keeps them until its next start (end it, then resume it). The rules against rewriting
-  history and force-pushing stay, and a session can never lift its own.
+- **You can lift a session's starting limits on the page** (your YES on item 620). A night task or a review session
+  started with limits (no pushing; read-only) shows "Lift its starting limits" on its card, and "Keep at a desk" lifts
+  them too. A running session keeps them until its next start (end it, then resume it). The rules against rewriting
+  history and force-pushing stay. From a terminal (`nd session X --detach`, `nd standing add`) the limits stay, since
+  a terminal cannot prove it is you; the command says where to lift them.
 
 ## 0.1.101
 

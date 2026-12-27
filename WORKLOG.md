@@ -2081,3 +2081,11 @@ open run's agent process (`guard.under_a_session`, `procs.parent`; a chain it ca
 a session's shell can drop its id and fake a terminal; `--detach` and the page say a running session keeps its limits
 until its next start (end, then resume); the CHANGELOG entry moved from the tagged 0.1.101 back to Unreleased.
 Tests: the parent chain, a session above, an unreadable chain. Full suite: 790 OK.
+
+From the review on 08bb744 (the chief: the terminal cannot prove the owner, so stop trying): limits are lifted only on
+the signed-in page, through the card's new "Lift its starting limits" (`/api/sessions/{sid}/lift-limits`, behind the
+sign-in and same-origin gate) or "Keep at a desk". `nd session --detach` and `nd standing add` keep them and say where
+to lift them (`guard.has_limits`; the card shows the button from `limits` in the session's data). `under_a_session` and
+`procs.parent` are gone. docs/SECOND-AGENT.md lists why. Tests: the owner at a terminal and the session itself lift
+nothing; the page lifts them and the no-rewrite rules stay; the route needs a signed-in, same-origin browser.
+Full suite: 790 OK; app.js passes node --check.

@@ -134,14 +134,12 @@ def cmd_standing(args):
             sys.exit("usage: nd standing add --id <session id> --name <name> --cwd <folder>")
         if not os.path.isdir(args.cwd):
             sys.exit(f"No such folder: {args.cwd}")
-        try:                              # only the owner at a terminal lifts a launch's limits (owner, item 620)
-            from . import guard
-            owner = _me() == "owner" and not guard.under_a_session(db)
-        except SystemExit:
-            owner = False
         standing.add(db, "claude", args.id, args.name, os.path.abspath(args.cwd),
-                     remote_control=not args.no_remote_control, by_owner=owner)
-        print(f"{args.name} is now a standing session.")
+                     remote_control=not args.no_remote_control)   # a launch's limits stay: lifted only on the page
+        from . import guard, ids
+        print(f"{args.name} is now a standing session."
+              + (" The limits it was started with (no pushing, or read-only) stay: lift them from its card on the page."
+                 if guard.has_limits(db, ids.session_id("claude", args.id)) else ""))
     elif args.action == "rm":
         n = standing.remove(db, args.key or "")
         print("Removed. A running session was not touched." if n else "No standing session by that name or id.")
@@ -354,11 +352,6 @@ def cmd_launch(args):
           ", as your worker") + ". It is on the board with an End button.")
 
 
-def _running(db, sid: str) -> bool:
-    r = db.query("SELECT status FROM sessions WHERE session_id=?", (sid,))
-    return bool(r) and r[0]["status"] in ("live", "starting")
-
-
 @_refusal
 def cmd_session(args):
     """Rename a session (Nightdesk's label) or detach a worker from the session that started it."""
@@ -368,15 +361,12 @@ def cmd_session(args):
         sys.exit("Say what to change: nd session SESSION --rename NAME, --detach, or both.")
     sid, me = mail.resolve(db, " ".join(args.session)), _me()
     if args.detach:
-        from . import guard
-        by = "a shell under a session" if me == "owner" and guard.under_a_session(db) else me   # lifts nothing
-        d = relabel.detach(db, paths.data_dir(), sid, by)
+        d = relabel.detach(db, paths.data_dir(), sid, me)
         print(("Detached: it is now filed like any session in its project." if d["detached"]
                else "It was not anyone's worker.")
               + (" It resumes with the project's Remote Control setting from now on." if d["remote"] else "")
-              + ((" The limits it was started with (no pushing, or read-only) are lifted" + (
-                  " from its next start: it keeps them while it runs, so end it and resume it."
-                  if _running(db, sid) else ".") + " The no-rewrite rules stay.") if d.get("blocks") else ""))
+              + (" The limits it was started with (no pushing, or read-only) stay: the owner lifts them from the session's"
+                 " card on the page (Lift its starting limits)." if d.get("blocks") else ""))
     if args.rename is not None:
         print(f"Named it {relabel.rename(db, paths.data_dir(), sid, args.rename, me)}.")
 

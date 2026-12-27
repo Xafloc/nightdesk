@@ -67,9 +67,12 @@ class TakeoverIsTheOwnersTest(unittest.TestCase):
     def test_only_the_owner_lifts_a_launchs_limits(self):
         from nightdesk import server
         self.assertIn("by_owner=True", inspect.getsource(server))           # the page: signed in, same origin
-        self.assertIn('owner = _me() == "owner" and not guard.under_a_session(db)', _cli_fn("cmd_standing"))
-        self.assertIn('if me == "owner" and guard.under_a_session(db) else me', _cli_fn("cmd_session"))
-        self.assertIn('"next_start" if s["status"] in ("live", "starting")', inspect.getsource(server))
+        for fn in ("cmd_standing", "cmd_session"):                          # a terminal never lifts them
+            self.assertNotIn("by_owner", _cli_fn(fn))
+            self.assertNotIn("lift_blocks", _cli_fn(fn))
+        from nightdesk import relabel
+        self.assertNotIn("lift_blocks", inspect.getsource(relabel))
+        self.assertIn("lift-limits", inspect.getsource(server))
 
 
 if __name__ == "__main__":

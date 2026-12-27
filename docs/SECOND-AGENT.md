@@ -188,6 +188,9 @@ the owner at a terminal; item N a decision answered YES with a press, used once)
 - A session Nightdesk did not start (Claude Code or Grok in the owner's own terminal) has none of these rules.
 - Every agent runs as the owner's Unix user. A shell can do whatever that user can; real confinement needs a sandbox
   or a separate user, which this does not build.
+- "The owner at a terminal" is only an environment without a session id and a terminal on stderr, which a session's
+  shell can fake. So nothing at a terminal lifts a session's starting limits (a night task's, a review's read-only
+  list): only the signed-in page does (owner, item 620).
 - Nightdesk's hook never blocks a tool call (the owner's rule: hooks never block or break a session), so there is no
   hook-level backstop for Claude Code.
 

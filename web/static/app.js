@@ -718,6 +718,14 @@ async function interact(sid) {
              r && r.limits === "lifted" ? " The limits it was started with are lifted." : "")); await poll(); refresh(true); }
       catch (e) { toast(e.message, true); } });
     desk.title = "A desk sits in the office and is brought back, on the same conversation, when the machine restarts."; left.appendChild(desk);
+    if (sess.limits) {   // the limits its launch gave it (a night task's, a review's read-only list): only the owner lifts them, here
+      const lift = btn("Lift its starting limits", "", async () => {
+        if (!await confirmBox("Lift the limits this session was started with (no pushing, or read-only)? The rules against rewriting history and force-pushing stay.", "Lift them")) return;
+        try { const r = await post("/api/sessions/" + sid + "/lift-limits", {});
+          toast(r && r.lifted ? (r.running ? "Lifted from its next start: it keeps them while it runs, so end it and resume it." : "Lifted.") : "It had no starting limits left.");
+          refresh(true); }
+        catch (e) { toast(e.message, true); } });
+      lift.title = "Started as a night task or a review, it has limits: no pushing, or read-only. Lifting them is yours to do."; left.appendChild(lift); }
     const pl = btn("Plugins", "", () => pluginsWindow(sess)); pl.title = "Claude Code plugins for this session: suggested, installed, and the marketplaces' catalogs"; left.appendChild(pl);
     if (live) api("/api/plugins?sid=" + sid).then((d) => { const n = pendingSetups(d).length;   // installed but not set up here: say so on the button
       if (n) { pl.textContent = "Plugins · " + n + " to set up"; pl.classList.add("needs"); pl.title = n + " installed plugin" + (n > 1 ? "s are" : " is") + " not set up in this project yet. Open to set up."; } }).catch(() => {});
