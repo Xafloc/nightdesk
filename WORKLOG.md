@@ -1829,6 +1829,11 @@ programs; every open run's pid is marked as a session's agent in `_live`, so an 
 never advised as a setting. Deferred: the time limit is not checked in the macOS descendant walk; prune's no-rescan
 holds every later worktree after one passing failure. Tests: 2 new; full suite 731 OK.
 
+From the review on 90cde46 (the chief: fix its 2): on macOS `_cwd_of` returns `LSOF_FAILED` when lsof timed out,
+failed or did not list the process, and UNREAD only when lsof listed it without a folder; a failure is an unnamed
+reason, so a child is never advised for skip_processes because lsof failed. Its 1 and 5 were already fixed in
+f4c7a83; its 3 (no rescan) is intended; its 4 is in #159. Tests: 1 new, the lsof test extended; full suite 732 OK.
+
 ### Assumed
 
 - No live check: what blocks the real survey depends on the owner's processes, so it is shown by the unit tests only.

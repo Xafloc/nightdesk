@@ -476,8 +476,18 @@ class CleanupTest(TempCase):
         done = subprocess.CompletedProcess([], 0, stdout="p123\nfcwd\nn/srv/work/orchard.grok-a\n", stderr="")
         with mock.patch.object(procs, "MACOS", True), mock.patch.object(cleanup.subprocess, "run", return_value=done):
             self.assertEqual(cleanup._cwd_of(123), "/srv/work/orchard.grok-a")
-        with mock.patch.object(procs, "MACOS", True), mock.patch.object(cleanup.subprocess, "run", side_effect=OSError):
-            self.assertIs(cleanup._cwd_of(123), cleanup.UNREAD)
+        with mock.patch.object(procs, "MACOS", True), mock.patch.object(cleanup.subprocess, "run", side_effect=OSError), \
+                mock.patch.object(procs, "proc_start", return_value=1):
+            self.assertIs(cleanup._cwd_of(123), cleanup.LSOF_FAILED)       # lsof failing is not a hidden folder
+        for out, code, want in (("p123\nfcwd\n", 1, cleanup.UNREAD),          # listed without a folder: hidden
+                                ("", 1, cleanup.LSOF_FAILED), ("p123\n", 2, cleanup.LSOF_FAILED)):
+            r = subprocess.CompletedProcess([], code, stdout=out, stderr="")
+            with mock.patch.object(procs, "MACOS", True), mock.patch.object(cleanup.subprocess, "run", return_value=r), \
+                    mock.patch.object(procs, "proc_start", return_value=1):
+                self.assertIs(cleanup._cwd_of(123), want, (out, code))
+        with mock.patch.object(procs, "MACOS", True), mock.patch.object(cleanup.subprocess, "run", side_effect=OSError), \
+                mock.patch.object(procs, "proc_start", return_value=None):
+            self.assertIsNone(cleanup._cwd_of(123))                         # gone
 
     def test_j_an_undecodable_name_in_a_kept_reason_does_not_block_the_line(self):
         self.wt("merged")
@@ -1278,6 +1288,24 @@ class CleanupTest(TempCase):
         self.assertNotIn('"claude"', fix)
         self.assertIn('"myjob"', fix)
         self.assertIn("end or restart that session", fix)
+
+    def test_ag_a_child_lsof_could_not_read_is_never_named(self):
+        from nightdesk import procs
+        from unittest import mock
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "s-lsof", status_if_new="live", cwd=str(self.repo))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='s-lsof'").fetchone()[0]
+            conn.execute("INSERT INTO runs(session_id, pid, proc_start, boot_id) VALUES (?,?,?,?)",
+                         (sid, os.getpid(), procs.proc_start(os.getpid()), procs.boot_id()))
+        if not os.path.isdir(f"/proc/{os.getpid()}"):
+            self.skipTest("no /proc here")
+        root = os.getpid()
+        with mock.patch.object(cleanup, "_children", lambda p: [999996] if p == root else []), \
+                mock.patch.object(cleanup, "_cwd_of", lambda p: "/srv/a" if p == root else cleanup.LSOF_FAILED), \
+                mock.patch.object(cleanup, "_comm_of", return_value="node"), mock.patch.object(cleanup, "HIDDEN_DAEMONS", set()):
+            out = cleanup._proc_cwds(self.db)
+        self.assertEqual(out, [cleanup.UNREAD, cleanup.UNNAMED + "lsof could not read a process's folder"])
+        self.assertEqual(cleanup._blockers(out), [])
 
     def _two_in_alpha(self):
         with self.db as conn:

@@ -384,6 +384,10 @@ def _proc_cwds(db: DB) -> list[str]:
             if deadline is not None and time.monotonic() > deadline:   # out of time: the rest are unknown
                 return _unknown(named, others + ["time ran out reading sessions' folders"])
             c = _cwd_of(p)
+            if c is LSOF_FAILED:
+                unknown = True
+                others.append("lsof could not read a process's folder")
+                continue
             if c is UNREAD:
                 comm = _comm_of(p)
                 if p != r["pid"] and comm and _skippable(comm):
@@ -410,6 +414,7 @@ def _unknown(named: list[str], others: list[str]) -> list[str]:
 
 
 UNREAD = "\0unread"
+LSOF_FAILED = UNREAD + "!"                # _cwd_of on macOS: lsof itself failed, so nothing says the process hides
 UNNAMED = UNREAD + "?"                    # + a reason: something unknown that no process name explains
 MAX_PROCS = 2000
 MAX_NAMED = 20                            # hidden processes shown in a note; every one is counted and its name advised
@@ -464,11 +469,16 @@ def _cwd_of(pid: int):
         p = subprocess.run(["lsof", "-a", "-p", str(int(pid)), "-d", "cwd", "-Fn"], capture_output=True, text=True,
                            errors="surrogateescape", timeout=10)
     except (OSError, subprocess.SubprocessError):
-        return UNREAD
+        return None if procs.proc_start(pid) is None else LSOF_FAILED
     name = next((ln[1:] for ln in p.stdout.splitlines() if ln.startswith("n")), None)
     if name:
         return name
-    return None if procs.proc_start(pid) is None else UNREAD
+    if procs.proc_start(pid) is None:
+        return None
+    # hidden only when lsof ran and listed the process without a folder; anything else is lsof failing, never a
+    # process to name (naming it would advise skipping an ordinary program)
+    listed = p.returncode in (0, 1) and f"p{int(pid)}" in p.stdout.splitlines()
+    return UNREAD if listed else LSOF_FAILED
 
 
 def _live(db: DB) -> list[str]:
@@ -534,6 +544,9 @@ def _own_cwds() -> list[str]:
             c = _cwd_of(int(pid_s))
             if c is None:
                 continue                  # gone since
+            if c is LSOF_FAILED:
+                others.append("lsof could not read a process's folder")
+                continue
             if c is not UNREAD:
                 seen[pid_s] = os.path.realpath(c)
             elif comm:
