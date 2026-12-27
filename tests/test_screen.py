@@ -189,3 +189,23 @@ class ScreenTest(TempCase):
         js = (Path(__file__).resolve().parents[1] / "web/static/app.js").read_text()
         self.assertEqual([i["id"] for i in board.view(self.db)["following"]], [n])   # In process, with its button
         self.assertIn("const following = v.following || [];", js)
+
+
+class ScreenViewerTest(TempCase):
+    """The viewer zooms itself (the browser's own pinch and pan are turned off over the picture, or a finger would
+    both scroll the page and drag on the screen). Checked live on a throwaway display (WORKLOG, 2026-12-26)."""
+
+    WEB = Path(__file__).resolve().parent.parent / "web" / "static"
+
+    def test_the_picture_handles_every_touch_itself(self):
+        css = (self.WEB / "app.css").read_text()
+        rule = next(line for line in css.splitlines() if line.startswith(".scrbox {"))
+        self.assertIn("touch-action: none", rule)            # the whole box: a finger may land beside the picture
+        self.assertNotIn("pan-x", css.split("/* The host screen */")[1].split(".toasts")[0])
+
+    def test_zoom_steps_pinch_and_pan(self):
+        js = (self.WEB / "screen.js").read_text()
+        for part in ('btn("−"', 'btn("+"', "ZOOM_MAX", "ZOOM_STEP", 'g.kind === "pinch"', 'g.kind === "pan"',
+                     "box.scrollLeft = g.sl - (e.clientX - g.px)", "HOLD_MS", "new ResizeObserver", "e.ctrlKey", "g.s0 * m2.d / g.d0", "Math.min(1, box.clientWidth / W"):
+            self.assertIn(part, js)
+        self.assertNotIn("Actual size", js)          # replaced by the steps and Fit
