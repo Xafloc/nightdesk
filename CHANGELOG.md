@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Sunday survey edge cases.** One lsof failure on a skipped process no longer cuts an otherwise readable scan
+  (only a minute of such failures does); a session's agent is recognised by its start time and boot, never by its
+  process number alone; a process with a blank name is never named or advised; and removing old worktrees gives a
+  passing failure one more look before keeping the rest.
+
 ## 0.1.96
 
 - **macOS: the Sunday survey's process scan is steadier.** A process you listed in `skip_processes` (or a known
