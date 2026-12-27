@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-26 by Claude Code (survey notes survive a refused line; #159).
+Last worked on: 2026-12-26 by Claude Code (zoom and pan on the host screen).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -419,6 +419,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - Done on screen (`board.screen_done`, `/api/items/N/screen-done`) is not a press: it mails the asking session the
   owner's own reply about the line (a loop) and the chief a notice, and changes nothing on the item. The line still
   closes only as above. Its chip is `asker_name`/`asker_activity` from `_row`.
+- The viewer zooms itself (`screen.js`: −, Fit, +, a two-finger pinch, Ctrl+wheel); the picture has `touch-action:
+  none`, so a finger never scrolls the page and drags on the screen at once. A touch is a gesture first: a tap clicks,
+  a drag pans when zoomed in and drags on the screen at Fit. A mouse or pen goes straight to the screen.
 - One viewer at a time, `-once`; Nightdesk stops x11vnc by its own process group, never by name.
 - Check input on a throwaway display (`Xvfb :77` with an xterm, `screen.find_display` patched),
   never on the owner's real desktop. Screenshots of the real one are blurred and deleted.

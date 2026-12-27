@@ -1757,3 +1757,18 @@ written once a week (its kv marker), and a note whose claim fails is logged like
 by six new tests in `tests/test_weekly.py`: refused once then written (no note, the line names the repository), refused
 on every tick (one note after the third), the release failing too, the count failing, a note's claim failing (the
 other note is still written), and a written line (no note).
+
+## 2026-12-26 · Zoom and pan on the host screen · Claude Code
+
+The owner, on a phone: the host screen could not zoom by steps, and could not be moved around once zoomed. It had
+two sizes (Fit, Actual size), and the picture allowed the browser's own panning while every touch also went to the
+screen as a press. Now `screen.js` zooms itself: −, Fit, + (steps of 1.25, up to 400%), a two-finger pinch about
+the fingers' midpoint, Ctrl+wheel or a trackpad pinch about the pointer. A touch is a gesture first: a tap clicks,
+a one-finger drag pans when zoomed in (and drags on the screen at Fit). Mouse and pen are unchanged.
+
+Verified live on a throwaway display (Xvfb :77 with an xterm, a scratch server on port 4799 with
+`screen.find_display` patched, headless Chrome at 390×844 with touch): a tap at the picture's centre put the
+remote pointer at 800,451 of 1600×900; + went from Fit to 27%; a pinch spreading 40 to 200 px went to 136% with the
+point under the fingers kept; a drag scrolled 100,50 px and left the remote pointer alone; a tap while zoomed
+landed on the expected pixel; Fit went back; the page never got wider than the window. Headless Chrome sends only
+one finger from emulated touches, so the pinch was sent as two pointer streams. Not yet tried on a real phone.
