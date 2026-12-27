@@ -1843,3 +1843,29 @@ real Mac: the lsof wording is the reviewer's. Test: 1 new, the lsof test extende
 ### Assumed
 
 - No live check: what blocks the real survey depends on the owner's processes, so it is shown by the unit tests only.
+
+## 2026-12-27 · lsof follow-ups to the survey scan (#159) · Claude Code
+
+### Done
+
+- From #171's final reviews, in the chief's order: a session's child that is a known daemon or in `skip_processes`
+  is skipped before an lsof failure counts (it blocked the survey since #171); the descendant walk and macOS's
+  per-process re-read of what lsof missed stop `SCAN_BUDGET` after the first unknown, with "time ran out"; an lsof
+  failure names its process ("lsof could not read the folder of NAME (pid N)"), as information only, never as a
+  setting. Long reason lists are shortened (`_listed`).
+
+### Verified
+
+- Tests: a skipped child (known daemon or listed) that lsof fails on blocks nothing, the agent itself still does;
+  out of time, the walk never starts; macOS re-read names lsof failures and stops when out of time; 30 reasons are
+  shortened. Full suite: 737 OK.
+
+From #173's review (two, both from this PR): macOS's re-read started its limit before the loop, so a healthy but
+slow re-read was cut; it now starts at the first unknown. A skipped child that lsof fails on started no limit, so many
+hung reads could add up; the first lsof failure now starts it, without making the scan unknown. A skipped child's
+folder is still read and counted (checking the skip list first would drop a readable folder). Tests: a healthy
+re-read with a spent budget reads every process; hung skipped children stop after the first. Full suite 738 OK.
+
+### Assumed
+
+- Not run on a Mac: lsof's behaviour comes from the reviews and is mocked in the tests.

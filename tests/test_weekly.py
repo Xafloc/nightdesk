@@ -1305,8 +1305,9 @@ class CleanupTest(TempCase):
                 mock.patch.object(cleanup, "_cwd_of", lambda p: "/srv/a" if p == root else cleanup.LSOF_FAILED), \
                 mock.patch.object(cleanup, "_comm_of", return_value="node"), mock.patch.object(cleanup, "HIDDEN_DAEMONS", set()):
             out = cleanup._proc_cwds(self.db)
-        self.assertEqual(out, [cleanup.UNREAD, cleanup.UNNAMED + "lsof could not read a process's folder"])
-        self.assertEqual(cleanup._blockers(out), [])
+        self.assertEqual(out, [cleanup.UNREAD, cleanup.UNNAMED + "lsof could not read the folder of node (pid 999996)"])
+        self.assertEqual(cleanup._blockers(out), [])          # information only: never advised as a setting
+        self.assertNotIn("skip_processes", cleanup._unknown_text(out))
 
     def test_ag_macos_an_lsof_error_in_the_name_field_is_never_a_folder(self):
         from unittest import mock
@@ -1326,6 +1327,108 @@ class CleanupTest(TempCase):
             out = cleanup._own_cwds()
         self.assertEqual(reread, [11])
         self.assertEqual(out, [U, f"{U}:myjob (pid 11)"])
+
+    def _one_session_run(self, name):
+        from nightdesk import procs
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", name, status_if_new="live", cwd=str(self.repo))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id=?", (name,)).fetchone()[0]
+            conn.execute("INSERT INTO runs(session_id, pid, proc_start, boot_id) VALUES (?,?,?,?)",
+                         (sid, os.getpid(), procs.proc_start(os.getpid()), procs.boot_id()))
+        if not os.path.isdir(f"/proc/{os.getpid()}"):
+            self.skipTest("no /proc here")
+        return os.getpid()
+
+    def test_ah_a_skipped_child_that_lsof_fails_on_blocks_nothing(self):
+        from unittest import mock
+        root = self._one_session_run("s-skipfail")
+        for comm, skip in (("ssh-agent", ("ssh-agent",)), ("mydaemon", ("mydaemon",))):
+            with mock.patch.object(cleanup, "_children", lambda p: [999995] if p == root else []), \
+                    mock.patch.object(cleanup, "_cwd_of", lambda p: "/srv/a" if p == root else cleanup.LSOF_FAILED), \
+                    mock.patch.object(cleanup, "_comm_of", return_value=comm), \
+                    mock.patch.object(cleanup, "HIDDEN_DAEMONS", set()), \
+                    mock.patch.object(cleanup, "_skip_setting", return_value=skip):
+                self.assertEqual(cleanup._proc_cwds(self.db), [os.path.realpath("/srv/a")], comm)
+        with mock.patch.object(cleanup, "_children", return_value=[]), \
+                mock.patch.object(cleanup, "_cwd_of", return_value=cleanup.LSOF_FAILED), \
+                mock.patch.object(cleanup, "_comm_of", return_value="claude"), \
+                mock.patch.object(cleanup, "_skip_setting", return_value=("claude",)):
+            self.assertEqual(cleanup._proc_cwds(self.db)[0], cleanup.UNREAD)       # never the agent itself
+
+    def test_ai_skipped_children_lsof_hangs_on_start_the_time_limit(self):
+        from unittest import mock
+        root = self._one_session_run("s-hung")
+        read = []
+        with mock.patch.object(cleanup, "_children", lambda p: list(range(999900, 999940)) if p == root else []), \
+                mock.patch.object(cleanup, "_cwd_of", lambda p: read.append(p) or ("/srv/a" if p == root else cleanup.LSOF_FAILED)), \
+                mock.patch.object(cleanup, "_comm_of", return_value="ssh-agent"), \
+                mock.patch.object(cleanup, "HIDDEN_DAEMONS", {"ssh-agent"}), mock.patch.object(cleanup, "SCAN_BUDGET", -1):
+            out = cleanup._proc_cwds(self.db)
+        self.assertEqual(len(read), 2)                   # the first failure started the limit
+        self.assertEqual(out[-1], cleanup.UNNAMED + "time ran out reading sessions' folders")
+
+    def test_ah_the_descendant_walk_stops_when_out_of_time(self):
+        from unittest import mock
+        from nightdesk import procs
+        if not os.path.isdir(f"/proc/{os.getpid()}"):
+            self.skipTest("no /proc here")
+        with self.db as conn:                # first, a run that cannot be proven: the scan is unknown from then on
+            for name in ("s-unproven", "s-walk"):
+                ledger.ensure_session(conn, "claude", name, status_if_new="live", cwd=str(self.repo))
+                sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id=?", (name,)).fetchone()[0]
+                conn.execute("INSERT INTO runs(session_id, pid, proc_start, boot_id) VALUES (?,?,?,?)",
+                             (sid, os.getpid(), procs.proc_start(os.getpid()), procs.boot_id()))
+        walked = []
+        def children(p):
+            walked.append(p)
+            return [p + 1] if p < os.getpid() + 50 else []
+        with mock.patch.object(cleanup, "_children", children), mock.patch.object(cleanup, "_cwd_of", return_value="/srv/a"), \
+                mock.patch.object(procs, "alive", side_effect=[None, True, None, True]):
+            with mock.patch.object(cleanup, "SCAN_BUDGET", 60):
+                self.assertEqual(cleanup._proc_cwds(self.db)[-1], cleanup.UNNAMED + "a session's process could not be proven")
+            self.assertEqual(len(walked), 51)            # in time: walked in full
+            walked.clear()
+            with mock.patch.object(cleanup, "SCAN_BUDGET", -1):
+                out = cleanup._proc_cwds(self.db)
+        self.assertEqual(walked, [])                     # out of time before the walk began
+        self.assertEqual(out[-1], cleanup.UNNAMED + "time ran out reading sessions' folders")
+
+    def test_ah_macos_the_reread_stops_when_out_of_time_and_names_lsof_failures(self):
+        from unittest import mock
+        from nightdesk import procs
+        U, N = cleanup.UNREAD, cleanup.UNNAMED
+        lsof = subprocess.CompletedProcess([], 0, stdout="".join(f"p{n}\nn/srv/x\n" for n in range(100, 110)), stderr="")
+        ps_out = "".join(f"{n} /bin/zsh\n" for n in range(100, 110)) + "11 /usr/local/bin/alpha\n12 /usr/local/bin/beta\n"
+        def run(argv, *a, **kw):
+            return lsof if argv[0] == "lsof" else subprocess.CompletedProcess([], 0, stdout=ps_out, stderr="")
+        reread = []
+        common = dict()
+        with mock.patch.object(procs, "MACOS", True), mock.patch.object(cleanup.subprocess, "run", run), \
+                mock.patch.object(procs, "proc_start", return_value=1), \
+                mock.patch.object(cleanup, "HIDDEN_DAEMONS", set()), mock.patch.object(cleanup, "_skip_setting", return_value=()), \
+                mock.patch.object(cleanup.os.path, "realpath", lambda p: p):
+            with mock.patch.object(cleanup, "_cwd_of", lambda p: reread.append(p) or cleanup.LSOF_FAILED):
+                out = cleanup._own_cwds()
+            self.assertEqual(out, [U, N + "lsof could not read the folder of alpha (pid 11)",
+                                   N + "lsof could not read the folder of beta (pid 12)"])
+            self.assertEqual(reread, [11, 12])
+            reread.clear()
+            with mock.patch.object(cleanup, "SCAN_BUDGET", -1), \
+                    mock.patch.object(cleanup, "_cwd_of", lambda p: reread.append(p) or U):
+                out = cleanup._own_cwds()
+            self.assertEqual(reread, [11])               # the first unknown starts the limit; nothing more is read
+            self.assertEqual(out, [U, f"{U}:alpha (pid 11)", N + "time ran out reading processes' folders"])
+            reread.clear()
+            with mock.patch.object(cleanup, "SCAN_BUDGET", -1), \
+                    mock.patch.object(cleanup, "_cwd_of", lambda p: reread.append(p) or "/srv/y"):
+                out = cleanup._own_cwds()
+            self.assertEqual(reread, [11, 12])           # healthy: never cut short
+            self.assertNotIn(U, out)
+
+    def test_ah_a_long_list_of_reasons_is_shortened(self):
+        U, N = cleanup.UNREAD, cleanup.UNNAMED
+        live = [U] + [N + f"lsof could not read the folder of job{n} (pid {n})" for n in range(30)]
+        self.assertIn("and 20 more", cleanup._unknown_text(live))
 
     def _two_in_alpha(self):
         with self.db as conn:
