@@ -2071,3 +2071,7 @@ lift a launch's blocks. Full suite: 785 OK.
 
 - Tests: a detached night task resumes without its push block but with the no-rewrite rules; a review made a desk
   loses its read-only list; a second detach lifts nothing; only that session's Grok marker goes. Full suite: 788 OK.
+
+From #184's review (security): a session could lift its own limits (`nd session <itself> --detach`, or `nd standing add`).
+Now only the owner's takeover lifts them: `detach` by the owner, `standing.add(by_owner=True)` from the page or the
+owner at a terminal. Tests: a session detaching itself, or a desk made by a session, keeps every block. Full suite: 789 OK.

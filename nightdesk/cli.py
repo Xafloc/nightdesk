@@ -134,8 +134,12 @@ def cmd_standing(args):
             sys.exit("usage: nd standing add --id <session id> --name <name> --cwd <folder>")
         if not os.path.isdir(args.cwd):
             sys.exit(f"No such folder: {args.cwd}")
+        try:                              # only the owner at a terminal lifts a launch's limits (owner, item 620)
+            owner = _me() == "owner"
+        except SystemExit:
+            owner = False
         standing.add(db, "claude", args.id, args.name, os.path.abspath(args.cwd),
-                     remote_control=not args.no_remote_control)
+                     remote_control=not args.no_remote_control, by_owner=owner)
         print(f"{args.name} is now a standing session.")
     elif args.action == "rm":
         n = standing.remove(db, args.key or "")

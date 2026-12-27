@@ -166,6 +166,9 @@ class ControlTest(TempCase):
         from nightdesk import guard, relabel, standing
         night = self.launch(name="night", disallowed=["Bash(git push *)"], worker=True)
         rev = self.launch(name="review", read_only=True, worker=True)
+        self.assertIs(relabel.detach(self.db, self.data, night["session_id"], night["session_id"])["blocks"], False)
+        self.assertIn("Bash(git push *)",                   # a session detaching itself frees nothing
+                      guard.resume_rules(self.db, night["session_id"], "claude", True, str(self.work))["disallowed"])
         res = relabel.detach(self.db, self.data, night["session_id"], "owner")     # the owner takes the night task over
         self.assertIs(res["blocks"], True)
         rules = guard.resume_rules(self.db, night["session_id"], "claude", True, str(self.work))["disallowed"]
@@ -173,7 +176,11 @@ class ControlTest(TempCase):
         for b in guard.CLAUDE_REWRITE:                       # no history rewrite or force push, still
             self.assertIn(b, rules)
         asid = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (rev["session_id"],))[0]["agent_session_id"]
-        standing.add(self.db, "claude", asid, "Kept review", str(self.work))        # made a desk
+        standing.add(self.db, "claude", asid, "Kept review", str(self.work))        # by a session: nothing lifted
+        rules = guard.resume_rules(self.db, rev["session_id"], "claude", True, str(self.work))["disallowed"]
+        for b in control.READ_ONLY_DISALLOWED:
+            self.assertIn(b, rules)
+        standing.add(self.db, "claude", asid, "Kept review", str(self.work), by_owner=True)   # the owner made it a desk
         rules = guard.resume_rules(self.db, rev["session_id"], "claude", True, str(self.work))["disallowed"]
         for b in control.READ_ONLY_DISALLOWED:
             if b not in guard.CLAUDE_REWRITE:

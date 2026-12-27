@@ -368,8 +368,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   review's read-only list), and `guard.resume_rules` gives them, with the guard rules, to `control.resume` and to
   `standing.restore` (which gave none before). `/clear` carries the guard record (never its one-time `rewrite_item`) to the new id: the
   conversation this process ran last, kept per process at each SessionStart (kv `proc_conv_<pid>_<start>`; latest event
-  only for a process started before that was kept); A takeover (owner, item 620: `relabel.detach`, or
-  `standing.add` making a desk) lifts the launch's own blocks (`guard.lift_blocks`; Grok's read-only marker too) and
+  only for a process started before that was kept); The owner's takeover (owner, item 620: `relabel.detach` with by="owner", or
+  `standing.add(..., by_owner=True)` from the page or the owner's terminal; never a session's own call) lifts the launch's own blocks (`guard.lift_blocks`; Grok's read-only marker too) and
   keeps the guard rules. `standing.add` clears a worker's
   Remote Control record when the desk may have it, and writes "0" when it is set off. `standing.restore` wraps
   with the Claude token only for Claude Code.

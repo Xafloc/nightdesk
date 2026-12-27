@@ -63,5 +63,12 @@ class WorkerCallersTest(unittest.TestCase):
         self.assertIn('worker=not (me == "owner" or args.for_owner)', src)
 
 
+class TakeoverIsTheOwnersTest(unittest.TestCase):
+    def test_only_the_owner_lifts_a_launchs_limits(self):
+        from nightdesk import server
+        self.assertIn("by_owner=True", inspect.getsource(server))           # the page: signed in, same origin
+        self.assertIn('owner = _me() == "owner"', _cli_fn("cmd_standing"))
+
+
 if __name__ == "__main__":
     unittest.main()
