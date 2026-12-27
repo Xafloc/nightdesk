@@ -1869,3 +1869,23 @@ re-read with a spent budget reads every process; hung skipped children stop afte
 ### Assumed
 
 - Not run on a Mac: lsof's behaviour comes from the reviews and is mocked in the tests.
+
+## 2026-12-27 · Survey edge cases (#159) · Claude Code
+
+### Done
+
+- Four small edge cases left by #171 and #173, in one PR (the chief): one lsof failure on a skipped child no longer
+  starts the shared limit; only the time those failures take is limited, so a readable scan is never cut. `_live`
+  marks a session's agent only when the run's start time and boot agree with the process (or cannot be read), never
+  by pid alone. A blank `/proc` comm is an unnamed reason, and a blank name never wins over a real one. Prune keeps
+  the rest only after two blocked scans in a row, so a passing failure gets one more look.
+
+### Verified
+
+- Tests: one stray failure in a slow readable scan cuts nothing; a pid from another boot or reused is not an agent;
+  a blank name is never named or advised; prune removes the next worktree after one passing failure, and takes two
+  blocked scans as lasting. Full suite: 742 OK.
+
+### Assumed
+
+- Not run on a Mac.
