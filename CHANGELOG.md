@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.100
 
 - **Remote Control only where it is useful.** Project and standing sessions start with Remote Control on, as
   before; short-lived workers (review desks, night tasks, sessions another session starts) start with it off. Set
