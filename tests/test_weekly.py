@@ -1845,6 +1845,19 @@ class CleanupTest(TempCase):
         self.assertEqual(self.sweep(), [f"Kept {dest}: used since it was archived."])
         self.assertTrue(os.path.isdir(dest))
 
+    def test_ar_a_yes_taken_back_in_the_30_days_deletes_nothing(self):
+        w, dest = self._archived_one()
+        item = cleanup.archived(self.db)[0][1]["item"]
+        with self.db as conn:                                                   # reopened, then NO
+            conn.execute("UPDATE items SET state='answered', answer='no' WHERE id=?", (item,))
+        self.assertEqual(self.sweep(), [f"Kept {dest}: the YES on item {item} was taken back (now NO)."])
+        with self.db as conn:
+            conn.execute("UPDATE items SET state='open', answer=NULL WHERE id=?", (item,))
+        self.assertEqual(self.sweep(weeks=8), [f"Kept {dest}: the YES on item {item} was taken back."])
+        with self.db as conn:
+            conn.execute("UPDATE items SET state='done', answer='yes' WHERE id=?", (item,))   # closed with YES
+        self.assertTrue(self.sweep(weeks=9)[0].startswith(f"Deleted {dest}"))
+
     def test_am_the_clock_runs_the_sweep(self):
         import inspect
         from nightdesk import clock

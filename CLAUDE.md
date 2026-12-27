@@ -524,7 +524,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   was archived", from the newest HEAD reflog entry's own time and sessions' last_seen, `_archived_use`, never file
   times: git gc rewrites logs/HEAD), the live and status checks just before, then `git worktree remove` (never --force; a refusal or
   any reason keeps it and says so) and `git branch -d` on the recorded agent/... branch if it is still on it. A
-  record whose folder is gone is dropped; a folder git no longer lists is never deleted. The record is written before
+  record whose folder is gone is dropped; a folder git no longer lists is never deleted. The sweep deletes only while the survey line is still answered (or
+  closed) YES (`_yes_taken_back`). The record is written before
   the move; Done lines (`_report`) carry counts in the summary and paths in the detail, a refused one is kept for
   `_retry_notes`; the sweep files its line by `_workspace_of` at sweep time.
 - The Sunday survey (`cleanup.py`, `weekly.py`; owner items 562 and 577): `cleanup.post` looks only at worktrees in the

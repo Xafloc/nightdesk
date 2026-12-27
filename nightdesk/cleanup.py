@@ -1301,6 +1301,19 @@ def _sweep_workspace(db: DB, dest: str, v: dict):
     return None if any_project else AMBIGUOUS   # unfiled, as the survey would file it; or nothing to go by
 
 
+def _yes_taken_back(db: DB, item) -> str | None:
+    """The deletion rests on the owner's YES on the survey line: None while it still stands (answered or closed with
+    YES), else why not. The owner can reopen the line and answer NO during the 30 days."""
+    if not isinstance(item, int):
+        return "its board line is unknown, so the owner's YES cannot be checked"
+    r = db.query("SELECT state, answer FROM items WHERE id=?", (item,))
+    if not r:
+        return f"its board line (item {item}) is gone, so the owner's YES cannot be checked"
+    if r[0]["state"] in ("answered", "done") and r[0]["answer"] == "yes":
+        return None
+    return f"the YES on item {item} was taken back" + (" (now NO)" if r[0]["answer"] == "no" else "")
+
+
 def _sweep_one(db: DB, data, dest: str, v: dict, now: float) -> str:
     try:
         repo = v["repo"]
@@ -1314,6 +1327,9 @@ def _sweep_one(db: DB, data, dest: str, v: dict, now: float) -> str:
                     conn.execute("DELETE FROM kv WHERE key=?", (ARCHIVED + dest,))
                 return f"Gone already: {dest}."
             return f"Kept {dest}: it is no longer a worktree of its repository, so it is left as it is."
+        taken_back = _yes_taken_back(db, v.get("item"))
+        if taken_back:
+            return f"Kept {dest}: {taken_back}."
         live = _live(db)
         if UNREAD in live:
             live = _live(db)              # one more look: a passing failure must not keep it for another week

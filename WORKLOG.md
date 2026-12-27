@@ -1971,6 +1971,12 @@ From Grok's review of 163475b (the chief: fix its 1, since it defeats the YES): 
 never file mtimes, which `git gc` and `reflog expire` rewrite. Tests: git gc after the move (and later file times)
 still deletes; a reflog entry dated after the archive keeps it. Its 3 (no second look at the last check) is in #159.
 
+From the code review of c2cc635 (the chief: fix its 2): the sweep deletes only while the survey line is still
+answered or closed with YES (`_yes_taken_back`); reopened, NO, or a line it cannot find keeps the worktree. Test:
+NO, then reopened, keep it; closed with YES deletes. Deferred to #159: a folder deleted by hand reported every week,
+records missed through a symlinked parent on a move, the archived .git naming the old repository after a real move,
+a restart mid-sweep, the sweep in one tick.
+
 ### Assumed
 
 - Beside the worktree is the same file system, so `git worktree move` renames in place; a refusal keeps the worktree.
