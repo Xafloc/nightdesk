@@ -2109,3 +2109,12 @@ tested on command strings (every force form caught, ordinary pushes such as `-u`
 requests are their own group ("opening and merging pull requests", and a whole-`gh` rule shows both); a read-only
 Grok session's groups come from its READ_ONLY_DENY; lifting or Keep at a desk is refused while the review queue
 still runs the session (`reviewq.owns`), since the queue removes its folder when the review ends. Full suite: 794 OK.
+
+From the code review on 8947402 (the chief: one commit, then no more pattern chasing): the force-push rules also catch
+-f bundled with one or two of push's one-letter options (-uvf, -4f, -6f, ...) and a quoted +refspec, for Claude Code
+and Grok, tested on command strings (ordinary pushes such as -4, -uv and a quoted branch still pass). The promise is
+now, everywhere (the dialog, CHANGELOG, SECOND-AGENT.md): the rules block the usual force-push forms; they are a guard,
+not a sandbox; branch protection on GitHub is what really stops a force push. The dialog drops "All of these would be
+allowed" and names what stays (history and force-push rules, a guest's rules, Grok's own deny list). Lifting or Keep
+at a desk is refused while the night shift still runs the session (a running job_runs row), as for reviews.
+Full suite: 795 OK.

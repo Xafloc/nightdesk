@@ -293,6 +293,9 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                 raise control.Refused("The review queue still runs this review: it ends it and removes its folder once "
                                       "the review is in, so it cannot be taken over. Wait for the review, then start a "
                                       "session of your own there.")
+            if db.query("SELECT 1 FROM job_runs WHERE session_id=? AND status='running'", (sid,)):
+                raise control.Refused("The night shift still runs this task: it ends it once the task is done, so it "
+                                      "cannot be taken over yet. Wait until it is done, then lift its limits.")
             with db as conn:
                 lifted = guard.lift_blocks(conn, sid, data)
             if lifted:
@@ -713,6 +716,9 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             if reviewq.owns(db, sid):
                 raise control.Refused("The review queue still runs this review: it ends it and removes its folder once "
                                       "the review is in, so it cannot be kept at a desk.")
+            if db.query("SELECT 1 FROM job_runs WHERE session_id=? AND status='running'", (sid,)):
+                raise control.Refused("The night shift still runs this task: it ends it once the task is done, so it "
+                                      "cannot be kept at a desk yet.")
             base = (s["name"] if s["name_source"] == "user" and s["name"] else None) or os.path.basename(s["cwd"].rstrip("/"))
             taken = {r["name"].lower() for r in standing.rows(db) if r["agent_session_id"] != s["agent_session_id"]}
             name, n = " ".join(base.split())[:40] or "desk", 2

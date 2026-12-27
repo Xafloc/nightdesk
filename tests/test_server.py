@@ -51,6 +51,21 @@ class ServerTest(TempCase):
             self.assertIn("review queue still runs this review", r.json()["error"])
         self.assertTrue(guard.has_limits(self.db, sid))
 
+    def test_a_night_task_still_running_cannot_be_taken_over(self):
+        from nightdesk import guard
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "night-2", status_if_new="live", cwd=str(self.tmp))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='night-2'").fetchone()[0]
+            j = conn.execute("INSERT INTO jobs(kind, name, target, sched, enabled, created_by, created_at)"
+                             " VALUES ('night', 'tidy', ?, 'night', 0, 'owner', ?)", (str(self.tmp), ledger.now_iso())).lastrowid
+            conn.execute("INSERT INTO job_runs(job_id, started_at, status, session_id) VALUES (?, 1, 'running', ?)", (j, sid))
+        guard.record(self.db, sid, False, None, str(self.tmp), blocks=["Bash(git push *)"])
+        self.sign_in()
+        for path, body in ((f"/api/sessions/{sid}/lift-limits", {}), (f"/api/sessions/{sid}/standing", {"on": True})):
+            r = self.client.post(path, json=body, headers=ORIGIN)
+            self.assertEqual(r.status_code, 409, path)
+            self.assertIn("night shift still runs this task", r.json()["error"])
+
     def test_nothing_is_readable_without_signing_in(self):
         for path in ("/api/sessions", "/api/live", "/api/search?q=x", "/api/health", "/api/sessions/abc",
                      "/api/standing", "/api/shell"):

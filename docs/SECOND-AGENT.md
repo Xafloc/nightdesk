@@ -183,9 +183,11 @@ the owner at a terminal; item N a decision answered YES with a press, used once)
   calls git. The rules read the command, not what it does.
 - Claude Code's disallowed rules match the start of a command, so `cd elsewhere && git merge` gets past them. The
   force-push rules also list the flag and a `+refspec` later in a `git push` (`*` inside the rule), `--force-with-lease=`
-  and `-f` joined with push's other one-letter options (`-uf`, `-fu`, ...). Checked on Claude
-  Code 2.1.358 against a local bare repository: `--force` later, `+HEAD:main` and `-f` were refused, and the same push
-  with no rule went through. A command run some other way (above) still gets past them. Claude
+  `-f` joined with one or two of push's other one-letter options (`-uf`, `-uvf`, `-4f`, ...), and a quoted `+refspec`.
+  Checked on Claude Code 2.1.358 against a local bare repository: `--force` later, `+HEAD:main`, `-f`,
+  `--force-with-lease=main` and `-uf` were refused, and the same push with no rule went through. They block the usual
+  force-push forms; they are a guard, not a sandbox. A longer bundle of short flags, or a command run some other way
+  (above), gets past them; branch protection on GitHub is what really stops a force push. Claude
   Code's absolute-path form for refusing edits in the main checkout is unconfirmed.
 - Headless Grok: whether Grok's `--deny` matches a leading `*` is unconfirmed, and a guest's edits outside its worktree
   are refused only in ACP mode.

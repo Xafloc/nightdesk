@@ -6,9 +6,10 @@
   started with limits (no pushing; read-only) shows "Lift its starting limits" on its card, and "Keep at a desk" lifts
   them too. A running session keeps them until its next start (end it, then resume it). The dialog lists what
   they stop, in plain groups (pushing, opening and merging pull requests, publishing and releases, deploying and cloud tools,
-  remote hosts, editing). The
-  rules against rewriting history and force-pushing stay; they now also catch `--force` or `+` later in a `git push`, `--force-with-lease=`, and `-uf`-style flags. A review
-  the review queue still runs cannot be taken over until it is done. From a terminal (`nd session X --detach`, `nd standing add`) the limits stay, since
+  remote hosts, editing), and what stays: the rules against history rewrites and the usual force-push forms (now also
+  `--force` or `+branch` later in a `git push`, `--force-with-lease=`, and `-uf`-style flags), a guest agent's rules, and
+  Grok's own deny list. These rules are a guard, not a sandbox: branch protection on GitHub is what really stops a force
+  push. A review the review queue, or a night task the night shift, still runs cannot be taken over until it is done. From a terminal (`nd session X --detach`, `nd standing add`) the limits stay, since
   a terminal cannot prove it is you; the command says where to lift them.
 
 ## 0.1.101
