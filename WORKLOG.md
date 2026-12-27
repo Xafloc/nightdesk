@@ -1860,6 +1860,12 @@ real Mac: the lsof wording is the reviewer's. Test: 1 new, the lsof test extende
   out of time, the walk never starts; macOS re-read names lsof failures and stops when out of time; 30 reasons are
   shortened. Full suite: 737 OK.
 
+From #173's review (two, both from this PR): macOS's re-read started its limit before the loop, so a healthy but
+slow re-read was cut; it now starts at the first unknown. A skipped child that lsof fails on started no limit, so many
+hung reads could add up; the first lsof failure now starts it, without making the scan unknown. A skipped child's
+folder is still read and counted (checking the skip list first would drop a readable folder). Tests: a healthy
+re-read with a spent budget reads every process; hung skipped children stop after the first. Full suite 738 OK.
+
 ### Assumed
 
 - Not run on a Mac: lsof's behaviour comes from the reviews and is mocked in the tests.

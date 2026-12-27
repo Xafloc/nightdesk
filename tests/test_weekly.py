@@ -1355,6 +1355,18 @@ class CleanupTest(TempCase):
                 mock.patch.object(cleanup, "_skip_setting", return_value=("claude",)):
             self.assertEqual(cleanup._proc_cwds(self.db)[0], cleanup.UNREAD)       # never the agent itself
 
+    def test_ai_skipped_children_lsof_hangs_on_start_the_time_limit(self):
+        from unittest import mock
+        root = self._one_session_run("s-hung")
+        read = []
+        with mock.patch.object(cleanup, "_children", lambda p: list(range(999900, 999940)) if p == root else []), \
+                mock.patch.object(cleanup, "_cwd_of", lambda p: read.append(p) or ("/srv/a" if p == root else cleanup.LSOF_FAILED)), \
+                mock.patch.object(cleanup, "_comm_of", return_value="ssh-agent"), \
+                mock.patch.object(cleanup, "HIDDEN_DAEMONS", {"ssh-agent"}), mock.patch.object(cleanup, "SCAN_BUDGET", -1):
+            out = cleanup._proc_cwds(self.db)
+        self.assertEqual(len(read), 2)                   # the first failure started the limit
+        self.assertEqual(out[-1], cleanup.UNNAMED + "time ran out reading sessions' folders")
+
     def test_ah_the_descendant_walk_stops_when_out_of_time(self):
         from unittest import mock
         from nightdesk import procs
@@ -1404,8 +1416,14 @@ class CleanupTest(TempCase):
             with mock.patch.object(cleanup, "SCAN_BUDGET", -1), \
                     mock.patch.object(cleanup, "_cwd_of", lambda p: reread.append(p) or U):
                 out = cleanup._own_cwds()
-            self.assertEqual(reread, [])
-            self.assertEqual(out, [U, N + "time ran out reading processes' folders"])
+            self.assertEqual(reread, [11])               # the first unknown starts the limit; nothing more is read
+            self.assertEqual(out, [U, f"{U}:alpha (pid 11)", N + "time ran out reading processes' folders"])
+            reread.clear()
+            with mock.patch.object(cleanup, "SCAN_BUDGET", -1), \
+                    mock.patch.object(cleanup, "_cwd_of", lambda p: reread.append(p) or "/srv/y"):
+                out = cleanup._own_cwds()
+            self.assertEqual(reread, [11, 12])           # healthy: never cut short
+            self.assertNotIn(U, out)
 
     def test_ah_a_long_list_of_reasons_is_shortened(self):
         U, N = cleanup.UNREAD, cleanup.UNNAMED

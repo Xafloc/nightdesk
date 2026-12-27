@@ -390,6 +390,8 @@ def _proc_cwds(db: DB) -> list[str]:
             c = _cwd_of(p)
             comm = _comm_of(p) if c is UNREAD or c is LSOF_FAILED else None
             if c in (UNREAD, LSOF_FAILED) and p != r["pid"] and comm and _skippable(comm):
+                if c is LSOF_FAILED and deadline is None:
+                    deadline = time.monotonic() + SCAN_BUDGET   # lsof is struggling: hung reads must not add up
                 continue                 # a known daemon, or one the owner listed, under a session (never the agent)
             if c is LSOF_FAILED:
                 unknown = True
@@ -428,7 +430,7 @@ LSOF_FAILED = UNREAD + "!"                # _cwd_of on macOS: lsof itself failed
 UNNAMED = UNREAD + "?"                    # + a reason: something unknown that no process name explains
 MAX_PROCS = 2000
 MAX_NAMED = 20                            # hidden processes shown in a note; every one is counted and its name advised
-SCAN_BUDGET = 60                          # seconds _proc_cwds goes on naming once a folder is unknown
+SCAN_BUDGET = 60                          # seconds a scan goes on once a folder is unknown (or lsof failed)
 IN_PROGRESS = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG",
                "sequencer", "AUTO_MERGE")
 
@@ -552,9 +554,11 @@ def _own_cwds() -> list[str]:
             # naming them would advise skipping ordinary programs
             return _unknown([], ["lsof could not read most processes' folders"])
         named, others = [], []
-        deadline = time.monotonic() + SCAN_BUDGET   # one lsof each, 10 s timeout: hung ones must not hold the clock
+        deadline = None                   # one lsof each, 10 s timeout: from the first unknown, hung ones stop
         for pid_s, comm in missing:       # each one lsof left out, read again on its own before it is named
-            if time.monotonic() > deadline:
+            if deadline is None and (named or others):
+                deadline = time.monotonic() + SCAN_BUDGET   # a healthy re-read is never cut
+            if deadline is not None and time.monotonic() > deadline:
                 others.append("time ran out reading processes' folders")
                 break
             c = _cwd_of(int(pid_s))
