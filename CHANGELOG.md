@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.95
+
+- **A blocked Sunday survey names every process that hides its folder**, not only the first, with the exact names
+  to add to `[worktrees] skip_processes`, so they can all be fixed in one go rather than one a week.
+
 ## 0.1.94
 
 - **Zoom and pan on the host screen.** − and + zoom in steps, and Fit goes back to the whole screen. On a phone,

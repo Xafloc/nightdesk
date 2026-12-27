@@ -1787,3 +1787,59 @@ the pan's start, so rounded scroll offsets never add up. Checked on the throwawa
 pointer moved to the finger before it lifted; zoomed to 34% in portrait, then turned to landscape: same zoom, picture
 re-centred. Seen, not changed: in landscape on a phone the picture's box is about 107 px tall (the window's bar and
 typing row take the rest).
+
+## 2026-12-27 · A blocked survey names every hiding process (#159) · Claude Code
+
+### Done
+
+- The Sunday survey stopped at the first process of the owner's that hid its current folder, so the note named one;
+  once that was fixed (`skip_processes` or ending a session), the next week named the next. `_own_cwds` and
+  `_proc_cwds` now read every process and name each that hides its folder (up to `MAX_NAMED`, 20); `_blockers`
+  lists them once per pid, a session's own agent named as such. The note, the kept reason and prune's "kept" line
+  name them all; the advice lists the exact names to add to `[worktrees] skip_processes` and, separately, the
+  sessions whose own agent hides its folder (the setting never skips those).
+
+### Verified
+
+- Tests: two hidden processes of ours both named, a known daemon still skipped; a session's agent and two children
+  all named; one pid named twice is listed once, as the session's agent; the advice quotes each name once, sorted;
+  a blocked survey's board note says "2 running processes" and lists both. Full suite: 722 OK.
+
+From #171's review (three, all from this PR's own scan): every hidden process is collected and counted (the cap
+had counted processes, so 20 of one program hid another and the note said 20); only the note's list is shortened
+(`MAX_NAMED`), and the advice quotes every distinct name. Reading session processes' folders stops after
+`SCAN_BUDGET` (60 s), since on macOS each is one lsof call with a 10 s timeout. A process name cut mid-character
+(the kernel stops at 15 bytes) is read with replacement characters, never raising out of the survey. Tests: 26
+processes of two programs give "26 running processes" and both names; no folder is read once out of time; a name
+ending in a half character is named. Full suite: 725 OK.
+
+From the second review (the chief: fix 1, 3, 4 and 5; 2 to #159): anything unknown that no process name explains
+(a session's children unlisted, an unprovable run, over MAX_PROCS, out of time, lsof or ps failing) is carried as
+`UNNAMED` + its reason, and the note ("and others could not be read"), the kept reason and prune's line say so; a
+process with no readable name is never advised as a setting, and a real name wins over "?" for the same pid; on
+macOS, lsof exiting 1 with no output or fewer folders than missing processes names nobody and says lsof could not
+read them; prune keeps the rest with the first blocked reason without rescanning. Tests: 4 new; full suite 729 OK.
+Then 2 as well (the chief, mails crossed): SCAN_BUDGET starts only at the first unknown folder, when the survey is
+blocked anyway, so a healthy scan is never cut short; hung reads still cannot hold the clock. Tests: a healthy scan
+with a spent budget reads every folder; once one is unknown, nothing more is read. Full suite 729 OK.
+
+From the third review (on d1ff7b8; the chief: fix 1 and 2, defer 3 and 4 to #159): on macOS each process lsof left
+out is read again on its own (`_cwd_of`) before it is named, so a partial lsof never advises skipping ordinary
+programs; every open run's pid is marked as a session's agent in `_live`, so an agent named only by `_own_cwds` is
+never advised as a setting. Deferred: the time limit is not checked in the macOS descendant walk; prune's no-rescan
+holds every later worktree after one passing failure. Tests: 2 new; full suite 731 OK.
+
+From the review on 90cde46 (the chief: fix its 2): on macOS `_cwd_of` returns `LSOF_FAILED` when lsof timed out,
+failed or did not list the process, and UNREAD only when lsof listed it without a folder; a failure is an unnamed
+reason, so a child is never advised for skip_processes because lsof failed. Its 1 and 5 were already fixed in
+f4c7a83; its 3 (no rescan) is intended; its 4 is in #159. Tests: 1 new, the lsof test extended; full suite 732 OK.
+
+From the final Grok review (0332367, a possible wrong removal): macOS lsof writes an error ("cwd|rtd info error:
+...") in the name field where it cannot read a folder, and both the bulk listing and `_cwd_of` took any name as the
+folder (the bulk one before this PR too), so a process in a worktree could count as being somewhere else. Only an
+absolute path is a folder now; that process is read again and, listed without one, named as hiding. Not seen on a
+real Mac: the lsof wording is the reviewer's. Test: 1 new, the lsof test extended; full suite 733 OK.
+
+### Assumed
+
+- No live check: what blocks the real survey depends on the owner's processes, so it is shown by the unit tests only.

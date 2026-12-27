@@ -253,10 +253,7 @@ def _why_kept(db: DB, repo: str, w: dict, live: list[str], now: float) -> str | 
     if w.get("locked"):
         return "locked"
     if UNREAD in live:
-        who = next((c[len(UNREAD) + 1:] for c in live if c.startswith(UNREAD + ":")), None)
-        if who:
-            return f"process {who} hides its current folder, so nothing can be shown unused; " + _unread_fix(who)
-        return "a live session's current folder could not be read"
+        return _unknown_text(live)
     if any(c == path or c.startswith(path + os.sep) for c in live):
         return "a session is running in it"
     if any(os.path.realpath(d["cwd"] or "") in (path,) or os.path.realpath(d["cwd"] or "").startswith(path + os.sep)
@@ -348,7 +345,10 @@ def _proc_cwds(db: DB) -> list[str]:
     """The current folder of each live agent process (proven by pid, start time and boot) and of its children and
     grandchildren (a session's shells): a session started elsewhere may have moved into a worktree since."""
     from . import procs
-    out = []
+    out, named, others, unknown = [], [], [], False
+    # lsof per process on macOS: hung reads must not hold the clock. The limit starts only once something is unknown
+    # (the survey is blocked then anyway, and more time only names more), so a healthy scan is never cut short.
+    deadline = None
     # every open run, whatever its session's status: a session being ended is marked killed first, and its process
     # can outlive the wait
     for r in db.query("SELECT r.pid, r.proc_start, r.boot_id, s.status FROM runs r JOIN sessions s USING(session_id)"
@@ -361,33 +361,64 @@ def _proc_cwds(db: DB) -> list[str]:
             if st is not None and r["proc_start"] is not None and st != int(r["proc_start"]):
                 continue                 # its pid now belongs to another process: gone
             if (procs.MACOS and r["status"] in ("live", "starting")) or (not procs.MACOS and os.path.exists(f"/proc/{int(r['pid'])}")):
-                return [UNREAD]          # there, or cannot tell: its folder is unknown
+                unknown = True           # there, or cannot tell: its folder is unknown
+                others.append("a session's process could not be proven")
             continue
         pids, todo = [], [r["pid"]]
         while todo:                      # every descendant: a job's shell can cd anywhere, at any depth
             p = todo.pop()
             pids.append(p)
             if len(pids) > MAX_PROCS:
-                return [UNREAD]
+                unknown = True
+                others.append(f"a session has over {MAX_PROCS} processes")
+                break
             kids = _children(p)
             if kids is None:
-                return [UNREAD]
+                unknown = True
+                others.append("a session's child processes could not be listed")
+                break
             todo += [k for k in kids if k not in pids]
         for p in pids:
+            if unknown and deadline is None:
+                deadline = time.monotonic() + SCAN_BUDGET
+            if deadline is not None and time.monotonic() > deadline:   # out of time: the rest are unknown
+                return _unknown(named, others + ["time ran out reading sessions' folders"])
             c = _cwd_of(p)
+            if c is LSOF_FAILED:
+                unknown = True
+                others.append("lsof could not read a process's folder")
+                continue
             if c is UNREAD:
                 comm = _comm_of(p)
                 if p != r["pid"] and comm and _skippable(comm):
                     continue             # a known daemon, or one the owner listed, under a session (never the agent)
-                # one live folder unknown: nothing can be shown to be unused; named, so the fix is clear
-                return [UNREAD, f"{UNREAD}:{comm or '?'} (pid {p}" + (", a session's own agent)" if p == r["pid"] else ")")]
+                # one live folder unknown: nothing can be shown to be unused; every one is named, so the owner
+                # can fix them all at once rather than one a week
+                unknown = True
+                if p == r["pid"]:
+                    named.append(f"{UNREAD}:{comm or '?'} (pid {p}, {OWN_AGENT})")
+                elif comm:
+                    named.append(f"{UNREAD}:{comm} (pid {p})")
+                else:                    # no name to give: never advised as a setting
+                    others.append("a process whose name could not be read")
+                continue
             if c:
                 out.append(os.path.realpath(c))
-    return out
+    return _unknown(named, others) if unknown else out
+
+
+def _unknown(named: list[str], others: list[str]) -> list[str]:
+    """The unknown marker, every named process, and why anything else is unknown (UNNAMED + the reason): a note that
+    names only some must not read as the whole cause."""
+    return [UNREAD] + named + [UNNAMED + o for o in dict.fromkeys(others)] + ([] if named or others else [UNNAMED])
 
 
 UNREAD = "\0unread"
+LSOF_FAILED = UNREAD + "!"                # _cwd_of on macOS: lsof itself failed, so nothing says the process hides
+UNNAMED = UNREAD + "?"                    # + a reason: something unknown that no process name explains
 MAX_PROCS = 2000
+MAX_NAMED = 20                            # hidden processes shown in a note; every one is counted and its name advised
+SCAN_BUDGET = 60                          # seconds _proc_cwds goes on naming once a folder is unknown
 IN_PROGRESS = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG",
                "sequencer", "AUTO_MERGE")
 
@@ -438,16 +469,31 @@ def _cwd_of(pid: int):
         p = subprocess.run(["lsof", "-a", "-p", str(int(pid)), "-d", "cwd", "-Fn"], capture_output=True, text=True,
                            errors="surrogateescape", timeout=10)
     except (OSError, subprocess.SubprocessError):
-        return UNREAD
+        return None if procs.proc_start(pid) is None else LSOF_FAILED
     name = next((ln[1:] for ln in p.stdout.splitlines() if ln.startswith("n")), None)
-    if name:
+    if name and name.startswith("/"):
         return name
-    return None if procs.proc_start(pid) is None else UNREAD
+    if procs.proc_start(pid) is None:
+        return None
+    # hidden only when lsof ran and listed the process without a folder; anything else is lsof failing, never a
+    # process to name (naming it would advise skipping an ordinary program)
+    listed = p.returncode in (0, 1) and f"p{int(pid)}" in p.stdout.splitlines()
+    return UNREAD if listed else LSOF_FAILED
 
 
 def _live(db: DB) -> list[str]:
-    return [os.path.realpath(r["cwd"]) for r in db.query("SELECT cwd FROM sessions WHERE status IN ('live','starting')"
-                                                          " AND cwd IS NOT NULL")] + _proc_cwds(db) + _own_cwds()
+    out = [os.path.realpath(r["cwd"]) for r in db.query("SELECT cwd FROM sessions WHERE status IN ('live','starting')"
+                                                         " AND cwd IS NOT NULL")] + _proc_cwds(db) + _own_cwds()
+    if UNREAD not in out:
+        return out
+    # a session's own agent may be named only by _own_cwds (its run unproven, or not reached in time): marked here,
+    # so the advice is never a setting that cannot skip it and would hide others of that name
+    runs = {str(r["pid"]) for r in db.query("SELECT pid FROM runs WHERE ended_at IS NULL")}
+    marked = []
+    for c in out:
+        m = re.match(re.escape(UNREAD) + r":.* \(pid (\d+)\)$", c) if c.startswith(UNREAD + ":") else None
+        marked.append(c[:-1] + f", {OWN_AGENT})" if m and m.group(1) in runs else c)
+    return marked
 
 
 def _own_cwds() -> list[str]:
@@ -462,37 +508,59 @@ def _own_cwds() -> list[str]:
             p = subprocess.run(["lsof", "-a", "-u", str(uid), "-d", "cwd", "-Fpn"], capture_output=True, text=True,
                                errors="surrogateescape", timeout=20)
         except (OSError, subprocess.SubprocessError):
-            return [UNREAD]
+            return _unknown([], ["lsof could not list processes' folders"])
         if p.returncode not in (0, 1):
-            return [UNREAD]
+            return _unknown([], ["lsof could not list processes' folders"])
         seen, pid = {}, None                  # -Fpn: a "p<pid>" line, then "n<folder>"
         for ln in p.stdout.splitlines():
             if ln.startswith("p"):
                 pid = ln[1:]
-            elif ln.startswith("n") and pid:
+            elif ln.startswith("n") and pid and ln[1:].startswith("/"):
+                # only a path is a folder: lsof writes an error ("cwd|rtd info error: ...") where it cannot read one,
+                # and that process is left for the re-read below, never counted as somewhere else
                 seen[pid] = os.path.realpath(ln[1:])
         try:                                  # every process of ours; one lsof did not show is unknown
             ps = subprocess.run(["ps", "-U", str(uid), "-o", "pid=,comm="], capture_output=True, text=True,
                                 errors="surrogateescape", timeout=20)
         except (OSError, subprocess.SubprocessError):
-            return [UNREAD]
+            return _unknown([], ["ps could not list processes"])
         if ps.returncode != 0:
-            return [UNREAD]
+            return _unknown([], ["ps could not list processes"])
+        missing = []
         for ln in ps.stdout.splitlines():
             parts = ln.strip().split(None, 1)
             if not parts or parts[0] in seen or parts[0] == str(os.getpid()):
                 continue
-            comm = os.path.basename(parts[1]) if len(parts) > 1 else "?"
-            if _skippable(comm) or comm in ("ps", "lsof"):
+            comm = os.path.basename(parts[1]) if len(parts) > 1 else None
+            if comm and (_skippable(comm) or comm in ("ps", "lsof")):
                 continue
             if procs.proc_start(int(parts[0])) is None:
                 continue                      # gone since
-            return [UNREAD, f"{UNREAD}:{comm} (pid {parts[0]})"]
-        return list(seen.values())
+            missing.append((parts[0], comm))
+        if p.returncode == 1 and (not seen or len(missing) > len(seen)):
+            # lsof gave up part way: the missing ones are lsof's failure, not processes hiding their folders, and
+            # naming them would advise skipping ordinary programs
+            return _unknown([], ["lsof could not read most processes' folders"])
+        named, others = [], []
+        for pid_s, comm in missing:       # each one lsof left out, read again on its own before it is named
+            c = _cwd_of(int(pid_s))
+            if c is None:
+                continue                  # gone since
+            if c is LSOF_FAILED:
+                others.append("lsof could not read a process's folder")
+                continue
+            if c is not UNREAD:
+                seen[pid_s] = os.path.realpath(c)
+            elif comm:
+                named.append(f"{UNREAD}:{comm} (pid {pid_s})")
+            else:
+                others.append("a process whose name could not be read")
+        return _unknown(named, others) if named or others else list(seen.values())
     try:
         pids = [n for n in os.listdir("/proc") if n.isdigit()]
     except OSError:
-        return [UNREAD]
+        return _unknown([], ["the process list could not be read"])
+    named, others, unknown = [], [], False
     for n in pids:
         try:
             if os.stat(f"/proc/{n}").st_uid != uid:
@@ -502,15 +570,18 @@ def _own_cwds() -> list[str]:
             continue                      # ended meanwhile
         except OSError:
             try:
-                comm = open(f"/proc/{n}/comm").read().strip()
+                comm = open(f"/proc/{n}/comm", errors="replace").read().strip()   # cut at 15 bytes: maybe mid-character
             except FileNotFoundError:
                 continue
             except OSError:
-                return [UNREAD]
+                unknown = True            # nameless: still unknown, and the rest are still named
+                others.append("a process whose name could not be read")
+                continue
             if _skippable(comm):
                 continue                  # a known daemon that hides itself, or one the owner listed
-            return [UNREAD, f"{UNREAD}:{comm} (pid {n})"]   # its folder is unknown: nothing can be shown unused
-    return out
+            named.append(f"{UNREAD}:{comm} (pid {n})")   # its folder is unknown: nothing can be shown unused
+            unknown = True
+    return _unknown(named, others) if unknown else out
 
 
 def _skippable(comm: str) -> bool:
@@ -522,7 +593,7 @@ def _comm_of(pid: int) -> str | None:
     from . import procs
     if not procs.MACOS:
         try:
-            return open(f"/proc/{int(pid)}/comm").read().strip() or None
+            return open(f"/proc/{int(pid)}/comm", errors="replace").read().strip() or None
         except (OSError, ValueError):
             return None
     try:
@@ -627,7 +698,7 @@ def survey(db: DB, now: float | None = None) -> dict:
                    "ended": _ended(db, path)}
             (kept if why else gone).append({**row, "why": why} if why else row)
     return {"remove": gone, "kept": kept, "failed": failed, "unread": UNREAD in live,
-            "unread_by": next((c[len(UNREAD) + 1:] for c in live if c.startswith(UNREAD + ":")), None)}
+            "unread_by": _blockers(live), "unread_others": _others(live) if UNREAD in live else []}
 
 
 def post(db: DB, now: float | None = None) -> int | None:
@@ -700,13 +771,80 @@ def post(db: DB, now: float | None = None) -> int | None:
     return first
 
 
-def _unread_fix(who: str | None) -> str:
-    """What the owner can do about a process that hides its folder: the setting only where it applies."""
-    if who and "a session's own agent" in who:
-        return "end or restart that session (the setting never skips a session's own agent)"
-    if who:
-        return "if it never works in a worktree, add its name to [worktrees] skip_processes in config.toml"
-    return "it is tried again next Sunday"
+OWN_AGENT = "a session's own agent"
+
+
+def _blockers(live: list[str]) -> list[str]:
+    """Every process named as hiding its folder, once each by pid: a session's own agent is also one of this user's
+    processes: the real name and the session's-agent mark are both kept."""
+    by_pid: dict = {}
+    for c in live:
+        if not c.startswith(UNREAD + ":"):
+            continue
+        who = c[len(UNREAD) + 1:]
+        m = re.search(r"\(pid (\d+)", who)
+        key = m.group(1) if m else who
+        old = by_pid.get(key)            # a session's own agent is also one of this user's processes
+        by_pid[key] = who if old is None else _merge(old, who)
+    return list(by_pid.values())
+
+
+def _merge(old: str, new: str) -> str:
+    """One pid named twice: a real name over "?", and the session's-agent mark kept from either."""
+    name = new if not new.startswith("?") else old
+    if OWN_AGENT in (old + new) and OWN_AGENT not in name:
+        name = name.rsplit(")", 1)[0] + f", {OWN_AGENT})"
+    return name
+
+
+def _others(live: list[str]) -> list[str]:
+    """Why something is unknown beyond the named processes; a bare unknown with nothing named is one such reason."""
+    out = [c[len(UNNAMED):] for c in live if c.startswith(UNNAMED)]
+    out = [o for o in dict.fromkeys(out) if o]
+    if not out and UNREAD in live and (any(c == UNNAMED for c in live) or not _blockers(live)):
+        out = ["a live session's current folder could not be read"]
+    return out
+
+
+def _unknown_text(live: list[str], when: str = "") -> str:
+    """Why nothing can be shown unused: every named process, then anything else that could not be read."""
+    who, others = _blockers(live), _others(live)
+    parts = []
+    if len(who) == 1:
+        parts.append(f"process {who[0]} hid its current folder{when}" if when else
+                     f"process {who[0]} hides its current folder")
+    elif who:
+        parts.append(f"processes {_listed(who)} " + (f"hid their current folders{when}" if when else
+                                                       "hide their current folders"))
+    if others:
+        parts.append(("also " if who else "") + "; ".join(others) + when)
+    text = "; ".join(parts) or "a live session's current folder could not be read" + when
+    return text + (", so nothing can be shown unused; " + _unread_fix(who) if who else "")
+
+
+def _listed(who: list[str], most: int = 10) -> str:
+    more = len(who) - most
+    return ", ".join(who[:most]) + (f" and {more} more" if more > 0 else "")
+
+
+def _unread_fix(who) -> str:
+    """What the owner can do about processes that hide their folders: the setting only where it applies, with the
+    exact names to add."""
+    if isinstance(who, str):
+        who = [who]
+    who = who or []
+    agents = [w for w in who if OWN_AGENT in w]
+    names = sorted({w.split(" (pid", 1)[0] for w in who if OWN_AGENT not in w} - {"?", ""})
+    fixes = []
+    if agents:
+        fixes.append(("end or restart that session" if len(agents) == 1 else "end or restart those sessions")
+                     + " (the setting never skips a session's own agent)")
+    if names:
+        listed = ", ".join(f'"{n}"' for n in names)
+        fixes.append(("if it never works in a worktree, add its name" if len(names) == 1 else
+                      "if they never work in a worktree, add their names") + f" ({listed}) to [worktrees] "
+                     "skip_processes in config.toml")
+    return "; ".join(fixes) if fixes else "it is tried again next Sunday"
 
 
 def _blocked_notes(db: DB, s: dict, groups: dict, now: float | None, lined: set = frozenset()) -> None:
@@ -720,11 +858,21 @@ def _blocked_notes(db: DB, s: dict, groups: dict, now: float | None, lined: set 
     week = f"{t[0]}-W{t[1]:02d}"
     notes = []
     if s.get("unread") and (s["kept"] or s["remove"]):  # only when it actually held a worktree back
-        who = s.get("unread_by")
+        who = s.get("unread_by") or []
+        if isinstance(who, str):
+            who = [who]
+        others = s.get("unread_others") or []
+        fix = _unread_fix(who)
         notes.append(("unread", None, "The Sunday worktree survey offered nothing this week: "
-                      + ("a running process hides its current folder." if who else
-                         "it could not tell which folders running processes are in.") + " Nothing was removed.",
-                      (f"The process: {who}. " if who else "") + _unread_fix(who)[0].upper() + _unread_fix(who)[1:] + "."))
+                      + ("a running process hides its current folder" if len(who) == 1 else
+                         f"{len(who)} running processes hide their current folders" if who else
+                         "it could not tell which folders running processes are in")
+                      + (", and others could not be read" if who and others else "") + ". Nothing was removed.",
+                      (f"The process: {who[0]}. " if len(who) == 1 else
+                       f"The processes: {_listed(who, MAX_NAMED)}. " if who else "")
+                      + (f"Also: {'; '.join(others)} (tried again next Sunday). " if who and others else
+                         f"Why: {'; '.join(others)}. " if others else "")
+                      + fix[0].upper() + fix[1:] + "."))
     for ws, g in groups.items():
         if g["failed"] and ws not in lined:
             n, private = len(g["failed"]), ws is AMBIGUOUS
@@ -802,9 +950,14 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
     weekly.yes_ok(db, item, caller, f"worktree_pruned_{item}", "removes worktrees")
     weekly.mark_used(db, f"worktree_tried_{item}", caller)       # acted on, even if this run is cut short
     now = time.time() if now is None else now
-    said = []
+    said, blocked = [], None
     for w in json.loads(r[0]["value"]):
+        if blocked:                      # one blocked read holds the rest: never a slow rescan for each
+            said.append(f"Kept {w['path']}: {blocked}.")
+            continue
         live = _live(db)                 # again for each: removals are slow
+        if UNREAD in live:
+            blocked = _unknown_text(live)
         linked = _linked(w["repo"])
         listed = {x.get("path") and os.path.realpath(x["path"]): x for x in linked or []}
         cur = listed.get(w["path"])
@@ -818,7 +971,8 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
             continue
         now_live = _live(db)
         if UNREAD in now_live:
-            said.append(f"Kept {w['path']}: a live session's current folder could not be read just before removing.")
+            blocked = _unknown_text(now_live, " just before removing")
+            said.append(f"Kept {w['path']}: {blocked}.")
             continue
         if any(_inside(c, w["path"]) for c in now_live):
             said.append(f"Kept {w['path']}: a session started in it while it was being checked.")
