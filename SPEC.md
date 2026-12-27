@@ -222,7 +222,7 @@ then recreates one tmux session per row in `standing` and resumes each conversat
 exact id. Resuming by id, not "most recent in this folder", is what guarantees the right
 conversation comes back. A resumed or restored session gets every `--disallowedTools` block its launch had (a night
 task's, a review's read-only list) and the guard rules, from one builder (`guard.resume_rules`). Only the owner lifts the
-launch's own blocks, on the signed-in page (the session card's "Lift its starting limits", or "Keep at a desk"); a
+launch's own blocks, on the signed-in page (the session's Interact window, "Lift its starting limits", or "Keep at a desk"); a
 terminal cannot prove it is the owner, so `--detach` and `nd standing add` keep them. The guard rules stay (owner,
 item 620).
 

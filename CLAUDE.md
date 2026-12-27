@@ -370,7 +370,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
   `standing.restore` (which gave none before). `/clear` carries the guard record (never its one-time `rewrite_item`) to the new id: the
   conversation this process ran last, kept per process at each SessionStart (kv `proc_conv_<pid>_<start>`; latest event
   only for a process started before that was kept). The launch's own blocks are lifted only on the signed-in page
-  (owner, item 620, and the chief: a terminal cannot prove it is the owner): the card's "Lift its starting limits"
+  (owner, item 620, and the chief: a terminal cannot prove it is the owner): the Interact window's "Lift its starting limits"
   (`/api/sessions/{sid}/lift-limits`) or "Keep at a desk" (`standing.add(..., by_owner=True)`), through
   `guard.lift_blocks` (Grok's read-only marker too); the guard rules stay, and a running session keeps them until its
   next start. `nd session --detach` and `nd standing add` keep them and say where to lift them (`guard.has_limits`). `standing.add` clears a worker's

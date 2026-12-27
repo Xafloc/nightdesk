@@ -138,7 +138,7 @@ def cmd_standing(args):
                      remote_control=not args.no_remote_control)   # a launch's limits stay: lifted only on the page
         from . import guard, ids
         print(f"{args.name} is now a standing session."
-              + (" The limits it was started with (no pushing, or read-only) stay: lift them from its card on the page."
+              + (" The limits it was started with (no pushing, or read-only) stay: lift them from its Interact window on the page."
                  if guard.has_limits(db, ids.session_id("claude", args.id)) else ""))
     elif args.action == "rm":
         n = standing.remove(db, args.key or "")
@@ -366,7 +366,7 @@ def cmd_session(args):
                else "It was not anyone's worker.")
               + (" It resumes with the project's Remote Control setting from now on." if d["remote"] else "")
               + (" The limits it was started with (no pushing, or read-only) stay: the owner lifts them from the session's"
-                 " card on the page (Lift its starting limits)." if d.get("blocks") else ""))
+                 " Interact window on the page (Lift its starting limits)." if d.get("blocks") else ""))
     if args.rename is not None:
         print(f"Named it {relabel.rename(db, paths.data_dir(), sid, args.rename, me)}.")
 

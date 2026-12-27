@@ -71,9 +71,10 @@ class LimitWordsTest(TempCase):
                          ["pushing", "opening and merging pull requests", "publishing and releases",
                           "deploying and cloud tools", "remote hosts"])
         guard.record(self.db, "review", False, None, None, blocks=list(control.READ_ONLY_DISALLOWED))
-        self.assertEqual(guard.limit_groups(self.db, "review"),
-                         ["pushing", "opening and merging pull requests", "publishing and releases",
-                          "editing files and commits"])
+        self.assertEqual(guard.limit_groups(self.db, "review"),       # Bash(gh:*) is every gh command, said so
+                         ["pushing", "every GitHub command (gh)", "editing files and commits"])
+        guard.record(self.db, "gh", False, None, None, blocks=["Bash(gh *)"])
+        self.assertEqual(guard.limit_groups(self.db, "gh"), ["every GitHub command (gh)"])
         from nightdesk import ledger                                        # a read-only Grok review: its own list
         with self.db as conn:
             ledger.ensure_session(conn, "grok", "grok-ro", status_if_new="ended", cwd=str(self.tmp))
@@ -81,7 +82,7 @@ class LimitWordsTest(TempCase):
         (self.data / "grok" / "readonly").mkdir(parents=True)
         (self.data / "grok" / "readonly" / "grok-ro").write_text("")
         self.assertEqual(guard.limit_groups(self.db, gsid, self.data),
-                         ["opening and merging pull requests", "publishing and releases", "editing files and commits"])
+                         ["every GitHub command (gh)", "editing files and commits"])
         guard.record(self.db, "odd", False, None, None, blocks=["Bash(make deploy *)"])
         self.assertEqual(guard.limit_groups(self.db, "odd"), ["other: Bash(make deploy *)"])
         self.assertEqual(guard.limit_groups(self.db, "none"), [])

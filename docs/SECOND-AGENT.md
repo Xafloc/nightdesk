@@ -186,8 +186,10 @@ the owner at a terminal; item N a decision answered YES with a press, used once)
   `-f` joined with one or two of push's other one-letter options (`-uf`, `-uvf`, `-4f`, ...), and a quoted `+refspec`.
   Checked on Claude Code 2.1.358 against a local bare repository: `--force` later, `+HEAD:main`, `-f`,
   `--force-with-lease=main` and `-uf` were refused, and the same push with no rule went through. They block the usual
-  force-push forms; they are a guard, not a sandbox. A longer bundle of short flags, or a command run some other way
-  (above), gets past them; branch protection on GitHub is what really stops a force push. Claude
+  force-push forms; they are a guard, not a sandbox. These get past them: a longer bundle of short flags, `-o` joined
+  with `-f` (`-of`), `git push --mirror` (which force-updates and deletes remote refs), `git -c key=value push --force`,
+  and a command run some other way (above); branch protection on GitHub is what really stops a force push. They also
+  refuse `--force-if-includes` on its own, which needs no blocking (#159). Claude
   Code's absolute-path form for refusing edits in the main checkout is unconfirmed.
 - Headless Grok: whether Grok's `--deny` matches a leading `*` is unconfirmed, and a guest's edits outside its worktree
   are refused only in ACP mode.

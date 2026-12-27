@@ -115,6 +115,7 @@ LIMIT_GROUPS = (                          # plain words for what a launch's bloc
     ("pushing", ("git push",)),
     ("opening and merging pull requests", ("gh pr",)),
     ("publishing and releases", ("gh release", "npm publish", "docker push", "twine", "cargo publish")),
+    ("every GitHub command (gh)", ()),    # a blanket gh rule: api, secrets, sign-in and the rest, not only the two above
     ("deploying and cloud tools", ("az", "aws", "gcloud", "kubectl", "terraform", "helm")),
     ("remote hosts", ("ssh", "scp", "rsync")),
     ("editing files and commits", ("Edit", "Write", "NotebookEdit", "MultiEdit", "git commit", "git reset",
@@ -135,8 +136,8 @@ def limit_groups(db: DB, sid: str, data=None) -> list[str]:
     for b in blocks:
         body = b[5:-1] if b.startswith("Bash(") and b.endswith(")") else b
         body = body.split(":")[0].rstrip(" *").strip()
-        if body == "gh":                  # every gh command: pull requests, and releases and the rest
-            names = ["opening and merging pull requests", "publishing and releases"]
+        if body == "gh":                  # every gh command, not only pull requests and releases (chief, #184)
+            names = ["every GitHub command (gh)"]
         else:
             names = [next((label for label, heads in LIMIT_GROUPS
                            if any(body == h or body.startswith(h + " ") for h in heads)), f"other: {b}")]
@@ -149,7 +150,7 @@ def limit_groups(db: DB, sid: str, data=None) -> list[str]:
 
 def has_limits(db: DB, sid: str, data=None) -> bool:
     """Whether the session still has limits its launch gave it (a night task's list, a review's read-only list, or
-    Grok's read-only marker), which only the owner can lift, from the session's card on the page."""
+    Grok's read-only marker), which only the owner can lift, from the session's Interact window on the page."""
     import os
     g = of(db, sid)
     if g and g.get("blocks"):
@@ -162,7 +163,7 @@ def has_limits(db: DB, sid: str, data=None) -> bool:
 
 
 def lift_blocks(conn, sid: str, data=None) -> bool:
-    """The owner took the session over on the signed-in page (its card's "Lift its starting limits", or "Keep at a
+    """The owner took the session over on the signed-in page (its Interact window's "Lift its starting limits", or "Keep at a
     desk"; owner, items 620 and the chief's ruling): the blocks its launch had (a night task's, a review's read-only
     list) are lifted. Never from a terminal: nothing there proves it is the owner. The guard rules stay: no history rewrite or
     force push, and a guest's rules. Grok's read-only marker for that session goes too. True if anything was lifted."""
