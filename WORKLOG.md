@@ -1893,3 +1893,33 @@ the start time instead of depending on whether pid 4242 exists on the host. Full
 ### Assumed
 
 - Not run on a Mac.
+
+## 2026-12-27 · Declined worktrees, refused notes retried (#159) · Claude Code
+
+### Done
+
+- A NO on a survey line is remembered (`_declined`, from the line's own `worktree_survey_N` list): those worktrees
+  are kept with "you said no to removing it (item N)" until used since they were listed. While an earlier line is
+  open, `post` claims the week and skips it, so a NO on Sunday afternoon is not asked again on the next tick. A note
+  the board refuses is kept (`worktree_retry_note_*`) and tried again once per tick, `NOTE_TRIES` (3) in all, then
+  given up and logged.
+
+### Verified
+
+- Tests: a declined worktree is kept, then offered again once used; a pending line claims the week and a NO that
+  afternoon brings nothing back; a note refused once is written on the next tick; one always refused is tried 3
+  times and dropped. Full suite: 745 OK.
+
+From #177's review (all three from this PR): a NO stays remembered when its line is closed with `nd board done`
+(state done keeps the answer); a retried note is looked for on the board first (same summary, written since it
+was kept), so a restart between writing it and forgetting it never posts it twice; a note refused as key-shaped
+text is never kept for a retry (Leak rules). Tests: 3 new; full suite 748 OK.
+
+From the final review (the chief: fix 1, defer 2): the already-written check also matches workspace and detail, so
+two workspaces with identically worded notes each get theirs. Deferred to #159: the NO check uses logs/HEAD's mtime,
+which git housekeeping rewrites (a declined worktree may be asked about again; a new YES is still needed). Full
+suite 749 OK.
+
+### Assumed
+
+- The 30-day archive backstop is the owner's call: put on the board, not built.

@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-27 by Claude Code (survey edge cases; #159).
+Last worked on: 2026-12-27 by Claude Code (declined worktrees, refused notes retried; #159).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -520,14 +520,14 @@ Restart the real server only through systemd. Never kill by matching a name or c
   only `nd worktrees prune --item N` does, after the owner's YES on the Sunday survey's line (`cleanup.py`).
 - The Sunday survey (`cleanup.py`, `weekly.py`; owner items 562 and 577): `cleanup.post` looks only at worktrees in the
   `worktrees` table, and only the one Nightdesk made at that path (`_ours`: its admin folder's `commondir` was
-  written at most `SAME_WORKTREE` before the row's created_at and never after it); rows git no longer lists are dropped. Kept: a live session (its recorded folder, or the current folder of its proven process or its
+  written at most `SAME_WORKTREE` before the row's created_at and never after it); rows git no longer lists are dropped. Kept: a worktree the owner said NO to (`_declined`: never offered again until used since it was listed); a live session (its recorded folder, or the current folder of its proven process or its
   descendants at any depth, `_proc_cwds`, every open run whatever its session's status, plus every process of this user (`_own_cwds`; one that hides its folder is unknown unless its comm is in `HIDDEN_DAEMONS` (ssh-agent, gpg-agent,
   systemd) or the owner's `[worktrees] skip_processes` in config.toml (empty by default); the kept reason names the
   process and that setting; `_proc_cwds` applies the same list to a session's descendants, never the agent itself, `_skippable`). A
   survey still blocked after `FAIL_TRIES` posts one note naming every such process (`_blockers`, once per pid; all counted and advised, `MAX_NAMED` shown, never "?"; anything unknown without a name is carried as `UNNAMED` + why, so a partial list never reads as the whole cause; macOS lsof giving up names nobody, and each process it missed is read again before it is named; a process is named only when lsof listed it without a folder, never when lsof failed (`LSOF_FAILED`), and only an absolute path from lsof is a folder (it writes errors there); every open run's pid whose start and boot agree (or cannot be read) is named as a session's agent; session reads, their descendant walk and macOS's re-read of what lsof missed stop `SCAN_BUDGET` after the first unknown (a healthy scan is never cut); a skippable child is skipped before an lsof failure counts, and only the time such failures take has its own limit (so a readable scan is never cut); an lsof failure names its process in the reason, never as advice (`_lsof_failed`); prune rescans a blocked worktree once, and holds it and the rest only if that is blocked too) and what fixes it (`_unread_fix`: the
   setting, or ending a session whose own agent hides its folder), and a repository git could not list, in a workspace
   whose line was not written (nothing to offer, or refused), gets its own note filed there: never a silent week. Notes come after the decision lines,
-  each claimed once a week by a kv marker before it is written; a refused one is logged, never raised; a refused later line still writes them; a refused first line gives the week back and holds them, since the next tick may write the line, until it has been refused `FAIL_TRIES` times or the week cannot be given back): /proc, lsof on macOS; one that cannot be read, or whose children cannot be listed, keeps every worktree, and the week is not claimed for
+  each claimed once a week by a kv marker before it is written; a refused one is logged, never raised, and tried again on the next ticks (`_retry_notes`, `NOTE_TRIES` in all); a refused later line still writes them; a refused first line gives the week back and holds them, since the next tick may write the line, until it has been refused `FAIL_TRIES` times or the week cannot be given back): /proc, lsof on macOS; one that cannot be read, or whose children cannot be listed, keeps every worktree, and the week is not claimed for
   `FAIL_TRIES` ticks); submodule data in the worktree's git folder (`modules/`, left by a deinit); a git operation in progress (`IN_PROGRESS`: a rebase's autostash lives only there); HEAD reflog commits no ref reaches, a reflog over `REFLOG_MAX`, or refs of its own (`refs/worktree`, bisect,
   rewritten) (`_unreachable_reflog`: remove deletes all of those), desk, enabled launch job or any night job (`jobs.target`; a night job waits disabled),
   upkeep tick (`upkeep.cwd`) or unstarted Up next card (`plans.cwd`) inside; a checked-out submodule (gitlinks from

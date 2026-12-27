@@ -17,7 +17,7 @@ import subprocess
 import time
 from datetime import datetime
 
-from . import board, control, ledger
+from . import board, control, ledger, leaks
 from .control import Refused
 from .db import DB
 
@@ -669,6 +669,25 @@ def _own_branch(db: DB, w: dict) -> str | None:
     return b if b and b.startswith("agent/") and b == w.get("branch") else None
 
 
+def _declined(db: DB) -> dict:
+    """Worktrees the owner said NO to removing: path -> (item, its last use when listed). Not offered again until
+    used since, so a NO is not asked again every Sunday."""
+    out: dict = {}
+    for k in db.query("SELECT key, value FROM kv WHERE key LIKE 'worktree_survey_%' ORDER BY key"):
+        try:
+            n = int(k["key"].rsplit("_", 1)[-1])
+            # a NO stays a NO when the line is closed afterwards (`nd board done N` keeps the answer)
+            if not db.query("SELECT 1 FROM items WHERE id=? AND state IN ('answered','done') AND answer='no'", (n,)):
+                continue
+            for w in json.loads(k["value"]):
+                old = out.get(w["path"])
+                if old is None or n > old[0]:
+                    out[w["path"]] = (n, w.get("last"))
+        except (ValueError, KeyError, TypeError):
+            continue                      # a row it cannot read declines nothing: the worktree is asked about again
+    return out
+
+
 def _pending(db: DB) -> bool:
     """An earlier survey line not settled: open, parked, or answered YES and never acted on."""
     for k in db.query("SELECT key FROM kv WHERE key LIKE 'worktree_survey_%'"):
@@ -709,6 +728,7 @@ def _ours(db: DB, path: str) -> bool:
 def survey(db: DB, now: float | None = None) -> dict:
     now = time.time() if now is None else now
     live = _live(db)
+    declined = _declined(db)
     gone, kept = [], []
     ours = {r["path"] for r in db.query("SELECT path FROM worktrees")}
     failed = []
@@ -731,6 +751,9 @@ def survey(db: DB, now: float | None = None) -> dict:
             path = os.path.realpath(w["path"])
             row = {"repo": repo, "path": path, "branch": w.get("branch"), "last": last_use(db, path),
                    "ended": _ended(db, path)}
+            d = declined.get(path)
+            if not why and d and (row["last"] or 0) <= (d[1] or 0) + 1:
+                why = f"you said no to removing it (item {d[0]}); it is offered again once it is used"
             (kept if why else gone).append({**row, "why": why} if why else row)
     return {"remove": gone, "kept": kept, "failed": failed, "unread": UNREAD in live,
             "unread_by": _blockers(live), "unread_others": _others(live) if UNREAD in live else []}
@@ -741,8 +764,16 @@ def post(db: DB, now: float | None = None) -> int | None:
     only once the survey has finished. A repository git cannot list is tried again on the next `FAIL_TRIES` ticks
     (often a passing lock); after that the line lists what could be read and names the repositories that could not."""
     from . import weekly
-    if not weekly.due(db, "worktrees", now, claim=False) or _pending(db):
+    try:
+        _retry_notes(db)
+    except Exception:
+        import logging
+        logging.getLogger("nightdesk").exception("worktree survey notes not retried")
+    if not weekly.due(db, "worktrees", now, claim=False):
         return None
+    if _pending(db):
+        weekly.due(db, "worktrees", now)  # an earlier line is still open: this week is skipped, not asked again
+        return None                       # on every tick after the owner answers it on Sunday afternoon
     s = survey(db, now)
     if s["failed"] or s.get("unread"):
         t = datetime.fromtimestamp(time.time() if now is None else now).isocalendar()
@@ -919,13 +950,62 @@ def _blocked_notes(db: DB, s: dict, groups: dict, now: float | None, lined: set 
                           "Its folders are filed in more than one workspace, so it is not named here: see nd worktrees."
                           if private else "\n".join(g["failed"])))
     for name, ws, summary, detail in notes:
+        detail = detail.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+        claimed = False
         try:
             if not _claim_note(db, f"worktree_note_{week}_{name}"):
                 continue                  # claimed first, so a later tick never writes it twice
-            board.add(db, "note", summary, by="board", workspace_id=ws,
-                      detail=detail.encode("utf-8", "surrogateescape").decode("utf-8", "replace"))
+            claimed = True
+            board.add(db, "note", summary, by="board", workspace_id=ws, detail=detail)
         except Exception:
             logging.getLogger("nightdesk").exception("worktree survey note %s not written", name)
+            if claimed and not leaks.find(summary + "\n" + detail):
+                # refused: kept to try again on the next ticks (_retry_notes); never one refused as key-shaped, which
+                # would be refused again and must never be stored
+                try:
+                    with db as conn:
+                        conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)",
+                                     (f"worktree_retry_note_{week}_{name}",
+                                      json.dumps({"ws": ws, "summary": summary, "detail": detail, "tries": 1,
+                                                  "kept_at": ledger.now_iso()})))
+                except Exception:
+                    logging.getLogger("nightdesk").exception("worktree survey note %s not kept for a retry", name)
+
+
+NOTE_TRIES = 3                            # a refused note is tried this many times in all, one per tick
+
+
+def _retry_notes(db: DB) -> None:
+    """Clock: write the survey notes the board refused, one try per tick, up to NOTE_TRIES in all; then give up
+    and log it (a note the board always refuses must not be tried forever)."""
+    import logging
+    for k in db.query("SELECT key, value FROM kv WHERE key LIKE 'worktree_retry_note_%'"):
+        try:
+            n = json.loads(k["value"])
+            if n.get("kept_at") and db.query(    # the same note: summary, detail and workspace all match
+                    "SELECT 1 FROM items WHERE kind='note' AND created_by='board' AND summary=? AND detail IS ?"
+                    " AND workspace_id IS ? AND created_at>=?",
+                    (n["summary"].strip(), (n["detail"] or "").strip() or None, n["ws"], n["kept_at"])):
+                with db as conn:          # already written (a restart between writing it and forgetting it)
+                    conn.execute("DELETE FROM kv WHERE key=?", (k["key"],))
+                continue
+            board.add(db, "note", n["summary"], by="board", workspace_id=n["ws"], detail=n["detail"])
+        except Exception:
+            try:
+                n = json.loads(k["value"])
+                tries = int(n.get("tries", 1)) + 1
+            except (ValueError, TypeError, AttributeError):
+                n, tries = {}, NOTE_TRIES
+            logging.getLogger("nightdesk").exception("worktree survey note %s refused again (%d of %d)", k["key"],
+                                                     tries, NOTE_TRIES)
+            with db as conn:
+                if tries >= NOTE_TRIES:
+                    conn.execute("DELETE FROM kv WHERE key=?", (k["key"],))
+                else:
+                    conn.execute("UPDATE kv SET value=? WHERE key=?", (json.dumps({**n, "tries": tries}), k["key"]))
+            continue
+        with db as conn:
+            conn.execute("DELETE FROM kv WHERE key=?", (k["key"],))
 
 def _count_refusal(db: DB, now: float | None) -> int:
     """How many times this week the board refused the survey's first line, counting this one."""
