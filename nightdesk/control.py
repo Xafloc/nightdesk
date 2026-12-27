@@ -173,7 +173,8 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
                      (token, adapter.name, asid, "launch", name, cwd, tname, ledger.now_iso(), time.time()))
     if read_only and not second:            # Claude Code: the tools that change files or the repository are refused
         disallowed = list(disallowed or []) + list(READ_ONLY_DISALLOWED)
-    guard.record(db, sid, guest, allow_rewrite if rewrite else None, project_cwd)
+    guard.record(db, sid, guest, allow_rewrite if rewrite else None, project_cwd,
+                 blocks=list(disallowed or []) if not second else None)   # the night list, read-only: kept for resume
     remote = settings.remote_control_workers if worker else settings.remote_control
     if worker:                            # recorded for workers only: project sessions follow the current setting
         with db as conn:
@@ -256,14 +257,8 @@ def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
                      (token, adapter.name, s["agent_session_id"], "resume", name, s["cwd"], tname,
                       ledger.now_iso(), time.time()))
     try:
-        from . import guard, worktrees
-        g = guard.of(db, sid) or {"guest": worktrees.of(db, s["cwd"]) is not None, "rewrite_item": None,
-                                  "repo": (worktrees.of(db, s["cwd"]) or {}).get("repo")}
-        if getattr(adapter, "typed", True) is False:
-            rules = {"deny": guard.grok_rules(g["guest"], bool(g.get("rewrite_item"))), "confine": g["guest"]}
-        else:
-            rules = {"disallowed": guard.claude_rules(g["guest"], bool(g.get("rewrite_item")),
-                                                      g.get("repo") if g["guest"] else None)}
+        from . import guard
+        rules = guard.resume_rules(db, sid, adapter.name, getattr(adapter, "typed", True) is not False, s["cwd"])
         argv = adapter.resume_argv(s["agent_session_id"], name=name, remote_control=remote_of(db, sid, settings), **rules)
         tmux.new_session(tname, s["cwd"],
                          claude_token.wrap(argv, force=with_token) if adapter.name == "claude" else argv,

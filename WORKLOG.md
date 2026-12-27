@@ -2031,3 +2031,29 @@ From the review on eb6d752: the /clear copy only looked at runs still open, but 
 SessionEnd first, so it never fired. It now runs only for `source: clear` and finds the previous id by the process
 (pid and start), open or closed; a /resume in a worker's window is another conversation and gets nothing. Test in
 Claude Code's order (SessionEnd, then SessionStart clear), plus a /resume. Full suite: 779 OK.
+
+## 2026-12-27 · Every launch's blocks kept on resume and restore (after #181) · Claude Code
+
+### Done
+
+- From #181's reviews (pre-existing, the chief: its own PR, first): `control.resume` rebuilt `--disallowedTools` from
+  the guard rules alone, so a resumed review lost its read-only list and a resumed night task its night block; and
+  `standing.restore` passed none at all. `guard.record(..., blocks=)` now keeps the launch's own list, and
+  `guard.resume_rules` (guard rules plus those blocks; Grok's deny rules for a second agent) is the one builder for
+  resume and restore.
+- Then #181's 1 and 2: `/clear` carries the Remote Control and guard records from the conversation the process ran
+  last, by its latest event (a conversation returned to with /resume keeps its first run, so run order said B, not
+  the worker); `standing.add` clears a worker's Remote Control record.
+
+### Verified
+
+- Tests: a night task's and a review's blocks are in the resume rules and in the resumed argv; restore gives a desk
+  its launch blocks and the guard rules; worker, /resume to B, back, /clear keeps the worker's settings; a desk has
+  no worker record. Full suite: 783 OK.
+
+From #183's review: `/clear` never carries a one-time rewrite approval (`rewrite_item` is cleared in the copy); the
+conversation `/clear` replaces is now kept per process at each SessionStart (kv `proc_conv_<pid>_<start>`), not
+guessed from event times (another process's event could win); a desk set to Remote Control off keeps an "off" record,
+so it stays off after /clear or removal; `standing.restore` wraps with the Claude token only for Claude Code (an
+older slip: a Grok desk could get the token). Asked the chief whether a takeover (--detach, making a desk) should
+lift a launch's blocks. Full suite: 785 OK.

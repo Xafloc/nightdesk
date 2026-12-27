@@ -213,14 +213,15 @@ used and not shown in the first version.
 owner at a terminal) get `[launch] remote_control` (on by default). Short-lived workers (review desks, night tasks,
 handoffs, failovers, and sessions another session starts) get `[launch] remote_control_workers` (off by default);
 that choice is recorded per worker and can only keep Remote Control off, follows the worker through `/clear` (the
-ledger carries it to the new session id), and is cleared when the owner takes a worker over (`--detach`). A standing
+ledger carries it, with the session's tool blocks, to the new session id of the conversation that process ran last), and is cleared when the owner takes a worker over (`--detach`). A standing
 desk gets Remote Control only while both its own setting and `[launch] remote_control` are on. "Off" only leaves out
 the flag: Claude Code's own `remoteControlAtStartup` setting overrides it.
 
 **Standing sessions and reboot.** A systemd user service (a launchd agent on macOS) starts Nightdesk at boot. Nightdesk
 then recreates one tmux session per row in `standing` and resumes each conversation by its
 exact id. Resuming by id, not "most recent in this folder", is what guarantees the right
-conversation comes back.
+conversation comes back. A resumed or restored session gets every `--disallowedTools` block its launch had (a night
+task's, a review's read-only list) and the guard rules, from one builder (`guard.resume_rules`).
 
 ## 7. Talking to sessions
 

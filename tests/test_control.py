@@ -1,4 +1,5 @@
 """Launch, resume, end and reply, on a throwaway tmux socket with `sleep` and `cat` as stand-ins."""
+import json
 import os
 import shutil
 import time
@@ -22,6 +23,7 @@ class FakeAdapter:
         return list(self.argv)
 
     def resume_argv(self, asid, **kw):
+        self.last_resume = kw
         return list(self.argv)
 
     def models(self):
@@ -88,6 +90,87 @@ class ControlTest(TempCase):
         self.assertIs(control.remote_of(self.db, w2["session_id"], self.settings), True)
         self.settings.remote_control_workers = False     # turned off later: it reaches workers started while on
         self.assertIs(control.remote_of(self.db, w2["session_id"], self.settings), False)
+
+    def test_a_resumed_session_keeps_every_block_its_launch_had(self):
+        night = ["Bash(git push *)", "Bash(gh pr merge *)"]
+        res = self.launch(name="night", disallowed=list(night))
+        rev = self.launch(name="review", read_only=True)
+        from nightdesk import guard
+        for r, want in ((res, night), (rev, list(control.READ_ONLY_DISALLOWED))):
+            rules = guard.resume_rules(self.db, r["session_id"], "claude", True, str(self.work))["disallowed"]
+            for b in want + list(guard.CLAUDE_REWRITE):
+                self.assertIn(b, rules)
+        with self.db as conn:
+            conn.execute("UPDATE sessions SET status='ended' WHERE session_id=?", (res["session_id"],))
+        self.tmux.kill_session(res["tmux_session"])
+        control.resume(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"])
+        for b in night:
+            self.assertIn(b, self.a.last_resume["disallowed"])
+
+    def test_clear_after_resuming_back_takes_the_conversation_the_process_ran_last(self):
+        self.settings.remote_control = True
+        work = self.launch(name="worker", worker=True, disallowed=["Bash(git push *)"])
+        pane = self.come_alive(work)
+        from nightdesk import ledger as L, guard
+        old = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?",
+                            (work["session_id"],))[0]["agent_session_id"]
+        proc = {"agent_pid": pane.pid, "agent_proc_start": procs.proc_start(pane.pid), "boot_id": procs.boot_id(),
+                "cwd": str(self.work)}
+        seq = [(old, "SessionEnd", None, "2027-01-01T00:00:01.000Z"), ("other-b", "SessionStart", "resume", "2027-01-01T00:00:02.000Z"),
+               ("other-b", "SessionEnd", None, "2027-01-01T00:00:03.000Z"), (old, "SessionStart", "resume", "2027-01-01T00:00:04.000Z"),
+               (old, "SessionEnd", None, "2027-01-01T00:00:05.000Z"), ("after-clear", "SessionStart", "clear", "2027-01-01T00:00:06.000Z")]
+        with self.db as conn:
+            for n, (asid, ev, src, ts) in enumerate(seq):
+                L.apply_event(conn, {"agent": "claude", "agent_session_id": asid, "event": ev, "event_id": f"seq-{n}",
+                                     "ts": ts, **({"source": src} if src else {}), **proc})
+        new = self.db.query("SELECT session_id FROM sessions WHERE agent_session_id='after-clear'")[0]["session_id"]
+        self.assertIs(control.remote_of(self.db, new, self.settings), False)      # the worker's, not B's
+        self.assertIn("Bash(git push *)", guard.resume_rules(self.db, new, "claude", True, str(self.work))["disallowed"])
+
+    def test_clear_never_carries_a_rewrite_approval_and_follows_this_process_only(self):
+        work = self.launch(name="worker", worker=True, disallowed=["Bash(git push *)"])
+        pane = self.come_alive(work)
+        from nightdesk import ledger as L, guard
+        with self.db as conn:                            # approved for this session only
+            v = json.loads(conn.execute("SELECT value FROM kv WHERE key=?", (f"guard_{work['session_id']}",)).fetchone()[0])
+            conn.execute("UPDATE kv SET value=? WHERE key=?", (json.dumps({**v, "rewrite_item": 7}), f"guard_{work['session_id']}"))
+        old = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (work["session_id"],))[0]["agent_session_id"]
+        proc = {"agent_pid": pane.pid, "agent_proc_start": procs.proc_start(pane.pid), "boot_id": procs.boot_id(),
+                "cwd": str(self.work)}
+        with self.db as conn:
+            L.apply_event(conn, {"agent": "claude", "agent_session_id": old, "event": "SessionStart", "event_id": "p-0",
+                                 "source": "startup", "ts": "2027-01-01T00:00:00.000Z", **proc})
+            # another process's conversation writes an event just before this one's /clear
+            L.apply_event(conn, {"agent": "claude", "agent_session_id": "elsewhere", "event": "SessionStart",
+                                 "event_id": "x-0", "source": "startup", "ts": "2027-01-01T00:00:05.000Z",
+                                 "agent_pid": 999993, "agent_proc_start": 1, "boot_id": procs.boot_id()})
+            L.apply_event(conn, {"agent": "claude", "agent_session_id": "after-clear-2", "event": "SessionStart",
+                                 "event_id": "p-1", "source": "clear", "ts": "2027-01-01T00:00:06.000Z", **proc})
+        new = self.db.query("SELECT session_id FROM sessions WHERE agent_session_id='after-clear-2'")[0]["session_id"]
+        g = guard.of(self.db, new)
+        self.assertIsNone(g["rewrite_item"])             # the approval stays with the session it was given for
+        self.assertIn("Bash(git push *)", g["blocks"])
+        for b in guard.CLAUDE_REWRITE:
+            self.assertIn(b, guard.resume_rules(self.db, new, "claude", True, str(self.work))["disallowed"])
+
+    def test_a_desk_set_off_stays_off_after_clear_or_removal(self):
+        self.settings.remote_control = True
+        work = self.launch(name="worker", worker=True)
+        asid = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (work["session_id"],))[0]["agent_session_id"]
+        from nightdesk import standing
+        standing.add(self.db, "claude", asid, "Desk", str(self.work), remote_control=False)
+        standing.remove(self.db, asid)
+        self.assertIs(control.remote_of(self.db, work["session_id"], self.settings), False)
+
+    def test_a_desk_has_no_worker_record(self):
+        self.settings.remote_control = True
+        work = self.launch(name="worker", worker=True)
+        asid = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (work["session_id"],))[0]["agent_session_id"]
+        from nightdesk import standing
+        standing.add(self.db, "claude", asid, "Desk", str(self.work))
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key=?", (f"remote_control_{work['session_id']}",)))
+        standing.remove(self.db, asid)
+        self.assertIs(control.remote_of(self.db, work["session_id"], self.settings), True)   # no longer a worker
 
     def test_a_worker_that_runs_clear_keeps_remote_control_off(self):
         self.settings.remote_control = True
