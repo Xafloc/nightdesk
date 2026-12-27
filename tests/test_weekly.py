@@ -926,6 +926,7 @@ class CleanupTest(TempCase):
                              ("10 /bin/zsh\n12 /usr/bin/ssh-agent\n", ["/srv/a", "/srv/b"])):
             with mock.patch.object(procs, "MACOS", True), mock.patch.object(cleanup.subprocess, "run", run), \
                     mock.patch.object(procs, "proc_start", return_value=1), \
+                    mock.patch.object(cleanup, "_cwd_of", return_value=cleanup.UNREAD), \
                     mock.patch.object(cleanup, "HIDDEN_DAEMONS", {"ssh-agent"}), \
                     mock.patch.object(cleanup.os.path, "realpath", lambda p: p):
                 out = cleanup._own_cwds()
@@ -1219,6 +1220,7 @@ class CleanupTest(TempCase):
                 return subprocess.CompletedProcess([], 0, stdout=ps_out, stderr="")
             with mock.patch.object(procs, "MACOS", True), mock.patch.object(cleanup.subprocess, "run", run), \
                     mock.patch.object(procs, "proc_start", return_value=1), \
+                    mock.patch.object(cleanup, "_cwd_of", return_value=cleanup.UNREAD), \
                     mock.patch.object(cleanup, "HIDDEN_DAEMONS", set()), mock.patch.object(cleanup, "_skip_setting", return_value=()), \
                     mock.patch.object(cleanup.os.path, "realpath", lambda p: p):
                 self.assertEqual(cleanup._own_cwds(), want, lsof_out)
@@ -1240,6 +1242,42 @@ class CleanupTest(TempCase):
         self.assertEqual(len(said), 2)
         self.assertTrue(all("process myjob (pid 7) hides its current folder" in x for x in said), said)
         self.assertTrue(os.path.isdir(a["path"]) and os.path.isdir(b["path"]))
+
+    def test_af_macos_each_process_lsof_missed_is_read_again_before_it_is_named(self):
+        from unittest import mock
+        from nightdesk import procs
+        U = cleanup.UNREAD
+        ps_out = "10 /bin/zsh\n11 /usr/bin/node\n12 /usr/bin/python3\n13 /usr/bin/gone\n"
+        lsof = subprocess.CompletedProcess([], 1, stdout="p10\nn/srv/a\np20\nn/srv/c\np21\nn/srv/c\np22\nn/srv/c\n", stderr="")
+        again = {11: "/srv/b", 12: U, 13: None}
+        def run(argv, *a, **kw):
+            return lsof if argv[0] == "lsof" else subprocess.CompletedProcess([], 0, stdout=ps_out, stderr="")
+        with mock.patch.object(procs, "MACOS", True), mock.patch.object(cleanup.subprocess, "run", run), \
+                mock.patch.object(procs, "proc_start", return_value=1), \
+                mock.patch.object(cleanup, "_cwd_of", lambda p: again[p]), \
+                mock.patch.object(cleanup, "HIDDEN_DAEMONS", set()), mock.patch.object(cleanup, "_skip_setting", return_value=()), \
+                mock.patch.object(cleanup.os.path, "realpath", lambda p: p):
+            self.assertEqual(cleanup._own_cwds(), [U, f"{U}:python3 (pid 12)"])
+            again[12] = "/srv/d"
+            self.assertEqual(sorted(set(cleanup._own_cwds())), ["/srv/a", "/srv/b", "/srv/c", "/srv/d"])
+
+    def test_af_an_open_runs_process_is_always_named_as_a_sessions_agent(self):
+        from unittest import mock
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "s-unproven", status_if_new="live", cwd=str(self.repo))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='s-unproven'").fetchone()[0]
+            conn.execute("INSERT INTO runs(session_id, pid, proc_start, boot_id) VALUES (?,?,?,?)", (sid, 4242, 1, "x"))
+        U = cleanup.UNREAD
+        with mock.patch.object(cleanup, "_proc_cwds", return_value=[]), \
+                mock.patch.object(cleanup, "_own_cwds", return_value=[U, f"{U}:claude (pid 4242)", f"{U}:myjob (pid 7)"]):
+            live = cleanup._live(self.db)
+        who = cleanup._blockers(live)
+        self.assertIn("claude (pid 4242, a session's own agent)", who)
+        self.assertIn("myjob (pid 7)", who)
+        fix = cleanup._unread_fix(who)
+        self.assertNotIn('"claude"', fix)
+        self.assertIn('"myjob"', fix)
+        self.assertIn("end or restart that session", fix)
 
     def _two_in_alpha(self):
         with self.db as conn:

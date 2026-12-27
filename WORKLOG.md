@@ -1823,6 +1823,12 @@ Then 2 as well (the chief, mails crossed): SCAN_BUDGET starts only at the first 
 blocked anyway, so a healthy scan is never cut short; hung reads still cannot hold the clock. Tests: a healthy scan
 with a spent budget reads every folder; once one is unknown, nothing more is read. Full suite 729 OK.
 
+From the third review (on d1ff7b8; the chief: fix 1 and 2, defer 3 and 4 to #159): on macOS each process lsof left
+out is read again on its own (`_cwd_of`) before it is named, so a partial lsof never advises skipping ordinary
+programs; every open run's pid is marked as a session's agent in `_live`, so an agent named only by `_own_cwds` is
+never advised as a setting. Deferred: the time limit is not checked in the macOS descendant walk; prune's no-rescan
+holds every later worktree after one passing failure. Tests: 2 new; full suite 731 OK.
+
 ### Assumed
 
 - No live check: what blocks the real survey depends on the owner's processes, so it is shown by the unit tests only.

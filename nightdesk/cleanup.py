@@ -472,8 +472,18 @@ def _cwd_of(pid: int):
 
 
 def _live(db: DB) -> list[str]:
-    return [os.path.realpath(r["cwd"]) for r in db.query("SELECT cwd FROM sessions WHERE status IN ('live','starting')"
-                                                          " AND cwd IS NOT NULL")] + _proc_cwds(db) + _own_cwds()
+    out = [os.path.realpath(r["cwd"]) for r in db.query("SELECT cwd FROM sessions WHERE status IN ('live','starting')"
+                                                         " AND cwd IS NOT NULL")] + _proc_cwds(db) + _own_cwds()
+    if UNREAD not in out:
+        return out
+    # a session's own agent may be named only by _own_cwds (its run unproven, or not reached in time): marked here,
+    # so the advice is never a setting that cannot skip it and would hide others of that name
+    runs = {str(r["pid"]) for r in db.query("SELECT pid FROM runs WHERE ended_at IS NULL")}
+    marked = []
+    for c in out:
+        m = re.match(re.escape(UNREAD) + r":.* \(pid (\d+)\)$", c) if c.startswith(UNREAD + ":") else None
+        marked.append(c[:-1] + f", {OWN_AGENT})" if m and m.group(1) in runs else c)
+    return marked
 
 
 def _own_cwds() -> list[str]:
@@ -504,7 +514,7 @@ def _own_cwds() -> list[str]:
             return _unknown([], ["ps could not list processes"])
         if ps.returncode != 0:
             return _unknown([], ["ps could not list processes"])
-        named, others = [], []
+        missing = []
         for ln in ps.stdout.splitlines():
             parts = ln.strip().split(None, 1)
             if not parts or parts[0] in seen or parts[0] == str(os.getpid()):
@@ -514,14 +524,22 @@ def _own_cwds() -> list[str]:
                 continue
             if procs.proc_start(int(parts[0])) is None:
                 continue                      # gone since
-            if comm:
-                named.append(f"{UNREAD}:{comm} (pid {parts[0]})")
-            else:
-                others.append("a process whose name could not be read")
-        if p.returncode == 1 and (not seen or len(named) > len(seen)):
+            missing.append((parts[0], comm))
+        if p.returncode == 1 and (not seen or len(missing) > len(seen)):
             # lsof gave up part way: the missing ones are lsof's failure, not processes hiding their folders, and
             # naming them would advise skipping ordinary programs
             return _unknown([], ["lsof could not read most processes' folders"])
+        named, others = [], []
+        for pid_s, comm in missing:       # each one lsof left out, read again on its own before it is named
+            c = _cwd_of(int(pid_s))
+            if c is None:
+                continue                  # gone since
+            if c is not UNREAD:
+                seen[pid_s] = os.path.realpath(c)
+            elif comm:
+                named.append(f"{UNREAD}:{comm} (pid {pid_s})")
+            else:
+                others.append("a process whose name could not be read")
         return _unknown(named, others) if named or others else list(seen.values())
     try:
         pids = [n for n in os.listdir("/proc") if n.isdigit()]
