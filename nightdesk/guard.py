@@ -96,6 +96,26 @@ def resume_rules(db: DB, sid: str, adapter_name: str, typed: bool, cwd: str | No
     return {"disallowed": list(dict.fromkeys(list(g.get("blocks") or []) + rules))}
 
 
+def under_a_session(db: DB, pid: int | None = None) -> bool:
+    """True when this process (or `pid`) runs under a session Nightdesk knows: any ancestor is an open run's agent
+    process (pid and start time). A session's shell can drop its id from the environment and fake a terminal, so
+    "the owner at a terminal" also needs this. A parent chain that cannot be read counts as under a session."""
+    import os
+    from . import procs
+    runs = {(int(r["pid"]), int(r["proc_start"])) for r in db.query(
+        "SELECT pid, proc_start FROM runs WHERE ended_at IS NULL AND pid IS NOT NULL AND proc_start IS NOT NULL")}
+    p = procs.parent(os.getpid() if pid is None else pid)
+    for _ in range(128):
+        if p is None:
+            return True                   # cannot tell: never lift
+        if p <= 1:
+            return False
+        if (p, procs.proc_start(p)) in runs:
+            return True
+        p = procs.parent(p)
+    return True
+
+
 def lift_blocks(conn, sid: str, data=None) -> bool:
     """The owner took the session over (`nd session --detach`, or made it a desk; owner, item 620): the blocks its
     launch had (a night task's, a review's read-only list) are lifted. The guard rules stay: no history rewrite or

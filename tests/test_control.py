@@ -2,6 +2,7 @@
 import json
 import os
 import shutil
+import subprocess
 import time
 import unittest
 
@@ -190,6 +191,25 @@ class ControlTest(TempCase):
             if b not in guard.CLAUDE_REWRITE:
                 self.assertNotIn(b, rules)
         self.assertIs(relabel.detach(self.db, self.data, night["session_id"], "owner")["blocks"], False)   # once
+
+    def test_a_shell_under_a_session_is_never_the_owner(self):
+        from nightdesk import guard
+        self.assertIs(guard.under_a_session(self.db), False)              # this test process: no session above it
+        res = self.launch(name="above")
+        pane = self.come_alive(res)                                       # an open run for the pane's process
+        child = subprocess.Popen(["sleep", "30"])                         # stands in for a shell under it:
+        try:                                                              # its parent chain is read from /proc
+            self.assertIs(guard.under_a_session(self.db, child.pid), False)
+            from unittest import mock
+            from nightdesk import procs
+            real = procs.parent
+            with mock.patch.object(procs, "parent", lambda p: pane.pid if p == child.pid else real(p)):
+                self.assertIs(guard.under_a_session(self.db, child.pid), True)
+            with mock.patch.object(procs, "parent", return_value=None):
+                self.assertIs(guard.under_a_session(self.db, child.pid), True)   # cannot tell: never lift
+        finally:
+            child.kill()
+            child.wait()
 
     def test_a_takeover_lifts_a_grok_reviews_read_only_marker_only(self):
         from nightdesk import guard, ledger as L

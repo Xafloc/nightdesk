@@ -135,7 +135,8 @@ def cmd_standing(args):
         if not os.path.isdir(args.cwd):
             sys.exit(f"No such folder: {args.cwd}")
         try:                              # only the owner at a terminal lifts a launch's limits (owner, item 620)
-            owner = _me() == "owner"
+            from . import guard
+            owner = _me() == "owner" and not guard.under_a_session(db)
         except SystemExit:
             owner = False
         standing.add(db, "claude", args.id, args.name, os.path.abspath(args.cwd),
@@ -353,6 +354,11 @@ def cmd_launch(args):
           ", as your worker") + ". It is on the board with an End button.")
 
 
+def _running(db, sid: str) -> bool:
+    r = db.query("SELECT status FROM sessions WHERE session_id=?", (sid,))
+    return bool(r) and r[0]["status"] in ("live", "starting")
+
+
 @_refusal
 def cmd_session(args):
     """Rename a session (Nightdesk's label) or detach a worker from the session that started it."""
@@ -362,12 +368,15 @@ def cmd_session(args):
         sys.exit("Say what to change: nd session SESSION --rename NAME, --detach, or both.")
     sid, me = mail.resolve(db, " ".join(args.session)), _me()
     if args.detach:
-        d = relabel.detach(db, paths.data_dir(), sid, me)
+        from . import guard
+        by = "a shell under a session" if me == "owner" and guard.under_a_session(db) else me   # lifts nothing
+        d = relabel.detach(db, paths.data_dir(), sid, by)
         print(("Detached: it is now filed like any session in its project." if d["detached"]
                else "It was not anyone's worker.")
               + (" It resumes with the project's Remote Control setting from now on." if d["remote"] else "")
-              + (" The limits it was started with (no pushing, or read-only) are lifted; the no-rewrite rules stay."
-                 if d.get("blocks") else ""))
+              + ((" The limits it was started with (no pushing, or read-only) are lifted" + (
+                  " from its next start: it keeps them while it runs, so end it and resume it."
+                  if _running(db, sid) else ".") + " The no-rewrite rules stay.") if d.get("blocks") else ""))
     if args.rename is not None:
         print(f"Named it {relabel.rename(db, paths.data_dir(), sid, args.rename, me)}.")
 

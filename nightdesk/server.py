@@ -689,11 +689,13 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             while name.lower() in taken:
                 name, n = f"{base[:36]} {n}", n + 1
             try:
-                standing.add(db, s["agent"], s["agent_session_id"], name, s["cwd"], by_owner=True)   # signed in, same origin
+                lifted = standing.add(db, s["agent"], s["agent_session_id"], name, s["cwd"], by_owner=True)  # signed in
             except ValueError as e:
                 raise control.Refused(str(e))
             control.log_action(data, f"desk added session={s['agent_session_id']} name={name!r}")
-            return {"standing": True, "name": name}
+            # the limits go at its next start: a running session keeps the arguments it was started with
+            return {"standing": True, "name": name,
+                    "limits": ("next_start" if s["status"] in ("live", "starting") else "lifted") if lifted else None}
         return await act(do)
 
     async def api_session_workspace(request: Request):

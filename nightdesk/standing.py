@@ -57,9 +57,11 @@ def add(db: DB, agent: str, agent_session_id: str, name: str, cwd: str, remote_c
             conn.execute("DELETE FROM kv WHERE key=?", (k,))
         else:
             conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, '0')", (k,))
+        lifted = False
         if by_owner:                      # the owner's takeover lifts its launch's own limits (owner, item 620)
             from . import guard
-            guard.lift_blocks(conn, ids.session_id(agent, agent_session_id))
+            lifted = guard.lift_blocks(conn, ids.session_id(agent, agent_session_id))
+    return lifted
 
 
 def remove(db: DB, key: str) -> int:

@@ -1,13 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Taking over lifts a session's starting limits** (your YES on item 620). When you take over a night task or a review
+  session (`nd session X --detach`, or make it a desk), it loses the limits it started with (no pushing; read-only).
+  A running session keeps them until its next start (end it, then resume it). The rules against rewriting
+  history and force-pushing stay, and a session can never lift its own.
+
 ## 0.1.101
 
 - **A session keeps its blocked tools when it comes back.** A resumed review desk stays read-only, and a resumed night
   task keeps its blocks (no pushing or merging), as when they started. Standing desks restored at start-up now get
   the same no-history-rewrite rules as any other session. `/clear` keeps a session's blocks too.
-- **Taking over lifts a session's starting limits** (your YES on item 620). When you take over a night task or a review
-  session (`nd session X --detach`, or make it a desk), it loses the limits it started with (no pushing; read-only).
-  The rules against rewriting history and force-pushing stay.
 - A worker that runs `/clear` after switching conversations keeps Remote Control off; a session made a desk loses
   its worker setting.
 

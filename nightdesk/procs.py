@@ -93,6 +93,23 @@ def boot_id() -> str | None:
         return None
 
 
+def parent(pid: int) -> int | None:
+    """The parent process id; None when it cannot be read."""
+    if MACOS:
+        import subprocess
+        try:
+            p = subprocess.run(["ps", "-o", "ppid=", "-p", str(int(pid))], capture_output=True, text=True, timeout=10)
+            return int(p.stdout.strip()) if p.returncode == 0 and p.stdout.strip() else None
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
+    try:
+        with open(f"/proc/{int(pid)}/stat") as f:
+            stat = f.read()
+        return int(stat[stat.rindex(")") + 2:].split()[1])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
 def proc_start(pid: int) -> int | None:
     """When the process started, in this platform's unit. None when it does not exist."""
     if MACOS:

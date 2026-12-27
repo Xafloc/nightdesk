@@ -712,8 +712,10 @@ async function interact(sid) {
       left.appendChild(btn(sess.standing ? "Break time" : "End", "danger", async () => { if (await endSession(sess)) refresh(true); })); }
     else left.appendChild(btn("Resume", "primary", async () => { await resumeSession(sid); refresh(true); }));
     const desk = btn(sess.standing ? "Remove its desk" : "Keep at a desk", "", async () => {
-      try { await post("/api/sessions/" + sid + "/standing", { on: !sess.standing });
-        toast(sess.standing ? "No longer a desk. It will not be brought back after a reboot." : "Now a desk: it sits in the office and comes back after a reboot."); await poll(); refresh(true); }
+      try { const r = await post("/api/sessions/" + sid + "/standing", { on: !sess.standing });
+        toast(sess.standing ? "No longer a desk. It will not be brought back after a reboot." : "Now a desk: it sits in the office and comes back after a reboot."
+          + (r && r.limits === "next_start" ? " The limits it was started with go at its next start: end it, then resume it." :
+             r && r.limits === "lifted" ? " The limits it was started with are lifted." : "")); await poll(); refresh(true); }
       catch (e) { toast(e.message, true); } });
     desk.title = "A desk sits in the office and is brought back, on the same conversation, when the machine restarts."; left.appendChild(desk);
     const pl = btn("Plugins", "", () => pluginsWindow(sess)); pl.title = "Claude Code plugins for this session: suggested, installed, and the marketplaces' catalogs"; left.appendChild(pl);
