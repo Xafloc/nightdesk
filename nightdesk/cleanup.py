@@ -1057,7 +1057,8 @@ def _post_line(db: DB, s: dict, ws) -> int:
                  "Nightdesk created with them (merged only). Other branches stay." if branches else
                  ". No branch is deleted.")
               + (f"\n\n{ended} ended session{'s' if ended != 1 else ''} worked in these folders. Claude Code resumes a "
-                 "conversation only from its own folder, so they cannot be resumed once the folder is gone."
+                 "conversation only from its own folder, so they cannot be resumed once it is archived (on YES), unless "
+                 "the worktree is moved back."
                  if ended else "")
               + "\n\n" + "\n".join(f"- {w['path']} ({w['branch'] or 'detached'})"
                                      + (f", {w['ended']} ended session{'s' if w['ended'] != 1 else ''}" if w["ended"] else "")
@@ -1279,7 +1280,7 @@ def _sweep_workspace(db: DB, dest: str, v: dict):
     """Where an archived worktree's Done line goes, with its paths: every workspace it could belong to (the project's
     now, through the archive folder or the folder it was made in, and the one recorded when it was archived). One
     gives that workspace; two different ones, or no project found and none recorded, give AMBIGUOUS (no paths)."""
-    found, any_project = set(), False
+    found, any_project, unfiled = set(), False, False
     try:
         for folder in (dest, v.get("was")):
             w = _workspace_of(db, v["repo"], folder)
@@ -1287,13 +1288,21 @@ def _sweep_workspace(db: DB, dest: str, v: dict):
                 return AMBIGUOUS
             if w is not None:
                 found.add(w)
+            else:
+                unfiled = True
         repo = os.path.realpath(v["repo"])
         any_project = any(repo == os.path.realpath(r["cwd"]) or repo.startswith(os.path.realpath(r["cwd"]).rstrip(os.sep) + os.sep)
                           for r in db.query("SELECT cwd FROM projects WHERE cwd IS NOT NULL"))
     except Exception:
         return AMBIGUOUS
-    if v.get("ws") is not None:
-        found.add(v["ws"])
+    rec = v.get("ws")
+    if rec is not None:
+        if not db.query("SELECT 1 FROM workspaces WHERE id=?", (rec,)):
+            rec = None                    # deleted since (and its id may be reused): it says nothing
+        elif not found and unfiled and any_project:
+            return AMBIGUOUS              # unfiled now, filed then: the project left that workspace
+        else:
+            found.add(rec)
     if len(found) > 1:
         return AMBIGUOUS
     if found:

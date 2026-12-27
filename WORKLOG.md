@@ -1977,6 +1977,12 @@ NO, then reopened, keep it; closed with YES deletes. Deferred to #159: a folder 
 records missed through a symlinked parent on a move, the archived .git naming the old repository after a real move,
 a restart mid-sweep, the sweep in one tick.
 
+From the final code review on bb93453 (the chief: fix its 4): a recorded workspace that no longer exists is
+ignored, and unfiled now but filed when archived counts as AMBIGUOUS (no paths). The question now says ended
+sessions cannot be resumed once archived (from the review on 2ddee57). Deferred to #159: a way to keep an archived
+worktree at any time in the 30 days (near the top), the archive key not following a parent folder's move, and the
+archived folder's lost project link. Full suite: 769 OK.
+
 ### Assumed
 
 - Beside the worktree is the same file system, so `git worktree move` renames in place; a refusal keeps the worktree.

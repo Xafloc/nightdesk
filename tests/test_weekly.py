@@ -1804,6 +1804,24 @@ class CleanupTest(TempCase):
         self.assertNotIn(dest, line["detail"])
         self.assertIn("not named here", line["detail"])
 
+    def test_ao_a_workspace_left_or_deleted_since_never_gets_the_paths(self):
+        w, dest = self._archived_one()
+        v = dict(cleanup.archived(self.db)[0][1])
+        with self.db as conn:
+            p = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Private', ?)", (ledger.now_iso(),)).lastrowid
+        # the project is unfiled now (its row has no workspace), but was filed in Private when archived
+        self.assertIs(cleanup._sweep_workspace(self.db, dest, {**v, "ws": p}), cleanup.AMBIGUOUS)
+        with self.db as conn:
+            conn.execute("DELETE FROM workspaces WHERE id=?", (p,))
+        self.assertIsNone(cleanup._sweep_workspace(self.db, dest, {**v, "ws": p}))   # gone: as if never recorded
+
+    def test_ao_the_question_says_resuming_stops_once_archived(self):
+        w = self.wt("merged")
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "s-ended-here", status_if_new="ended", cwd=w["path"])
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        self.assertIn("cannot be resumed once it is archived (on YES)", board.get(self.db, item)["detail"])
+
     def test_ao_archive_records_follow_a_project_move(self):
         w, dest = self._archived_one()
         from nightdesk import moves
