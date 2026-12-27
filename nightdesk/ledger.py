@@ -156,6 +156,16 @@ def apply_event(conn: sqlite3.Connection, ev: dict) -> bool:
         set_live(conn, sid)
         set_activity(conn, sid, "idle", ts)
         open_run(conn, sid, pid, pstart, boot, ev.get("launch_token"), ts)
+        if ev.get("source") == "clear" and pid is not None and pstart is not None:
+            # /clear: the same process goes on under a new id. A worker's Remote Control record goes with it, or the
+            # new id would resume with the project setting (control.remote_of). Claude Code ends the old id first,
+            # so its run may be closed already: the previous id is found by the process, open or not. Only /clear:
+            # a /resume opens another conversation, which is not this worker.
+            prev = conn.execute("SELECT session_id FROM runs WHERE pid=? AND proc_start=? AND session_id<>?"
+                                " ORDER BY run_id DESC LIMIT 1", (int(pid), int(pstart), sid)).fetchone()
+            if prev:
+                conn.execute("INSERT OR IGNORE INTO kv(key, value) SELECT ?, value FROM kv WHERE key=?",
+                             (f"remote_control_{sid}", f"remote_control_{prev['session_id']}"))
         if pid is not None and pstart is not None:
             # /clear starts a new session id inside the same process: the old id's run is over.
             for run in conn.execute(
@@ -163,10 +173,6 @@ def apply_event(conn: sqlite3.Connection, ev: dict) -> bool:
                 " AND session_id<>?", (int(pid), int(pstart), sid),
             ).fetchall():
                 close_run(conn, run["run_id"], ts)
-                # the same process goes on under the new id: a worker's Remote Control record goes with it, or
-                # the new id would resume with the project setting (control.remote_of)
-                conn.execute("INSERT OR IGNORE INTO kv(key, value) SELECT ?, value FROM kv WHERE key=?",
-                             (f"remote_control_{sid}", f"remote_control_{run['session_id']}"))
                 if not open_runs(conn, run["session_id"]):
                     if _status(conn, run["session_id"])[0] == "live":
                         set_ended(conn, run["session_id"], "ended", ev.get("source") or "replaced", ts)

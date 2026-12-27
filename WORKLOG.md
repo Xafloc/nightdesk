@@ -2026,3 +2026,8 @@ Control off (a "1" counts only while `remote_control_workers` is still on), and 
 new session id where the ledger closes the old run. Tests: a worker started while workers were on loses it when
 the setting is turned off; a worker after /clear stays off. Then, on the chief's later word, 1 too: new desks keep the column's default again (the setting is checked on use), so a
 desk made while the setting is off gets Remote Control once it is turned on. Full suite: 779 OK.
+
+From the review on eb6d752: the /clear copy only looked at runs still open, but Claude Code sends the old id's
+SessionEnd first, so it never fired. It now runs only for `source: clear` and finds the previous id by the process
+(pid and start), open or closed; a /resume in a worker's window is another conversation and gets nothing. Test in
+Claude Code's order (SessionEnd, then SessionStart clear), plus a /resume. Full suite: 779 OK.

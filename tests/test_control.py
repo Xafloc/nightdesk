@@ -94,13 +94,21 @@ class ControlTest(TempCase):
         work = self.launch(name="worker", worker=True)
         pane = self.come_alive(work)
         from nightdesk import ledger as L
-        ev = {"agent": "claude", "agent_session_id": "after-clear", "event": "SessionStart", "event_id": "clear-1",
-              "source": "clear", "agent_pid": pane.pid, "agent_proc_start": procs.proc_start(pane.pid),
-              "boot_id": procs.boot_id(), "cwd": str(self.work)}
-        with self.db as conn:
-            L.apply_event(conn, ev)
+        old_asid = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?",
+                                 (work["session_id"],))[0]["agent_session_id"]
+        proc = {"agent_pid": pane.pid, "agent_proc_start": procs.proc_start(pane.pid), "boot_id": procs.boot_id(),
+                "cwd": str(self.work)}
+        with self.db as conn:                            # Claude Code's order: the old id ends, then the new one starts
+            L.apply_event(conn, {"agent": "claude", "agent_session_id": old_asid, "event": "SessionEnd",
+                                 "event_id": "clear-0", "payload": {"reason": "clear"}, **proc})
+            L.apply_event(conn, {"agent": "claude", "agent_session_id": "after-clear", "event": "SessionStart",
+                                 "event_id": "clear-1", "source": "clear", **proc})
+            L.apply_event(conn, {"agent": "claude", "agent_session_id": "a-resumed-one", "event": "SessionStart",
+                                 "event_id": "resume-1", "source": "resume", **proc})
         new = self.db.query("SELECT session_id FROM sessions WHERE agent_session_id='after-clear'")[0]["session_id"]
         self.assertIs(control.remote_of(self.db, new, self.settings), False)
+        other = self.db.query("SELECT session_id FROM sessions WHERE agent_session_id='a-resumed-one'")[0]["session_id"]
+        self.assertIs(control.remote_of(self.db, other, self.settings), True)   # /resume: another conversation
 
     def test_a_desk_that_began_as_a_worker_and_a_detached_worker_get_remote_control_back(self):
         self.settings.remote_control = True
