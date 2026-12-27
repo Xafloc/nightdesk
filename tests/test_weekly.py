@@ -196,7 +196,7 @@ class CleanupTest(TempCase):
         self.assertIsNone(cleanup.post(self.db, self.old if datetime.fromtimestamp(self.old).weekday() != 6 else self.old - 86400))
         item = cleanup.post(self.db, sunday(13, weeks=2))
         self.assertIsNotNone(item)
-        self.assertIn("Remove 1 old worktree", board.get(self.db, item)["summary"])
+        self.assertIn("Archive 1 old worktree Nightdesk made, to be deleted after 30 days", board.get(self.db, item)["summary"])
         with self.assertRaisesRegex(Refused, "needs the owner's YES"):
             cleanup.prune(self.db, self.data, item, "owner", self.old)
         self.assertTrue(os.path.isdir(merged["path"]))
@@ -204,7 +204,7 @@ class CleanupTest(TempCase):
         said = cleanup.prune(self.db, self.data, item, "owner", self.old)
         dest = self.dest_of(merged["path"])
         self.assertEqual(len(said), 1)
-        self.assertTrue(said[0].startswith(f"Archived {merged['path']} to {dest}; it is deleted on the first Sunday"), said)
+        self.assertTrue(said[0].startswith(f"Archived {merged['path']} to {dest}; it is deleted no sooner than Sunday"), said)
         self.assertFalse(os.path.exists(merged["path"]))
         self.assertTrue(os.path.isdir(dest))                                   # files and history kept for 30 days
         self.assertEqual(os.path.basename(os.path.dirname(dest)), cleanup.ARCHIVE_DIR)
@@ -571,7 +571,7 @@ class CleanupTest(TempCase):
         wb = worktrees.create(self.db, str(rb), "grok", "y")
         cleanup.post(self.db, sunday(13, weeks=2))
         lines = {r["workspace_id"]: r["detail"] for r in self.db.query(
-            "SELECT workspace_id, detail FROM items WHERE kind='decision' AND summary LIKE 'Remove %'")}
+            "SELECT workspace_id, detail FROM items WHERE kind='decision' AND summary LIKE 'Archive %'")}
         self.assertEqual(set(lines) - {None}, {a, b})
         self.assertIn(wa["path"], lines[a])
         self.assertNotIn(wb["path"], lines[a])
@@ -796,7 +796,7 @@ class CleanupTest(TempCase):
         self.assertIn(f"Archived {w['path']}", out)
         with mock.patch.object(cleanup, "survey", lambda db, now=None: real(db, self.old)):
             out = self.cli()
-        self.assertIn(f"archived: {self.dest_of(w['path'])} (was {w['path']}): deleted on the first Sunday after", out)
+        self.assertIn(f"archived: {self.dest_of(w['path'])} (was {w['path']}): deleted no sooner than Sunday", out)
 
     def test_t_nd_worktrees_names_a_repository_git_could_not_list(self):
         self.wt("merged")
@@ -1686,9 +1686,19 @@ class CleanupTest(TempCase):
         self.assertIn("/srv/odd", [d for d, v in cleanup.archived(self.db)])
 
     def test_am_the_archive_sits_beside_the_repository_and_never_overwrites(self):
-        base = os.path.join(os.path.dirname(os.path.realpath(self.repo)), cleanup.ARCHIVE_DIR)
+        elsewhere = self.tmp / "other-disk"
+        elsewhere.mkdir()
+        base = os.path.join(os.path.realpath(elsewhere), cleanup.ARCHIVE_DIR)   # beside the worktree, not the repo
         os.makedirs(os.path.join(base, "orchard.x"))
-        self.assertEqual(cleanup._archive_path(str(self.repo), "/elsewhere/orchard.x"), os.path.join(base, "orchard.x-2"))
+        self.assertEqual(cleanup._archive_path(str(self.repo), str(elsewhere / "orchard.x")),
+                         os.path.join(base, "orchard.x-2"))
+
+    def test_ao_a_huge_report_is_shortened_never_refused(self):
+        lines = [f"Deleted /srv/archive/{'w' * 80}-{n} and branch agent/claude/x-{n}." for n in range(400)]
+        out = cleanup._capped("\n".join(lines))
+        self.assertLessEqual(len(out), cleanup.board.MAX_TEXT)
+        self.assertRegex(out, r"\.\.\. and \d+ more lines \(nd worktrees and the actions log have them all\)\.$")
+        self.assertEqual(cleanup._capped("short"), "short")
 
     def test_an_a_refused_move_leaves_no_record_and_the_record_comes_before_the_move(self):
         w = self.wt("merged")
@@ -1770,6 +1780,55 @@ class CleanupTest(TempCase):
             said = self.sweep()
         self.assertEqual(said, [f"Kept {linked}: a session started in it while it was being checked."])
         self.assertTrue(os.path.isdir(dest))
+
+    def test_ao_the_sweep_never_posts_paths_outside_a_private_workspace(self):
+        w, dest = self._archived_one()
+        with self.db as conn:
+            p = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Private', ?)", (ledger.now_iso(),)).lastrowid
+            q = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Other', ?)", (ledger.now_iso(),)).lastrowid
+            # filed privately on the folder the worktree was made in (as the survey counted it)
+            conn.execute("INSERT INTO projects(name, cwd, workspace_id, created_at) VALUES ('made-here', ?, ?, ?)",
+                         (w["path"], p, ledger.now_iso()))
+        v = dict(cleanup.archived(self.db)[0][1])
+        self.assertIs(cleanup._sweep_workspace(self.db, dest, v), cleanup.AMBIGUOUS)   # repo unfiled, its folder private
+        with self.db as conn:
+            conn.execute("UPDATE projects SET workspace_id=? WHERE cwd=?", (p, str(self.repo)))
+        self.assertEqual(cleanup._sweep_workspace(self.db, dest, v), p)
+        self.assertIs(cleanup._sweep_workspace(self.db, dest, {**v, "ws": q}), cleanup.AMBIGUOUS)     # they disagree
+        with self.db as conn:
+            conn.execute("DELETE FROM projects")                                # nothing matches any more
+        self.assertEqual(cleanup._sweep_workspace(self.db, dest, {**v, "ws": p}), p)                  # the recorded one
+        self.assertIs(cleanup._sweep_workspace(self.db, dest, {**v, "ws": None}), cleanup.AMBIGUOUS)  # no paths
+        self.sweep()
+        line = self.db.query("SELECT workspace_id, detail FROM items WHERE kind='task' ORDER BY id DESC LIMIT 1")[0]
+        self.assertIsNone(line["workspace_id"])
+        self.assertNotIn(dest, line["detail"])
+        self.assertIn("not named here", line["detail"])
+
+    def test_ao_archive_records_follow_a_project_move(self):
+        w, dest = self._archived_one()
+        from nightdesk import moves
+        old, new = str(self.repo), str(self.repo) + "-moved"
+        with self.db as conn:
+            self.assertEqual(moves._archived(conn, old, new), 1)
+        v = cleanup.archived(self.db)[0][1]
+        self.assertEqual(v["repo"], new)
+        with self.db as conn:
+            self.assertEqual(moves._archived(conn, "/nowhere", "/else"), 0)
+
+    def test_ap_the_day_named_is_the_first_day_the_sweep_can_delete(self):
+        from datetime import datetime as D, timedelta
+        for weekday in range(7):
+            for hour in (10, 15, 23):
+                base = D(2027, 3, 1, hour) + timedelta(days=weekday)          # 2027-03-01 is a Monday
+                at = base.timestamp()
+                named = D.strptime(cleanup.deletion_day(at).split()[1], "%Y-%m-%d")
+                self.assertEqual(named.weekday(), 6)
+                # the sweep's own rule: the first Sunday, from noon, on which the age is 30 days or more
+                t = D.fromtimestamp(at).replace(minute=0, second=0)
+                while not (t.weekday() == 6 and t.hour >= 12 and t.timestamp() - at >= 30 * 86400):
+                    t += timedelta(hours=1)
+                self.assertEqual(named.date(), t.date(), (weekday, hour))
 
     def test_am_the_clock_runs_the_sweep(self):
         import inspect

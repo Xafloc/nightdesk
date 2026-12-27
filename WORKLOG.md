@@ -1928,7 +1928,7 @@ suite 749 OK.
 
 ### Done
 
-- `cleanup.prune` moves each worktree (`git worktree move`, never forced) to `<repo's parent>/.nightdesk-archive/`,
+- `cleanup.prune` moves each worktree (`git worktree move`, never forced) to `<worktree's parent>/.nightdesk-archive/`,
   numbered when the name is taken, and records it (kv `worktree_archived:<path>`: repo, old path, branch, time, item,
   workspace). The branch stays. `cleanup.sweep` (clock part `archive`, Sundays, claimed once a week) takes those
   `ARCHIVE_DAYS` (30) old and runs every survey check again (`why_kept(..., archived_at=)`: `_ours` is replaced by the
@@ -1954,6 +1954,18 @@ and kept for `_retry_notes`, never raised after work was done; the last session 
 the steps after git's delete (record, log, branch) each fail on their own and never read as "kept". Tests: 5 new,
 1 updated; full suite 760 OK.
 
+From the second review (the chief: fix 1, 2, 7, 8): archive records follow a project move (`moves._archived`), and the
+sweep's line goes to the one workspace every candidate agrees on (now, the folder it was made in, the one recorded),
+else no workspace and no paths; the archive sits beside the worktree itself, so the move never crosses file systems;
+a report over the board's limit is shortened with a count, never refused. Deferred to #159: the sweep in one tick, a
+moved or deleted repository kept every week, one touch keeping it in the archive, a restart mid-sweep.
+
+From Grok's review of 92f95af (its 1 meets the bar: a Friday archive was deleted a week before the day named):
+`deletion_day` names the first Sunday the sweep can delete (the Sunday on which it is 30 days old, else the next),
+used by the archive line, the Done line and `nd worktrees`, and the question now says "Archive ..., to be deleted
+after 30 days". Its 3 was already fixed (record before the move); its 2 (a refused branch -d is never retried) is in
+#159. Tests: every weekday at 10:00, 15:00 and 23:00 names the sweep's own first day. Full suite 764 OK.
+
 ### Assumed
 
-- Same file system beside the repository, so `git worktree move` renames in place; a refusal keeps the worktree.
+- Beside the worktree is the same file system, so `git worktree move` renames in place; a refusal keeps the worktree.

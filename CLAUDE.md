@@ -518,7 +518,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
   (`worktrees.create`: `<repo>.<agent>-<slug>`, branch `agent/<agent>/<slug>`) and refuses outside git;
   `allow.project_of` maps a worktree to its repository's project. Nightdesk never removes a worktree by itself:
   only `nd worktrees prune --item N` does, after the owner's YES on the Sunday survey's line (`cleanup.py`). It moves
-  each to `<repo's parent>/.nightdesk-archive/` (`git worktree move`: files, refs and reflogs stay; kv
+  each to `<worktree's parent>/.nightdesk-archive/` (`git worktree move`: files, refs and reflogs stay; kv
   `worktree_archived:<path>`, read by `cleanup.archived`), and `cleanup.sweep` (clock, Sundays) deletes it `ARCHIVE_DAYS`
   (30) later, owner item 610: `why_kept(..., archived_at=)` again (every survey check except `_ours`, plus "used since it
   was archived"), the live and status checks just before, then `git worktree remove` (never --force; a refusal or

@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **Old worktrees go to an archive for 30 days.** On your YES to the Sunday survey, each worktree is moved into a
-  hidden `.nightdesk-archive` folder beside its repository, with its files and git history. A Sunday 30 days later
+  hidden `.nightdesk-archive` folder beside it, with its files and git history. A Sunday 30 days later
   checks it all again (nothing new in it, nothing using it, not used since) and only then deletes it. Anything missed
   can be recovered for a month. `nd worktrees` lists what is in the archive and when it goes.
 

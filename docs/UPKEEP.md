@@ -183,7 +183,7 @@ There is one board line per workspace, filed in it, so a private workspace's wor
 another's; a repository whose folders are filed in two workspaces gets no line. The board line reads: "Remove 4 old worktrees Nightdesk made (clean, merged, unused for a week)?" with the list. It
 says how many ended sessions worked in those folders: Claude Code resumes a conversation only from its own folder, so
 they cannot be resumed afterwards. On the owner's YES, with the press verified, `nd worktrees prune --item N` checks
-each listed path again and moves it to an archive folder beside its repository (`.nightdesk-archive`, with `git
+each listed path again and moves it to an archive folder beside it (`.nightdesk-archive`, with `git
 worktree move`, so its files, refs and history stay). A Sunday 30 days later checks it all again, as the survey does,
 and also that nothing was used or added there since; only then does it run `git worktree remove`. Neither step ever
 uses `--force`, and a worktree git refuses, or any check keeps, stays and is named on the Done line (owner, item 610:
@@ -197,7 +197,7 @@ any way git holds work only inside a worktree gets a 30-day backstop).
   line was not written (nothing to offer, or a later line was refused; a refused first line gives the week back and the
   notes wait for the next tick, written once it has been refused 3 times); a process whose folder cannot be read, still there after 3 ticks, is named on a note with
   the setting that skips it), and given back if the board line cannot be written, so a failed survey runs again on the next
-  tick. The YES is used up only once something was removed; a run that removed nothing still lets
+  tick. The YES is used up only once something was archived; a run that archived nothing still lets
   next week's line be posted.
 
 ### Auto-mode roundup

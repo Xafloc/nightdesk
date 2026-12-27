@@ -1037,7 +1037,7 @@ def _post_line(db: DB, s: dict, ws) -> int:
     detail = ("Each was made by Nightdesk, is clean (nothing uncommitted, untracked, ignored or hidden from git), has its "
               "commit already in its project's working branch, has no session or desk in it, and has not changed for a "
               "week (two days for a review worktree). On YES, `nd worktrees prune --item N` checks each again and moves "
-              f"it to an archive folder beside its repository (`{ARCHIVE_DIR}`, `git worktree move`: its files, refs and "
+              f"it to an archive folder beside it (`{ARCHIVE_DIR}`, `git worktree move`: its files, refs and "
               f"history stay). A Sunday {ARCHIVE_DAYS} days later checks it all again and deletes it with `git worktree "
               "remove` (never --force)"
               + (f", then `git branch -d` on the {len(branches)} agent/... branch{'es' if len(branches) != 1 else ''} "
@@ -1055,7 +1055,8 @@ def _post_line(db: DB, s: dict, ws) -> int:
                  if s.get("failed") else ""))
     detail = detail.encode("utf-8", "surrogateescape").decode("utf-8", "replace")   # git's undecodable names
     n = len(rm)
-    item = board.add(db, "decision", f"Remove {n} old worktree{'s' if n != 1 else ''} Nightdesk made "
+    item = board.add(db, "decision", f"Archive {n} old worktree{'s' if n != 1 else ''} Nightdesk made, to be deleted "
+                     f"after {ARCHIVE_DAYS} days "
                      "(clean, merged, unused for a week)?",
                      workspace_id=ws,
                      by="board", detail=detail, recommendation="Yes",
@@ -1138,25 +1139,42 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
             continue
         with db as conn:                 # the record, written above, lets the sweep find it and proves it is ours
             conn.execute("DELETE FROM worktrees WHERE path=?", (w["path"],))
-        gone = time.strftime("%Y-%m-%d", time.localtime(now + ARCHIVE_DAYS * 86400))
-        said.append(f"Archived {w['path']} to {dest}; it is deleted on the first Sunday after {gone}, once it is "
+        said.append(f"Archived {w['path']} to {dest}; it is deleted no sooner than {deletion_day(now)}, once it is "
                     "checked again.")
         control.log_action(data, f"worktree archived {w['path']!r} to {dest!r} (board item {item}, by {caller})")
     moved = [x for x in said if x.startswith("Archived")]
     if moved:
         weekly.mark_used(db, f"worktree_pruned_{item}", caller)  # used only once something was moved
     _report(db, f"Old worktrees: {len(moved)} moved to the archive, {sum(x.startswith('Kept') for x in said)} kept.",
-            (f"They are deleted {ARCHIVE_DAYS} days from now, on a Sunday, after the same checks; until then each is a "
+            (f"They are deleted no sooner than {deletion_day(now)} ({ARCHIVE_DAYS} days or more, on a Sunday), after the "
+             "same checks; until then each is a "
              "working folder with its git history (`nd worktrees` lists them).\n\n" if moved else "") + "\n".join(said),
             ws, follows=item)
     return said
+
+
+REPORT_MAX = board.MAX_TEXT - 500       # room for the line that says how many were left out
+
+
+def _capped(detail: str) -> str:
+    """Whole lines up to the board's limit, then how many were left out: a long report is shortened, never refused."""
+    if len(detail) <= REPORT_MAX:
+        return detail
+    lines, out, size = detail.split("\n"), [], 0
+    for ln in lines:
+        if size + len(ln) + 1 > REPORT_MAX:
+            break
+        out.append(ln)
+        size += len(ln) + 1
+    left = len(lines) - len(out)
+    return "\n".join(out) + f"\n... and {left} more line{'s' if left != 1 else ''} (nd worktrees and the actions log have them all)."
 
 
 def _report(db: DB, summary: str, detail: str, ws, follows: int | None = None) -> None:
     """A Done line for prune or the sweep: counts in the summary (it has a length limit), paths in the detail. A
     refused one is logged and kept for `_retry_notes` (as a note), never raised after work was done."""
     import logging
-    detail = detail.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+    detail = _capped(detail.encode("utf-8", "surrogateescape").decode("utf-8", "replace"))
     try:
         board.add(db, "task", summary, by="board", done=True, follows=follows, workspace_id=ws, detail=detail)
         return
@@ -1179,10 +1197,21 @@ ARCHIVE_DIR = ".nightdesk-archive"
 ARCHIVE_SLACK = 300                       # seconds: the move itself, and clocks a little apart
 
 
+def deletion_day(at: float) -> str:
+    """The first day the sweep can delete a worktree archived at `at`: the Sunday on which it is `ARCHIVE_DAYS` old
+    (the sweep runs all that Sunday from noon, and age counts to the second), else the Sunday after. Never earlier
+    than the day it names."""
+    from datetime import timedelta
+    from . import weekly
+    d = datetime.fromtimestamp(at + ARCHIVE_DAYS * 86400)
+    days = (weekly.DAY - d.weekday()) % 7
+    return (d + timedelta(days=days)).strftime("%A %Y-%m-%d")
+
+
 def _archive_path(repo: str, path: str) -> str:
-    """Beside the repository (the same file system, so git moves it in place): <parent>/.nightdesk-archive/<name>,
-    numbered when that name is taken."""
-    base = os.path.join(os.path.dirname(os.path.realpath(repo)), ARCHIVE_DIR)
+    """Beside the worktree itself (the same file system, so git moves it in place, wherever it was made):
+    <worktree's parent>/.nightdesk-archive/<name>, numbered when that name is taken."""
+    base = os.path.join(os.path.dirname(os.path.realpath(path)), ARCHIVE_DIR)
     dest = os.path.join(base, os.path.basename(path))
     n = 2
     while os.path.lexists(dest):
@@ -1221,20 +1250,42 @@ def sweep(db: DB, data, now: float | None = None) -> list[str]:
     for dest, v in due:
         said_one = _sweep_one(db, data, dest, v, now)
         said.append(said_one)
-        try:                              # filed where the project is now, never where it was 30 days ago
-            ws = _workspace_of(db, v["repo"], dest)
-        except Exception:
-            ws = AMBIGUOUS
-        by_ws.setdefault(ws, []).append(said_one)
+        by_ws.setdefault(_sweep_workspace(db, dest, v), []).append(said_one)
     for ws, lines in by_ws.items():       # one line per workspace, as the survey
         summary = (f"Archived worktrees: {sum(x.startswith('Deleted') for x in lines)} deleted after {ARCHIVE_DAYS} days,"
                    f" {sum(x.startswith('Kept') for x in lines)} kept.")
-        if ws is AMBIGUOUS:               # its folders are filed in more than one workspace: no paths, no workspace
-            _report(db, summary, "Their folders are filed in more than one workspace, so they are not named here: see "
-                    "nd worktrees.", None)
+        if ws is AMBIGUOUS:               # filed in two workspaces, or nowhere it can be checked: no paths
+            _report(db, summary, "Their folders are not named here, since where they are filed could not be settled "
+                    "(two workspaces, or a project that no longer matches): see nd worktrees.", None)
         else:
             _report(db, summary, "\n".join(lines), ws)
     return said
+
+
+def _sweep_workspace(db: DB, dest: str, v: dict):
+    """Where an archived worktree's Done line goes, with its paths: every workspace it could belong to (the project's
+    now, through the archive folder or the folder it was made in, and the one recorded when it was archived). One
+    gives that workspace; two different ones, or no project found and none recorded, give AMBIGUOUS (no paths)."""
+    found, any_project = set(), False
+    try:
+        for folder in (dest, v.get("was")):
+            w = _workspace_of(db, v["repo"], folder)
+            if w is AMBIGUOUS:
+                return AMBIGUOUS
+            if w is not None:
+                found.add(w)
+        repo = os.path.realpath(v["repo"])
+        any_project = any(repo == os.path.realpath(r["cwd"]) or repo.startswith(os.path.realpath(r["cwd"]).rstrip(os.sep) + os.sep)
+                          for r in db.query("SELECT cwd FROM projects WHERE cwd IS NOT NULL"))
+    except Exception:
+        return AMBIGUOUS
+    if v.get("ws") is not None:
+        found.add(v["ws"])
+    if len(found) > 1:
+        return AMBIGUOUS
+    if found:
+        return found.pop()
+    return None if any_project else AMBIGUOUS   # unfiled, as the survey would file it; or nothing to go by
 
 
 def _sweep_one(db: DB, data, dest: str, v: dict, now: float) -> str:
