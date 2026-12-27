@@ -1813,6 +1813,15 @@ had counted processes, so 20 of one program hid another and the note said 20); o
 processes of two programs give "26 running processes" and both names; no folder is read once out of time; a name
 ending in a half character is named. Full suite: 725 OK.
 
+From the second review (the chief: fix 1, 3, 4 and 5; 2 to #159): anything unknown that no process name explains
+(a session's children unlisted, an unprovable run, over MAX_PROCS, out of time, lsof or ps failing) is carried as
+`UNNAMED` + its reason, and the note ("and others could not be read"), the kept reason and prune's line say so; a
+process with no readable name is never advised as a setting, and a real name wins over "?" for the same pid; on
+macOS, lsof exiting 1 with no output or fewer folders than missing processes names nobody and says lsof could not
+read them; prune keeps the rest with the first blocked reason without rescanning. Tests: 4 new; full suite 729 OK.
+Deferred to #159: SCAN_BUDGET is a total that counts good reads, so a busy healthy Mac could run over it (not
+measured).
+
 ### Assumed
 
 - No live check: what blocks the real survey depends on the owner's processes, so it is shown by the unit tests only.

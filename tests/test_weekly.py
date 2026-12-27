@@ -566,10 +566,11 @@ class CleanupTest(TempCase):
             sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='s-busy'").fetchone()[0]
             conn.execute("INSERT INTO runs(session_id, pid, proc_start, boot_id) VALUES (?,?,?,?)",
                          (sid, os.getpid(), procs.proc_start(os.getpid()), procs.boot_id()))
+        U, N = cleanup.UNREAD, cleanup.UNNAMED
         with mock.patch.object(cleanup, "_children", return_value=None):          # ps or /proc failed
-            self.assertEqual(cleanup._proc_cwds(self.db), [cleanup.UNREAD])
+            self.assertEqual(cleanup._proc_cwds(self.db), [U, N + "a session's child processes could not be listed"])
         with mock.patch.object(procs, "proc_start", return_value=None):           # start time unreadable, still there
-            self.assertEqual(cleanup._proc_cwds(self.db), [cleanup.UNREAD])
+            self.assertEqual(cleanup._proc_cwds(self.db), [U, N + "a session's process could not be proven"])
         with mock.patch.object(cleanup, "_proc_cwds", return_value=[cleanup.UNREAD]):
             for _ in range(cleanup.FAIL_TRIES - 1):
                 self.assertIsNone(cleanup.post(self.db, sunday(13, weeks=2)))
@@ -1134,7 +1135,8 @@ class CleanupTest(TempCase):
         calls = []
         with mock.patch.object(cleanup, "SCAN_BUDGET", -1), mock.patch.object(cleanup, "_children", return_value=[]), \
                 mock.patch.object(cleanup, "_cwd_of", lambda p: calls.append(p) or "/srv/x"):
-            self.assertEqual(cleanup._proc_cwds(self.db), [cleanup.UNREAD])
+            self.assertEqual(cleanup._proc_cwds(self.db),
+                             [cleanup.UNREAD, cleanup.UNNAMED + "time ran out reading sessions' folders"])
         self.assertEqual(calls, [])
 
     def test_ad_a_name_cut_mid_character_is_still_named(self):
@@ -1155,6 +1157,81 @@ class CleanupTest(TempCase):
                 mock.patch.object(cleanup, "HIDDEN_DAEMONS", set()), mock.patch.object(cleanup, "_skip_setting", return_value=()):
             out = cleanup._own_cwds()
         self.assertEqual(out, [cleanup.UNREAD, f"{cleanup.UNREAD}:caf\ufffd (pid {me})"])
+
+    def test_ae_named_processes_never_read_as_the_whole_cause(self):
+        self.wt("merged")
+        from unittest import mock
+        U, N = cleanup.UNREAD, cleanup.UNNAMED
+        live = [U, f"{U}:myjob (pid 7)", N + "a session's child processes could not be listed"]
+        with mock.patch.object(cleanup, "_own_cwds", return_value=live):
+            for _ in range(cleanup.FAIL_TRIES):
+                cleanup.post(self.db, sunday(13, weeks=2))
+            why = cleanup.survey(self.db, self.old)["kept"][0]["why"]
+        n = self.db.query("SELECT summary, detail FROM items WHERE kind='note'")[0]
+        self.assertIn("and others could not be read", n["summary"])
+        self.assertIn("Also: a session's child processes could not be listed", n["detail"])
+        self.assertIn("process myjob (pid 7) hides its current folder", why)
+        self.assertIn("also a session's child processes could not be listed", why)
+        only = cleanup._unknown_text([U, N + "lsof could not read most processes' folders"])
+        self.assertEqual(only, "lsof could not read most processes' folders")
+
+    def test_ae_a_nameless_process_is_never_advised_and_a_real_name_wins(self):
+        self.assertNotIn('"?"', cleanup._unread_fix(["? (pid 3)", "myjob (pid 4)"]))
+        self.assertNotIn("skip_processes", cleanup._unread_fix(["? (pid 3)"]))
+        U = cleanup.UNREAD
+        self.assertEqual(cleanup._blockers([U, f"{U}:? (pid 5, a session's own agent)", f"{U}:claude (pid 5)"]),
+                         ["claude (pid 5, a session's own agent)"])
+        self.assertEqual(cleanup._blockers([U, f"{U}:claude (pid 5)", f"{U}:? (pid 5)"]), ["claude (pid 5)"])
+        from nightdesk import procs
+        from unittest import mock
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "s-nameless", status_if_new="live", cwd=str(self.repo))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='s-nameless'").fetchone()[0]
+            conn.execute("INSERT INTO runs(session_id, pid, proc_start, boot_id) VALUES (?,?,?,?)",
+                         (sid, os.getpid(), procs.proc_start(os.getpid()), procs.boot_id()))
+        if not os.path.isdir(f"/proc/{os.getpid()}"):
+            self.skipTest("no /proc here")
+        root = os.getpid()
+        with mock.patch.object(cleanup, "_children", lambda p: [999997] if p == root else []), \
+                mock.patch.object(cleanup, "_cwd_of", lambda p: "/srv/a" if p == root else U), \
+                mock.patch.object(cleanup, "_comm_of", return_value=None), mock.patch.object(cleanup, "HIDDEN_DAEMONS", set()):
+            self.assertEqual(cleanup._proc_cwds(self.db), [U, cleanup.UNNAMED + "a process whose name could not be read"])
+
+    def test_ae_macos_lsof_giving_up_names_nobody(self):
+        from unittest import mock
+        from nightdesk import procs
+        U, N = cleanup.UNREAD, cleanup.UNNAMED
+        ps_out = "10 /bin/zsh\n11 /usr/bin/node\n12 /usr/bin/python3\n"
+        for lsof_out, code, want in (("", 1, [U, N + "lsof could not read most processes' folders"]),
+                                     ("p10\nn/srv/a\n", 1, [U, N + "lsof could not read most processes' folders"]),
+                                     ("p10\nn/srv/a\np11\nn/srv/b\n", 1, [U, f"{U}:python3 (pid 12)"])):
+            def run(argv, *a, **kw):
+                if argv[0] == "lsof":
+                    return subprocess.CompletedProcess([], code, stdout=lsof_out, stderr="")
+                return subprocess.CompletedProcess([], 0, stdout=ps_out, stderr="")
+            with mock.patch.object(procs, "MACOS", True), mock.patch.object(cleanup.subprocess, "run", run), \
+                    mock.patch.object(procs, "proc_start", return_value=1), \
+                    mock.patch.object(cleanup, "HIDDEN_DAEMONS", set()), mock.patch.object(cleanup, "_skip_setting", return_value=()), \
+                    mock.patch.object(cleanup.os.path, "realpath", lambda p: p):
+                self.assertEqual(cleanup._own_cwds(), want, lsof_out)
+
+    def test_ae_prune_stops_rescanning_once_blocked(self):
+        from unittest import mock
+        a, b = self.wt("merged"), self.wt("merged-too")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        self.assertIsNotNone(item)
+        press_yes(self.db, item)
+        scans = []
+        U = cleanup.UNREAD
+        def own():
+            scans.append(1)
+            return [U, f"{U}:myjob (pid 7)"]
+        with mock.patch.object(cleanup, "_own_cwds", own):
+            said = cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertEqual(len(scans), 1)
+        self.assertEqual(len(said), 2)
+        self.assertTrue(all("process myjob (pid 7) hides its current folder" in x for x in said), said)
+        self.assertTrue(os.path.isdir(a["path"]) and os.path.isdir(b["path"]))
 
     def _two_in_alpha(self):
         with self.db as conn:
