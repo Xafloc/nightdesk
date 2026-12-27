@@ -36,11 +36,16 @@ class DeskRemoteControlTest(TempCase):
         self.assertIs(standing.remote_allowed(row), False)                 # the setting off wins over the column
         self.assertIs(standing.remote_allowed({"remote_control": 0}), False)
 
-    def test_new_desks_store_the_setting(self):
+    def test_a_desk_made_while_the_setting_is_off_gets_it_once_the_setting_is_on(self):
         from nightdesk import agents, server
-        self.assertIn("remote_control=settings.remote_control", inspect.getsource(agents.call))
-        self.assertIn('standing.add(db, s["agent"], s["agent_session_id"], name, s["cwd"], remote_control=settings.remote_control)',
-                      inspect.getsource(server))
+        self.assertNotIn("remote_control=settings.remote_control", inspect.getsource(agents.call))
+        self.assertNotIn("remote_control=settings.remote_control", inspect.getsource(server))
+        from nightdesk import standing
+        row = {"remote_control": 1}                                        # the column's default, as new desks keep
+        (self.config / "config.toml").write_text("[launch]\nremote_control = false\n")
+        self.assertIs(standing.remote_allowed(row), False)
+        (self.config / "config.toml").write_text("[launch]\nremote_control = true\n")
+        self.assertIs(standing.remote_allowed(row), True)
 
 
 class WorkerCallersTest(unittest.TestCase):
