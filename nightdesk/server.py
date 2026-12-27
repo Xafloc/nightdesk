@@ -478,6 +478,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             d = queries.conversation(db, sid, _int(request, "limit", 30), _int(request, "before", 0))
             if d:
                 mark_managed([d["session"]])
+                from . import guard           # the Interact window's "Lift its starting limits" reads this
+                d["session"]["limits"] = guard.has_limits(db, sid, data)
                 d["shown"] = shown.for_session(db, sid)
                 d["shared"] = shown.docs_for_session(db, sid)
                 d["media"] = shown.media_for_session(db, sid)

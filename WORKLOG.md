@@ -2088,4 +2088,6 @@ sign-in and same-origin gate) or "Keep at a desk". `nd session --detach` and `nd
 to lift them (`guard.has_limits`; the card shows the button from `limits` in the session's data). `under_a_session` and
 `procs.parent` are gone. docs/SECOND-AGENT.md lists why. Tests: the owner at a terminal and the session itself lift
 nothing; the page lifts them and the no-rewrite rules stay; the route needs a signed-in, same-origin browser.
-Full suite: 790 OK; app.js passes node --check.
+Checked on a demo copy (scripts/demo.py, a scratch folder) with shot.py at 1600x1000 and 390x844: the button shows
+in the Interact window for a session with limits (the window reads `/turns`, which now carries `limits` too; my first
+commit had it only on `/api/sessions/{sid}`, so the button never showed). Full suite: 790 OK.
