@@ -57,6 +57,17 @@ class TmuxTest(TempCase):
         time.sleep(0.5)
         self.assertFalse(marker.exists())
 
+    def test_restore_never_gives_the_claude_token_to_another_agent(self):
+        from nightdesk import standing as st
+        from unittest import mock
+        st.add(self.db, "grok", "grok-desk", "Grokdesk", str(self.tmp))
+        g = FakeAdapter()
+        g.name = "grok"
+        wrapped = []
+        with mock.patch.object(st.claude_token, "wrap", lambda argv, **kw: wrapped.append(argv) or argv):
+            st.restore(self.db, self.tmux, {"grok": g}, log=lambda *x: None)
+        self.assertEqual(wrapped, [])
+
     def test_restore_gives_a_desk_every_block_its_launch_had(self):
         from nightdesk import guard, ids, standing as st
         st.add(self.db, "claude", "desk-blocks", "Blocks", str(self.tmp))

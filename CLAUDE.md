@@ -366,9 +366,11 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - Claim before fire: `fire_due` writes the next time with a compare-and-set before firing.
 - A session's blocks last: `guard.record(..., blocks=)` keeps the launch's own `--disallowedTools` (the night list, a
   review's read-only list), and `guard.resume_rules` gives them, with the guard rules, to `control.resume` and to
-  `standing.restore` (which gave none before). `/clear` carries the guard record to the new id, found as the
-  conversation the process ran last by its latest event (`ledger.apply_event`); `standing.add` clears a worker's
-  Remote Control record.
+  `standing.restore` (which gave none before). `/clear` carries the guard record (never its one-time `rewrite_item`) to the new id: the
+  conversation this process ran last, kept per process at each SessionStart (kv `proc_conv_<pid>_<start>`; latest event
+  only for a process started before that was kept); `standing.add` clears a worker's
+  Remote Control record when the desk may have it, and writes "0" when it is set off. `standing.restore` wraps
+  with the Claude token only for Claude Code.
 - Night workers get `--disallowedTools` early in their argv: it takes a list, and anything after
   it that is not an option (the prompt) would be swallowed.
 - Claude Code asks to trust a folder again when it becomes a git repository. Unattended work

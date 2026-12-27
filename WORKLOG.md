@@ -2050,3 +2050,10 @@ Claude Code's order (SessionEnd, then SessionStart clear), plus a /resume. Full 
 - Tests: a night task's and a review's blocks are in the resume rules and in the resumed argv; restore gives a desk
   its launch blocks and the guard rules; worker, /resume to B, back, /clear keeps the worker's settings; a desk has
   no worker record. Full suite: 783 OK.
+
+From #183's review: `/clear` never carries a one-time rewrite approval (`rewrite_item` is cleared in the copy); the
+conversation `/clear` replaces is now kept per process at each SessionStart (kv `proc_conv_<pid>_<start>`), not
+guessed from event times (another process's event could win); a desk set to Remote Control off keeps an "off" record,
+so it stays off after /clear or removal; `standing.restore` wraps with the Claude token only for Claude Code (an
+older slip: a Grok desk could get the token). Asked the chief whether a takeover (--detach, making a desk) should
+lift a launch's blocks. Full suite: 785 OK.
