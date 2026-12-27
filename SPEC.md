@@ -221,7 +221,8 @@ the flag: Claude Code's own `remoteControlAtStartup` setting overrides it.
 then recreates one tmux session per row in `standing` and resumes each conversation by its
 exact id. Resuming by id, not "most recent in this folder", is what guarantees the right
 conversation comes back. A resumed or restored session gets every `--disallowedTools` block its launch had (a night
-task's, a review's read-only list) and the guard rules, from one builder (`guard.resume_rules`).
+task's, a review's read-only list) and the guard rules, from one builder (`guard.resume_rules`). When the owner takes it
+over (`--detach`, or makes it a desk), the launch's own blocks are lifted and the guard rules stay (owner, item 620).
 
 ## 7. Talking to sessions
 

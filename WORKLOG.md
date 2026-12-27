@@ -2057,3 +2057,17 @@ guessed from event times (another process's event could win); a desk set to Remo
 so it stays off after /clear or removal; `standing.restore` wraps with the Claude token only for Claude Code (an
 older slip: a Grok desk could get the token). Asked the chief whether a takeover (--detach, making a desk) should
 lift a launch's blocks. Full suite: 785 OK.
+
+## 2026-12-27 · A takeover lifts a launch's own limits (owner item 620) · Claude Code
+
+### Done
+
+- The owner's YES on item 620: `guard.lift_blocks` clears the launch's own blocks from a session's guard record (a
+  night task's list, a review's read-only list) and removes Grok's read-only marker for that session; the guard rules
+  (no history rewrite, no force push, guest rules) stay. Called by `relabel.detach` (`nd session X --detach`, which
+  now says so) and by `standing.add` (making a desk). Built on #183's branch.
+
+### Verified
+
+- Tests: a detached night task resumes without its push block but with the no-rewrite rules; a review made a desk
+  loses its read-only list; a second detach lifts nothing; only that session's Grok marker goes. Full suite: 788 OK.

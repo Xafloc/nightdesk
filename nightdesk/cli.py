@@ -361,7 +361,9 @@ def cmd_session(args):
         d = relabel.detach(db, paths.data_dir(), sid, me)
         print(("Detached: it is now filed like any session in its project." if d["detached"]
                else "It was not anyone's worker.")
-              + (" It resumes with the project's Remote Control setting from now on." if d["remote"] else ""))
+              + (" It resumes with the project's Remote Control setting from now on." if d["remote"] else "")
+              + (" The limits it was started with (no pushing, or read-only) are lifted; the no-rewrite rules stay."
+                 if d.get("blocks") else ""))
     if args.rename is not None:
         print(f"Named it {relabel.rename(db, paths.data_dir(), sid, args.rename, me)}.")
 

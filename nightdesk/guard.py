@@ -12,6 +12,7 @@ The rules are given in each agent's own syntax and enforced where Nightdesk has 
   same rules (`grok_runner._rule_match`), and refuses a guest's edits outside its worktree (`--confine`).
 - Claude Code: `--disallowedTools` on every session Nightdesk starts, resumes or restores, with every block its launch
   had (`record(..., blocks=)`, `resume_rules`), and through `/clear` (the ledger carries the record to the new id).
+  The owner's takeover (`--detach`, or making it a desk) lifts those launch blocks; the guard rules stay (item 620).
 What this cannot stop is written down in docs/SECOND-AGENT.md: a command hidden in a script, a session Nightdesk did
 not start, anything an agent's shell can do as the owner's Unix user.
 """
@@ -93,6 +94,31 @@ def resume_rules(db: DB, sid: str, adapter_name: str, typed: bool, cwd: str | No
         return {"deny": grok_rules(g["guest"], rewrite), "confine": g["guest"]}
     rules = claude_rules(g["guest"], rewrite, g.get("repo") if g["guest"] else None)
     return {"disallowed": list(dict.fromkeys(list(g.get("blocks") or []) + rules))}
+
+
+def lift_blocks(conn, sid: str, data=None) -> bool:
+    """The owner took the session over (`nd session --detach`, or made it a desk; owner, item 620): the blocks its
+    launch had (a night task's, a review's read-only list) are lifted. The guard rules stay: no history rewrite or
+    force push, and a guest's rules. Grok's read-only marker for that session goes too. True if anything was lifted."""
+    import os
+    lifted = False
+    r = conn.execute("SELECT value FROM kv WHERE key=?", (f"guard_{sid}",)).fetchone()
+    if r:
+        try:
+            g = json.loads(r[0])
+        except ValueError:
+            g = None
+        if isinstance(g, dict) and g.get("blocks"):
+            conn.execute("UPDATE kv SET value=? WHERE key=?", (json.dumps({**g, "blocks": []}), f"guard_{sid}"))
+            lifted = True
+    s = conn.execute("SELECT agent, agent_session_id FROM sessions WHERE session_id=?", (sid,)).fetchone()
+    if s and s[0] == "grok" and s[1] and "/" not in s[1] and not s[1].startswith("."):
+        from .paths import data_dir
+        marker = os.path.join(str(data or data_dir()), "grok", "readonly", s[1])
+        if os.path.isfile(marker) and not os.path.islink(marker):
+            os.remove(marker)
+            lifted = True
+    return lifted
 
 
 def of(db: DB, sid: str) -> dict | None:

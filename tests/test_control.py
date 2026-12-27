@@ -162,6 +162,38 @@ class ControlTest(TempCase):
         standing.remove(self.db, asid)
         self.assertIs(control.remote_of(self.db, work["session_id"], self.settings), False)
 
+    def test_a_takeover_lifts_the_launchs_own_limits_and_keeps_the_guard_rules(self):
+        from nightdesk import guard, relabel, standing
+        night = self.launch(name="night", disallowed=["Bash(git push *)"], worker=True)
+        rev = self.launch(name="review", read_only=True, worker=True)
+        res = relabel.detach(self.db, self.data, night["session_id"], "owner")     # the owner takes the night task over
+        self.assertIs(res["blocks"], True)
+        rules = guard.resume_rules(self.db, night["session_id"], "claude", True, str(self.work))["disallowed"]
+        self.assertNotIn("Bash(git push *)", rules)
+        for b in guard.CLAUDE_REWRITE:                       # no history rewrite or force push, still
+            self.assertIn(b, rules)
+        asid = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (rev["session_id"],))[0]["agent_session_id"]
+        standing.add(self.db, "claude", asid, "Kept review", str(self.work))        # made a desk
+        rules = guard.resume_rules(self.db, rev["session_id"], "claude", True, str(self.work))["disallowed"]
+        for b in control.READ_ONLY_DISALLOWED:
+            if b not in guard.CLAUDE_REWRITE:
+                self.assertNotIn(b, rules)
+        self.assertIs(relabel.detach(self.db, self.data, night["session_id"], "owner")["blocks"], False)   # once
+
+    def test_a_takeover_lifts_a_grok_reviews_read_only_marker_only(self):
+        from nightdesk import guard, ledger as L
+        with self.db as conn:
+            L.ensure_session(conn, "grok", "grok-review-1", status_if_new="ended", cwd=str(self.work))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='grok-review-1'").fetchone()[0]
+        d = self.data / "grok" / "readonly"
+        d.mkdir(parents=True)
+        (d / "grok-review-1").write_text("")
+        (d / "another").write_text("")
+        with self.db as conn:
+            self.assertIs(guard.lift_blocks(conn, sid, self.data), True)
+        self.assertFalse((d / "grok-review-1").exists())
+        self.assertTrue((d / "another").exists())
+
     def test_a_desk_has_no_worker_record(self):
         self.settings.remote_control = True
         work = self.launch(name="worker", worker=True)

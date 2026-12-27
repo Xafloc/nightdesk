@@ -55,6 +55,8 @@ def add(db: DB, agent: str, agent_session_id: str, name: str, cwd: str, remote_c
             conn.execute("DELETE FROM kv WHERE key=?", (k,))
         else:
             conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, '0')", (k,))
+        from . import guard               # a desk is the owner's: its launch's own limits are lifted (owner, item 620)
+        guard.lift_blocks(conn, ids.session_id(agent, agent_session_id))
 
 
 def remove(db: DB, key: str) -> int:

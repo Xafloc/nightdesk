@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-27 by Claude Code (every launch's blocks kept on resume and restore).
+Last worked on: 2026-12-27 by Claude Code (a takeover lifts a launch's own limits; owner item 620).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -368,7 +368,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
   review's read-only list), and `guard.resume_rules` gives them, with the guard rules, to `control.resume` and to
   `standing.restore` (which gave none before). `/clear` carries the guard record (never its one-time `rewrite_item`) to the new id: the
   conversation this process ran last, kept per process at each SessionStart (kv `proc_conv_<pid>_<start>`; latest event
-  only for a process started before that was kept); `standing.add` clears a worker's
+  only for a process started before that was kept); A takeover (owner, item 620: `relabel.detach`, or
+  `standing.add` making a desk) lifts the launch's own blocks (`guard.lift_blocks`; Grok's read-only marker too) and
+  keeps the guard rules. `standing.add` clears a worker's
   Remote Control record when the desk may have it, and writes "0" when it is set off. `standing.restore` wraps
   with the Claude token only for Claude Code.
 - Night workers get `--disallowedTools` early in their argv: it takes a list, and anything after
