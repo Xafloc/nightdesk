@@ -209,6 +209,14 @@ token (`claude setup-token`) is refused it, so that token is only the fallback f
 or when no stored sign-in is usable. Claude Code's background sessions and agent view (research preview) are not
 used and not shown in the first version.
 
+**Remote Control by kind of session.** Project sessions (started from the page, Up next, launch routines, or by the
+owner at a terminal) get `[launch] remote_control` (on by default). Short-lived workers (review desks, night tasks,
+handoffs, failovers, and sessions another session starts) get `[launch] remote_control_workers` (off by default);
+that choice is recorded per worker and can only keep Remote Control off, follows the worker through `/clear` (the
+ledger carries it to the new session id), and is cleared when the owner takes a worker over (`--detach`). A standing
+desk gets Remote Control only while both its own setting and `[launch] remote_control` are on. "Off" only leaves out
+the flag: Claude Code's own `remoteControlAtStartup` setting overrides it.
+
 **Standing sessions and reboot.** A systemd user service (a launchd agent on macOS) starts Nightdesk at boot. Nightdesk
 then recreates one tmux session per row in `standing` and resumes each conversation by its
 exact id. Resuming by id, not "most recent in this folder", is what guarantees the right
