@@ -27,7 +27,8 @@ from .db import DB
 
 # Grok's rule syntax, a glob over the whole command. A leading * catches `cd elsewhere && git ...`.
 GROK_REWRITE = ("Bash(*git filter-repo*)", "Bash(*git filter-branch*)", "Bash(*git push*--force*)",
-                "Bash(*git push* -f*)", "Bash(*git push* +*)", "Bash(*git reflog expire*)", "Bash(*bfg *)")
+                "Bash(*git push* -f*)", "Bash(*git push* +*)", "Bash(*git reflog expire*)", "Bash(*bfg *)",
+                *(f"Bash(*git push* -{c}f*)" for c in "uvqn"))       # -f joined with push's other short options
 GROK_GUEST = ("Bash(*git merge*)", "Bash(*git rebase*)", "Bash(*git reset*)", "Bash(*git checkout main*)",
               "Bash(*git checkout dev*)", "Bash(*git switch*)", "Bash(*git branch -f*)", "Bash(*git branch -D*)",
               "Bash(*git -C *)", "Bash(*git --git-dir*)", "Bash(*git --work-tree*)", "Bash(*git remote*)",
@@ -38,7 +39,11 @@ CLAUDE_REWRITE = ("Bash(git filter-repo *)", "Bash(git filter-branch *)", "Bash(
                   "Bash(git push -f *)", "Bash(git push --force-with-lease *)", "Bash(git reflog expire *)",
                   # the flag or a +refspec later in the command: Claude Code matches `*` anywhere in a Bash rule
                   # (checked on 2.1.358: --force later, +refspec and -f were refused; the same push unblocked went)
-                  "Bash(git push * --force*)", "Bash(git push * -f*)", "Bash(git push * +*)")
+                  "Bash(git push * --force*)", "Bash(git push * -f*)", "Bash(git push * +*)",
+                  # straight after push with no space before the rest (--force-with-lease=main, -fu), and -f joined
+                  # with push's other one-letter options (-uf, -vf, ...), at the start or later
+                  "Bash(git push --force*)", "Bash(git push -f*)",
+                  *(f"Bash(git push -{c}f*)" for c in "uvqn"), *(f"Bash(git push * -{c}f*)" for c in "uvqn"))
 CLAUDE_GUEST = ("Bash(git merge *)", "Bash(git rebase *)", "Bash(git reset *)", "Bash(git checkout main *)",
                 "Bash(git checkout dev *)", "Bash(git switch *)", "Bash(git branch -f *)", "Bash(git branch -D *)",
                 "Bash(git -C *)", "Bash(git --git-dir *)", "Bash(git --work-tree *)", "Bash(git remote *)",
@@ -102,7 +107,8 @@ def resume_rules(db: DB, sid: str, adapter_name: str, typed: bool, cwd: str | No
 
 LIMIT_GROUPS = (                          # plain words for what a launch's blocks stop, in the order shown
     ("pushing", ("git push",)),
-    ("publishing and releases", ("gh", "npm publish", "docker push", "twine", "cargo publish")),
+    ("opening and merging pull requests", ("gh pr",)),
+    ("publishing and releases", ("gh release", "npm publish", "docker push", "twine", "cargo publish")),
     ("deploying and cloud tools", ("az", "aws", "gcloud", "kubectl", "terraform", "helm")),
     ("remote hosts", ("ssh", "scp", "rsync")),
     ("editing files and commits", ("Edit", "Write", "NotebookEdit", "MultiEdit", "git commit", "git reset",
@@ -114,16 +120,23 @@ def limit_groups(db: DB, sid: str, data=None) -> list[str]:
     """What the session's starting limits stop, in plain groups, from its recorded blocks (and Grok's read-only
     marker). What the owner reads before lifting them. Empty when there are none."""
     g = of(db, sid) or {}
+    blocks = list(g.get("blocks") or [])
+    s = db.query("SELECT agent FROM sessions WHERE session_id=?", (sid,))
+    if s and s[0]["agent"] == "grok" and has_limits(db, sid, data):     # Grok's read-only marker: its own deny list
+        from .adapters.grok import READ_ONLY_DENY
+        blocks += list(READ_ONLY_DENY)
     out = []
-    for b in g.get("blocks") or []:
+    for b in blocks:
         body = b[5:-1] if b.startswith("Bash(") and b.endswith(")") else b
         body = body.split(":")[0].rstrip(" *").strip()
-        name = next((label for label, heads in LIMIT_GROUPS
-                     if any(body == h or body.startswith(h + " ") for h in heads)), f"other: {b}")
-        if name not in out:
-            out.append(name)
-    if has_limits(db, sid, data) and not out:
-        out.append("editing files and commits")   # Grok's read-only marker
+        if body == "gh":                  # every gh command: pull requests, and releases and the rest
+            names = ["opening and merging pull requests", "publishing and releases"]
+        else:
+            names = [next((label for label, heads in LIMIT_GROUPS
+                           if any(body == h or body.startswith(h + " ") for h in heads)), f"other: {b}")]
+        for name in names:
+            if name not in out:
+                out.append(name)
     order = [label for label, _ in LIMIT_GROUPS]
     return sorted(out, key=lambda n: order.index(n) if n in order else len(order))
 

@@ -288,6 +288,11 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             rows = db.query("SELECT status FROM sessions WHERE session_id=?", (sid,))
             if not rows:
                 raise control.Refused("There is no such session.")
+            from . import reviewq
+            if reviewq.owns(db, sid):
+                raise control.Refused("The review queue still runs this review: it ends it and removes its folder once "
+                                      "the review is in, so it cannot be taken over. Wait for the review, then start a "
+                                      "session of your own there.")
             with db as conn:
                 lifted = guard.lift_blocks(conn, sid, data)
             if lifted:
@@ -704,6 +709,10 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                 return {"standing": False}
             if not s["cwd"] or not os.path.isdir(s["cwd"]):
                 raise control.Refused("That session's folder is gone, so it cannot be brought back.")
+            from . import reviewq
+            if reviewq.owns(db, sid):
+                raise control.Refused("The review queue still runs this review: it ends it and removes its folder once "
+                                      "the review is in, so it cannot be kept at a desk.")
             base = (s["name"] if s["name_source"] == "user" and s["name"] else None) or os.path.basename(s["cwd"].rstrip("/"))
             taken = {r["name"].lower() for r in standing.rows(db) if r["agent_session_id"] != s["agent_session_id"]}
             name, n = " ".join(base.split())[:40] or "desk", 2

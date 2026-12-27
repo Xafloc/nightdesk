@@ -35,6 +35,22 @@ class ServerTest(TempCase):
         for b in guard.CLAUDE_REWRITE:                                # the no-rewrite rules stay
             self.assertIn(b, guard.resume_rules(self.db, sid, "claude", True, str(self.tmp))["disallowed"])
 
+    def test_a_review_the_queue_still_runs_cannot_be_taken_over(self):
+        from nightdesk import guard
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "rev-1", status_if_new="live", cwd=str(self.tmp))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='rev-1'").fetchone()[0]
+            conn.execute("INSERT INTO review_queue(pr, repo, cwd, head, kind, caller, state, session_id, created_at)"
+                         " VALUES (1, ?, ?, 'abc', 'code-review', 'owner', 'running', ?, ?)",
+                         (str(self.tmp), str(self.tmp), sid, ledger.now_iso()))
+        guard.record(self.db, sid, False, None, str(self.tmp), blocks=["Edit"])
+        self.sign_in()
+        for path, body in ((f"/api/sessions/{sid}/lift-limits", {}), (f"/api/sessions/{sid}/standing", {"on": True})):
+            r = self.client.post(path, json=body, headers=ORIGIN)
+            self.assertEqual(r.status_code, 409, path)
+            self.assertIn("review queue still runs this review", r.json()["error"])
+        self.assertTrue(guard.has_limits(self.db, sid))
+
     def test_nothing_is_readable_without_signing_in(self):
         for path in ("/api/sessions", "/api/live", "/api/search?q=x", "/api/health", "/api/sessions/abc",
                      "/api/standing", "/api/shell"):

@@ -68,13 +68,41 @@ class LimitWordsTest(TempCase):
         from nightdesk import clock, control, guard
         guard.record(self.db, "night", False, None, None, blocks=list(clock.NIGHT_BLOCK))
         self.assertEqual(guard.limit_groups(self.db, "night"),
-                         ["pushing", "publishing and releases", "deploying and cloud tools", "remote hosts"])
+                         ["pushing", "opening and merging pull requests", "publishing and releases",
+                          "deploying and cloud tools", "remote hosts"])
         guard.record(self.db, "review", False, None, None, blocks=list(control.READ_ONLY_DISALLOWED))
         self.assertEqual(guard.limit_groups(self.db, "review"),
-                         ["pushing", "publishing and releases", "editing files and commits"])
+                         ["pushing", "opening and merging pull requests", "publishing and releases",
+                          "editing files and commits"])
+        from nightdesk import ledger                                        # a read-only Grok review: its own list
+        with self.db as conn:
+            ledger.ensure_session(conn, "grok", "grok-ro", status_if_new="ended", cwd=str(self.tmp))
+            gsid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='grok-ro'").fetchone()[0]
+        (self.data / "grok" / "readonly").mkdir(parents=True)
+        (self.data / "grok" / "readonly" / "grok-ro").write_text("")
+        self.assertEqual(guard.limit_groups(self.db, gsid, self.data),
+                         ["opening and merging pull requests", "publishing and releases", "editing files and commits"])
         guard.record(self.db, "odd", False, None, None, blocks=["Bash(make deploy *)"])
         self.assertEqual(guard.limit_groups(self.db, "odd"), ["other: Bash(make deploy *)"])
         self.assertEqual(guard.limit_groups(self.db, "none"), [])
+
+    def test_force_pushes_are_caught_and_ordinary_pushes_are_not(self):
+        import fnmatch
+        from nightdesk import guard
+        def caught(rules, cmd):              # a Bash rule's pattern over the whole command, `*` matching anything
+            return any(fnmatch.fnmatchcase(cmd, r[5:-1]) for r in rules if r.startswith("Bash("))
+        force = ["git push --force origin main", "git push -f origin main", "git push origin main --force",
+                 "git push origin main -f", "git push origin +main", "git push --force-with-lease=main origin main",
+                 "git push origin main --force-with-lease=main", "git push -uf origin main", "git push -fu origin main",
+                 "git push origin main -uf", "git push origin main -fu", "git push -vf origin main",
+                 "git push --force-with-lease origin main"]
+        fine = ["git push origin main", "git push -u origin main", "git push origin feature-fix",
+                "git push --follow-tags origin main", "git push origin main --tags", "git push -v origin main"]
+        for rules in (guard.CLAUDE_REWRITE, guard.GROK_REWRITE):
+            for c in force:
+                self.assertTrue(caught(rules, c), (c, rules is guard.CLAUDE_REWRITE))
+            for c in fine:
+                self.assertFalse(caught(rules, c), (c, rules is guard.CLAUDE_REWRITE))
 
     def test_force_push_rules_cover_the_flag_anywhere_and_a_plus_refspec(self):
         from nightdesk import guard

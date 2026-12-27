@@ -2102,3 +2102,10 @@ remote did not change; the same push with no rule went through. So the promise s
 limits; the desk path logs the lift; the guard docstring says only the page lifts them. Checked on a demo copy with
 shot.py at 1600x1000 and 390x844: a night task's dialog lists pushing, publishing and releases, deploying and cloud
 tools, remote hosts. Full suite: 792 OK.
+
+From the review on 1de118f (the chief: all four): the remaining force-push rules also catch `--force-with-lease=`
+straight after push and `-f` joined with push's one-letter options (-uf, -fu, -vf, ...), for Claude Code and Grok,
+tested on command strings (every force form caught, ordinary pushes such as `-u` and `feature-fix` not); pull
+requests are their own group ("opening and merging pull requests", and a whole-`gh` rule shows both); a read-only
+Grok session's groups come from its READ_ONLY_DENY; lifting or Keep at a desk is refused while the review queue
+still runs the session (`reviewq.owns`), since the queue removes its folder when the review ends. Full suite: 795 OK.
