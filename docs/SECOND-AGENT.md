@@ -181,7 +181,9 @@ the owner at a terminal; item N a decision answered YES with a press, used once)
 **What this cannot stop**, plainly:
 - A command run some other way than its own text: a script, an alias, a Makefile target, `sh -c`, a program that
   calls git. The rules read the command, not what it does.
-- Claude Code's disallowed rules match the start of a command, so `cd elsewhere && git merge` gets past them. Claude
+- Claude Code's disallowed rules match the start of a command, so `cd elsewhere && git merge` gets past them. The
+  force-push rules also list the flag and a `+refspec` later in a `git push`, using `*` inside the rule, which is not
+  confirmed for every Claude Code version; so the page promises only "as far as Claude Code's command rules reach". Claude
   Code's absolute-path form for refusing edits in the main checkout is unconfirmed.
 - Headless Grok: whether Grok's `--deny` matches a leading `*` is unconfirmed, and a guest's edits outside its worktree
   are refused only in ACP mode.

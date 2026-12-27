@@ -27,11 +27,11 @@ class ServerTest(TempCase):
             sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='night-1'").fetchone()[0]
         guard.record(self.db, sid, False, None, str(self.tmp), blocks=["Bash(git push *)"])
         self.sign_in()
-        self.assertIs(self.client.get(f"/api/sessions/{sid}").json()["limits"], True)
-        self.assertIs(self.client.get(f"/api/sessions/{sid}/turns").json()["session"]["limits"], True)   # the window's source
+        self.assertEqual(self.client.get(f"/api/sessions/{sid}").json()["limits"], ["pushing"])
+        self.assertEqual(self.client.get(f"/api/sessions/{sid}/turns").json()["session"]["limits"], ["pushing"])
         r = self.client.post(f"/api/sessions/{sid}/lift-limits", json={}, headers=ORIGIN).json()
         self.assertEqual((r["lifted"], r["running"]), (True, True))   # it keeps them until its next start
-        self.assertIs(self.client.get(f"/api/sessions/{sid}").json()["limits"], False)
+        self.assertEqual(self.client.get(f"/api/sessions/{sid}").json()["limits"], [])
         for b in guard.CLAUDE_REWRITE:                                # the no-rewrite rules stay
             self.assertIn(b, guard.resume_rules(self.db, sid, "claude", True, str(self.tmp))["disallowed"])
 

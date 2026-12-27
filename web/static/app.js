@@ -711,21 +711,26 @@ async function interact(sid) {
     else if (live) { left.appendChild(btn("Terminal", "", () => terminal(sess)));
       left.appendChild(btn(sess.standing ? "Break time" : "End", "danger", async () => { if (await endSession(sess)) refresh(true); })); }
     else left.appendChild(btn("Resume", "primary", async () => { await resumeSession(sid); refresh(true); }));
+    const limits = (sess.limits && sess.limits.length) ? sess.limits : null;   // what its starting limits stop, in plain groups
+    const limitText = limits ? "It was started with limits on: " + limits.join("; ") + ". " : "";
+    const keepNote = "The rules against rewriting history and force-pushing stay, as far as Claude Code's command rules reach.";
     const desk = btn(sess.standing ? "Remove its desk" : "Keep at a desk", "", async () => {
+      if (!sess.standing && limits && !await confirmBox("Keep it at a desk? That lifts the limits it was started with. " + limitText + keepNote, "Keep at a desk")) return;
       try { const r = await post("/api/sessions/" + sid + "/standing", { on: !sess.standing });
         toast(sess.standing ? "No longer a desk. It will not be brought back after a reboot." : "Now a desk: it sits in the office and comes back after a reboot."
           + (r && r.limits === "next_start" ? " The limits it was started with go at its next start: end it, then resume it." :
              r && r.limits === "lifted" ? " The limits it was started with are lifted." : "")); await poll(); refresh(true); }
       catch (e) { toast(e.message, true); } });
     desk.title = "A desk sits in the office and is brought back, on the same conversation, when the machine restarts."; left.appendChild(desk);
-    if (sess.limits) {   // the limits its launch gave it (a night task's, a review's read-only list): only the owner lifts them, here
+    if (limits) {   // the limits its launch gave it (a night task's, a review's read-only list): only the owner lifts them, here
       const lift = btn("Lift its starting limits", "", async () => {
-        if (!await confirmBox("Lift the limits this session was started with (no pushing, or read-only)? The rules against rewriting history and force-pushing stay.", "Lift them")) return;
+        if (!await confirmBox("Lift the limits this session was started with? " + limitText + "All of these would be allowed. " + keepNote, "Lift them")) return;
         try { const r = await post("/api/sessions/" + sid + "/lift-limits", {});
           toast(r && r.lifted ? (r.running ? "Lifted from its next start: it keeps them while it runs, so end it and resume it." : "Lifted.") : "It had no starting limits left.");
           refresh(true); }
         catch (e) { toast(e.message, true); } });
-      lift.title = "Started as a night task or a review, it has limits: no pushing, or read-only. Lifting them is yours to do."; left.appendChild(lift); }
+      lift.title = "Started with limits on: " + limits.join("; ") + ". Lifting them is yours to do."; left.appendChild(lift); }
+    if (limits && !sess.standing) desk.title += " It would also lift the limits it was started with.";
     const pl = btn("Plugins", "", () => pluginsWindow(sess)); pl.title = "Claude Code plugins for this session: suggested, installed, and the marketplaces' catalogs"; left.appendChild(pl);
     if (live) api("/api/plugins?sid=" + sid).then((d) => { const n = pendingSetups(d).length;   // installed but not set up here: say so on the button
       if (n) { pl.textContent = "Plugins · " + n + " to set up"; pl.classList.add("needs"); pl.title = n + " installed plugin" + (n > 1 ? "s are" : " is") + " not set up in this project yet. Open to set up."; } }).catch(() => {});

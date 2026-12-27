@@ -12,7 +12,8 @@ The rules are given in each agent's own syntax and enforced where Nightdesk has 
   same rules (`grok_runner._rule_match`), and refuses a guest's edits outside its worktree (`--confine`).
 - Claude Code: `--disallowedTools` on every session Nightdesk starts, resumes or restores, with every block its launch
   had (`record(..., blocks=)`, `resume_rules`), and through `/clear` (the ledger carries the record to the new id).
-  The owner's takeover (`--detach`, or making it a desk) lifts those launch blocks; the guard rules stay (item 620).
+  Only the owner lifts those launch blocks, on the signed-in page (the session's "Lift its starting limits", or "Keep
+  at a desk"); a terminal cannot prove it is the owner, so `--detach` keeps them. The guard rules stay (item 620).
 What this cannot stop is written down in docs/SECOND-AGENT.md: a command hidden in a script, a session Nightdesk did
 not start, anything an agent's shell can do as the owner's Unix user.
 """
@@ -34,7 +35,10 @@ GROK_GUEST = ("Bash(*git merge*)", "Bash(*git rebase*)", "Bash(*git reset*)", "B
 
 # Claude Code's `--disallowedTools` form (as the night shift uses): a command prefix.
 CLAUDE_REWRITE = ("Bash(git filter-repo *)", "Bash(git filter-branch *)", "Bash(git push --force *)",
-                  "Bash(git push -f *)", "Bash(git push --force-with-lease *)", "Bash(git reflog expire *)")
+                  "Bash(git push -f *)", "Bash(git push --force-with-lease *)", "Bash(git reflog expire *)",
+                  # the flag or a +refspec later in the command (Claude Code's `*` matches anywhere in a Bash rule;
+                  # not confirmed for every version, so the page and docs promise only "as far as the rules reach")
+                  "Bash(git push * --force*)", "Bash(git push * -f*)", "Bash(git push * +*)")
 CLAUDE_GUEST = ("Bash(git merge *)", "Bash(git rebase *)", "Bash(git reset *)", "Bash(git checkout main *)",
                 "Bash(git checkout dev *)", "Bash(git switch *)", "Bash(git branch -f *)", "Bash(git branch -D *)",
                 "Bash(git -C *)", "Bash(git --git-dir *)", "Bash(git --work-tree *)", "Bash(git remote *)",
@@ -94,6 +98,34 @@ def resume_rules(db: DB, sid: str, adapter_name: str, typed: bool, cwd: str | No
         return {"deny": grok_rules(g["guest"], rewrite), "confine": g["guest"]}
     rules = claude_rules(g["guest"], rewrite, g.get("repo") if g["guest"] else None)
     return {"disallowed": list(dict.fromkeys(list(g.get("blocks") or []) + rules))}
+
+
+LIMIT_GROUPS = (                          # plain words for what a launch's blocks stop, in the order shown
+    ("pushing", ("git push",)),
+    ("publishing and releases", ("gh", "npm publish", "docker push", "twine", "cargo publish")),
+    ("deploying and cloud tools", ("az", "aws", "gcloud", "kubectl", "terraform", "helm")),
+    ("remote hosts", ("ssh", "scp", "rsync")),
+    ("editing files and commits", ("Edit", "Write", "NotebookEdit", "MultiEdit", "git commit", "git reset",
+                                   "git checkout")),
+)
+
+
+def limit_groups(db: DB, sid: str, data=None) -> list[str]:
+    """What the session's starting limits stop, in plain groups, from its recorded blocks (and Grok's read-only
+    marker). What the owner reads before lifting them. Empty when there are none."""
+    g = of(db, sid) or {}
+    out = []
+    for b in g.get("blocks") or []:
+        body = b[5:-1] if b.startswith("Bash(") and b.endswith(")") else b
+        body = body.split(":")[0].rstrip(" *").strip()
+        name = next((label for label, heads in LIMIT_GROUPS
+                     if any(body == h or body.startswith(h + " ") for h in heads)), f"other: {b}")
+        if name not in out:
+            out.append(name)
+    if has_limits(db, sid, data) and not out:
+        out.append("editing files and commits")   # Grok's read-only marker
+    order = [label for label, _ in LIMIT_GROUPS]
+    return sorted(out, key=lambda n: order.index(n) if n in order else len(order))
 
 
 def has_limits(db: DB, sid: str, data=None) -> bool:

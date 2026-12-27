@@ -2091,3 +2091,12 @@ nothing; the page lifts them and the no-rewrite rules stay; the route needs a si
 Checked on a demo copy (scripts/demo.py, a scratch folder) with shot.py at 1600x1000 and 390x844: the button shows
 in the Interact window for a session with limits (the window reads `/turns`, which now carries `limits` too; my first
 commit had it only on `/api/sessions/{sid}`, so the button never showed). Full suite: 790 OK.
+
+From the review on 1df6b1f (the chief: all five, it is what the owner reads before lifting): the dialog lists the
+session's actual blocks in plain groups (`guard.limit_groups`: pushing, publishing and releases, deploying and cloud
+tools, remote hosts, editing files and commits; anything else named as is); the force-push rules also list the flag
+and a +refspec later in the command for Claude Code (Grok already had them), and the promise reads "as far as Claude
+Code's command rules reach", with the reason in docs/SECOND-AGENT.md; "Keep at a desk" asks first when it would lift
+limits; the desk path logs the lift; the guard docstring says only the page lifts them. Checked on a demo copy with
+shot.py at 1600x1000 and 390x844: a night task's dialog lists pushing, publishing and releases, deploying and cloud
+tools, remote hosts. Full suite: 792 OK.

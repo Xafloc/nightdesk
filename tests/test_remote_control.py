@@ -63,6 +63,27 @@ class WorkerCallersTest(unittest.TestCase):
         self.assertIn('worker=not (me == "owner" or args.for_owner)', src)
 
 
+class LimitWordsTest(TempCase):
+    def test_the_owner_reads_what_the_limits_stop_in_plain_groups(self):
+        from nightdesk import clock, control, guard
+        guard.record(self.db, "night", False, None, None, blocks=list(clock.NIGHT_BLOCK))
+        self.assertEqual(guard.limit_groups(self.db, "night"),
+                         ["pushing", "publishing and releases", "deploying and cloud tools", "remote hosts"])
+        guard.record(self.db, "review", False, None, None, blocks=list(control.READ_ONLY_DISALLOWED))
+        self.assertEqual(guard.limit_groups(self.db, "review"),
+                         ["pushing", "publishing and releases", "editing files and commits"])
+        guard.record(self.db, "odd", False, None, None, blocks=["Bash(make deploy *)"])
+        self.assertEqual(guard.limit_groups(self.db, "odd"), ["other: Bash(make deploy *)"])
+        self.assertEqual(guard.limit_groups(self.db, "none"), [])
+
+    def test_force_push_rules_cover_the_flag_anywhere_and_a_plus_refspec(self):
+        from nightdesk import guard
+        for r in ("Bash(git push * --force*)", "Bash(git push * -f*)", "Bash(git push * +*)"):
+            self.assertIn(r, guard.CLAUDE_REWRITE)
+        for r in ("Bash(*git push*--force*)", "Bash(*git push* -f*)", "Bash(*git push* +*)"):
+            self.assertIn(r, guard.GROK_REWRITE)
+
+
 class TakeoverIsTheOwnersTest(unittest.TestCase):
     def test_only_the_owner_lifts_a_launchs_limits(self):
         from nightdesk import server

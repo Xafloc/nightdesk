@@ -275,7 +275,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         adapter = adapters.get(d["agent"])
         d["resume_hint"] = adapter.resume_hint(d["agent_session_id"]) if adapter else None
         from . import guard
-        d["limits"] = await asyncio.to_thread(guard.has_limits, db, d["session_id"], data)   # its launch's own limits
+        d["limits"] = await asyncio.to_thread(guard.limit_groups, db, d["session_id"], data)   # its launch's own limits
         return JSONResponse(d)
 
     async def api_session_lift_limits(request: Request):
@@ -479,7 +479,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             if d:
                 mark_managed([d["session"]])
                 from . import guard           # the Interact window's "Lift its starting limits" reads this
-                d["session"]["limits"] = guard.has_limits(db, sid, data)
+                d["session"]["limits"] = guard.limit_groups(db, sid, data)
                 d["shown"] = shown.for_session(db, sid)
                 d["shared"] = shown.docs_for_session(db, sid)
                 d["media"] = shown.media_for_session(db, sid)
@@ -713,7 +713,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                 lifted = standing.add(db, s["agent"], s["agent_session_id"], name, s["cwd"], by_owner=True)  # signed in
             except ValueError as e:
                 raise control.Refused(str(e))
-            control.log_action(data, f"desk added session={s['agent_session_id']} name={name!r}")
+            control.log_action(data, f"desk added session={s['agent_session_id']} name={name!r}"
+                                     + (" (its launch's limits lifted by the owner on the page)" if lifted else ""))
             # the limits go at its next start: a running session keeps the arguments it was started with
             return {"standing": True, "name": name,
                     "limits": ("next_start" if s["status"] in ("live", "starting") else "lifted") if lifted else None}
