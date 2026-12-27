@@ -1238,7 +1238,7 @@ class CleanupTest(TempCase):
 
     def test_ae_prune_stops_rescanning_once_blocked(self):
         from unittest import mock
-        a, b = self.wt("merged"), self.wt("merged-too")
+        a, b, c = self.wt("merged"), self.wt("merged-too"), self.wt("merged-three")
         item = cleanup.post(self.db, sunday(13, weeks=2))
         self.assertIsNotNone(item)
         press_yes(self.db, item)
@@ -1249,10 +1249,10 @@ class CleanupTest(TempCase):
             return [U, f"{U}:myjob (pid 7)"]
         with mock.patch.object(cleanup, "_own_cwds", own):
             said = cleanup.prune(self.db, self.data, item, "owner", self.old)
-        self.assertEqual(len(scans), 1)
-        self.assertEqual(len(said), 2)
+        self.assertEqual(len(scans), 2)                  # one rescan, then the block is taken as lasting
+        self.assertEqual(len(said), 3)
         self.assertTrue(all("process myjob (pid 7) hides its current folder" in x for x in said), said)
-        self.assertTrue(os.path.isdir(a["path"]) and os.path.isdir(b["path"]))
+        self.assertTrue(os.path.isdir(a["path"]) and os.path.isdir(b["path"]) and os.path.isdir(c["path"]))
 
     def test_af_macos_each_process_lsof_missed_is_read_again_before_it_is_named(self):
         from unittest import mock
@@ -1277,7 +1277,9 @@ class CleanupTest(TempCase):
         with self.db as conn:
             ledger.ensure_session(conn, "claude", "s-unproven", status_if_new="live", cwd=str(self.repo))
             sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='s-unproven'").fetchone()[0]
-            conn.execute("INSERT INTO runs(session_id, pid, proc_start, boot_id) VALUES (?,?,?,?)", (sid, 4242, 1, "x"))
+            from nightdesk import procs
+            conn.execute("INSERT INTO runs(session_id, pid, proc_start, boot_id) VALUES (?,?,?,?)",
+                         (sid, 4242, 1, procs.boot_id()))        # pid 4242's start unreadable: still marked
         U = cleanup.UNREAD
         with mock.patch.object(cleanup, "_proc_cwds", return_value=[]), \
                 mock.patch.object(cleanup, "_own_cwds", return_value=[U, f"{U}:claude (pid 4242)", f"{U}:myjob (pid 7)"]):
@@ -1364,8 +1366,8 @@ class CleanupTest(TempCase):
                 mock.patch.object(cleanup, "_comm_of", return_value="ssh-agent"), \
                 mock.patch.object(cleanup, "HIDDEN_DAEMONS", {"ssh-agent"}), mock.patch.object(cleanup, "SCAN_BUDGET", -1):
             out = cleanup._proc_cwds(self.db)
-        self.assertEqual(len(read), 2)                   # the first failure started the limit
-        self.assertEqual(out[-1], cleanup.UNNAMED + "time ran out reading sessions' folders")
+        self.assertEqual(len(read), 2)                   # past the limit after the first failure's time
+        self.assertEqual(out[-1], cleanup.UNNAMED + "time ran out: lsof kept failing on skipped processes")
 
     def test_ah_the_descendant_walk_stops_when_out_of_time(self):
         from unittest import mock
@@ -1429,6 +1431,70 @@ class CleanupTest(TempCase):
         U, N = cleanup.UNREAD, cleanup.UNNAMED
         live = [U] + [N + f"lsof could not read the folder of job{n} (pid {n})" for n in range(30)]
         self.assertIn("and 20 more", cleanup._unknown_text(live))
+
+    def test_aj_one_stray_lsof_failure_on_a_skipped_child_never_cuts_a_readable_scan(self):
+        from unittest import mock
+        root = self._one_session_run("s-stray")
+        kids = list(range(999800, 999810))
+        def cwd(p):
+            return cleanup.LSOF_FAILED if p == kids[-1] else "/srv/ok"
+        clock = iter(range(0, 10000, 30))                # each reading 30 s later: a slow but readable scan
+        with mock.patch.object(cleanup, "_children", lambda p: kids if p == root else []), \
+                mock.patch.object(cleanup, "_cwd_of", cwd), mock.patch.object(cleanup, "_comm_of", return_value="ssh-agent"), \
+                mock.patch.object(cleanup, "HIDDEN_DAEMONS", {"ssh-agent"}), \
+                mock.patch.object(cleanup.time, "monotonic", lambda: next(clock)):
+            out = cleanup._proc_cwds(self.db)
+        self.assertNotIn(cleanup.UNREAD, out)
+        self.assertIn(os.path.realpath("/srv/ok"), out)
+
+    def test_aj_a_pid_from_another_boot_or_reused_is_not_a_sessions_agent(self):
+        from unittest import mock
+        from nightdesk import procs
+        U = cleanup.UNREAD
+        for pid, start, boot in ((4301, 1, "another-boot"), (os.getpid(), 1, procs.boot_id())):
+            with self.db as conn:
+                conn.execute("DELETE FROM runs")
+                ledger.ensure_session(conn, "claude", f"s-{pid}", status_if_new="live", cwd=str(self.repo))
+                sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id=?", (f"s-{pid}",)).fetchone()[0]
+                conn.execute("INSERT INTO runs(session_id, pid, proc_start, boot_id) VALUES (?,?,?,?)", (sid, pid, start, boot))
+            if boot != "another-boot" and procs.proc_start(pid) in (None, 1):
+                continue                                 # cannot show a reused pid here
+            with mock.patch.object(cleanup, "_proc_cwds", return_value=[]), \
+                    mock.patch.object(cleanup, "_own_cwds", return_value=[U, f"{U}:myjob (pid {pid})"]):
+                self.assertEqual(cleanup._blockers(cleanup._live(self.db)), [f"myjob (pid {pid})"], (pid, boot))
+
+    def test_aj_a_blank_process_name_is_never_named(self):
+        from unittest import mock
+        if not os.path.isdir("/proc"):
+            self.skipTest("no /proc here")
+        import builtins, io
+        real_open, me = builtins.open, str(os.getpid())
+        def fake_open(f, *a, **kw):
+            return io.StringIO("   \n") if str(f) == f"/proc/{me}/comm" else real_open(f, *a, **kw)
+        def readlink(p, *a, **kw):
+            raise PermissionError(p)
+        real_listdir = os.listdir
+        with mock.patch.object(cleanup.os, "listdir", lambda d: [me] if d == "/proc" else real_listdir(d)), \
+                mock.patch("builtins.open", fake_open), mock.patch.object(cleanup.os, "readlink", readlink), \
+                mock.patch.object(cleanup, "HIDDEN_DAEMONS", set()), mock.patch.object(cleanup, "_skip_setting", return_value=()):
+            out = cleanup._own_cwds()
+        self.assertEqual(out, [cleanup.UNREAD, cleanup.UNNAMED + "a process whose name could not be read"])
+        U = cleanup.UNREAD
+        self.assertEqual(cleanup._blockers([U, f"{U}:claude (pid 5)", f"{U}: (pid 5)"]), ["claude (pid 5)"])
+        self.assertNotIn('""', cleanup._unread_fix([" (pid 5)", "myjob (pid 6)"]))
+
+    def test_aj_prune_gives_a_passing_failure_one_more_look(self):
+        from unittest import mock
+        a, b = self.wt("merged"), self.wt("merged-too")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        press_yes(self.db, item)
+        U = cleanup.UNREAD
+        answers = iter([[U, f"{U}:myjob (pid 7)"]])
+        with mock.patch.object(cleanup, "_own_cwds", lambda: next(answers, [])):
+            said = cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertEqual(len(said), 2)
+        self.assertTrue(said[0].startswith("Kept"), said)
+        self.assertTrue(said[1].startswith("Removed"), said)
 
     def _two_in_alpha(self):
         with self.db as conn:

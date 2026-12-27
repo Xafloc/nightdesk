@@ -347,8 +347,9 @@ def _proc_cwds(db: DB) -> list[str]:
     from . import procs
     out, named, others, unknown = [], [], [], False
     # lsof per process on macOS: hung reads must not hold the clock. The limit starts only once something is unknown
-    # (the survey is blocked then anyway, and more time only names more), so a healthy scan is never cut short.
-    deadline = None
+    # (the survey is blocked then anyway, and more time only names more), so a readable scan is never cut short.
+    deadline, skip_fail_time = None, 0.0  # failed reads of skipped children have their own limit (SCAN_BUDGET of
+    # time spent on them alone), so one stray failure never cuts an otherwise readable scan
     # every open run, whatever its session's status: a session being ended is marked killed first, and its process
     # can outlive the wait
     for r in db.query("SELECT r.pid, r.proc_start, r.boot_id, s.status FROM runs r JOIN sessions s USING(session_id)"
@@ -387,11 +388,14 @@ def _proc_cwds(db: DB) -> list[str]:
                 deadline = time.monotonic() + SCAN_BUDGET
             if deadline is not None and time.monotonic() > deadline:   # out of time: the rest are unknown
                 return _unknown(named, others + ["time ran out reading sessions' folders"])
+            t0 = time.monotonic()
             c = _cwd_of(p)
             comm = _comm_of(p) if c is UNREAD or c is LSOF_FAILED else None
             if c in (UNREAD, LSOF_FAILED) and p != r["pid"] and comm and _skippable(comm):
-                if c is LSOF_FAILED and deadline is None:
-                    deadline = time.monotonic() + SCAN_BUDGET   # lsof is struggling: hung reads must not add up
+                if c is LSOF_FAILED:     # hung reads must not add up: the time they took has its own limit
+                    skip_fail_time += time.monotonic() - t0
+                    if skip_fail_time > SCAN_BUDGET:
+                        return _unknown(named, others + ["time ran out: lsof kept failing on skipped processes"])
                 continue                 # a known daemon, or one the owner listed, under a session (never the agent)
             if c is LSOF_FAILED:
                 unknown = True
@@ -500,7 +504,16 @@ def _live(db: DB) -> list[str]:
         return out
     # a session's own agent may be named only by _own_cwds (its run unproven, or not reached in time): marked here,
     # so the advice is never a setting that cannot skip it and would hide others of that name
-    runs = {str(r["pid"]) for r in db.query("SELECT pid FROM runs WHERE ended_at IS NULL")}
+    from . import procs
+    boot = procs.boot_id()
+    runs = set()                          # a pid alone is never proof: its start and boot must agree (or be unreadable)
+    for r in db.query("SELECT pid, proc_start, boot_id FROM runs WHERE ended_at IS NULL"):
+        if r["boot_id"] is not None and boot is not None and r["boot_id"] != boot:
+            continue                      # an earlier boot: that pid is someone else now
+        st = procs.proc_start(r["pid"])
+        if st is not None and r["proc_start"] is not None and st != int(r["proc_start"]):
+            continue                      # reused
+        runs.add(str(r["pid"]))
     marked = []
     for c in out:
         m = re.match(re.escape(UNREAD) + r":.* \(pid (\d+)\)$", c) if c.startswith(UNREAD + ":") else None
@@ -593,6 +606,10 @@ def _own_cwds() -> list[str]:
                 continue
             except OSError:
                 unknown = True            # nameless: still unknown, and the rest are still named
+                others.append("a process whose name could not be read")
+                continue
+            if not comm:                  # a blank name (prctl, or only spaces): nothing to name or advise
+                unknown = True
                 others.append("a process whose name could not be read")
                 continue
             if _skippable(comm):
@@ -809,7 +826,8 @@ def _blockers(live: list[str]) -> list[str]:
 
 def _merge(old: str, new: str) -> str:
     """One pid named twice: a real name over "?", and the session's-agent mark kept from either."""
-    name = new if not new.startswith("?") else old
+    nameless = lambda w: w.startswith("?") or w.startswith(" ") or w.startswith("(")
+    name = new if not nameless(new) else old
     if OWN_AGENT in (old + new) and OWN_AGENT not in name:
         name = name.rsplit(")", 1)[0] + f", {OWN_AGENT})"
     return name
@@ -852,7 +870,7 @@ def _unread_fix(who) -> str:
         who = [who]
     who = who or []
     agents = [w for w in who if OWN_AGENT in w]
-    names = sorted({w.split(" (pid", 1)[0] for w in who if OWN_AGENT not in w} - {"?", ""})
+    names = sorted({w.split(" (pid", 1)[0].strip() for w in who if OWN_AGENT not in w} - {"?", ""})
     fixes = []
     if agents:
         fixes.append(("end or restart that session" if len(agents) == 1 else "end or restart those sessions")
@@ -968,14 +986,16 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
     weekly.yes_ok(db, item, caller, f"worktree_pruned_{item}", "removes worktrees")
     weekly.mark_used(db, f"worktree_tried_{item}", caller)       # acted on, even if this run is cut short
     now = time.time() if now is None else now
-    said, blocked = [], None
+    said, blocked, strikes = [], None, 0
     for w in json.loads(r[0]["value"]):
-        if blocked:                      # one blocked read holds the rest: never a slow rescan for each
+        if strikes >= 2:                 # blocked twice in a row: it is lasting; the rest are held without a slow rescan
             said.append(f"Kept {w['path']}: {blocked}.")
             continue
         live = _live(db)                 # again for each: removals are slow
         if UNREAD in live:
-            blocked = _unknown_text(live)
+            blocked, strikes = _unknown_text(live), strikes + 1
+        else:
+            strikes = 0                  # a passing failure: the next one gets its own look
         linked = _linked(w["repo"])
         listed = {x.get("path") and os.path.realpath(x["path"]): x for x in linked or []}
         cur = listed.get(w["path"])
@@ -989,7 +1009,7 @@ def prune(db: DB, data, item: int, caller: str, now: float | None = None) -> lis
             continue
         now_live = _live(db)
         if UNREAD in now_live:
-            blocked = _unknown_text(now_live, " just before removing")
+            blocked, strikes = _unknown_text(now_live, " just before removing"), strikes + 1
             said.append(f"Kept {w['path']}: {blocked}.")
             continue
         if any(_inside(c, w["path"]) for c in now_live):
