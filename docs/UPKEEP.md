@@ -180,9 +180,10 @@ every condition below:
 - it has not been used for 7 days, by git or by a session seen there (2 for a review worktree, which goes only once the pull request's head is merged).
 
 There is one board line per workspace, filed in it, so a private workspace's worktrees are never listed beside
-another's; a repository whose folders are filed in two workspaces gets no line. The board line reads: "Remove 4 old worktrees Nightdesk made (clean, merged, unused for a week)?" with the list. It
-says how many ended sessions worked in those folders: Claude Code resumes a conversation only from its own folder, so
-they cannot be resumed afterwards. On the owner's YES, with the press verified, `nd worktrees prune --item N` checks
+another's; a repository whose folders are filed in two workspaces gets no line. The board line reads: "Archive 4 old worktrees Nightdesk made, to be deleted after 30 days (clean, merged, unused
+for a week)?" with the list. It says how many ended sessions worked in those folders: Claude Code resumes a
+conversation only from its own folder, so they cannot be resumed once the worktrees are archived, on YES (unless one
+is moved back). On the owner's YES, with the press verified, `nd worktrees prune --item N` checks
 each listed path again and moves it to an archive folder beside it (`.nightdesk-archive`, with `git
 worktree move`, so its files, refs and history stay). A Sunday 30 days later checks it all again, as the survey does,
 and also that nothing was used or added there since; only then does it run `git worktree remove`. Neither step ever

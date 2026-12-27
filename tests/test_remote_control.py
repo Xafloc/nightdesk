@@ -1,0 +1,46 @@
+"""Remote Control by kind of session: on for project sessions, off for short-lived workers (owner, via the chief)."""
+import inspect
+import unittest
+
+from nightdesk import cli, clock, config, failover, review
+from tests.util import TempCase
+
+
+class RemoteControlSettingTest(TempCase):
+    def test_defaults_project_on_workers_off(self):
+        s = config.load(self.config)
+        self.assertIs(s.remote_control, True)
+        self.assertIs(s.remote_control_workers, False)
+
+    def test_the_config_key_turns_workers_on(self):
+        (self.config / "config.toml").write_text("[launch]\nremote_control = false\nremote_control_workers = true\n")
+        s = config.load(self.config)
+        self.assertIs(s.remote_control, False)
+        self.assertIs(s.remote_control_workers, True)
+
+
+def _cli_fn(name):
+    """A cli command's own text (they are wrapped by `_refusal`, so getsource on the name gives the wrapper)."""
+    src = inspect.getsource(cli)
+    start = src.index(f"def {name}(")
+    end = src.find("\ndef ", start + 1)
+    return src[start:end]
+
+
+class WorkerCallersTest(unittest.TestCase):
+    """Every short-lived start passes worker=True; the page's New session, Up next, launch routines and the chief's
+    own desk do not (they are project or standing sessions)."""
+
+    def test_review_desks_night_tasks_handoffs_and_failovers_are_workers(self):
+        self.assertIn("worker=True", inspect.getsource(review.start))
+        self.assertIn("worker=True", inspect.getsource(clock._start_night))
+        self.assertIn("worker=True", inspect.getsource(failover.start))
+        self.assertIn("worker=True", _cli_fn("cmd_handoff"))
+
+    def test_nd_launch_is_a_worker_only_when_a_session_starts_it(self):
+        src = _cli_fn("cmd_launch")
+        self.assertIn('worker=not (me == "owner" or args.for_owner)', src)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -111,7 +111,10 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
            prompt: str | None = None, model: str | None = None, effort: str | None = None,
            agent_name: str | None = None, parent_session_id: str | None = None,
            check_root: bool = True, disallowed: list[str] | None = None, worktree: dict | None = None,
-           read_only: bool = False, allow_rewrite: int | None = None, caller: str | None = None) -> dict:
+           read_only: bool = False, allow_rewrite: int | None = None, caller: str | None = None,
+           worker: bool = False) -> dict:
+    """`worker`: a short-lived session (a review desk, a night task, one another session starts), which gets
+    `[launch] remote_control_workers` (off by default) instead of `remote_control`; recorded so a resume keeps it."""
     try:
         name = _clean_name(name)
     except ValueError as e:
@@ -171,13 +174,16 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
     if read_only and not second:            # Claude Code: the tools that change files or the repository are refused
         disallowed = list(disallowed or []) + list(READ_ONLY_DISALLOWED)
     guard.record(db, sid, guest, allow_rewrite if rewrite else None, project_cwd)
+    remote = settings.remote_control_workers if worker else settings.remote_control
+    with db as conn:
+        conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (f"remote_control_{sid}", "1" if remote else "0"))
     if second:
         extra = {"deny": guard.grok_rules(guest, rewrite), "confine": guest}
     else:
         disallowed = list(disallowed or []) + guard.claude_rules(guest, rewrite, project_cwd if guest else None)
         extra = {}
     argv = adapter.launch_argv(asid, name=name, prompt=prompt, model=model, effort=effort,
-                               agent_name=agent_name, remote_control=settings.remote_control,
+                               agent_name=agent_name, remote_control=remote,
                                **({"disallowed": disallowed} if disallowed else {}),
                                **({"read_only": True} if read_only and second else {}), **extra)
     if second and prompt:
@@ -191,6 +197,13 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
         raise Refused(f"tmux could not start the session: {e}")
     log_action(data, f"launch name={name!r} cwd={cwd!r} session={asid} tmux={tname}")
     return {"session_id": sid, "agent_session_id": asid, "tmux_session": tname}
+
+
+def remote_of(db: DB, sid: str, settings: Settings) -> bool:
+    """Remote Control for a session being resumed: what it was started with (a worker keeps it off), else the
+    project setting (sessions started before this was recorded)."""
+    r = db.query("SELECT value FROM kv WHERE key=?", (f"remote_control_{sid}",))
+    return r[0]["value"] == "1" if r else settings.remote_control
 
 
 def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, sid: str,
@@ -243,7 +256,7 @@ def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
         else:
             rules = {"disallowed": guard.claude_rules(g["guest"], bool(g.get("rewrite_item")),
                                                       g.get("repo") if g["guest"] else None)}
-        argv = adapter.resume_argv(s["agent_session_id"], name=name, remote_control=settings.remote_control, **rules)
+        argv = adapter.resume_argv(s["agent_session_id"], name=name, remote_control=remote_of(db, sid, settings), **rules)
         tmux.new_session(tname, s["cwd"],
                          claude_token.wrap(argv, force=with_token) if adapter.name == "claude" else argv,
                          env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name, **_session_env(db)})

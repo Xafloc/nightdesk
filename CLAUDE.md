@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-27 by Claude Code (worktree archive: 30 days before deletion; owner item 610).
+Last worked on: 2026-12-27 by Claude Code (Remote Control off for workers; archive wording).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -244,6 +244,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
   stays in the scrollback above the new output. Claude Code 2.1.352 draws a single question as "Ask · Header" with
   a rule under it carrying the session's name; that closing rule is allowed (and dropped), any other line is not.
 - The HTTP gate does not cover WebSockets. `ws_term` checks the cookie and the Origin itself.
+- Remote Control by kind (owner, via the chief): project sessions get `[launch] remote_control` (on), workers get
+  `remote_control_workers` (off): `control.launch(..., worker=True)` for review desks, night tasks, handoffs, failovers
+  and `nd launch` from a session. Recorded per session (kv `remote_control_<sid>`) so `control.resume` keeps it
+  (`remote_of`); standing desks keep their own column.
 - Options offered in New session come from Claude Code: models from its catalogue cache,
   effort levels from `claude --help`. "Default" adds no flag.
 - Live checks that need a real agent use a scratch data folder, a scratch tmux socket, the

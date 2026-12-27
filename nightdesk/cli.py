@@ -344,7 +344,7 @@ def cmd_launch(args):
     out = control.launch(db, paths.data_dir(), tmuxctl.Tmux(settings.tmux_socket), adapters["claude"], settings,
                          cwd=args.cwd, name=args.name, prompt=prompt, model=args.model, effort=args.effort,
                          parent_session_id=None if me == "owner" or args.for_owner else me,
-                         allow_rewrite=args.allow_rewrite, caller=me)
+                         allow_rewrite=args.allow_rewrite, caller=me, worker=not (me == "owner" or args.for_owner))
     print(f"Started {args.name} (session {out['session_id'][:8]})" + ("" if me == "owner" or args.for_owner else
           ", as your worker") + ". It is on the board with an End button.")
 
@@ -444,7 +444,7 @@ def cmd_handoff(args):
     out = control.launch(db, paths.data_dir(), tmuxctl.Tmux(settings.tmux_socket), adapters[args.to], settings,
                          cwd=cwd, name=args.name or f"{display}: {task[:40]}",
                          prompt=handoff.nd_handoff_prompt(task, who, cwd),
-                         parent_session_id=me if me != "owner" else None)
+                         parent_session_id=me if me != "owner" else None, worker=True)
     print(f"Handed to {display} as {out['tmux_session']}. Its report comes back to you by mail; rerun its tests "
           "before relying on it.")
 

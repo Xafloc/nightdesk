@@ -1986,3 +1986,22 @@ archived folder's lost project link. Full suite: 769 OK.
 ### Assumed
 
 - Beside the worktree is the same file system, so `git worktree move` renames in place; a refusal keeps the worktree.
+
+## 2026-12-27 · Remote Control off for workers; archive wording · Claude Code
+
+### Done
+
+- The owner noticed review desks and other short-lived workers started with Remote Control on: `control.launch`
+  used the global `[launch] remote_control` for every session. Now `worker=True` (review desks, night tasks,
+  handoffs, failovers, `nd launch` from a session) uses `remote_control_workers`, off by default; project sessions
+  (the page, Up next, launch routines, `nd launch` by the owner or `--for-owner`) keep `remote_control`. Each choice
+  is recorded (kv `remote_control_<sid>`) and `control.resume` reapplies it (`remote_of`; unrecorded sessions keep
+  the project setting). Standing desks keep their own column.
+- From #179's last Grok review, before next Sunday's survey: the question's Why line says ended sessions cannot be
+  resumed once the worktrees are archived, and the module docstring and UPKEEP section 5 describe the archive.
+
+### Verified
+
+- Tests: defaults (project on, workers off) and the config key; a worker launch passes remote_control False, a
+  project one True, and `remote_of` returns what each started with; every worker caller passes worker=True; the
+  Why line's wording. Full suite: 774 OK.

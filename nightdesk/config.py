@@ -17,6 +17,9 @@ class Settings:
     # Sessions may only be launched in folders under one of these. Default: the home folder.
     launch_roots: tuple[str, ...] = ()
     remote_control: bool = True
+    # Workers: review desks, night tasks, and sessions another session starts (nd launch, handoff, failover). They
+    # are short-lived and nobody reaches them from the Claude apps, so Remote Control is off for them by default.
+    remote_control_workers: bool = False
     # Host names the page may be reached by, besides localhost and IP addresses. A leading "*."
     # matches any name ending in the rest. Anything else is refused (DNS rebinding).
     allowed_hosts: tuple[str, ...] = ("*.ts.net",)
@@ -46,6 +49,7 @@ def load(config: Path) -> Settings:
         launch = data.get("launch", {})
         s.launch_roots = tuple(str(Path(r).expanduser()) for r in launch.get("roots", ()))
         s.remote_control = bool(launch.get("remote_control", s.remote_control))
+        s.remote_control_workers = bool(launch.get("remote_control_workers", s.remote_control_workers))
         grok = data.get("grok", {})
         s.grok_permission_mode = str(grok.get("permission_mode", s.grok_permission_mode))
         if grok.get("mode") in ("headless", "acp"):

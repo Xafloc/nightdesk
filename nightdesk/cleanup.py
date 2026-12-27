@@ -1,6 +1,8 @@
 """The weekly worktree survey (docs/UPKEEP.md section 5). Nightdesk never removes a worktree by itself: the survey
-only lists candidates in one board decision, and `nd worktrees prune --item N` removes exactly those, after the
-owner's YES, each one checked again first. Never `--force`; a branch goes only with `git branch -d` (merged only).
+only lists candidates in one board decision, and `nd worktrees prune --item N` moves exactly those to an archive
+folder beside each, after the owner's YES, each one checked again first. `sweep` deletes them `ARCHIVE_DAYS` later,
+checked again, and only while that YES still stands. Never `--force`; a branch goes only with `git branch -d` (merged
+only), when its archived worktree is deleted.
 
 A candidate is a worktree Nightdesk made (its `worktrees` table) with no live session or desk inside it, nothing
 uncommitted, untracked, ignored, hidden from git (skip-worktree, assume-unchanged) or in an uninitialised submodule's
@@ -1075,7 +1077,7 @@ def _post_line(db: DB, s: dict, ws) -> int:
                      workspace_id=ws,
                      by="board", detail=detail, recommendation="Yes",
                      reasoning="Nothing in them is unsaved or unmerged." + (
-                         " Their ended sessions cannot be resumed afterwards." if ended else ""))
+                         " Their ended sessions cannot be resumed once the worktrees are archived, on YES." if ended else ""))
     with db as conn:
         conn.execute("INSERT INTO kv(key, value) VALUES (?, ?)", (f"worktree_survey_{item}", json.dumps(rm)))
     return item
