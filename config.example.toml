@@ -25,6 +25,11 @@ restore_at_start = true
 # roots = ["~/code", "~/work"]
 # Start sessions with Claude Code's Remote Control on, so the Claude apps can reach them too.
 remote_control = true
+# Workers (review desks, night tasks, sessions another session starts) are short-lived: Remote Control is off for
+# them unless you turn it on here. Standing desks keep their own setting.
+# remote_control_workers = false
+# "Off" only leaves out Claude Code's --remote-control flag: if remoteControlAtStartup is true in your Claude Code
+# settings, every session starts with Remote Control anyway.
 
 # Grok Build sessions (docs/SECOND-AGENT.md). They run only in projects whose card allows Grok, within the weekly
 # budget set in Admin, Agents. Grok ignores Claude Code's permission rules for these sessions, so set its own here.

@@ -69,6 +69,69 @@ class ControlTest(TempCase):
             ledger.set_activity(conn, res["session_id"], activity, "t")
         return pane
 
+    def test_workers_start_with_remote_control_off_and_keep_it_on_resume(self):
+        self.settings.remote_control = True                 # the project setting, as on a real install
+        proj = self.launch(name="proj")
+        self.assertIs(self.a.last["remote_control"], True)
+        work = self.launch(name="worker", worker=True)
+        self.assertIs(self.a.last["remote_control"], False)  # remote_control_workers is off by default
+        self.assertIs(control.remote_of(self.db, proj["session_id"], self.settings), True)
+        self.assertIs(control.remote_of(self.db, work["session_id"], self.settings), False)
+        self.assertIs(control.remote_of(self.db, "no-such-session", self.settings), True)   # unrecorded: as before
+        self.settings.remote_control = False             # the owner changes the project setting:
+        self.assertIs(control.remote_of(self.db, proj["session_id"], self.settings), False)   # project sessions follow
+        self.assertIs(control.remote_of(self.db, work["session_id"], self.settings), False)   # the worker keeps its own
+        self.settings.remote_control = True
+        self.settings.remote_control_workers = True
+        w2 = self.launch(name="worker2", worker=True)
+        self.assertIs(self.a.last["remote_control"], True)
+        self.assertIs(control.remote_of(self.db, w2["session_id"], self.settings), True)
+        self.settings.remote_control_workers = False     # turned off later: it reaches workers started while on
+        self.assertIs(control.remote_of(self.db, w2["session_id"], self.settings), False)
+
+    def test_a_worker_that_runs_clear_keeps_remote_control_off(self):
+        self.settings.remote_control = True
+        work = self.launch(name="worker", worker=True)
+        pane = self.come_alive(work)
+        from nightdesk import ledger as L
+        old_asid = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?",
+                                 (work["session_id"],))[0]["agent_session_id"]
+        proc = {"agent_pid": pane.pid, "agent_proc_start": procs.proc_start(pane.pid), "boot_id": procs.boot_id(),
+                "cwd": str(self.work)}
+        with self.db as conn:                            # Claude Code's order: the old id ends, then the new one starts
+            L.apply_event(conn, {"agent": "claude", "agent_session_id": old_asid, "event": "SessionEnd",
+                                 "event_id": "clear-0", "payload": {"reason": "clear"}, **proc})
+            L.apply_event(conn, {"agent": "claude", "agent_session_id": "after-clear", "event": "SessionStart",
+                                 "event_id": "clear-1", "source": "clear", **proc})
+            L.apply_event(conn, {"agent": "claude", "agent_session_id": "a-resumed-one", "event": "SessionStart",
+                                 "event_id": "resume-1", "source": "resume", **proc})
+        new = self.db.query("SELECT session_id FROM sessions WHERE agent_session_id='after-clear'")[0]["session_id"]
+        self.assertIs(control.remote_of(self.db, new, self.settings), False)
+        other = self.db.query("SELECT session_id FROM sessions WHERE agent_session_id='a-resumed-one'")[0]["session_id"]
+        self.assertIs(control.remote_of(self.db, other, self.settings), True)   # /resume: another conversation
+
+    def test_a_desk_that_began_as_a_worker_and_a_detached_worker_get_remote_control_back(self):
+        self.settings.remote_control = True
+        work = self.launch(name="worker", worker=True, parent_session_id=None)
+        sid = work["session_id"]
+        asid = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (sid,))[0]["agent_session_id"]
+        from nightdesk import standing
+        standing.add(self.db, "claude", asid, "Desk", str(self.work), remote_control=True)
+        self.assertIs(control.remote_of(self.db, sid, self.settings), True)        # the desk's own column wins
+        standing.add(self.db, "claude", asid, "Desk", str(self.work), remote_control=False)
+        self.assertIs(control.remote_of(self.db, sid, self.settings), False)
+        standing.add(self.db, "claude", asid, "Desk", str(self.work), remote_control=True)
+        self.settings.remote_control = False             # the owner turned Remote Control off: no desk gets it
+        self.assertIs(control.remote_of(self.db, sid, self.settings), False)
+        self.settings.remote_control = True
+        w2 = self.launch(name="worker2", worker=True)
+        with self.db as conn:
+            conn.execute("UPDATE sessions SET parent_session_id=? WHERE session_id=?", (sid, w2["session_id"]))
+        from nightdesk import relabel
+        self.assertIs(control.remote_of(self.db, w2["session_id"], self.settings), False)
+        relabel.detach(self.db, self.data, w2["session_id"], "owner")                # now the owner's
+        self.assertIs(control.remote_of(self.db, w2["session_id"], self.settings), True)
+
     def test_launch_then_end(self):
         res = self.launch(prompt="do the thing; rm -rf /", model="model-a", effort="high")
         self.assertEqual(self.status(res["session_id"]), "starting")

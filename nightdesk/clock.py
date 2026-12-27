@@ -485,7 +485,8 @@ def _start_night(db, data, tmux, adapters, settings_, job, now) -> int:
     start = {"branch": branch, **upkeep.start_point(job["target"])}   # so the morning can count its own commits
     out = control.launch(db, data, tmux, adapters["claude"], settings_, cwd=job["target"], name="Night: " + job["name"],
                          prompt=_night_prompt(job, push, branch), model=job["model"], effort=job["effort"], disallowed=block,
-                         parent_session_id=job["created_by"] if job["created_by"] not in ("owner", "board") else None)
+                         parent_session_id=job["created_by"] if job["created_by"] not in ("owner", "board") else None,
+                         worker=True)
     with db as conn:
         conn.execute("UPDATE jobs SET enabled=0 WHERE id=?", (job["id"],))   # a night task runs once (upkeep re-arms weekly)
     rid = _start_run(db, job["id"], "running", None, out["session_id"], now)

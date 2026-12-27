@@ -176,7 +176,8 @@ def call(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, ro
         name = f"{name} desk"
     out = control.launch(db, data, tmux, adapter, settings, cwd=str(folder), name=name, prompt=GREETING,
                          agent_name=role, check_root=False)
-    standing.add(db, adapter.name, out["agent_session_id"], name, str(folder), role=role)
+    standing.add(db, adapter.name, out["agent_session_id"], name, str(folder), role=role)   # the setting is checked
+    # wherever a desk's Remote Control is decided (control.remote_of, standing.remote_allowed), so its column stays on
     control.log_action(data, f"desk created role={role} session={out['agent_session_id']}")
     return {**out, "created": True}
 

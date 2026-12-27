@@ -1821,6 +1821,7 @@ class CleanupTest(TempCase):
             ledger.ensure_session(conn, "claude", "s-ended-here", status_if_new="ended", cwd=w["path"])
         item = cleanup.post(self.db, sunday(13, weeks=2))
         self.assertIn("cannot be resumed once it is archived (on YES)", board.get(self.db, item)["detail"])
+        self.assertIn("cannot be resumed once the worktrees are archived, on YES", board.get(self.db, item)["reasoning"])
 
     def test_ao_archive_records_follow_a_project_move(self):
         w, dest = self._archived_one()
