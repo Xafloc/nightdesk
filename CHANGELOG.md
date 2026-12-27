@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.96
 
 - **macOS: the Sunday survey's process scan is steadier.** A process you listed in `skip_processes` (or a known
   daemon) no longer blocks the survey when lsof fails on it; a process lsof cannot read is named in the note, as
