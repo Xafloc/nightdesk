@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.98
 
 - **The Sunday survey remembers a NO.** Worktrees you declined are not offered again until they are used. While an
   earlier survey line is still open, that week is skipped, so answering it on Sunday afternoon does not bring the
