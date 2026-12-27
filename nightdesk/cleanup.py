@@ -982,9 +982,10 @@ def _retry_notes(db: DB) -> None:
     for k in db.query("SELECT key, value FROM kv WHERE key LIKE 'worktree_retry_note_%'"):
         try:
             n = json.loads(k["value"])
-            if n.get("kept_at") and db.query(
-                    "SELECT 1 FROM items WHERE kind='note' AND created_by='board' AND summary=? AND created_at>=?",
-                    (n["summary"].strip(), n["kept_at"])):
+            if n.get("kept_at") and db.query(    # the same note: summary, detail and workspace all match
+                    "SELECT 1 FROM items WHERE kind='note' AND created_by='board' AND summary=? AND detail IS ?"
+                    " AND workspace_id IS ? AND created_at>=?",
+                    (n["summary"].strip(), (n["detail"] or "").strip() or None, n["ws"], n["kept_at"])):
                 with db as conn:          # already written (a restart between writing it and forgetting it)
                     conn.execute("DELETE FROM kv WHERE key=?", (k["key"],))
                 continue

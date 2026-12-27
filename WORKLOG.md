@@ -1915,6 +1915,11 @@ From #177's review (all three from this PR): a NO stays remembered when its line
 was kept), so a restart between writing it and forgetting it never posts it twice; a note refused as key-shaped
 text is never kept for a retry (Leak rules). Tests: 3 new; full suite 748 OK.
 
+From the final review (the chief: fix 1, defer 2): the already-written check also matches workspace and detail, so
+two workspaces with identically worded notes each get theirs. Deferred to #159: the NO check uses logs/HEAD's mtime,
+which git housekeeping rewrites (a declined worktree may be asked about again; a new YES is still needed). Full
+suite 749 OK.
+
 ### Assumed
 
 - The 30-day archive backstop is the owner's call: put on the board, not built.

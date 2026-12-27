@@ -1084,6 +1084,23 @@ class CleanupTest(TempCase):
         self.assertEqual(len(self.db.query("SELECT 1 FROM items WHERE kind='note'")), 1)
         self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'worktree_retry_note_%'"))
 
+    def test_al_two_workspaces_with_the_same_note_each_get_theirs(self):
+        from nightdesk import ledger as L
+        with self.db as conn:
+            a = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Alpha', ?)", (L.now_iso(),)).lastrowid
+            b = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Beta', ?)", (L.now_iso(),)).lastrowid
+        kept_at = L.now_iso()
+        summary = "The Sunday worktree survey could not list the worktrees of 1 repository."
+        cleanup.board.add(self.db, "note", summary, by="board", workspace_id=a, detail="/srv/alpha/repo")
+        with self.db as conn:
+            for ws, d in ((a, "/srv/alpha/repo"), (b, "/srv/beta/repo")):
+                conn.execute("INSERT INTO kv(key, value) VALUES (?, ?)", (f"worktree_retry_note_2027-W01_failed-{ws}",
+                             json.dumps({"ws": ws, "summary": summary, "detail": d, "tries": 1, "kept_at": kept_at})))
+        cleanup._retry_notes(self.db)
+        notes = self.db.query("SELECT workspace_id FROM items WHERE kind='note' ORDER BY workspace_id")
+        self.assertEqual([n["workspace_id"] for n in notes], [a, b])        # Alpha's was already there; Beta's written
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'worktree_retry_note_%'"))
+
     def test_al_a_note_refused_as_key_shaped_is_never_kept(self):
         self.wt("merged")
         from unittest import mock
