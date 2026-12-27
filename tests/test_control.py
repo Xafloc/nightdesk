@@ -167,6 +167,10 @@ class ControlTest(TempCase):
         night = self.launch(name="night", disallowed=["Bash(git push *)"], worker=True)
         rev = self.launch(name="review", read_only=True, worker=True)
         self.assertIs(relabel.detach(self.db, self.data, night["session_id"], night["session_id"])["blocks"], False)
+        from nightdesk import standing as st
+        st.add(self.db, "claude", "chief-desk", "Chief", str(self.work), role="chief")
+        chief = self.db.query("SELECT session_id FROM sessions WHERE agent_session_id='chief-desk'")[0]["session_id"]
+        self.assertIs(relabel.detach(self.db, self.data, night["session_id"], chief)["blocks"], False)   # not the chief
         self.assertIn("Bash(git push *)",                   # a session detaching itself frees nothing
                       guard.resume_rules(self.db, night["session_id"], "claude", True, str(self.work))["disallowed"])
         res = relabel.detach(self.db, self.data, night["session_id"], "owner")     # the owner takes the night task over
