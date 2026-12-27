@@ -1787,3 +1787,24 @@ the pan's start, so rounded scroll offsets never add up. Checked on the throwawa
 pointer moved to the finger before it lifted; zoomed to 34% in portrait, then turned to landscape: same zoom, picture
 re-centred. Seen, not changed: in landscape on a phone the picture's box is about 107 px tall (the window's bar and
 typing row take the rest).
+
+## 2026-12-27 · A blocked survey names every hiding process (#159) · Claude Code
+
+### Done
+
+- The Sunday survey stopped at the first process of the owner's that hid its current folder, so the note named one;
+  once that was fixed (`skip_processes` or ending a session), the next week named the next. `_own_cwds` and
+  `_proc_cwds` now read every process and name each that hides its folder (up to `MAX_NAMED`, 20); `_blockers`
+  lists them once per pid, a session's own agent named as such. The note, the kept reason and prune's "kept" line
+  name them all; the advice lists the exact names to add to `[worktrees] skip_processes` and, separately, the
+  sessions whose own agent hides its folder (the setting never skips those).
+
+### Verified
+
+- Tests: two hidden processes of ours both named, a known daemon still skipped; a session's agent and two children
+  all named; one pid named twice is listed once, as the session's agent; the advice quotes each name once, sorted;
+  a blocked survey's board note says "2 running processes" and lists both. Full suite: 722 OK.
+
+### Assumed
+
+- No live check: what blocks the real survey depends on the owner's processes, so it is shown by the unit tests only.
