@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.101
 
 - **A session keeps its blocked tools when it comes back.** A resumed review desk stays read-only, and a resumed night
   task keeps its blocks (no pushing or merging), as when they started. Standing desks restored at start-up now get
