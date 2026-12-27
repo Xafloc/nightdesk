@@ -840,6 +840,7 @@ def tick(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
                      ("commands", lambda: reap_commands(db, now)),
                      ("upkeep", lambda: _upkeep().arm(db, now)),
                      ("worktrees", lambda: _cleanup().post(db, now)),
+                     ("archive", lambda: _cleanup().sweep(db, data, now)),
                      ("night", lambda: night_shift(db, data, tmux, adapters, settings_, now)),
                      ("loops", lambda: _loops().run(db, now)),
                      ("monitor", lambda: _monitor().drain(db, data)),

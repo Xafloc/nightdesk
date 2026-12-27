@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import sys
+import time
 from pathlib import Path
 
 from . import auth, config as config_mod, hooks_install, importer, inbox, liveness, paths, queries
@@ -519,7 +520,7 @@ def cmd_checks(args):
 
 @_refusal
 def cmd_worktrees(args):
-    """The weekly worktree survey: list what could go, or remove it after the owner's YES on its board line."""
+    """The weekly worktree survey: list what could go and the archive, or archive them after the owner's YES on its line."""
     from . import cleanup
     db = _db()
     def say(text):                           # git's undecodable names must not crash the listing
@@ -540,7 +541,12 @@ def cmd_worktrees(args):
         say(f"unread:   {repo}: git could not list its worktrees")
     if s.get("unread"):
         say("A live session's current folder could not be read, so every worktree is kept for now.")
-    if not s["remove"] and not s["kept"] and not s["failed"]:
+    arch = cleanup.archived(db)
+    for dest, v in arch:
+        at = v.get("at")
+        when = cleanup.deletion_day(at) if isinstance(at, (int, float)) else "an unknown day"
+        say(f"archived: {dest} (was {v.get('was') or 'unknown'}): deleted no sooner than {when}, once checked again")
+    if not s["remove"] and not s["kept"] and not s["failed"] and not arch:
         say("No worktrees Nightdesk made.")
 
 
@@ -999,7 +1005,7 @@ def main(argv=None):
     s.add_argument("text", nargs="+")
     s.set_defaults(fn=cmd_reviewed)
 
-    s = sub.add_parser("worktrees", help="worktrees Nightdesk made that could go (show), or remove them after the owner's YES (prune --item N)")
+    s = sub.add_parser("worktrees", help="worktrees Nightdesk made that could go (show), or move them to the 30-day archive after the owner's YES (prune --item N)")
     s.add_argument("action", nargs="?", choices=["show", "prune"], default="show")
     s.add_argument("--item", type=int)
     s.set_defaults(fn=cmd_worktrees)

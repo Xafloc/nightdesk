@@ -48,6 +48,30 @@ def _swap(conn, table: str, col: str, old: str, new: str, extra: str = "", ignor
     return cur.rowcount
 
 
+def _archived(conn, old: str, new: str) -> int:
+    """Archived worktrees (`cleanup.ARCHIVED` kv records) follow their repository and the folder they were made in,
+    so the sweep still finds the project's workspace. The archive folder itself is beside the repository and stays."""
+    import json
+    from .cleanup import ARCHIVED
+    n = 0
+    for key, value in conn.execute("SELECT key, value FROM kv WHERE key LIKE ?", (ARCHIVED + "%",)).fetchall():
+        try:
+            v = json.loads(value)
+        except ValueError:
+            continue
+        if not isinstance(v, dict):
+            continue
+        changed = False
+        for f in ("repo", "was"):
+            p = v.get(f)
+            if isinstance(p, str) and (p == old or p.startswith(old + "/")):
+                v[f], changed = new + p[len(old):], True
+        if changed:
+            conn.execute("UPDATE kv SET value=? WHERE key=?", (json.dumps(v), key))
+            n += 1
+    return n
+
+
 def _merge_project(conn, old: str, new: str) -> None:
     """The project row for the old folder becomes the new folder's. A row already there (sessions may have run in
     the new folder first) keeps its own values and takes the old row's where it has none; two different notes or
@@ -92,6 +116,7 @@ def move(db: DB, data, name: str, new: str | None = None, rename: str | None = N
             # new folder's repository key (checks.repo_of, a real path); whatever links the old place went through.
             counts["checks"] = _swap(conn, "checks", "project", old, folder)
             counts["reviews"] = _swap(conn, "review_queue", "repo", old, folder) + _swap(conn, "review_queue", "cwd", old, folder)
+            counts["archived"] = _archived(conn, old, folder)
             from .checks import repo_of
             new_key = repo_of(folder)
             if new_key:

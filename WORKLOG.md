@@ -1923,3 +1923,66 @@ suite 749 OK.
 ### Assumed
 
 - The 30-day archive backstop is the owner's call: put on the board, not built.
+
+## 2026-12-27 · Worktree archive: 30 days before deletion (owner item 610) · Claude Code
+
+### Done
+
+- `cleanup.prune` moves each worktree (`git worktree move`, never forced) to `<worktree's parent>/.nightdesk-archive/`,
+  numbered when the name is taken, and records it (kv `worktree_archived:<path>`: repo, old path, branch, time, item,
+  workspace). The branch stays. `cleanup.sweep` (clock part `archive`, Sundays, claimed once a week) takes those
+  `ARCHIVE_DAYS` (30) old and runs every survey check again (`why_kept(..., archived_at=)`: `_ours` is replaced by the
+  record, and the idle rule by "not used since it was archived"), the live and status checks again just before, then
+  `git worktree remove` without --force and `git branch -d` on the recorded branch if the worktree is still on it.
+  A record whose folder is gone is dropped; a folder git no longer lists is never deleted; an unreadable record is
+  shown and skipped. One Done line per workspace. `nd worktrees` lists the archive. Started from the saved
+  `archive/worktree-archive` commit, rebuilt on today's code with the re-checks added.
+
+### Verified
+
+- Tests: YES archives (folder and branch kept, record written), nothing is deleted before 30 days, then the sweep
+  deletes it and its branch; new work, use since archiving, a session in it, or an unreadable process keep it; a
+  folder removed by hand drops its record, one git no longer lists is left alone; once a week; never overwrites an
+  archive name; the clock runs it. Full suite: 755 OK.
+
+From #179's code review (the chief: fix 1, 3, 5, 6, 8, 9, 10; defer 2, 4, 7 to #159): the Done lines carry counts
+in the summary and paths in the detail, so a long path never makes the board refuse after the moves; the archive
+record is written before `git worktree move` (dropped again only when git refused and nothing moved), so a crash or
+timeout never leaves a folder nothing tracks; the sweep files its line in the project's workspace as it is now
+(none, without paths, when filed in two); a timed-out delete says part may be gone; a refused Done line is logged
+and kept for `_retry_notes`, never raised after work was done; the last session check resolves the archive path;
+the steps after git's delete (record, log, branch) each fail on their own and never read as "kept". Tests: 5 new,
+1 updated; full suite 760 OK.
+
+From the second review (the chief: fix 1, 2, 7, 8): archive records follow a project move (`moves._archived`), and the
+sweep's line goes to the one workspace every candidate agrees on (now, the folder it was made in, the one recorded),
+else no workspace and no paths; the archive sits beside the worktree itself, so the move never crosses file systems;
+a report over the board's limit is shortened with a count, never refused. Deferred to #159: the sweep in one tick, a
+moved or deleted repository kept every week, one touch keeping it in the archive, a restart mid-sweep.
+
+From Grok's review of 92f95af (its 1 meets the bar: a Friday archive was deleted a week before the day named):
+`deletion_day` names the first Sunday the sweep can delete (the Sunday on which it is 30 days old, else the next),
+used by the archive line, the Done line and `nd worktrees`, and the question now says "Archive ..., to be deleted
+after 30 days". Its 3 was already fixed (record before the move); its 2 (a refused branch -d is never retried) is in
+#159. Tests: every weekday at 10:00, 15:00 and 23:00 names the sweep's own first day. Full suite 764 OK.
+
+From Grok's review of 163475b (the chief: fix its 1, since it defeats the YES): "used since it was archived" is
+`_archived_use`, the newest HEAD reflog entry's own time (`git log -g -1 --date=unix`) and sessions' last_seen,
+never file mtimes, which `git gc` and `reflog expire` rewrite. Tests: git gc after the move (and later file times)
+still deletes; a reflog entry dated after the archive keeps it. Its 3 (no second look at the last check) is in #159.
+
+From the code review of c2cc635 (the chief: fix its 2): the sweep deletes only while the survey line is still
+answered or closed with YES (`_yes_taken_back`); reopened, NO, or a line it cannot find keeps the worktree. Test:
+NO, then reopened, keep it; closed with YES deletes. Deferred to #159: a folder deleted by hand reported every week,
+records missed through a symlinked parent on a move, the archived .git naming the old repository after a real move,
+a restart mid-sweep, the sweep in one tick.
+
+From the final code review on bb93453 (the chief: fix its 4): a recorded workspace that no longer exists is
+ignored, and unfiled now but filed when archived counts as AMBIGUOUS (no paths). The question now says ended
+sessions cannot be resumed once archived (from the review on 2ddee57). Deferred to #159: a way to keep an archived
+worktree at any time in the 30 days (near the top), the archive key not following a parent folder's move, and the
+archived folder's lost project link. Full suite: 769 OK.
+
+### Assumed
+
+- Beside the worktree is the same file system, so `git worktree move` renames in place; a refusal keeps the worktree.

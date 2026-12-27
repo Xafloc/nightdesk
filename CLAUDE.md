@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-27 by Claude Code (declined worktrees, refused notes retried; #159).
+Last worked on: 2026-12-27 by Claude Code (worktree archive: 30 days before deletion; owner item 610).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -517,7 +517,17 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - A second agent never shares a tree: `control.launch` makes a worktree beside the repository
   (`worktrees.create`: `<repo>.<agent>-<slug>`, branch `agent/<agent>/<slug>`) and refuses outside git;
   `allow.project_of` maps a worktree to its repository's project. Nightdesk never removes a worktree by itself:
-  only `nd worktrees prune --item N` does, after the owner's YES on the Sunday survey's line (`cleanup.py`).
+  only `nd worktrees prune --item N` does, after the owner's YES on the Sunday survey's line (`cleanup.py`). It moves
+  each to `<worktree's parent>/.nightdesk-archive/` (`git worktree move`: files, refs and reflogs stay; kv
+  `worktree_archived:<path>`, read by `cleanup.archived`), and `cleanup.sweep` (clock, Sundays) deletes it `ARCHIVE_DAYS`
+  (30) later, owner item 610: `why_kept(..., archived_at=)` again (every survey check except `_ours`, plus "used since it
+  was archived", from the newest HEAD reflog entry's own time and sessions' last_seen, `_archived_use`, never file
+  times: git gc rewrites logs/HEAD), the live and status checks just before, then `git worktree remove` (never --force; a refusal or
+  any reason keeps it and says so) and `git branch -d` on the recorded agent/... branch if it is still on it. A
+  record whose folder is gone is dropped; a folder git no longer lists is never deleted. The sweep deletes only while the survey line is still answered (or
+  closed) YES (`_yes_taken_back`). The record is written before
+  the move; Done lines (`_report`) carry counts in the summary and paths in the detail, a refused one is kept for
+  `_retry_notes`; the sweep files its line by `_workspace_of` at sweep time.
 - The Sunday survey (`cleanup.py`, `weekly.py`; owner items 562 and 577): `cleanup.post` looks only at worktrees in the
   `worktrees` table, and only the one Nightdesk made at that path (`_ours`: its admin folder's `commondir` was
   written at most `SAME_WORKTREE` before the row's created_at and never after it); rows git no longer lists are dropped. Kept: a worktree the owner said NO to (`_declined`: never offered again until used since it was listed); a live session (its recorded folder, or the current folder of its proven process or its
@@ -544,8 +554,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   committed cache is tracked). One line per workspace (`_workspace_of`: the
   nearest project row at or above the repository and any inside it or inside the worktree, by real path; folders in two workspaces get no line). The line counts
   ended sessions in those folders (they
-  cannot resume). `cleanup.prune` checks each again, never `--force`, runs `git branch -d` only on the recorded
-  `agent/...` branch the worktree is still on, uses the YES only once something was removed (git's refusal is quoted, and a `branch -d` refusal too), and marks the line
+  cannot resume). `cleanup.prune` checks each again and moves it to the archive (never `--force`); the sweep runs `git branch -d`
+  only on the recorded `agent/...` branch the worktree is still on; prune uses the YES only once something was moved (git's refusal is quoted, and a `branch -d` refusal too), and marks the line
   tried (`worktree_tried_N`) before its first removal so the next Sunday is not held; a YES line closed by `nd board done` (state `done`) holds nothing.
 - A second agent's transcript path is known before it starts (`adapter.transcript_for`), so `control.launch` records
   it and `import_live` reads its turns at once. `handoff.signin`: a turn that failed for want of a sign-in posts one
