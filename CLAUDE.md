@@ -523,7 +523,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
   (30) later, owner item 610: `why_kept(..., archived_at=)` again (every survey check except `_ours`, plus "used since it
   was archived"), the live and status checks just before, then `git worktree remove` (never --force; a refusal or
   any reason keeps it and says so) and `git branch -d` on the recorded agent/... branch if it is still on it. A
-  record whose folder is gone is dropped; a folder git no longer lists is never deleted.
+  record whose folder is gone is dropped; a folder git no longer lists is never deleted. The record is written before
+  the move; Done lines (`_report`) carry counts in the summary and paths in the detail, a refused one is kept for
+  `_retry_notes`; the sweep files its line by `_workspace_of` at sweep time.
 - The Sunday survey (`cleanup.py`, `weekly.py`; owner items 562 and 577): `cleanup.post` looks only at worktrees in the
   `worktrees` table, and only the one Nightdesk made at that path (`_ours`: its admin folder's `commondir` was
   written at most `SAME_WORKTREE` before the row's created_at and never after it); rows git no longer lists are dropped. Kept: a worktree the owner said NO to (`_declined`: never offered again until used since it was listed); a live session (its recorded folder, or the current folder of its proven process or its

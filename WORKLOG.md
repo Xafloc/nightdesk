@@ -1945,6 +1945,15 @@ suite 749 OK.
   folder removed by hand drops its record, one git no longer lists is left alone; once a week; never overwrites an
   archive name; the clock runs it. Full suite: 755 OK.
 
+From #179's code review (the chief: fix 1, 3, 5, 6, 8, 9, 10; defer 2, 4, 7 to #159): the Done lines carry counts
+in the summary and paths in the detail, so a long path never makes the board refuse after the moves; the archive
+record is written before `git worktree move` (dropped again only when git refused and nothing moved), so a crash or
+timeout never leaves a folder nothing tracks; the sweep files its line in the project's workspace as it is now
+(none, without paths, when filed in two); a timed-out delete says part may be gone; a refused Done line is logged
+and kept for `_retry_notes`, never raised after work was done; the last session check resolves the archive path;
+the steps after git's delete (record, log, branch) each fail on their own and never read as "kept". Tests: 5 new,
+1 updated; full suite 760 OK.
+
 ### Assumed
 
 - Same file system beside the repository, so `git worktree move` renames in place; a refusal keeps the worktree.

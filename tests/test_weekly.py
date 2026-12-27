@@ -124,9 +124,10 @@ class CleanupTest(TempCase):
         with mock.patch.object(cleanup.subprocess, "run", stuck):
             said = cleanup.prune(self.db, self.data, item, "owner", self.old)
         self.assertIn("moving it took over", said[0])
-        self.assertEqual(cleanup.archived(self.db), [])
+        self.assertEqual(len(cleanup.archived(self.db)), 1)     # kept: the move may have happened before the timeout
         said = cleanup.prune(self.db, self.data, item, "owner", self.old)           # the YES still works
         self.assertTrue(said[0].startswith("Archived"), said)
+        self.assertEqual(len(cleanup.archived(self.db)), 1)
 
     def test_e2_only_nightdesks_own_worktrees_are_surveyed(self):
         mine = self.tmp / "owner-side"
@@ -1688,6 +1689,87 @@ class CleanupTest(TempCase):
         base = os.path.join(os.path.dirname(os.path.realpath(self.repo)), cleanup.ARCHIVE_DIR)
         os.makedirs(os.path.join(base, "orchard.x"))
         self.assertEqual(cleanup._archive_path(str(self.repo), "/elsewhere/orchard.x"), os.path.join(base, "orchard.x-2"))
+
+    def test_an_a_refused_move_leaves_no_record_and_the_record_comes_before_the_move(self):
+        w = self.wt("merged")
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        press_yes(self.db, item)
+        real, seen = cleanup.subprocess.run, []
+        def run(argv, *a, **kw):
+            if "move" in argv:
+                seen.append(len(cleanup.archived(self.db)))   # the record is there before git moves anything
+                return subprocess.CompletedProcess(argv, 128, stdout="", stderr="fatal: refused\n")
+            return real(argv, *a, **kw)
+        from unittest import mock
+        with mock.patch.object(cleanup.subprocess, "run", run):
+            said = cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertEqual(seen, [1])
+        self.assertIn("git would not move it (fatal: refused)", said[0])
+        self.assertEqual(cleanup.archived(self.db), [])
+        self.assertTrue(os.path.isdir(w["path"]))
+
+    def test_an_the_done_lines_never_fail_on_long_paths_and_a_refused_one_is_kept(self):
+        a, b = self.wt("merged-" + "x" * 120), self.wt("merged-" + "y" * 120)
+        item = cleanup.post(self.db, sunday(13, weeks=2))
+        press_yes(self.db, item)
+        said = cleanup.prune(self.db, self.data, item, "owner", self.old)
+        self.assertEqual(sum(x.startswith("Archived") for x in said), 2)
+        line = self.db.query("SELECT summary, detail FROM items WHERE kind='task' ORDER BY id DESC LIMIT 1")[0]
+        self.assertEqual(line["summary"], "Old worktrees: 2 moved to the archive, 0 kept.")
+        self.assertIn(self.dest_of(a["path"]), line["detail"])
+        from unittest import mock
+        with mock.patch.object(cleanup.board, "add", side_effect=Refused("no")):
+            said = self.sweep()
+        self.assertEqual(sum(x.startswith("Deleted") for x in said), 2)      # deleted, and the report not lost:
+        self.assertEqual(len(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'worktree_retry_note_report-%'")), 1)
+        cleanup._retry_notes(self.db)
+        self.assertIn("2 deleted after 30 days", self.db.query(
+            "SELECT summary FROM items WHERE kind='note' ORDER BY id DESC LIMIT 1")[0]["summary"])
+
+    def test_an_the_sweep_files_its_line_where_the_project_is_now(self):
+        w, dest = self._archived_one()
+        with self.db as conn:
+            p = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Private', ?)", (ledger.now_iso(),)).lastrowid
+            conn.execute("UPDATE projects SET workspace_id=?", (p,))           # moved after it was archived
+        self.sweep()
+        line = self.db.query("SELECT workspace_id, detail FROM items WHERE kind='task' ORDER BY id DESC LIMIT 1")[0]
+        self.assertEqual(line["workspace_id"], p)
+
+    def test_an_a_timed_out_delete_says_part_may_be_gone_and_errors_after_it_never_read_as_kept(self):
+        w, dest = self._archived_one()
+        real = cleanup.subprocess.run
+        def stuck(argv, *a, **kw):
+            if "remove" in argv:
+                raise cleanup.subprocess.TimeoutExpired(argv, 600)
+            return real(argv, *a, **kw)
+        from unittest import mock
+        with mock.patch.object(cleanup.subprocess, "run", stuck):
+            said = self.sweep()
+        self.assertIn("part of it may already be deleted", said[0])
+        self.assertTrue(cleanup.archived(self.db))
+        with mock.patch.object(cleanup.control, "log_action", side_effect=OSError("disk full")):
+            said = self.sweep(weeks=8)
+        self.assertTrue(said[0].startswith(f"Deleted {dest} and branch {w['branch']}"), said)
+        self.assertFalse(os.path.exists(dest))
+
+    def test_an_the_last_check_resolves_a_linked_archive_path(self):
+        w, dest = self._archived_one()
+        link = str(self.tmp / "via-link")
+        os.symlink(os.path.dirname(dest), link)
+        linked = os.path.join(link, os.path.basename(dest))
+        with self.db as conn:                                                   # the record reached through a link
+            v = conn.execute("SELECT value FROM kv WHERE key=?", (cleanup.ARCHIVED + dest,)).fetchone()[0]
+            conn.execute("DELETE FROM kv WHERE key=?", (cleanup.ARCHIVED + dest,))
+            conn.execute("INSERT INTO kv(key, value) VALUES (?, ?)", (cleanup.ARCHIVED + linked, v))
+        from unittest import mock
+        calls = []
+        def own():
+            calls.append(1)                                                     # a session starts there mid-sweep
+            return [] if len(calls) == 1 else [os.path.realpath(dest)]
+        with mock.patch.object(cleanup, "_own_cwds", own):
+            said = self.sweep()
+        self.assertEqual(said, [f"Kept {linked}: a session started in it while it was being checked."])
+        self.assertTrue(os.path.isdir(dest))
 
     def test_am_the_clock_runs_the_sweep(self):
         import inspect
