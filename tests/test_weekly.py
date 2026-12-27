@@ -1110,6 +1110,52 @@ class CleanupTest(TempCase):
         self.assertIn('("jobone", "jobtwo")', notes[0]["detail"])
         self.assertIn("processes jobone (pid 7), jobtwo (pid 8) hide their current folders", kept[0]["why"])
 
+    def test_ad_many_of_one_program_never_hide_another(self):
+        self.wt("merged")
+        from unittest import mock
+        U = cleanup.UNREAD
+        live = [U] + [f"{U}:busy (pid {n})" for n in range(100, 125)] + [f"{U}:other (pid 999)"]
+        with mock.patch.object(cleanup, "_own_cwds", return_value=live):
+            for _ in range(cleanup.FAIL_TRIES):
+                cleanup.post(self.db, sunday(13, weeks=2))
+        n = self.db.query("SELECT summary, detail FROM items WHERE kind='note'")[0]
+        self.assertIn("26 running processes", n["summary"])
+        self.assertIn('("busy", "other")', n["detail"])
+        self.assertIn("and 6 more", n["detail"])
+
+    def test_ad_reading_session_folders_stops_when_out_of_time(self):
+        from nightdesk import procs
+        from unittest import mock
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "s-slow", status_if_new="live", cwd=str(self.repo))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='s-slow'").fetchone()[0]
+            conn.execute("INSERT INTO runs(session_id, pid, proc_start, boot_id) VALUES (?,?,?,?)",
+                         (sid, os.getpid(), procs.proc_start(os.getpid()), procs.boot_id()))
+        calls = []
+        with mock.patch.object(cleanup, "SCAN_BUDGET", -1), mock.patch.object(cleanup, "_children", return_value=[]), \
+                mock.patch.object(cleanup, "_cwd_of", lambda p: calls.append(p) or "/srv/x"):
+            self.assertEqual(cleanup._proc_cwds(self.db), [cleanup.UNREAD])
+        self.assertEqual(calls, [])
+
+    def test_ad_a_name_cut_mid_character_is_still_named(self):
+        from unittest import mock
+        if not os.path.isdir("/proc"):
+            self.skipTest("no /proc here")
+        import builtins
+        real_open, me = builtins.open, str(os.getpid())
+        bad = str(self.tmp / "comm-bad")
+        with real_open(bad, "wb") as f:
+            f.write(b"caf\xc3\n")
+        def fake_open(f, *a, **kw):
+            return real_open(bad, *a, **kw) if str(f) == f"/proc/{me}/comm" else real_open(f, *a, **kw)
+        def readlink(p, *a, **kw):
+            raise PermissionError(p)
+        with mock.patch.object(cleanup.os, "listdir", lambda d: [me] if d == "/proc" else os.listdir(d)), \
+                mock.patch("builtins.open", fake_open), mock.patch.object(cleanup.os, "readlink", readlink), \
+                mock.patch.object(cleanup, "HIDDEN_DAEMONS", set()), mock.patch.object(cleanup, "_skip_setting", return_value=()):
+            out = cleanup._own_cwds()
+        self.assertEqual(out, [cleanup.UNREAD, f"{cleanup.UNREAD}:caf\ufffd (pid {me})"])
+
     def _two_in_alpha(self):
         with self.db as conn:
             a = conn.execute("INSERT INTO workspaces(name, created_at) VALUES ('Alpha', ?)", (ledger.now_iso(),)).lastrowid

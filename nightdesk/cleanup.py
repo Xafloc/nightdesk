@@ -352,6 +352,7 @@ def _proc_cwds(db: DB) -> list[str]:
     grandchildren (a session's shells): a session started elsewhere may have moved into a worktree since."""
     from . import procs
     out, named, unknown = [], [], False
+    deadline = time.monotonic() + SCAN_BUDGET     # lsof per process on macOS: a hang must not hold the clock
     # every open run, whatever its session's status: a session being ended is marked killed first, and its process
     # can outlive the wait
     for r in db.query("SELECT r.pid, r.proc_start, r.boot_id, s.status FROM runs r JOIN sessions s USING(session_id)"
@@ -379,6 +380,8 @@ def _proc_cwds(db: DB) -> list[str]:
                 break
             todo += [k for k in kids if k not in pids]
         for p in pids:
+            if time.monotonic() > deadline:
+                return [UNREAD] + named   # out of time: the rest are unknown
             c = _cwd_of(p)
             if c is UNREAD:
                 comm = _comm_of(p)
@@ -386,8 +389,7 @@ def _proc_cwds(db: DB) -> list[str]:
                     continue             # a known daemon, or one the owner listed, under a session (never the agent)
                 # one live folder unknown: nothing can be shown to be unused; every one is named, so the owner
                 # can fix them all at once rather than one a week
-                if len(named) < MAX_NAMED:
-                    named.append(f"{UNREAD}:{comm or '?'} (pid {p}" + (", a session's own agent)" if p == r["pid"] else ")"))
+                named.append(f"{UNREAD}:{comm or '?'} (pid {p}" + (", a session's own agent)" if p == r["pid"] else ")"))
                 unknown = True
                 continue
             if c:
@@ -397,7 +399,8 @@ def _proc_cwds(db: DB) -> list[str]:
 
 UNREAD = "\0unread"
 MAX_PROCS = 2000
-MAX_NAMED = 20                            # hidden processes named per survey; the rest are counted
+MAX_NAMED = 20                            # hidden processes shown in a note; every one is counted and its name advised
+SCAN_BUDGET = 60                          # seconds _proc_cwds may spend reading session processes' folders
 IN_PROGRESS = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG",
                "sequencer", "AUTO_MERGE")
 
@@ -499,7 +502,7 @@ def _own_cwds() -> list[str]:
             if procs.proc_start(int(parts[0])) is None:
                 continue                      # gone since
             named.append(f"{UNREAD}:{comm} (pid {parts[0]})")
-        return [UNREAD] + named[:MAX_NAMED] if named else list(seen.values())
+        return [UNREAD] + named if named else list(seen.values())
     try:
         pids = [n for n in os.listdir("/proc") if n.isdigit()]
     except OSError:
@@ -514,7 +517,7 @@ def _own_cwds() -> list[str]:
             continue                      # ended meanwhile
         except OSError:
             try:
-                comm = open(f"/proc/{n}/comm").read().strip()
+                comm = open(f"/proc/{n}/comm", errors="replace").read().strip()   # cut at 15 bytes: maybe mid-character
             except FileNotFoundError:
                 continue
             except OSError:
@@ -522,8 +525,7 @@ def _own_cwds() -> list[str]:
                 continue
             if _skippable(comm):
                 continue                  # a known daemon that hides itself, or one the owner listed
-            if len(named) < MAX_NAMED:    # its folder is unknown: nothing can be shown unused; every one is named
-                named.append(f"{UNREAD}:{comm} (pid {n})")
+            named.append(f"{UNREAD}:{comm} (pid {n})")   # its folder is unknown: nothing can be shown unused
             unknown = True
     return [UNREAD] + named if unknown else out
 
@@ -537,7 +539,7 @@ def _comm_of(pid: int) -> str | None:
     from . import procs
     if not procs.MACOS:
         try:
-            return open(f"/proc/{int(pid)}/comm").read().strip() or None
+            return open(f"/proc/{int(pid)}/comm", errors="replace").read().strip() or None
         except (OSError, ValueError):
             return None
     try:

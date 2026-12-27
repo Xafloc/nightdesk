@@ -1805,6 +1805,14 @@ typing row take the rest).
   all named; one pid named twice is listed once, as the session's agent; the advice quotes each name once, sorted;
   a blocked survey's board note says "2 running processes" and lists both. Full suite: 722 OK.
 
+From #171's review (three, all from this PR's own scan): every hidden process is collected and counted (the cap
+had counted processes, so 20 of one program hid another and the note said 20); only the note's list is shortened
+(`MAX_NAMED`), and the advice quotes every distinct name. Reading session processes' folders stops after
+`SCAN_BUDGET` (60 s), since on macOS each is one lsof call with a 10 s timeout. A process name cut mid-character
+(the kernel stops at 15 bytes) is read with replacement characters, never raising out of the survey. Tests: 26
+processes of two programs give "26 running processes" and both names; no folder is read once out of time; a name
+ending in a half character is named. Full suite: 725 OK.
+
 ### Assumed
 
 - No live check: what blocks the real survey depends on the owner's processes, so it is shown by the unit tests only.
