@@ -20,6 +20,52 @@ class ServerTest(TempCase):
         r = self.client.post("/api/login", json={"passphrase": "correct horse battery"}, headers=ORIGIN)
         self.assertEqual(r.status_code, 200)
 
+    def test_only_the_signed_in_page_lifts_a_sessions_starting_limits(self):
+        from nightdesk import guard
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "night-1", status_if_new="live", cwd=str(self.tmp))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='night-1'").fetchone()[0]
+        guard.record(self.db, sid, False, None, str(self.tmp), blocks=["Bash(git push *)"])
+        self.sign_in()
+        self.assertEqual(self.client.get(f"/api/sessions/{sid}").json()["limits"], ["pushing"])
+        self.assertEqual(self.client.get(f"/api/sessions/{sid}/turns").json()["session"]["limits"], ["pushing"])
+        r = self.client.post(f"/api/sessions/{sid}/lift-limits", json={}, headers=ORIGIN).json()
+        self.assertEqual((r["lifted"], r["running"]), (True, True))   # it keeps them until its next start
+        self.assertEqual(self.client.get(f"/api/sessions/{sid}").json()["limits"], [])
+        for b in guard.CLAUDE_REWRITE:                                # the no-rewrite rules stay
+            self.assertIn(b, guard.resume_rules(self.db, sid, "claude", True, str(self.tmp))["disallowed"])
+
+    def test_a_review_the_queue_still_runs_cannot_be_taken_over(self):
+        from nightdesk import guard
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "rev-1", status_if_new="live", cwd=str(self.tmp))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='rev-1'").fetchone()[0]
+            conn.execute("INSERT INTO review_queue(pr, repo, cwd, head, kind, caller, state, session_id, created_at)"
+                         " VALUES (1, ?, ?, 'abc', 'code-review', 'owner', 'running', ?, ?)",
+                         (str(self.tmp), str(self.tmp), sid, ledger.now_iso()))
+        guard.record(self.db, sid, False, None, str(self.tmp), blocks=["Edit"])
+        self.sign_in()
+        for path, body in ((f"/api/sessions/{sid}/lift-limits", {}), (f"/api/sessions/{sid}/standing", {"on": True})):
+            r = self.client.post(path, json=body, headers=ORIGIN)
+            self.assertEqual(r.status_code, 409, path)
+            self.assertIn("review queue still runs this review", r.json()["error"])
+        self.assertTrue(guard.has_limits(self.db, sid))
+
+    def test_a_night_task_still_running_cannot_be_taken_over(self):
+        from nightdesk import guard
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "night-2", status_if_new="live", cwd=str(self.tmp))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='night-2'").fetchone()[0]
+            j = conn.execute("INSERT INTO jobs(kind, name, target, sched, enabled, created_by, created_at)"
+                             " VALUES ('night', 'tidy', ?, 'night', 0, 'owner', ?)", (str(self.tmp), ledger.now_iso())).lastrowid
+            conn.execute("INSERT INTO job_runs(job_id, started_at, status, session_id) VALUES (?, 1, 'running', ?)", (j, sid))
+        guard.record(self.db, sid, False, None, str(self.tmp), blocks=["Bash(git push *)"])
+        self.sign_in()
+        for path, body in ((f"/api/sessions/{sid}/lift-limits", {}), (f"/api/sessions/{sid}/standing", {"on": True})):
+            r = self.client.post(path, json=body, headers=ORIGIN)
+            self.assertEqual(r.status_code, 409, path)
+            self.assertIn("night shift still runs this task", r.json()["error"])
+
     def test_nothing_is_readable_without_signing_in(self):
         for path in ("/api/sessions", "/api/live", "/api/search?q=x", "/api/health", "/api/sessions/abc",
                      "/api/standing", "/api/shell"):
@@ -29,7 +75,8 @@ class ServerTest(TempCase):
 
     def test_control_routes_need_a_signed_in_browser(self):
         for path in ("/api/launch", "/api/plans", "/api/sessions/x/resume", "/api/sessions/x/end",
-                     "/api/sessions/x/reply", "/api/sessions/x/archive", "/api/messages/1/cancel"):
+                     "/api/sessions/x/reply", "/api/sessions/x/archive", "/api/messages/1/cancel",
+                     "/api/sessions/x/lift-limits"):
             self.assertEqual(self.client.post(path, json={}, headers=ORIGIN).status_code, 401, path)
             self.assertEqual(self.client.post(path, json={}).status_code, 403, path)     # and never cross-site
         for path in ("/api/options", "/api/plans", "/api/sessions/x/turns", "/api/projects", "/api/heatmap",

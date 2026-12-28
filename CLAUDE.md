@@ -1,6 +1,6 @@
 # Nightdesk runbook
 
-Last worked on: 2026-12-27 by Claude Code (every launch's blocks kept on resume and restore).
+Last worked on: 2026-12-27 by Claude Code (a takeover lifts a launch's own limits; owner item 620).
 
 Read `SPEC.md` for what Nightdesk is and `WORKLOG.md` for what has been proven. This file is how
 to work on it.
@@ -102,6 +102,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/relabel.py` | `nd session SESSION --rename NAME / --detach`: Nightdesk's name for a session (never a desk's or a running session's), and clearing a worker's parent. `nd launch --for-owner` starts one with no parent. |
 | `nightdesk/moves.py` | `nd projects NAME --move NEWPATH [--rename NAME]`: every record follows a folder that already moved, in one transaction. `--workspace WS` files it (`workspaces.file_by_name`). |
 | `nightdesk/logins.py` | a session asking for /login: restarted with the token when safe, or one host-screen line. |
+| `nightdesk/with_prompt.py` | a launch's first prompt, read from `<data>/launches/<token>.prompt.txt` and exec'd in place: never on tmux's command line (capped near 16 KB). Stdlib, run with `-I`. |
 | `nightdesk/claude_token.py`, `with_token.py` | the owner's long-lived Claude token (`<config>/claude-token`, 600): read inside each new session's own process, never passed on a command line. |
 | `nightdesk/grok_runner.py`, `adapters/grok.py` | a Grok Build session: the runner in its pane, and the adapter that reads its files. |
 | `nightdesk/worktrees.py`, `handoff.py`, `budget.py` | a second agent's own worktree, its handoff report (from git, tests Nightdesk ran), its weekly budget. |
@@ -368,7 +369,11 @@ Restart the real server only through systemd. Never kill by matching a name or c
   review's read-only list), and `guard.resume_rules` gives them, with the guard rules, to `control.resume` and to
   `standing.restore` (which gave none before). `/clear` carries the guard record (never its one-time `rewrite_item`) to the new id: the
   conversation this process ran last, kept per process at each SessionStart (kv `proc_conv_<pid>_<start>`; latest event
-  only for a process started before that was kept); `standing.add` clears a worker's
+  only for a process started before that was kept). The launch's own blocks are lifted only on the signed-in page
+  (owner, item 620, and the chief: a terminal cannot prove it is the owner): the Interact window's "Lift its starting limits"
+  (`/api/sessions/{sid}/lift-limits`) or "Keep at a desk" (`standing.add(..., by_owner=True)`), through
+  `guard.lift_blocks` (Grok's read-only marker too); the guard rules stay, and a running session keeps them until its
+  next start. `nd session --detach` and `nd standing add` keep them and say where to lift them (`guard.has_limits`). `standing.add` clears a worker's
   Remote Control record when the desk may have it, and writes "0" when it is set off. `standing.restore` wraps
   with the Claude token only for Claude Code.
 - Night workers get `--disallowedTools` early in their argv: it takes a list, and anything after

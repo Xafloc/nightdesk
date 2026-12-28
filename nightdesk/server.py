@@ -274,7 +274,34 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         await asyncio.to_thread(mark_managed, [d])
         adapter = adapters.get(d["agent"])
         d["resume_hint"] = adapter.resume_hint(d["agent_session_id"]) if adapter else None
+        from . import guard
+        d["limits"] = await asyncio.to_thread(guard.limit_groups, db, d["session_id"], data)   # its launch's own limits
         return JSONResponse(d)
+
+    async def api_session_lift_limits(request: Request):
+        """The owner lifts the limits a session was started with (owner, item 620): only here, signed in and same
+        origin, since a terminal cannot prove it is the owner. The no-rewrite and guest rules stay."""
+        sid = request.path_params["sid"]
+
+        def do():
+            from . import guard
+            rows = db.query("SELECT status FROM sessions WHERE session_id=?", (sid,))
+            if not rows:
+                raise control.Refused("There is no such session.")
+            from . import reviewq
+            if reviewq.owns(db, sid):
+                raise control.Refused("The review queue still runs this review: it ends it and removes its folder once "
+                                      "the review is in, so it cannot be taken over. Wait for the review, then start a "
+                                      "session of your own there.")
+            if db.query("SELECT 1 FROM job_runs WHERE session_id=? AND status='running'", (sid,)):
+                raise control.Refused("The night shift still runs this task: it ends it once the task is done, so it "
+                                      "cannot be taken over yet. Wait until it is done, then lift its limits.")
+            with db as conn:
+                lifted = guard.lift_blocks(conn, sid, data)
+            if lifted:
+                control.log_action(data, f"session {sid}: its launch's limits lifted by the owner on the page")
+            return {"lifted": lifted, "running": rows[0]["status"] in ("live", "starting")}
+        return await act(do)
 
     async def api_search(request: Request):
         q = request.query_params.get("q", "")
@@ -459,6 +486,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             d = queries.conversation(db, sid, _int(request, "limit", 30), _int(request, "before", 0))
             if d:
                 mark_managed([d["session"]])
+                from . import guard           # the Interact window's "Lift its starting limits" reads this
+                d["session"]["limits"] = guard.limit_groups(db, sid, data)
                 d["shown"] = shown.for_session(db, sid)
                 d["shared"] = shown.docs_for_session(db, sid)
                 d["media"] = shown.media_for_session(db, sid)
@@ -683,17 +712,27 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                 return {"standing": False}
             if not s["cwd"] or not os.path.isdir(s["cwd"]):
                 raise control.Refused("That session's folder is gone, so it cannot be brought back.")
+            from . import reviewq
+            if reviewq.owns(db, sid):
+                raise control.Refused("The review queue still runs this review: it ends it and removes its folder once "
+                                      "the review is in, so it cannot be kept at a desk.")
+            if db.query("SELECT 1 FROM job_runs WHERE session_id=? AND status='running'", (sid,)):
+                raise control.Refused("The night shift still runs this task: it ends it once the task is done, so it "
+                                      "cannot be kept at a desk yet.")
             base = (s["name"] if s["name_source"] == "user" and s["name"] else None) or os.path.basename(s["cwd"].rstrip("/"))
             taken = {r["name"].lower() for r in standing.rows(db) if r["agent_session_id"] != s["agent_session_id"]}
             name, n = " ".join(base.split())[:40] or "desk", 2
             while name.lower() in taken:
                 name, n = f"{base[:36]} {n}", n + 1
             try:
-                standing.add(db, s["agent"], s["agent_session_id"], name, s["cwd"])   # the setting is checked on use
+                lifted = standing.add(db, s["agent"], s["agent_session_id"], name, s["cwd"], by_owner=True)  # signed in
             except ValueError as e:
                 raise control.Refused(str(e))
-            control.log_action(data, f"desk added session={s['agent_session_id']} name={name!r}")
-            return {"standing": True, "name": name}
+            control.log_action(data, f"desk added session={s['agent_session_id']} name={name!r}"
+                                     + (" (its launch's limits lifted by the owner on the page)" if lifted else ""))
+            # the limits go at its next start: a running session keeps the arguments it was started with
+            return {"standing": True, "name": name,
+                    "limits": ("next_start" if s["status"] in ("live", "starting") else "lifted") if lifted else None}
         return await act(do)
 
     async def api_session_workspace(request: Request):
@@ -1122,6 +1161,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/workspaces/{wid:int}", api_workspace, methods=["POST"]),
         Route("/api/sessions/{sid}/workspace", api_session_workspace, methods=["POST"]),
         Route("/api/sessions/{sid}/standing", api_session_standing, methods=["POST"]),
+        Route("/api/sessions/{sid}/lift-limits", api_session_lift_limits, methods=["POST"]),
         Route("/api/heatmap", api_heatmap),
         Route("/api/tokens", api_tokens),
         Route("/api/options", api_options),
