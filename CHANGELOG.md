@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.102
 
 - A session started with a long first prompt starts again: the prompt is read from a file instead of going on
   tmux's command line, which is capped near 16 KB and now also carries the longer force-push rules.
