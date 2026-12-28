@@ -30,15 +30,19 @@ def rename(db: DB, data, sid: str, name, by: str) -> str:
 def detach(db: DB, data, sid: str, by: str) -> dict:
     """Make a worker the owner's: clear its parent, and its worker Remote Control record, so it resumes with the
     project's setting (control.remote_of). A worker with no parent (a night task the owner queued, a review or
-    handoff the owner started) still has the record cleared. {"detached": had a parent, "remote": record cleared}."""
+    handoff the owner started) still has the record cleared. {"detached": had a parent, "remote": record cleared, "blocks": its launch's limits remain (lifted only on the
+    page)}."""
     had = db.query("SELECT parent_session_id FROM sessions WHERE session_id=?", (sid,))
     if not had:
         raise Refused("There is no such session.")
+    from . import guard
     with db as conn:
         remote = conn.execute("DELETE FROM kv WHERE key=?", (f"remote_control_{sid}",)).rowcount > 0
         if had[0]["parent_session_id"]:
             conn.execute("UPDATE sessions SET parent_session_id=NULL WHERE session_id=?", (sid,))
+    # its launch's limits stay: nothing at a terminal proves it is the owner, so they are lifted only on the page
+    blocks = guard.has_limits(db, sid, data)
     if not had[0]["parent_session_id"]:
-        return {"detached": False, "remote": remote}
+        return {"detached": False, "remote": remote, "blocks": blocks}
     control.log_action(data, f"session {sid} detached from {had[0]['parent_session_id']} by {by}")
-    return {"detached": True, "remote": remote}
+    return {"detached": True, "remote": remote, "blocks": blocks}

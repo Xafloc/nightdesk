@@ -181,13 +181,24 @@ the owner at a terminal; item N a decision answered YES with a press, used once)
 **What this cannot stop**, plainly:
 - A command run some other way than its own text: a script, an alias, a Makefile target, `sh -c`, a program that
   calls git. The rules read the command, not what it does.
-- Claude Code's disallowed rules match the start of a command, so `cd elsewhere && git merge` gets past them. Claude
+- Claude Code's disallowed rules match the start of a command, so `cd elsewhere && git merge` gets past them. The
+  force-push rules also list the flag and a `+refspec` later in a `git push` (`*` inside the rule), `--force-with-lease=`
+  `-f` joined with one or two of push's other one-letter options (`-uf`, `-uvf`, `-4f`, ...), and a quoted `+refspec`.
+  Checked on Claude Code 2.1.358 against a local bare repository: `--force` later, `+HEAD:main`, `-f`,
+  `--force-with-lease=main` and `-uf` were refused, and the same push with no rule went through. They block the usual
+  force-push forms; they are a guard, not a sandbox. These get past them: a longer bundle of short flags, `-o` joined
+  with `-f` (`-of`), `git push --mirror` (which force-updates and deletes remote refs), `git -c key=value push --force`,
+  and a command run some other way (above); branch protection on GitHub is what really stops a force push. They also
+  refuse `--force-if-includes` on its own, which needs no blocking (#159). Claude
   Code's absolute-path form for refusing edits in the main checkout is unconfirmed.
 - Headless Grok: whether Grok's `--deny` matches a leading `*` is unconfirmed, and a guest's edits outside its worktree
   are refused only in ACP mode.
 - A session Nightdesk did not start (Claude Code or Grok in the owner's own terminal) has none of these rules.
 - Every agent runs as the owner's Unix user. A shell can do whatever that user can; real confinement needs a sandbox
   or a separate user, which this does not build.
+- "The owner at a terminal" is only an environment without a session id and a terminal on stderr, which a session's
+  shell can fake. So nothing at a terminal lifts a session's starting limits (a night task's, a review's read-only
+  list): only the signed-in page does (owner, item 620).
 - Nightdesk's hook never blocks a tool call (the owner's rule: hooks never block or break a session), so there is no
   hook-level backstop for Claude Code.
 

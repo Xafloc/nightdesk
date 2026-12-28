@@ -35,7 +35,9 @@ def remote_allowed(row) -> bool:
 
 
 def add(db: DB, agent: str, agent_session_id: str, name: str, cwd: str, remote_control: bool = True,
-        role: str | None = None):
+        role: str | None = None, by_owner: bool = False):
+    """`by_owner`: the owner made it a desk on the signed-in page, which lifts its launch's own limits (owner, item
+    620). Never from a terminal or a session: nothing there proves it is the owner."""
     tmuxctl.session_name(name)  # validates the name
     if name.startswith("-"):
         raise ValueError("A standing session's name cannot start with a dash.")
@@ -55,6 +57,11 @@ def add(db: DB, agent: str, agent_session_id: str, name: str, cwd: str, remote_c
             conn.execute("DELETE FROM kv WHERE key=?", (k,))
         else:
             conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, '0')", (k,))
+        lifted = False
+        if by_owner:                      # the owner's takeover lifts its launch's own limits (owner, item 620)
+            from . import guard
+            lifted = guard.lift_blocks(conn, ids.session_id(agent, agent_session_id))
+    return lifted
 
 
 def remove(db: DB, key: str) -> int:

@@ -2057,3 +2057,82 @@ guessed from event times (another process's event could win); a desk set to Remo
 so it stays off after /clear or removal; `standing.restore` wraps with the Claude token only for Claude Code (an
 older slip: a Grok desk could get the token). Asked the chief whether a takeover (--detach, making a desk) should
 lift a launch's blocks. Full suite: 785 OK.
+
+## 2026-12-27 · A takeover lifts a launch's own limits (owner item 620) · Claude Code
+
+### Done
+
+- The owner's YES on item 620: `guard.lift_blocks` clears the launch's own blocks from a session's guard record (a
+  night task's list, a review's read-only list) and removes Grok's read-only marker for that session; the guard rules
+  (no history rewrite, no force push, guest rules) stay. Called by `relabel.detach` (`nd session X --detach`, which
+  now says so) and by `standing.add` (making a desk). Built on #183's branch.
+
+### Verified
+
+- Tests: a detached night task resumes without its push block but with the no-rewrite rules; a review made a desk
+  loses its read-only list; a second detach lifts nothing; only that session's Grok marker goes. Full suite: 788 OK.
+
+From #184's review (security): a session could lift its own limits (`nd session <itself> --detach`, or `nd standing add`).
+Now only the owner's takeover lifts them: `detach` by the owner, `standing.add(by_owner=True)` from the page or the
+owner at a terminal. Tests: a session detaching itself, or a desk made by a session, keeps every block. Full suite: 789 OK.
+
+From the review on 307bf1a (the chief: all three): the owner check now also refuses when any ancestor process is an
+open run's agent process (`guard.under_a_session`, `procs.parent`; a chain it cannot read counts as under one), since
+a session's shell can drop its id and fake a terminal; `--detach` and the page say a running session keeps its limits
+until its next start (end, then resume); the CHANGELOG entry moved from the tagged 0.1.101 back to Unreleased.
+Tests: the parent chain, a session above, an unreadable chain. Full suite: 790 OK.
+
+From the review on 08bb744 (the chief: the terminal cannot prove the owner, so stop trying): limits are lifted only on
+the signed-in page, through the card's new "Lift its starting limits" (`/api/sessions/{sid}/lift-limits`, behind the
+sign-in and same-origin gate) or "Keep at a desk". `nd session --detach` and `nd standing add` keep them and say where
+to lift them (`guard.has_limits`; the card shows the button from `limits` in the session's data). `under_a_session` and
+`procs.parent` are gone. docs/SECOND-AGENT.md lists why. Tests: the owner at a terminal and the session itself lift
+nothing; the page lifts them and the no-rewrite rules stay; the route needs a signed-in, same-origin browser.
+Checked on a demo copy (scripts/demo.py, a scratch folder) with shot.py at 1600x1000 and 390x844: the button shows
+in the Interact window for a session with limits (the window reads `/turns`, which now carries `limits` too; my first
+commit had it only on `/api/sessions/{sid}`, so the button never showed). Full suite: 790 OK.
+
+From the review on 1df6b1f (the chief: all five, it is what the owner reads before lifting): the dialog lists the
+session's actual blocks in plain groups (`guard.limit_groups`: pushing, publishing and releases, deploying and cloud
+tools, remote hosts, editing files and commits; anything else named as is); the force-push rules also list the flag
+and a +refspec later in the command for Claude Code (Grok already had them). Verified on the installed Claude Code
+2.1.358 (the chief asked): a print-mode haiku turn in a throwaway repository with a local bare remote, only the new
+rules blocked, was refused `git push origin HEAD:main --force`, `git push origin +HEAD:main` and `... -f`, and the
+remote did not change; the same push with no rule went through. So the promise stays firm; "Keep at a desk" asks first when it would lift
+limits; the desk path logs the lift; the guard docstring says only the page lifts them. Checked on a demo copy with
+shot.py at 1600x1000 and 390x844: a night task's dialog lists pushing, publishing and releases, deploying and cloud
+tools, remote hosts. Full suite: 792 OK.
+
+From the review on 1de118f (the chief: all four): the remaining force-push rules also catch `--force-with-lease=`
+straight after push and `-f` joined with push's one-letter options (-uf, -fu, -vf, ...), for Claude Code and Grok,
+tested on command strings (every force form caught, ordinary pushes such as `-u` and `feature-fix` not); pull
+requests are their own group ("opening and merging pull requests", and a whole-`gh` rule shows both); a read-only
+Grok session's groups come from its READ_ONLY_DENY; lifting or Keep at a desk is refused while the review queue
+still runs the session (`reviewq.owns`), since the queue removes its folder when the review ends. Full suite: 794 OK.
+
+From the code review on 8947402 (the chief: one commit, then no more pattern chasing): the force-push rules also catch
+-f bundled with one or two of push's one-letter options (-uvf, -4f, -6f, ...) and a quoted +refspec, for Claude Code
+and Grok, tested on command strings (ordinary pushes such as -4, -uv and a quoted branch still pass). The promise is
+now, everywhere (the dialog, CHANGELOG, SECOND-AGENT.md): the rules block the usual force-push forms; they are a guard,
+not a sandbox; branch protection on GitHub is what really stops a force push. The dialog drops "All of these would be
+allowed" and names what stays (history and force-push rules, a guest's rules, Grok's own deny list). Lifting or Keep
+at a desk is refused while the night shift still runs the session (a running job_runs row), as for reviews.
+Full suite: 795 OK.
+
+From the code review on cff2c56 (the chief: a regression, fix it): the 97 rules (~2 KB) sat on tmux's command line
+beside the prompt, which tmux caps near 16 KB, so prompts of 14,000-15,000 characters no longer started. The prompt is
+now off that line: `control.launch` puts a marker in its place and runs `with_prompt.py` (stdlib, -I), which reads
+`<data>/launches/<token>.prompt.txt` (written as UTF-8) and execs the command in place (same pid and start, so proof
+holds; the token wrapper still wraps it). Verified: the inline form at this size is refused by tmux ("command too
+long"); the test launches with a 15,000-character prompt and the full night list and finds the whole prompt in the
+started process's argv. Full suite: 796 OK.
+
+From the code review on ad5350f (the chief: all three): `control.launch` refuses a prompt the kernel would refuse as
+one argument, by UTF-8 bytes (`MAX_PROMPT_BYTES`, 120,000, with room kept for a guest's preamble so the refusal comes
+before any worktree) or a NUL, again on the final prompt; `with_prompt.py` says why if exec still fails; the prompt
+file's path is resolved (a relative data folder broke it, the pane starts in the project's folder); the long-prompt
+test skips where there is no /proc (the Mac). Full suite: 798 OK.
+
+From Grok's review of 8947402 (the chief): `-df` (a force delete) is caught too (d among the bundled letters); both
+confirms say a running session keeps its limits until it is ended and resumed. Deferred to #159: the later-in-line
+rules also refuse an ordinary push followed by `&& rm -f x` or `1 + 2` on the same line (safe side). Full suite: 798 OK.

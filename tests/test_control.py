@@ -1,7 +1,9 @@
 """Launch, resume, end and reply, on a throwaway tmux socket with `sleep` and `cat` as stand-ins."""
+import inspect
 import json
 import os
 import shutil
+import subprocess
 import time
 import unittest
 
@@ -162,6 +164,38 @@ class ControlTest(TempCase):
         standing.remove(self.db, asid)
         self.assertIs(control.remote_of(self.db, work["session_id"], self.settings), False)
 
+    def test_no_terminal_takeover_lifts_limits_only_the_page(self):
+        from nightdesk import guard, relabel, standing
+        night = self.launch(name="night", disallowed=["Bash(git push *)"], worker=True)
+        rev = self.launch(name="review", read_only=True, worker=True)
+        for by in ("owner", night["session_id"]):                # the owner at a terminal, or the session itself
+            res = relabel.detach(self.db, self.data, night["session_id"], by)
+            self.assertIs(res["blocks"], True)                   # still there, and the CLI says where to lift them
+            self.assertIn("Bash(git push *)",
+                          guard.resume_rules(self.db, night["session_id"], "claude", True, str(self.work))["disallowed"])
+        asid = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (rev["session_id"],))[0]["agent_session_id"]
+        standing.add(self.db, "claude", asid, "Kept review", str(self.work))         # a terminal's nd standing add
+        self.assertIs(guard.has_limits(self.db, rev["session_id"]), True)
+        standing.add(self.db, "claude", asid, "Kept review", str(self.work), by_owner=True)   # the page's Keep at a desk
+        self.assertIs(guard.has_limits(self.db, rev["session_id"]), False)
+        rules = guard.resume_rules(self.db, rev["session_id"], "claude", True, str(self.work))["disallowed"]
+        for b in guard.CLAUDE_REWRITE:                           # no history rewrite or force push, still
+            self.assertIn(b, rules)
+
+    def test_a_takeover_lifts_a_grok_reviews_read_only_marker_only(self):
+        from nightdesk import guard, ledger as L
+        with self.db as conn:
+            L.ensure_session(conn, "grok", "grok-review-1", status_if_new="ended", cwd=str(self.work))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='grok-review-1'").fetchone()[0]
+        d = self.data / "grok" / "readonly"
+        d.mkdir(parents=True)
+        (d / "grok-review-1").write_text("")
+        (d / "another").write_text("")
+        with self.db as conn:
+            self.assertIs(guard.lift_blocks(conn, sid, self.data), True)
+        self.assertFalse((d / "grok-review-1").exists())
+        self.assertTrue((d / "another").exists())
+
     def test_a_desk_has_no_worker_record(self):
         self.settings.remote_control = True
         work = self.launch(name="worker", worker=True)
@@ -214,6 +248,49 @@ class ControlTest(TempCase):
         self.assertIs(control.remote_of(self.db, w2["session_id"], self.settings), False)
         relabel.detach(self.db, self.data, w2["session_id"], "owner")                # now the owner's
         self.assertIs(control.remote_of(self.db, w2["session_id"], self.settings), True)
+
+    @unittest.skipUnless(os.path.isdir("/proc"), "no /proc here")
+    def test_a_long_prompt_with_the_full_night_list_still_starts(self):
+        from nightdesk import clock, guard, procs as P
+        class PromptAdapter(FakeAdapter):                # puts the prompt last on its command, as Claude Code's does
+            def launch_argv(self, asid, **kw):
+                self.last = kw
+                rules = kw.get("disallowed") or []
+                return ["sh", "-c", "sleep 300", "x", "--disallowedTools", ",".join(rules), kw["prompt"]]
+        a = PromptAdapter()
+        prompt = "Tidy the notes. " + "x" * 15_000
+        res = control.launch(self.db, self.data, self.tmux, a, self.settings, cwd=str(self.work), name="long",
+                             prompt=prompt, disallowed=list(clock.NIGHT_BLOCK))
+        pane = next(p for p in self.tmux.panes() if p.session == res["tmux_session"])
+        args, deadline = [], time.time() + 10
+        while time.time() < deadline:                    # with_prompt.py execs the command in place
+            with open(f"/proc/{pane.pid}/cmdline", "rb") as f:
+                args = f.read().split(b"\0")
+            if args and args[0] == b"sh":
+                break
+            time.sleep(0.2)
+        self.assertEqual(args[0], b"sh")
+        self.assertTrue(prompt.encode() in args, "the whole prompt reached the session, from its file")
+        self.assertNotIn(b"@nightdesk-prompt-from-file", args)
+        for b in guard.CLAUDE_REWRITE:
+            self.assertIn(b, a.last["disallowed"])
+
+    def test_a_prompt_the_kernel_would_refuse_is_refused_at_launch(self):
+        for prompt, said in (("й" * 80_000, "KB once written out"), ("a\0b", "NUL")):
+            with self.assertRaisesRegex(control.Refused, said):
+                self.launch(name="big", prompt=prompt)
+        self.assertFalse(self.db.query("SELECT 1 FROM sessions WHERE name='big'"))   # refused before anything was made
+
+    def test_the_prompt_file_path_is_absolute_and_a_failed_start_says_why(self):
+        import subprocess as sp, sys as _sys
+        from nightdesk import with_prompt
+        f = self.tmp / "p.txt"
+        f.write_text("hello", encoding="utf-8")
+        r = sp.run([_sys.executable, "-I", with_prompt.__file__, str(f), "--", "/no/such/program", with_prompt.MARK],
+                   capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("Nightdesk could not start this session", r.stderr)
+        self.assertIn(".resolve()", inspect.getsource(control.launch))
 
     def test_launch_then_end(self):
         res = self.launch(prompt="do the thing; rm -rf /", model="model-a", effort="high")

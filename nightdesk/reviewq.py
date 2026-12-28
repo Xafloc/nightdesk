@@ -349,3 +349,9 @@ def lines(db: DB) -> list[str]:
             if it["kind"] == kind:
                 out.append(f"  #{it['pr']} at {it['head'][:9]}: {it['state']}" + (f" since {it['started_at'][:16]}" if it["started_at"] else ""))
     return out
+
+
+def owns(db: DB, sid: str) -> bool:
+    """The review queue still runs this session: it ends it and removes its worktree once the review is recorded,
+    so the owner cannot take it over (lift its limits, keep it at a desk) until then."""
+    return bool(db.query("SELECT 1 FROM review_queue WHERE session_id=? AND state='running'", (sid,)))
