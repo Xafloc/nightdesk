@@ -261,7 +261,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   takes what config.toml names, and no effort flag. A `role` gives the tier when nothing is named; "default" adds no
   flag; no role names a provider (the second reviewer is Grok until the review settings). A night task whose start is
   refused is never disabled: it waits `NIGHT_RETRY_AFTER` behind the others, shows its reason under Lined up
-  (`night_refused:<id>`, cleared by `forget_refusals`) and in `night_note` (`clock._start_night`); a role's
+  (`night_refused:<id>`, cleared by `forget_refusals`) and in the night's note, read live (`clock.night_note_now`), so a start
+  or a Remove drops it at once; any enabled night task reads as queued (`clock.health`); a role's
   effort is dropped, not refused, when Claude Code's levels cannot be read (a failed read is not cached), and the card
   says so (`dropped` in the record, `tier_note`). The tier, model and effort are kept per session (`tiers.record`) for
   its card. `control.resume` and `standing.restore` pass no model or effort to Claude Code (`tiers.resume_opts`): it

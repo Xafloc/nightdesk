@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The night shift's note no longer says a task could not start after it has started, or after you removed it; it
+  is read as it stands. A weekly upkeep task armed again shows under Lined up, not with last week's result (and
+  with no Remove: Nightdesk keeps those; untick it on the project's card). A start that crashes shows its error and
+  waits ten minutes, as a refused one does.
+
 ## 0.1.103
 
 - **Model tiers** (#187, your YES on item 647). Four tiers, Light, Normal, Hard and Premium, each a model and an effort
