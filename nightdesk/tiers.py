@@ -302,7 +302,11 @@ def switch(db, data, tmux, adapter, settings, sid: str, tier: str, now: float) -
     if tier == DEFAULT:
         # no flag: a resumed conversation keeps the model it was on, so moving it now would change nothing. Kept as
         # an explicit record, so a chief desk is not then given its role's tier (resume_opts)
-        keep = None if adapter.name == "claude" else (of(db, sid) or {}).get("model")   # Grok keeps no model itself
+        rec = of(db, sid) or {}
+        waiting = bool(db.query("SELECT 1 FROM kv WHERE key=?", (f"tier_pending_{sid}",)))
+        # Grok keeps no model itself: the one it runs on, not a cancelled switch's
+        keep = None if adapter.name == "claude" else (rec.get("applied") if waiting and "applied" in rec
+                                                      else rec.get("model"))
         record(db, sid, DEFAULT, keep, None)
         _pending(db, sid, False)
         _failed(db, sid, None)
@@ -317,7 +321,12 @@ def switch(db, data, tmux, adapter, settings, sid: str, tier: str, now: float) -
         if adapter.name == "claude" or adapter.efforts():
             raise TierError(f"The {tier} tier names the effort {effort!r}, which this agent does not list.")
         effort = None
+    rec = of(db, sid) or {}
+    waiting = bool(db.query("SELECT 1 FROM kv WHERE key=?", (f"tier_pending_{sid}",)))
+    applied = rec.get("applied") if waiting and "applied" in rec else rec.get("model")   # what it runs on now
     record(db, sid, tier, model, effort)
+    with db as conn:                        # kept aside while the switch waits, so Default can go back to it
+        conn.execute("UPDATE kv SET value=json_set(value, '$.applied', ?) WHERE key=?", (applied, f"tier_{sid}"))
     _failed(db, sid, None)
     _pending(db, sid, True)                 # its flags go with the next start, whichever it is (switch_opts)
     if rows[0]["status"] not in ("live", "starting"):
@@ -365,8 +374,8 @@ def _why_wait(db, tmux, adapter, sid: str, now: float) -> str | None:
         return why
     asid = db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (sid,))[0][0]
     info = adapter.live().get(asid)
-    if info is not None and info.activity != "idle":
-        return "busy"                       # an unknown status word holds too, as it holds mail
+    if info is None or info.activity != "idle":
+        return "busy"                       # an unknown status word, or a status file it cannot read, holds too
     _, pane = control.prove(db, tmux, adapter, sid)
     if not tmuxctl.input_is_empty(tmux.capture_styled(pane.pane_id, 20)):
         return "something is typed in its input box"

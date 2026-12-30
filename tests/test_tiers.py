@@ -13,6 +13,13 @@ from tests.test_control import FakeAdapter
 from tests.util import TempCase
 
 
+class _AllIdle(dict):
+    """adapter.live() as Claude Code would give it with every session idle; empty to `in` (no copy is running)."""
+    def get(self, key, default=None):
+        from types import SimpleNamespace
+        return SimpleNamespace(activity="idle")
+
+
 class TableTest(unittest.TestCase):
     def test_defaults_and_one_line_changes(self):
         d = tiers.load({})
@@ -128,6 +135,7 @@ class LaunchByTierTest(TempCase):
         p = mock.patch.object(tmuxctl, "input_is_empty", lambda styled: True)
         p.start()
         self.addCleanup(p.stop)
+        self.a.live = lambda: _AllIdle()             # Claude Code's own reading: idle, for every session asked about
 
     def tearDown(self):
         self.tmux.kill_server()
@@ -304,6 +312,9 @@ class LaunchByTierTest(TempCase):
         self.a.live = lambda: {asid2: mock.Mock(activity=None)}
         out = tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, res2["session_id"], "hard", later)
         self.assertEqual(out["why"], "busy")
+        self.a.live = lambda: {}                                                   # its status file cannot be read
+        out = tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, res2["session_id"], "normal", later)
+        self.assertEqual(out["why"], "busy")
 
     def test_a_draft_in_the_input_box_holds_the_move(self):
         res = self.launch(tier="light")
@@ -370,6 +381,7 @@ class LaunchByTierTest(TempCase):
         new = self.db.query("SELECT session_id FROM sessions WHERE agent_session_id='after-clear'")[0]["session_id"]
         self.assertEqual(tiers.of(self.db, new)["model"], "sonnet")              # the same process, the same model
         self.assertTrue(self.db.query("SELECT 1 FROM kv WHERE key=?", (f"tier_pending_{new}",)))   # still to move
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key=?", (f"tier_pending_{res['session_id']}",)))   # moved
 
     def test_one_refused_move_is_said_on_the_page_and_the_others_go_on(self):
         later = datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp() + 60
@@ -446,8 +458,9 @@ class GrokTiersTest(TempCase):
             ledger.ensure_session(conn, "grok", "g-2", status_if_new="ended", cwd=str(self.tmp))
             sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='g-2'").fetchone()[0]
         tiers.record(self.db, sid, "hard", "grok-4.7", None)
-        tiers.switch(self.db, self.data, None, a, Settings(), sid, "default", 0)
-        self.assertEqual(tiers.resume_opts(self.db, sid, "grok"), {"model": "grok-4.7"})   # Grok keeps none itself
+        tiers.switch(self.db, self.data, None, a, Settings(), sid, "light", 0)          # waits for its next start
+        tiers.switch(self.db, self.data, None, a, Settings(), sid, "default", 0)        # then cancelled
+        self.assertEqual(tiers.resume_opts(self.db, sid, "grok"), {"model": "grok-4.7"})   # the model it runs on
 
     def test_a_grok_resume_keeps_its_model_and_gets_no_effort_flag(self):
         from nightdesk.adapters import grok
