@@ -205,7 +205,7 @@ def drain(db: DB, data: Path, limit: int = 20) -> int:
             except (OSError, ValueError, KeyError, TypeError):
                 os.replace(f, handled / (f.name + ".bad"))
                 continue
-            budget.record(db, agent, sid, str(t.get("ts") or ledger.now_iso()), t.get("costUsd"))
+            budget.record(db, agent, sid, str(t.get("ts") or ledger.now_iso()), t.get("costUsd"), t.get("usage"))
             signin(db, agent, sid, t.get("exit") == 0, str(t.get("text") or ""))
             with db as conn:          # sessions started before 0.1.82 had no path until the full import found it
                 conn.execute("UPDATE sessions SET transcript_path=? WHERE session_id=? AND transcript_path IS NULL",

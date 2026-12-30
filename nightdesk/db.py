@@ -288,7 +288,9 @@ CREATE TABLE IF NOT EXISTS agent_spend(
   agent      TEXT NOT NULL,
   session_id TEXT,
   ts         TEXT NOT NULL,
-  cost_usd   REAL
+  cost_usd   REAL,
+  tokens     INTEGER,             -- input + output + cache writes, as the agent reported them; NULL is unknown
+  cache_read INTEGER              -- cache reads, beside it (the counting rules)
 );
 CREATE INDEX IF NOT EXISTS agent_spend_ts ON agent_spend(agent, ts);
 -- Tests a session ran through `nd report --tests`: Nightdesk ran them and kept the result (handoff.py).
@@ -565,6 +567,10 @@ class DB:
             except Exception:
                 self.conn.execute("ROLLBACK")
                 raise
+        scols = {r[1] for r in self.conn.execute("PRAGMA table_info(agent_spend)")}
+        if scols and "tokens" not in scols:   # a second agent's own token figures per turn (owner item 698)
+            self.conn.execute("ALTER TABLE agent_spend ADD COLUMN tokens INTEGER")
+            self.conn.execute("ALTER TABLE agent_spend ADD COLUMN cache_read INTEGER")
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(import_state)")}
         if "last_msg" not in cols:
             self.conn.execute("ALTER TABLE import_state ADD COLUMN last_msg TEXT")
