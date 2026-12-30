@@ -78,6 +78,19 @@ class TableTest(unittest.TestCase):
         finally:
             tiers._IN_FORCE = kept
 
+    def test_with_claude_codes_lists_unreadable_only_its_aliases_reach_claude_p(self):
+        from tests.test_control import FakeAdapter
+        a = FakeAdapter()
+        a.models, a.efforts = (lambda: []), (lambda: [])
+        kept = tiers._IN_FORCE
+        try:
+            tiers._IN_FORCE = tiers.load({"tiers": {"claude": {"light": "hiaku hihg"}}})
+            self.assertEqual(tiers.role_opts("quick", adapter=a), (None, None))   # quick chat keeps haiku
+            tiers._IN_FORCE = tiers.load({"tiers": {"claude": {"light": "sonnet hihg"}}})
+            self.assertEqual(tiers.role_opts("quick", adapter=a), ("sonnet", None))
+        finally:
+            tiers._IN_FORCE = kept
+
     def test_the_owners_own_choice_wins_and_a_tier_fills_only_the_unnamed_half(self):
         d = tiers.load({})
         opts = lambda **kw: tiers.launch_opts(d, "claude", **{"tier": None, "model": None, "effort": None,
@@ -401,7 +414,7 @@ class LaunchByTierTest(TempCase):
         self.assertEqual(self.status(a["session_id"]) if hasattr(self, "status") else
                          self.db.query("SELECT status FROM sessions WHERE session_id=?", (a["session_id"],))[0][0], "live")
 
-    def test_a_refused_night_task_tries_again_and_never_holds_up_the_queue(self):
+    def test_a_refused_night_task_waits_behind_the_others_and_is_never_set_aside(self):
         from nightdesk import clock
         self.settings.tiers = tiers.load({"tiers": {"claude": {"normal": "sonnet ludicrous"}}})
         for name in ("first", "second"):
@@ -409,19 +422,19 @@ class LaunchByTierTest(TempCase):
                           settings_=self.settings)
         first, second = self.db.query("SELECT * FROM jobs ORDER BY id")
         now = time.time()
-        rid = clock._start_night(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, first, now)
-        run = self.db.query("SELECT status, result FROM job_runs WHERE id=?", (rid,))[0]
-        self.assertEqual(run["status"], "failed")
-        self.assertIn("tries again", run["result"])
-        self.assertEqual(self.db.query("SELECT enabled FROM jobs WHERE id=?", (first["id"],))[0][0], 1)  # not set aside
+        for _ in range(4):                                                         # as often as it likes
+            with self.assertRaises(control.Refused):
+                clock._start_night(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, first, now)
+        self.assertEqual(self.db.query("SELECT enabled FROM jobs WHERE id=?", (first["id"],))[0][0], 1)  # never set aside
+        self.assertFalse(self.db.query("SELECT 1 FROM job_runs WHERE job_id=?", (first["id"],)))         # nor "failed"
+        row = next(r for r in clock.overview(self.db, now)["night"] if r["id"] == first["id"])
+        self.assertEqual(row["health"], "queued")                                  # still Lined up, with Remove
+        self.assertIn("effort level", row["refused"])
+        self.assertIn("first", clock.get(self.db, "night_note"))
         self.assertGreater(float(clock.get(self.db, f"night_retry_at:{first['id']}")), now)   # waits its turn
-        for k in (2, 3):
-            rid = clock._start_night(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, first, now)
-        self.assertIn("could not start, 3 times", self.db.query("SELECT result FROM job_runs WHERE id=?", (rid,))[0][0])
-        self.assertEqual(self.db.query("SELECT enabled FROM jobs WHERE id=?", (first["id"],))[0][0], 0)
         self.settings.tiers = tiers.load({})
         clock._start_night(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, second, now)
-        self.assertEqual(self.a.last["model"], "sonnet")
+        self.assertEqual(self.a.last["model"], "sonnet")                          # the others go on
 
     def test_a_new_night_task_never_inherits_a_removed_ones_refusals(self):
         from nightdesk import clock

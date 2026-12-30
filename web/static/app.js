@@ -1913,7 +1913,8 @@ async function drawRoutines(holder) {
     if (!every.length) b.appendChild(el("div", "cempty", "Nothing runs every night.")); }));
   const queued = o.night.filter((r) => r.health === "queued");
   col.appendChild(chalkSection("Lined up for coming nights", queued.length, true, (b) => {
-    queued.forEach((r) => b.appendChild(boardRow({ text: r.name, meta: [el("span", "cmeta", (r.target || "").split("/").pop() + " · from " + r.created_by)],
+    queued.forEach((r) => b.appendChild(boardRow({ text: r.name, meta: [el("span", "cmeta", (r.target || "").split("/").pop() + " · from " + r.created_by),
+        r.refused ? el("span", "cmeta pwarn", r.refused + " It tries again after the others.") : null].filter(Boolean),
       acts: [btn("Remove", "", () => act(() => post("/api/jobs/" + r.id, { action: "delete" }), "Removed from the night queue."))] })));
     if (!queued.length) b.appendChild(el("div", "cempty", "Nothing queued."));
     b.appendChild(btn("Add a night task", "tiny", () => newRoutine("night")));
