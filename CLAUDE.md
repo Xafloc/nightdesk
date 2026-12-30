@@ -265,7 +265,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
   says so (`dropped` in the record, `tier_note`). The tier, model and effort are kept per session (`tiers.record`) for
   its card. `control.resume` and `standing.restore` pass no model or effort to Claude Code (`tiers.resume_opts`): it
   keeps the saved model and the owner's own /model or /effort; guessing those from the transcript found a new hole in
-  every review. Grok keeps no saved model, so its resume passes the recorded one.
+  every review. Grok keeps no saved model, so its resume passes the recorded one. The server's copy is in force
+  (`tiers.use`, read by quick chat and the brief through `in_force`, as by launches): a change needs a restart.
+  `tiers.problems` names a Claude line Claude Code would refuse (`nd tiers`, New session); quick chat and the brief
+  never pass an unlisted model to `claude -p` (`role_opts(adapter=)` keeps their own).
 - Live checks that need a real agent use a scratch data folder, a scratch tmux socket, the
   small model and `remote_control = false`.
 

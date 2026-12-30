@@ -209,7 +209,7 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
                      (token, adapter.name, asid, "launch", name, cwd, tname, ledger.now_iso(), time.time()))
     if read_only and not second:            # Claude Code: the tools that change files or the repository are refused
         disallowed = list(disallowed or []) + list(READ_ONLY_DISALLOWED)
-    tiers.record(db, sid, tier, model, effort, dropped)   # a resume starts it with the same model and effort
+    tiers.record(db, sid, tier, model, effort, dropped)   # for its card (and a Grok resume's model)
     guard.record(db, sid, guest, allow_rewrite if rewrite else None, project_cwd,
                  blocks=list(disallowed or []) if not second else None)   # the night list, read-only: kept for resume
     remote = settings.remote_control_workers if worker else settings.remote_control

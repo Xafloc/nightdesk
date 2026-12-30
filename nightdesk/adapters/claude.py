@@ -422,7 +422,7 @@ class Adapter:
                     remote_control: bool = True, disallowed: list[str] | None = None, model: str | None = None,
                     effort: str | None = None) -> list[str]:
         argv = [self.executable() or "claude", "--resume", agent_session_id]
-        if model:                           # the model and effort it was started with (tiers.resume_opts)
+        if model:                           # only a tier switch passes these; any other resume passes none
             argv += ["--model", model]
         if effort:
             argv += ["--effort", effort]

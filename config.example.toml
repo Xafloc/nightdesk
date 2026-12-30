@@ -45,7 +45,7 @@ remote_control = true
 # [worktrees]
 # skip_processes = []
 
-# Model tiers and roles (`nd tiers` shows what is in force). A tier is a model, then an effort level if any; change
+# Model tiers and roles (`nd tiers` shows them). Nightdesk reads these when it starts: restart it after a change. A tier is a model, then an effort level if any; change
 # one line to move a tier. A role is a tier, read from the table of whichever agent does that work; "default" adds no
 # flag (the agent's own choice). The second reviewer is Grok for now. A model or effort you name yourself always wins
 # over a role; beside a tier you named, it replaces only that half. A tier applies when a session starts: a resume

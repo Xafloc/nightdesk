@@ -50,6 +50,7 @@ OPEN_PATHS = ("/", "/api/state", "/api/login", "/manifest.webmanifest", "/sw.js"
 def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Settings | None = None,
                background: bool = True) -> Starlette:
     settings = settings or Settings()
+    tiers.use(settings.tiers)           # quick chat and the brief use the tiers this server loaded, as launches do
     limiter = auth.Limiter()
     login_lock = asyncio.Lock()
     tmux = tmuxctl.Tmux(settings.tmux_socket)
@@ -340,7 +341,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                                 "installed": bool(a.executable()) if hasattr(a, "executable") else None}
                                for name, a in adapters.items()],
                     "roots": list(settings.launch_roots), "folders": queries.folders(db, ws_param(request)),
-                    "tiers": tiers.describe(settings.tiers), "tiers_error": settings.tiers_error}
+                    "tiers": tiers.describe(settings.tiers), "tiers_error": settings.tiers_error,
+                    "tiers_problems": tiers.problems(settings.tiers, adapters["claude"]) if "claude" in adapters else []}
         return JSONResponse(await asyncio.to_thread(build))
 
     async def api_launch(request: Request):

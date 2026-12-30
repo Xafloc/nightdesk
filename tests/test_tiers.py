@@ -54,6 +54,22 @@ class TableTest(unittest.TestCase):
             self.assertIn("default tiers are used", s.tiers_error)
             self.assertEqual(tiers.resolve(s.tiers, "claude", "light"), ("haiku", None))
 
+    def test_a_misspelled_line_is_named_and_never_reaches_claude_p(self):
+        from tests.test_control import FakeAdapter
+        a = FakeAdapter()                                                          # lists model-a; low, medium, high
+        d = tiers.load({"tiers": {"Claude": {"light": "hiaku", "normal": "sonnet hihg"}}})
+        self.assertEqual(tiers.resolve(d, "claude", "light"), ("hiaku", None))   # [tiers.Claude] is claude's
+        found = tiers.problems(d, a)
+        self.assertTrue(any("light" in p and "'hiaku'" in p for p in found))
+        self.assertTrue(any("normal" in p and "'hihg'" in p for p in found))
+        kept, tiers._IN_FORCE = tiers._IN_FORCE, d
+        try:
+            self.assertEqual(tiers.role_opts("quick", adapter=a), (None, None))   # quick chat keeps haiku
+            tiers._IN_FORCE = tiers.load({"tiers": {"claude": {"light": "sonnet hihg"}}})
+            self.assertEqual(tiers.role_opts("quick", adapter=a), ("sonnet", None))   # only the bad half goes
+        finally:
+            tiers._IN_FORCE = kept
+
     def test_the_owners_own_choice_wins_and_a_tier_fills_only_the_unnamed_half(self):
         d = tiers.load({})
         opts = lambda **kw: tiers.launch_opts(d, "claude", **{"tier": None, "model": None, "effort": None,
@@ -76,14 +92,20 @@ class TableTest(unittest.TestCase):
                 conn.execute("INSERT INTO kv(key, value) VALUES ('news_model', 'opus')")
             self.assertEqual(news.model_and_effort(db), ("opus", None))               # Admin's pick wins
             os.environ["NIGHTDESK_CONFIG"], old = d, os.environ.get("NIGHTDESK_CONFIG")
+            kept, tiers._IN_FORCE = tiers._IN_FORCE, None                        # no server copy: read the file
             try:
                 (Path(d) / "config.toml").write_text("not [valid toml")
                 with db as conn:
                     conn.execute("DELETE FROM kv WHERE key='news_model'")
-                self.assertEqual(news.model_and_effort(db), ("sonnet", None))         # unreadable: no raise
+                self.assertEqual(news.model_and_effort(db), ("haiku", None))          # unreadable: the default Light
                 (Path(d) / "config.toml").write_text('[tiers.claude]\nlight = "claude-haiku-5-5 low"\n')
                 self.assertEqual(news.model_and_effort(db), ("claude-haiku-5-5", "low"))   # a full id, its effort
+                (Path(d) / "config.toml").write_text('[tiers.claude]\nlight = "a b c"\n')
+                self.assertEqual(news.model_and_effort(db), ("haiku", None))          # a bad line: the defaults
+                tiers.use(tiers.load({"tiers": {"claude": {"light": "sonnet low"}}}))
+                self.assertEqual(news.model_and_effort(db), ("sonnet", "low"))        # the server's copy wins
             finally:
+                tiers._IN_FORCE = kept
                 if old is None:
                     os.environ.pop("NIGHTDESK_CONFIG")
                 else:
