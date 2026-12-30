@@ -259,7 +259,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
   a named tier replaces only that half; Claude Code's own aliases (haiku, sonnet, opus) are accepted. Claude Code's
   model and effort lists are required (unreadable refuses, as before tiers); an agent that lists none by design (Grok)
   takes what config.toml names, and no effort flag. A `role` gives the tier when nothing is named; "default" adds no
-  flag; only review2 names a provider. A night task whose start is refused fails alone (`clock._start_night`). The tier, model and effort are kept per session
+  flag; no role names a provider (the second reviewer is Grok until the review settings). A night task whose start is
+  refused waits `NIGHT_RETRY_AFTER` and tries again, set aside after `NIGHT_TRIES` (`clock._start_night`); a role's
+  effort is dropped, not refused, when Claude Code's levels cannot be read (a failed read is not cached). The tier, model and effort are kept per session
   (`tiers.record`) and passed again by `control.resume` and `standing.restore` (`tiers.resume_opts`).
 - Live checks that need a real agent use a scratch data folder, a scratch tmux socket, the
   small model and `remote_control = false`.

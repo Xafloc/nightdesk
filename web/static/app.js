@@ -831,7 +831,6 @@ async function newSession(folder) {
     mrow.appendChild(more); }
   if (!ag.models.length) mrow.appendChild(el("span", "cmeta", "Claude Code's model list could not be read."));
   cfield("Effort", chips("effort", [["", "Default"]].concat(ag.efforts.map((e) => [e, e]))));
-  if (pick.agent !== ag.name) agentPicked(pick.agent);
   const path = el("input", "finput"); path.value = pick.cwd; path.spellcheck = false;
   const frow = field("Folder", el("div", "picker"));
   o.folders.slice(0, 14).forEach((f) => { const c = el("button", "pchip", f.project); c.title = f.cwd; c.setAttribute("aria-pressed", String(f.cwd === pick.cwd));
@@ -858,6 +857,7 @@ async function newSession(folder) {
   const queue = btn("Queue", "claudeonly", () => go("/api/plans", "Queued under Up next.")); queue.title = "Put it under Up next on Now, to start later";
   m.foot.appendChild(queue);
   m.foot.appendChild(btn("Launch", "primary", () => go("/api/launch", "Launching. It appears as live in a few seconds.")));
+  if (pick.agent !== ag.name) agentPicked(pick.agent);   // after the footer: Timer and Queue are Claude Code's only
   name.focus();
 }
 

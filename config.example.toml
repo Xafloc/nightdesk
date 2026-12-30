@@ -47,8 +47,8 @@ remote_control = true
 
 # Model tiers and roles (`nd tiers` shows what is in force). A tier is a model, then an effort level if any; change
 # one line to move a tier. A role is a tier, read from the table of whichever agent does that work; "default" adds no
-# flag (the agent's own choice). Only review2 also names a provider: which agent is the second reviewer. A model or
-# effort you name yourself always wins over a role; beside a tier you named, it replaces only that half.
+# flag (the agent's own choice). The second reviewer is Grok for now. A model or effort you name yourself always wins
+# over a role; beside a tier you named, it replaces only that half.
 # [tiers]
 # provider = "claude"   # the agent New session starts with
 # [tiers.claude]
@@ -67,4 +67,4 @@ remote_control = true
 # quick = "light"       # quick chat
 # news = "light"        # the morning brief, unless you picked its model in Admin
 # review1 = "default"   # the first reviewer
-# review2 = "grok default"
+# review2 = "default"  # the second reviewer (Grok)

@@ -158,6 +158,7 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
     if prompt and (why := _prompt_problem(prompt, PREAMBLE_ROOM if worktree is not None or check_root else 0)):
         raise Refused(why)                  # by bytes, before anything is made; the kernel counts bytes
     from . import tiers
+    from_role = bool(role) and not (tier or model or effort)     # nothing named: whatever comes is the role's
     try:                                    # the owner's own words win over a role; a tier fills only what is unnamed
         tier, model, effort = tiers.launch_opts(settings.tiers, adapter.name, tier=tier, model=model, effort=effort,
                                                 role=role)
@@ -171,9 +172,9 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
         if model and model not in listed and not (adapter.name == "claude" and model in tiers.CLAUDE_ALIASES):
             raise Refused(f"Claude Code does not list a model called {model!r}.")
     if effort and effort not in adapter.efforts():
-        if adapter.name == "claude" or adapter.efforts():
+        if adapter.efforts() or (adapter.name == "claude" and not from_role):
             raise Refused(f"Claude Code does not list an effort level called {effort!r}.")
-        effort = None
+        effort = None           # unreadable list (or none by design): a role's effort is dropped, never refused
     if agent_name and agent_name not in adapter.named_agents():
         raise Refused(f"There is no agent file named {agent_name!r}.")
 

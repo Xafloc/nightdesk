@@ -2,8 +2,9 @@
 
 A tier is a plain word (light, normal, hard, premium) that each provider maps to a model and an effort level, one line
 each in config.toml. A role (the chief, project sessions, workers, night tasks, quick chat and the morning brief, the
-two reviewers) names a tier, which each agent reads from its own table. Only the second reviewer also names a provider
-(which agent reviews). "default" adds no flag: the agent's own choice, as before tiers existed.
+two reviewers) names a tier, which each agent reads from its own table. "default" adds no flag: the agent's own choice,
+as before tiers existed. The second reviewer is Grok until the review settings are built (#187 phase D), which will let
+it name a provider.
 
     [tiers]
     provider = "claude"             # the agent New session starts with
@@ -11,7 +12,6 @@ two reviewers) names a tier, which each agent reads from its own table. Only the
     normal = "sonnet medium"        # a model, then an effort level (optional)
     [roles]
     night = "normal"
-    review2 = "grok default"        # the second reviewer: a provider, then a tier
 
 A model or effort the owner named outright always wins over a role's tier; with a tier named outright, a model or
 effort named beside it replaces only that half. A session's tier, model and effort are recorded when it starts (kv
@@ -42,12 +42,13 @@ ROLES = {
     "quick": "light",                   # quick chat
     "news": "light",                    # the morning brief, unless its model was picked in Admin
     "review1": DEFAULT,                 # the first reviewer (Claude Code's /code-review)
-    "review2": "grok default",          # the second reviewer, over 400 changed lines
+    "review2": DEFAULT,                 # the second reviewer, over 400 changed lines: Grok, for now
 }
 ROLE_WORDS = {"chief": "the chief", "project": "project sessions", "worker": "workers", "night": "night tasks",
               "quick": "quick chat", "news": "the morning brief", "review1": "the first reviewer",
               "review2": "the second reviewer"}
-PROVIDER_ROLES = ("review2",)           # the only role that names which agent does it
+PROVIDER_ROLES: tuple[str, ...] = ()   # roles that name which agent does them: none until the review settings (D)
+SECOND_REVIEWER = "grok"                # fixed until then (checks.py, reviewq.py)
 
 # Claude Code's own model aliases: accepted by `--model` though its catalogue lists full ids only.
 CLAUDE_ALIASES = ("haiku", "sonnet", "opus", "fable")
@@ -78,7 +79,7 @@ def parse_role(role: str, text, providers) -> tuple[str | None, str]:
         provider, tier = words
     elif len(words) == 2:
         raise TierError(f"[roles] {role} names a tier only ({text!r}): it runs on whichever agent does that work, "
-                        "with that agent's tier. Only review2 names a provider.")
+                        "with that agent's tier. The second reviewer is Grok until the review settings are built.")
     else:
         raise TierError(f"[roles] {role} is a tier, not {text!r}.")
     if provider is not None and provider not in providers:
@@ -139,8 +140,8 @@ def role_tier(cfg: dict, role: str) -> str:
 
 
 def review_provider(cfg: dict) -> str:
-    """Which agent the second reviewer is (its role's provider, else Grok)."""
-    return parse_role("review2", cfg["roles"].get("review2", ROLES["review2"]), cfg["tables"])[0] or "grok"
+    """Which agent the second reviewer is: Grok, until the review settings are built (#187 phase D)."""
+    return SECOND_REVIEWER
 
 
 def launch_opts(cfg: dict, agent: str, *, tier: str | None, model: str | None, effort: str | None,
@@ -170,7 +171,7 @@ def describe(cfg: dict) -> dict:
             "tables": {p: {t: " ".join(x for x in line if x) for t, line in table.items()}
                        for p, table in cfg["tables"].items()},
             "roles": [{"role": r, "words": ROLE_WORDS[r], "tier": role_tier(cfg, r),
-                       "provider": review_provider(cfg) if r in PROVIDER_ROLES else None} for r in ROLES]}
+                       "provider": review_provider(cfg) if r == "review2" else None} for r in ROLES]}
 
 
 def role_opts(role: str, provider: str = "claude") -> tuple[str | None, str | None]:
@@ -220,9 +221,12 @@ def resume_opts(db, sid: str, cfg: dict | None = None, agent: str = "claude") ->
                                        " st.agent_session_id WHERE s.session_id=? AND st.role='chief'", (sid,)):
             return {}
         try:
-            m, e = resolve(cfg, agent, role_tier(cfg, "chief"))
+            t = role_tier(cfg, "chief")
+            m, e = resolve(cfg, agent, t)
         except TierError:
             return {}
+        if m or e:                          # recorded once, so a model picked later with /model survives
+            record(db, sid, t, m, e)
         return {k: v for k, v in (("model", m), ("effort", e)) if v}
     out = {k: d[k] for k in ("model", "effort") if d.get(k)}
     now = db.query("SELECT model FROM sessions WHERE session_id=?", (sid,))
@@ -246,5 +250,5 @@ def current() -> dict | None:
         from . import config, paths
         s = config.load(paths.config_dir())
         return None if s.tiers_error else s.tiers
-    except Exception:
+    except (Exception, SystemExit):         # config.load exits on a host it refuses: never here
         return None

@@ -360,18 +360,18 @@ class Adapter:
         return out
 
     def efforts(self) -> list[str]:
-        """Effort levels as `claude --help` lists them. Empty when they cannot be read."""
-        if self._efforts is None:
-            self._efforts = []
+        """Effort levels as `claude --help` lists them. Empty when they cannot be read; a failed read is not kept,
+        so the next call tries again (one bad read must not refuse every night task until a restart)."""
+        if not self._efforts:
             try:
                 text = subprocess.run([self.executable() or "claude", "--help"], capture_output=True,
                                       text=True, timeout=20).stdout
                 m = re.search(r"--effort\s+<\w+>.*?\(([^)]*)\)", text, re.S)
                 if m:
-                    self._efforts = [w.strip() for w in m.group(1).split(",") if w.strip().isalnum()]
+                    self._efforts = [w.strip() for w in m.group(1).split(",") if w.strip().isalnum()] or None
             except (OSError, subprocess.SubprocessError):
                 pass
-        return self._efforts
+        return self._efforts or []
 
     def folder_trusted(self, cwd: str) -> bool | None:
         """Whether Claude Code has been told to trust this folder. None when it cannot be read.
