@@ -494,6 +494,21 @@ class LaunchByTierTest(TempCase):
             clock.night_shift(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, now + 700)
             self.assertNotIn("first", clock.night_note_now(self.db) or "")        # no stale "could not start"
 
+    def test_a_start_that_crashes_shows_its_error_and_waits_like_a_refusal(self):
+        from unittest import mock
+        from nightdesk import clock
+        jid = clock.add_job(self.db, name="crashy", kind="night", by="owner", target=str(self.work), text="do it",
+                            settings_=self.settings)
+        job = self.db.query("SELECT * FROM jobs WHERE id=?", (jid,))[0]
+        now = time.time()
+        with mock.patch.object(control, "launch", side_effect=RuntimeError("disk full")):
+            clock.fire(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, job, now)
+        row = next(r for r in clock.overview(self.db, now)["night"] if r["id"] == jid)
+        self.assertEqual(row["health"], "queued")
+        self.assertIn("disk full", row["refused"])                                  # the error still shows
+        self.assertIn("disk full", clock.night_note_now(self.db))
+        self.assertGreater(float(clock.get(self.db, f"night_retry_at:{jid}")), now)  # not retried every tick
+
     def test_a_night_task_armed_again_is_lined_up_not_last_weeks_result(self):
         from nightdesk import clock
         jid = clock.add_job(self.db, name="weekly", kind="night", by="owner", target=str(self.work), text="do it",

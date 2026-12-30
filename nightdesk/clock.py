@@ -279,8 +279,12 @@ def fire(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
             return _start_night(db, data, tmux, adapters, settings_, job, now)
         except Refused:
             raise
-        except Exception as e:   # a job must never take the clock down
-            return _start_run(db, job["id"], "failed", f"{type(e).__name__}: {e}", now=now)
+        except Exception as e:   # a job must never take the clock down; a crash waits and shows, as a refusal does
+            why = f"It could not start: {type(e).__name__}: {e}"
+            if db.query("SELECT enabled FROM jobs WHERE id=? AND enabled=1", (job["id"],)):
+                put(db, f"night_refused:{job['id']}", why)
+                put(db, f"night_retry_at:{job['id']}", str(now + NIGHT_RETRY_AFTER))
+            return _start_run(db, job["id"], "failed", why, now=now)
     try:
         if job["system"] == "news":
             from . import news
