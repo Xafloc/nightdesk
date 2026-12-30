@@ -343,12 +343,12 @@ def cmd_tiers(args):
     if settings.tiers_error:
         print(settings.tiers_error)
     d = tiers.describe(settings.tiers)
-    print(f"Default provider: {d['provider']}")
+    print(f"Default provider (New session starts on it): {d['provider']}")
     for p, table in d["tables"].items():
         print(f"{p}: " + ", ".join(f"{t} = {table[t]}" for t in tiers.TIERS if t in table))
     print("Roles:")
     for r in d["roles"]:
-        print(f"  {r['words']}: {r['provider']} {r['tier']}")
+        print(f"  {r['words']}: " + (f"{r['provider']} " if r["provider"] else "") + r["tier"])
 
 
 @_refusal
@@ -976,7 +976,7 @@ def main(argv=None):
     s.add_argument("--name", required=True)
     s.add_argument("--cwd", required=True)
     s.add_argument("--tier", choices=("light", "normal", "hard", "premium", "default"),
-                   help="the model and effort from config.toml's tier table (nd tiers); --model or --effort wins")
+                   help="the model and effort from config.toml's tier table (nd tiers); --model or --effort replaces that half")
     s.add_argument("--model")
     s.add_argument("--effort")
     s.add_argument("prompt", nargs="*")

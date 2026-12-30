@@ -483,10 +483,15 @@ def _start_night(db, data, tmux, adapters, settings_, job, now) -> int:
     branch = night_branch(job, now)
     from . import upkeep
     start = {"branch": branch, **upkeep.start_point(job["target"])}   # so the morning can count its own commits
-    out = control.launch(db, data, tmux, adapters["claude"], settings_, cwd=job["target"], name="Night: " + job["name"],
-                         prompt=_night_prompt(job, push, branch), model=job["model"], effort=job["effort"], disallowed=block,
-                         parent_session_id=job["created_by"] if job["created_by"] not in ("owner", "board") else None,
-                         worker=True, role="night")
+    try:
+        out = control.launch(db, data, tmux, adapters["claude"], settings_, cwd=job["target"], name="Night: " + job["name"],
+                             prompt=_night_prompt(job, push, branch), model=job["model"], effort=job["effort"],
+                             disallowed=block, worker=True, role="night",
+                             parent_session_id=job["created_by"] if job["created_by"] not in ("owner", "board") else None)
+    except control.Refused as e:          # this task fails and says why; the rest of the queue goes on (#187)
+        with db as conn:
+            conn.execute("UPDATE jobs SET enabled=0 WHERE id=?", (job["id"],))
+        return _start_run(db, job["id"], "failed", f"It could not start: {e}", now=now)
     with db as conn:
         conn.execute("UPDATE jobs SET enabled=0 WHERE id=?", (job["id"],))   # a night task runs once (upkeep re-arms weekly)
     rid = _start_run(db, job["id"], "running", None, out["session_id"], now)

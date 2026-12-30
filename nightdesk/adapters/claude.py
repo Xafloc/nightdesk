@@ -434,16 +434,18 @@ class Adapter:
                 argv.append(name)
         return argv
 
-    def quick_argv(self, system: str, model: str = "haiku") -> list[str]:
+    def quick_argv(self, system: str, model: str = "haiku", effort: str | None = None) -> list[str]:
         """One answer, no tools, no settings files (so no hooks: it is not a session), nothing
         saved. The question goes on stdin; the answer comes back as JSON."""
-        return [self.executable() or "claude", "-p", "--model", model, "--tools", "", "--setting-sources", "",
+        return [self.executable() or "claude", "-p", "--model", model, *(["--effort", effort] if effort else []),
+                "--tools", "", "--setting-sources", "",
                 "--strict-mcp-config", "--no-session-persistence", "--output-format", "json",
                 "--append-system-prompt", system]
 
-    def news_argv(self, model: str = "sonnet") -> list[str]:
+    def news_argv(self, model: str = "sonnet", effort: str | None = None) -> list[str]:
         """Like quick_argv, but it may search and read the web, and nothing else."""
-        return [self.executable() or "claude", "-p", "--model", model, "--tools", "WebSearch,WebFetch",
+        return [self.executable() or "claude", "-p", "--model", model, *(["--effort", effort] if effort else []),
+                "--tools", "WebSearch,WebFetch",
                 "--allowedTools", "WebSearch,WebFetch", "--setting-sources", "", "--strict-mcp-config",
                 "--no-session-persistence", "--output-format", "json"]
 

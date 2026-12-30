@@ -803,7 +803,9 @@ async function terminal(s) {
 // ---- New session ---------------------------------------------------------
 async function newSession(folder) {
   let o; try { o = await api("/api/options?ws=" + wsVal()); } catch (e) { return toast(e.message, true); }
-  const ag = o.agents[0]; const pick = { agent: ag.name, agent_name: "", model: "", effort: "", tier: "", cwd: folder || (o.folders[0] && o.folders[0].cwd) || o.roots[0] || "" };
+  const ag = o.agents[0];   // Claude Code's options; the agent picked first is config.toml's default provider (nd tiers)
+  const first = (o.tiers && o.agents.some((a) => a.name === o.tiers.provider)) ? o.tiers.provider : ag.name;
+  const pick = { agent: first, agent_name: "", model: "", effort: "", tier: "default", cwd: folder || (o.folders[0] && o.folders[0].cwd) || o.roots[0] || "" };
   const m = modal("New session", "narrow");
   const wsNow = typeof state.ws === "number" ? wsById(state.ws) : null;
   if (wsNow) m.head.appendChild(wsTag(wsNow.id, "Launched in " + wsNow.name + ". A folder not yet filed is filed there."));
@@ -822,13 +824,15 @@ async function newSession(folder) {
     gnote.textContent = second ? a.display + " works on a new branch in its own git worktree beside the project, and only in a project whose card allows it. "
       + "The project's code, and anything it reads there, goes to " + (a.vendor || "its maker") + ". It runs on your plan's usage, or within the weekly cap if you pay per use (Admin, Agents)."
       + (a.installed === false ? " It is not installed on this machine yet." : "") : ""; };
-  field("Agent", chips("agent", o.agents.map((a) => [a.name, a.second ? a.display : "#" + a.name, a.installed === false ? "Not installed on this machine" : ""]), agentPicked));
+  const agentChips = field("Agent", chips("agent", o.agents.map((a) => [a.name, a.second ? a.display : "#" + a.name, a.installed === false ? "Not installed on this machine" : ""]), agentPicked));
   m.body.appendChild(gnote);
   // A tier names a model and effort from config.toml's table for the agent picked (nd tiers); "Default" adds no flag.
   const tierLine = (t) => { const tb = (o.tiers && o.tiers.tables[pick.agent]) || {}; return tb[t] || ""; };
-  const trow = field("Tier", chips("tier", [["", "Default", "No model or effort flag: the agent's own choice"]]
+  const trow = field("Tier", chips("tier", [["default", "Default", "No model or effort flag: the agent's own choice"]]
     .concat(["light", "normal", "hard", "premium"].map((t) => [t, t[0].toUpperCase() + t.slice(1), tierLine(t)]))));
-  trow.title = "A model or effort picked below wins over the tier";
+  trow.title = "A model or effort picked below replaces only that half of the tier";
+  const tierTitles = () => trow.querySelectorAll(".pchip").forEach((c, i) => { if (i) c.title = tierLine(["light", "normal", "hard", "premium"][i - 1]); });
+  agentChips.addEventListener("click", tierTitles);   // each agent has its own table
   if (o.tiers_error) m.body.appendChild(el("div", "cmeta pwarn", o.tiers_error));
   m.body.appendChild(copts);
   const cfield = (label, node) => { copts.appendChild(el("div", "label flabel", label)); copts.appendChild(node); return node; };
@@ -842,6 +846,7 @@ async function newSession(folder) {
     mrow.appendChild(more); }
   if (!ag.models.length) mrow.appendChild(el("span", "cmeta", "Claude Code's model list could not be read."));
   cfield("Effort", chips("effort", [["", "Default"]].concat(ag.efforts.map((e) => [e, e]))));
+  if (pick.agent !== ag.name) agentPicked(pick.agent);
   const path = el("input", "finput"); path.value = pick.cwd; path.spellcheck = false;
   const frow = field("Folder", el("div", "picker"));
   o.folders.slice(0, 14).forEach((f) => { const c = el("button", "pchip", f.project); c.title = f.cwd; c.setAttribute("aria-pressed", String(f.cwd === pick.cwd));
@@ -859,7 +864,7 @@ async function newSession(folder) {
     left.appendChild(box); });
   timer.title = "Start this session later"; timer.classList.add("claudeonly"); left.appendChild(timer);
   // Timer and Queue store a model and effort, not a tier: a picked tier is sent as its table line's two words.
-  const tierPair = () => { const w = (!pick.model && !pick.effort && pick.tier) ? tierLine(pick.tier).split(" ") : [];
+  const tierPair = () => { const w = pick.tier !== "default" ? tierLine(pick.tier).split(" ") : [];   // the unnamed half from the tier
     return { model: pick.model || w[0] || "", effort: pick.effort || w[1] || "" }; };
   const body = (launch) => ({ agent: pick.agent, agent_name: pick.agent_name,
     ...(launch ? { model: pick.model, effort: pick.effort } : tierPair()), tier: pick.tier, cwd: path.value.trim(), name: name.value.trim(), prompt: pc.text(), workspace_id: typeof state.ws === "number" ? state.ws : null });

@@ -158,26 +158,22 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
     if prompt and (why := _prompt_problem(prompt, PREAMBLE_ROOM if worktree is not None or check_root else 0)):
         raise Refused(why)                  # by bytes, before anything is made; the kernel counts bytes
     from . import tiers
-    if model or effort:
-        tier = None                         # named outright: not a tier
-    else:
-        if not tier and role:
-            r_provider, r_tier = tiers.for_role(settings.tiers, role)
-            tier = r_tier if r_provider == adapter.name else None   # a role for another agent leaves this one alone
-        try:
-            model, effort = tiers.resolve(settings.tiers, adapter.name, tier)
-        except tiers.TierError as e:
-            raise Refused(str(e))
-        tier = None if tier == tiers.DEFAULT else tier
-    # Options must be ones the agent itself lists (Claude Code's own aliases too); anything else adds no flag at all.
-    # An agent that lists none (Grok) takes what config.toml names.
-    listed = {m["id"] for m in adapter.models()}
-    if model and listed and model not in listed and not (adapter.name == "claude" and model in tiers.CLAUDE_ALIASES):
-        raise Refused(f"Claude Code does not list a model called {model!r}.")
+    try:                                    # the owner's own words win over a role; a tier fills only what is unnamed
+        tier, model, effort = tiers.launch_opts(settings.tiers, adapter.name, tier=tier, model=model, effort=effort,
+                                                role=role)
+    except tiers.TierError as e:
+        raise Refused(str(e))
+    # Options must be ones the agent itself lists (Claude Code's own aliases too). Claude Code always lists them, so
+    # an unreadable list refuses, as before tiers; an agent that lists none by design (Grok) takes what config.toml
+    # names, and no effort flag.
+    if adapter.name == "claude" or adapter.models():
+        listed = {m["id"] for m in adapter.models()}
+        if model and model not in listed and not (adapter.name == "claude" and model in tiers.CLAUDE_ALIASES):
+            raise Refused(f"Claude Code does not list a model called {model!r}.")
     if effort and effort not in adapter.efforts():
-        if adapter.efforts():
+        if adapter.name == "claude" or adapter.efforts():
             raise Refused(f"Claude Code does not list an effort level called {effort!r}.")
-        effort = None                       # an agent with no listed levels gets no effort flag
+        effort = None
     if agent_name and agent_name not in adapter.named_agents():
         raise Refused(f"There is no agent file named {agent_name!r}.")
 
@@ -304,7 +300,7 @@ def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
         rules = guard.resume_rules(db, sid, adapter.name, getattr(adapter, "typed", True) is not False, s["cwd"])
         from . import tiers
         argv = adapter.resume_argv(s["agent_session_id"], name=name, remote_control=remote_of(db, sid, settings),
-                                   **rules, **tiers.resume_opts(db, sid))
+                                   **rules, **tiers.resume_opts(db, sid, settings.tiers, adapter.name))
         tmux.new_session(tname, s["cwd"],
                          claude_token.wrap(argv, force=with_token) if adapter.name == "claude" else argv,
                          env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name, **_session_env(db)})

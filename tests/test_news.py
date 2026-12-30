@@ -19,7 +19,7 @@ class FakeAdapter:
     def __init__(self, answer=ANSWER):
         self.answer, self.seen = answer, []
 
-    def news_argv(self, model="sonnet"):
+    def news_argv(self, model="sonnet", effort=None):
         out = json.dumps({"subtype": "success", "is_error": False, "result": self.answer})
         self.seen.append(model)
         return [sys.executable, "-c", f"import sys; sys.stdin.read(); print({out!r})"]

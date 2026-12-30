@@ -103,7 +103,7 @@ def restore(db: DB, tmux: tmuxctl.Tmux, adapters: dict, log=print) -> list[dict]
                 rules = guard.resume_rules(db, rsid, row["agent"], getattr(adapter, "typed", True) is not False,
                                            row["cwd"])
                 argv = adapter.resume_argv(asid, name=name, remote_control=remote_allowed(row), **rules,
-                                           **tiers.resume_opts(db, rsid))     # the model and effort it started with
+                                           **tiers.resume_opts(db, rsid, tiers.current(), row["agent"]))   # the model and effort it started with
                 tmux.new_session(
                     tname, row["cwd"],
                     claude_token.wrap(argv) if row["agent"] == "claude" else argv,   # never another agent

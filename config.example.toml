@@ -46,10 +46,11 @@ remote_control = true
 # skip_processes = []
 
 # Model tiers and roles (`nd tiers` shows what is in force). A tier is a model, then an effort level if any; change
-# one line to move a tier. A role is a tier, or a provider then a tier; "default" adds no flag (the agent's own
-# choice). A model or effort picked when starting a session wins over its tier.
+# one line to move a tier. A role is a tier, read from the table of whichever agent does that work; "default" adds no
+# flag (the agent's own choice). Only review2 also names a provider: which agent is the second reviewer. A model or
+# effort you name yourself always wins over a role; beside a tier you named, it replaces only that half.
 # [tiers]
-# provider = "claude"
+# provider = "claude"   # the agent New session starts with
 # [tiers.claude]
 # light = "haiku"
 # normal = "sonnet medium"

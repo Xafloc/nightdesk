@@ -2,17 +2,20 @@
 
 A tier is a plain word (light, normal, hard, premium) that each provider maps to a model and an effort level, one line
 each in config.toml. A role (the chief, project sessions, workers, night tasks, quick chat and the morning brief, the
-two reviewers) names a provider and a tier. "default" adds no flag: the agent's own choice, as before tiers existed.
+two reviewers) names a tier, which each agent reads from its own table. Only the second reviewer also names a provider
+(which agent reviews). "default" adds no flag: the agent's own choice, as before tiers existed.
 
     [tiers]
-    provider = "claude"
+    provider = "claude"             # the agent New session starts with
     [tiers.claude]
-    normal = "sonnet medium"        # model, then an effort level (optional)
+    normal = "sonnet medium"        # a model, then an effort level (optional)
     [roles]
-    night = "normal"                # a tier, or "grok hard": a provider, then a tier
+    night = "normal"
+    review2 = "grok default"        # the second reviewer: a provider, then a tier
 
-A session's tier, model and effort are recorded when it starts (kv `tier_<sid>`), so a resume or a restore starts it
-with the same ones, and the page shows the tier on its card.
+A model or effort the owner named outright always wins over a role's tier; with a tier named outright, a model or
+effort named beside it replaces only that half. A session's tier, model and effort are recorded when it starts (kv
+`tier_<sid>`), so a resume or a restore starts it with the same ones, and the page shows the tier on its card.
 """
 from __future__ import annotations
 
@@ -35,15 +38,16 @@ ROLES = {
     "chief": DEFAULT,
     "project": DEFAULT,                 # a session the owner starts from the page or a terminal
     "worker": DEFAULT,                  # one another session starts (nd launch from a session, a handoff)
-    "night": "normal",                  # night tasks and launch routines, unless the routine names its own model
+    "night": "normal",                  # night tasks, unless the task names its own model or effort
     "quick": "light",                   # quick chat
-    "news": "light",                    # the morning brief
+    "news": "light",                    # the morning brief, unless its model was picked in Admin
     "review1": DEFAULT,                 # the first reviewer (Claude Code's /code-review)
     "review2": "grok default",          # the second reviewer, over 400 changed lines
 }
 ROLE_WORDS = {"chief": "the chief", "project": "project sessions", "worker": "workers", "night": "night tasks",
               "quick": "quick chat", "news": "the morning brief", "review1": "the first reviewer",
               "review2": "the second reviewer"}
+PROVIDER_ROLES = ("review2",)           # the only role that names which agent does it
 
 # Claude Code's own model aliases: accepted by `--model` though its catalogue lists full ids only.
 CLAUDE_ALIASES = ("haiku", "sonnet", "opus", "fable")
@@ -53,23 +57,30 @@ class TierError(ValueError):
     """A tier, role or table line that cannot be used, said in words for the owner."""
 
 
-def parse_line(text: str) -> tuple[str, str | None]:
+def parse_line(text) -> tuple[str, str | None]:
     """'sonnet medium' -> ('sonnet', 'medium'); 'haiku' -> ('haiku', None)."""
-    words = str(text).split()
+    if not isinstance(text, str):
+        raise TierError(f"A tier line is text, a model then an effort level if any: {text!r}.")
+    words = text.split()
     if not 1 <= len(words) <= 2:
         raise TierError(f"A tier line is a model, then an effort level if any: {text!r}.")
     return words[0], (words[1] if len(words) == 2 else None)
 
 
-def parse_role(text: str, providers) -> tuple[str | None, str]:
-    """'normal' -> (None, 'normal'): the default provider; 'grok hard' -> ('grok', 'hard')."""
-    words = str(text).lower().split()
+def parse_role(role: str, text, providers) -> tuple[str | None, str]:
+    """'normal' -> (None, 'normal'); for the second reviewer, 'grok hard' -> ('grok', 'hard')."""
+    if not isinstance(text, str):
+        raise TierError(f"[roles] {role} is text, a tier: {text!r}.")
+    words = text.lower().split()
     if len(words) == 1:
         provider, tier = None, words[0]
-    elif len(words) == 2:
+    elif len(words) == 2 and role in PROVIDER_ROLES:
         provider, tier = words
+    elif len(words) == 2:
+        raise TierError(f"[roles] {role} names a tier only ({text!r}): it runs on whichever agent does that work, "
+                        "with that agent's tier. Only review2 names a provider.")
     else:
-        raise TierError(f"A role is a tier, or a provider then a tier: {text!r}.")
+        raise TierError(f"[roles] {role} is a tier, not {text!r}.")
     if provider is not None and provider not in providers:
         raise TierError(f"There is no provider called {provider!r}.")
     if tier not in TIERS + (DEFAULT,):
@@ -78,10 +89,15 @@ def parse_role(text: str, providers) -> tuple[str | None, str]:
 
 
 def load(data: dict) -> dict:
-    """config.toml's [tiers] and [roles] over the defaults. Raises TierError on a line it cannot use."""
+    """config.toml's [tiers] and [roles] over the defaults. Raises TierError on anything it cannot use."""
     tables = {p: dict(t) for p, t in TABLES.items()}
-    section = data.get("tiers", {}) or {}
-    provider = str(section.get("provider", "claude")).lower()
+    section = data.get("tiers", {})
+    if not isinstance(section, dict):
+        raise TierError("[tiers] should be a section: provider, then one [tiers.<provider>] table each.")
+    provider = section.get("provider", "claude")
+    if not isinstance(provider, str):
+        raise TierError(f"[tiers] provider is the name of an agent, not {provider!r}.")
+    provider = provider.lower()
     for p, lines in section.items():
         if p == "provider":
             continue
@@ -95,11 +111,14 @@ def load(data: dict) -> dict:
     if provider not in tables:
         raise TierError(f"The default provider {provider!r} has no tier table.")
     roles = dict(ROLES)
-    for role, text in (data.get("roles", {}) or {}).items():
+    given = data.get("roles", {})
+    if not isinstance(given, dict):
+        raise TierError("[roles] should be a section: one role per line.")
+    for role, text in given.items():
         if role not in ROLES:
             raise TierError(f"There is no role called {role!r}; the roles are {', '.join(ROLES)}.")
-        parse_role(text, tables)
-        roles[role] = str(text).lower()
+        parse_role(role, text, tables)
+        roles[role] = text.lower()
     return {"provider": provider, "tables": tables, "roles": roles}
 
 
@@ -115,10 +134,34 @@ def resolve(cfg: dict, provider: str, tier: str | None) -> tuple[str | None, str
     return line
 
 
-def for_role(cfg: dict, role: str) -> tuple[str, str]:
-    """(provider, tier) for a role: its own provider, else the default one."""
-    provider, tier = parse_role(cfg["roles"].get(role, DEFAULT), cfg["tables"])
-    return provider or cfg["provider"], tier
+def role_tier(cfg: dict, role: str) -> str:
+    return parse_role(role, cfg["roles"].get(role, DEFAULT), cfg["tables"])[1]
+
+
+def review_provider(cfg: dict) -> str:
+    """Which agent the second reviewer is (its role's provider, else Grok)."""
+    return parse_role("review2", cfg["roles"].get("review2", ROLES["review2"]), cfg["tables"])[0] or "grok"
+
+
+def launch_opts(cfg: dict, agent: str, *, tier: str | None, model: str | None, effort: str | None,
+                role: str | None) -> tuple[str | None, str | None, str | None]:
+    """(tier to record, model, effort) for a start. The owner's own words win: a model or effort named with no tier
+    is used as is and a role adds nothing; with a tier named, either one replaces only its half. With nothing named,
+    the role's tier. A model and effort that are exactly a tier's line are recorded as that tier."""
+    if tier and tier != DEFAULT:
+        t_model, t_effort = resolve(cfg, agent, tier)
+        return tier, model or t_model, effort or t_effort
+    if model or effort:
+        same = [t for t, line in cfg["tables"].get(agent, {}).items() if line == (model, effort)]
+        return (same[0] if same else None), model, effort
+    if tier == DEFAULT:
+        return None, None, None
+    if role:
+        r = role_tier(cfg, role)
+        if r != DEFAULT:
+            m, e = resolve(cfg, agent, r)
+            return r, m, e
+    return None, None, None
 
 
 def describe(cfg: dict) -> dict:
@@ -126,18 +169,32 @@ def describe(cfg: dict) -> dict:
     return {"provider": cfg["provider"],
             "tables": {p: {t: " ".join(x for x in line if x) for t, line in table.items()}
                        for p, table in cfg["tables"].items()},
-            "roles": [{"role": r, "words": ROLE_WORDS[r], "provider": for_role(cfg, r)[0], "tier": for_role(cfg, r)[1]}
-                      for r in ROLES]}
+            "roles": [{"role": r, "words": ROLE_WORDS[r], "tier": role_tier(cfg, r),
+                       "provider": review_provider(cfg) if r in PROVIDER_ROLES else None} for r in ROLES]}
+
+
+def role_opts(role: str, provider: str = "claude") -> tuple[str | None, str | None]:
+    """The model and effort a role's tier names for a provider, read from config.toml now. (None, None) when the role
+    is on default or the file cannot be read or used: the caller keeps its own choice, and nothing is raised."""
+    cfg = current()
+    try:
+        return resolve(cfg, provider, role_tier(cfg, role)) if cfg else (None, None)
+    except TierError:
+        return None, None
 
 
 # ---- what a session was started with ---------------------------------------------------------------------------
 
 def record(db, sid: str, tier: str | None, model: str | None, effort: str | None) -> None:
-    """Kept so a resume or a restore starts the session with the same model and effort. Nothing to keep is no row."""
+    """Kept so a resume or a restore starts the session with the same model and effort. Nothing to keep is no row.
+    `seen` is the model the transcript last showed at this moment: a different one later means the owner changed it
+    in the session (/model), and that one is kept instead."""
     with db as conn:
         if tier or model or effort:
+            seen = conn.execute("SELECT model FROM sessions WHERE session_id=?", (sid,)).fetchone()
             conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)",
-                         (f"tier_{sid}", json.dumps({"tier": tier, "model": model, "effort": effort})))
+                         (f"tier_{sid}", json.dumps({"tier": tier, "model": model, "effort": effort,
+                                                     "seen": seen[0] if seen else None})))
         else:
             conn.execute("DELETE FROM kv WHERE key=?", (f"tier_{sid}",))
 
@@ -153,22 +210,44 @@ def of(db, sid: str) -> dict | None:
     return d if isinstance(d, dict) else None
 
 
-def resume_opts(db, sid: str) -> dict:
-    """The model and effort flags a resume or a restore passes on: the ones the session was started with."""
-    d = of(db, sid) or {}
-    return {k: d[k] for k in ("model", "effort") if d.get(k)}
+def resume_opts(db, sid: str, cfg: dict | None = None, agent: str = "claude") -> dict:
+    """The model and effort flags a resume or a restore passes on: the ones the session was started with, except a
+    model the transcript shows was picked in the session since (/model). A chief desk with no record gets the chief
+    role's tier, so `[roles] chief` reaches a desk made before tiers."""
+    d = of(db, sid)
+    if d is None:
+        if cfg is None or not db.query("SELECT 1 FROM standing st JOIN sessions s ON s.agent_session_id ="
+                                       " st.agent_session_id WHERE s.session_id=? AND st.role='chief'", (sid,)):
+            return {}
+        try:
+            m, e = resolve(cfg, agent, role_tier(cfg, "chief"))
+        except TierError:
+            return {}
+        return {k: v for k, v in (("model", m), ("effort", e)) if v}
+    out = {k: d[k] for k in ("model", "effort") if d.get(k)}
+    now = db.query("SELECT model FROM sessions WHERE session_id=?", (sid,))
+    now = now[0]["model"] if now else None
+    if now and not str(now).startswith("<") and now != d.get("seen") and not same_model(d.get("model"), now):
+        out["model"] = now                  # changed in the session since the record (/model): the owner's later choice
+    return out
 
 
+def same_model(named: str | None, seen: str) -> bool:
+    """Whether the model a transcript shows is the one named: equal, or a Claude Code alias of it ("sonnet" for
+    claude-sonnet-5-6). No name means the agent's default, which any model can be."""
+    if not named:
+        return True
+    return named == seen or (named in CLAUDE_ALIASES and f"-{named}-" in f"-{seen}-")
 
-def role_model(role: str, provider: str = "claude") -> str | None:
-    """The model a role's tier names for a provider, read from config.toml now; None when the role is on default, on
-    another provider, or the file has a line Nightdesk cannot use (the caller keeps its own choice)."""
-    from . import config, paths
-    s = config.load(paths.config_dir())
-    if s.tiers_error:
+
+def current() -> dict | None:
+    """config.toml's tiers now, for code that has no Settings at hand; None when it cannot be read or used."""
+    try:
+        from . import config, paths
+        s = config.load(paths.config_dir())
+        return None if s.tiers_error else s.tiers
+    except Exception:
         return None
-    p, tier = for_role(s.tiers, role)
-    return resolve(s.tiers, provider, tier)[0] if p == provider else None
 
 
 # ---- switching a live chat's tier (phase C) ---------------------------------------------------------------------
