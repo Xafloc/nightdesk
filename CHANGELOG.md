@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.103
 
 - **Model tiers** (#187, your YES on item 647). Four tiers, Light, Normal, Hard and Premium, each a model and an effort
   level per provider, one line each in config.toml (`[tiers.claude]`: Light = Haiku, Normal = Sonnet medium, Hard =
