@@ -1,6 +1,6 @@
 # Nightdesk — Priority Roadmap
 
-last checked 2026-12-22
+last checked 2026-12-30
 
 > What to work on next, and why. Start each session by reading this + `gh issue list`. This file captures the WHY and ORDER; GitHub Issues capture the WHAT and STATUS.
 
@@ -18,7 +18,12 @@ last checked 2026-12-22
   - **Every platform** (owner YES, item 178, 2026-12-12). Linux and macOS are done; macOS is proven nightly on dev (and by hand before a Mac-specific release) by the `smoke-macos` CI job. Windows through WSL2 is next and must be tried on a real install, which needs someone with a Windows PC. Plan: `docs/PLATFORMS.md`.
 - **Tier 3 — later:**
   - A separate live install (its own checkout pinned to a release tag) so unreleased `dev` code never reaches the running Nightdesk. The owner chose to keep running from the working copy until most features are done; whiteboard item 57.
-  - Adapters for other agent CLIs: Grok Build is designed (`docs/SECOND-AGENT.md`, owner approved item 527). Phases 0 and 1 are built (0.1.79, 0.1.80); 2 (review), 3 (failover by board YES) and 4 (ACP sessions) follow, at the owner's word (build all phases).
+  - Adapters for other agent CLIs: Grok Build is built, all phases (`docs/SECOND-AGENT.md`, owner item 527).
+  - **Model tiers and roles** (#187, owner item 647): Light, Normal, Hard and Premium per provider, picked at launch
+    and switched on a live chat (PRs #189, #190); review settings and a per-project override follow.
+  - **On hold: a Gemini adapter** (#188, parked by the owner, item 673). Google refuses Gemini CLI's Google sign-in for
+    personal accounts ("no longer supported for Gemini Code Assist for individuals"). Routes if revived: an AI Studio
+    API key, or a Google Cloud project with Vertex AI.
   - A reporter for sessions on other machines.
 
 ## Revision History
@@ -36,3 +41,4 @@ last checked 2026-12-22
 | 2026-12-22 | 6 | Checked against 0.1.78-0.1.79: tiers unchanged (the chief offered at install, item 521). |
 | 2026-12-22 | 6 | A second agent designed (item 527); phase 0 built. Tiers unchanged. |
 | 2026-12-22 | 6 | Grok phase 1 built (0.1.80). Tiers unchanged. |
+| 2026-12-30 | 7 | Grok's phases all built; model tiers (#187) in progress; the Gemini adapter (#188) on hold (item 673). |
