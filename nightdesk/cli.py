@@ -983,7 +983,8 @@ def main(argv=None):
     s.add_argument("--name", required=True)
     s.add_argument("--cwd", required=True)
     s.add_argument("--tier", choices=("light", "normal", "hard", "premium", "default"),
-                   help="the model and effort from config.toml's tier table (nd tiers); --model or --effort replaces that half")
+                   help="the model and effort from the tier table (nd tiers); with light to premium, --model or --effort replaces "
+                        "that half; with default or no --tier, --model or --effort is used on its own")
     s.add_argument("--model")
     s.add_argument("--effort")
     s.add_argument("prompt", nargs="*")

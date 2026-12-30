@@ -739,6 +739,24 @@ class PageSettingsTest(TempCase):
         self.assertEqual(tiers.page_settings(self.db), {})
         js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()
         self.assertIn('if (!d.save_refused) acts.appendChild(btn("Save"', js)
+        self.assertIn('if (!d.save_refused && Object.keys(d.saved || {}).length) acts.appendChild(btn("Use config.toml\'s"', js)
+
+    def test_the_page_and_the_help_describe_auto_as_launch_opts_resolves_it(self):
+        import subprocess
+        js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()
+        start = js.index("const tierWord")
+        fns = js[start:js.index("function planCard")]
+        out = subprocess.run(["node", "-e", "const shortModel = (m) => m;\n" + fns + "\nconsole.log(JSON.stringify(["
+                              "startsOn({tier: null, effort: 'low'}), startsOn({tier: 'default', model: 'sonnet'}),"
+                              "startsOn({tier: 'premium', model: 'sonnet'}), startsOn({tier: null}), startsOn({tier: 'default'})]))"],
+                             capture_output=True, text=True, timeout=20)
+        import json as _json
+        self.assertEqual(_json.loads(out.stdout), ["low only", "sonnet only", "Premium sonnet", "Auto", "Default"])
+        self.assertEqual(tiers.launch_opts(tiers.load({}), "claude", tier=None, model=None, effort="low", role="night"),
+                         (None, None, "low"))                              # what "low only" says
+        self.assertNotIn('trow.title = "A model or effort picked below replaces only that half of the tier";', js)
+        cli = (Path(__file__).resolve().parent.parent / "nightdesk/cli.py").read_text()
+        self.assertIn("with default or no --tier, --model or --effort is used on its own", cli)
 
     def test_admin_settings_lie_over_config_toml_and_go_back_to_it(self):
         base = tiers.load({"tiers": {"claude": {"normal": "sonnet high"}}})

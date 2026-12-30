@@ -612,7 +612,11 @@ function sessionCard(s) {
 // What a queued or timed start will start on: its tier ("Auto": the project's, else the role's), and any model or
 // effort picked with it.
 const tierWord = (t) => !t ? "Auto" : t === "default" ? "Default" : t[0].toUpperCase() + t.slice(1);
-const startsOn = (r) => [tierWord(r.tier), r.model ? shortModel(r.model) : null, r.effort].filter(Boolean).join(" ");
+// as tiers.launch_opts resolves it: a named tier (Light to Premium) keeps the half not picked; on Auto or Default a
+// picked model or effort is used on its own
+const startsOn = (r) => { const picked = [r.model ? shortModel(r.model) : null, r.effort].filter(Boolean);
+  const named = r.tier && r.tier !== "default";
+  return picked.length && !named ? picked.join(" ") + " only" : [tierWord(r.tier)].concat(picked).join(" "); };
 function planCard(p) {
   const c = el("div", "scard"); c.dataset.search = (p.name + " " + p.project).toLowerCase();
   const top = el("div", "ctop"); top.appendChild(el("span", "tag", "#claude")); top.appendChild(el("span", "tag white", "planned"));
@@ -855,9 +859,9 @@ async function newSession(folder) {
   m.body.appendChild(gnote);
   // A tier names a model and effort from config.toml's table for the agent picked (nd tiers); "Default" adds no flag.
   const tierLine = (t) => { const tb = (o.tiers && o.tiers.tables[pick.agent]) || {}; return tb[t] || ""; };
-  const trow = field("Tier", chips("tier", [["", "Auto", "The project's tier from its card, else the one Admin, Models gives sessions you start"], ["default", "Default", "No model or effort flag: the agent's own choice"]]
+  const trow = field("Tier", chips("tier", [["", "Auto", "The project's tier from its card, else the one Admin, Models gives sessions you start; a model or effort picked below is used on its own instead"], ["default", "Default", "No model or effort flag (the agent's own choice), unless one is picked below"]]
     .concat(["light", "normal", "hard", "premium"].map((t) => [t, t[0].toUpperCase() + t.slice(1), tierLine(t)]))));
-  trow.title = "A model or effort picked below replaces only that half of the tier";
+  trow.title = "Light to Premium: a model or effort picked below replaces only that half of the tier. On Auto or Default, a model or effort picked below is used on its own";
   const tierTitles = () => trow.querySelectorAll(".pchip").forEach((c, i) => { if (i >= 2) c.title = tierLine(["light", "normal", "hard", "premium"][i - 2]); });
   agentChips.addEventListener("click", tierTitles);   // each agent has its own table
   if (o.tiers_error) m.body.appendChild(el("div", "cmeta pwarn", o.tiers_error));
@@ -2405,7 +2409,7 @@ function modelsAdmin(body) {
     const acts = el("div", "picker");
     if (d.save_refused) body.appendChild(el("div", "cmeta pwarn", d.save_refused));   // config.toml first: a Save could drop a saved value
     if (!d.save_refused) acts.appendChild(btn("Save", "tiny primary", async () => { try { await post("/api/models", { settings: withKept(settings()) }); toast("Saved. Sessions started from now on use it."); modelsAdmin(body); } catch (e) { toast(e.message, true); } }));
-    if (Object.keys(d.saved || {}).length) acts.appendChild(btn("Use config.toml's", "tiny", async () => { try { await post("/api/models", { reset: true }); toast("Back to config.toml's settings."); modelsAdmin(body); } catch (e) { toast(e.message, true); } }));
+    if (!d.save_refused && Object.keys(d.saved || {}).length) acts.appendChild(btn("Use config.toml's", "tiny", async () => { try { await post("/api/models", { reset: true }); toast("Back to config.toml's settings."); modelsAdmin(body); } catch (e) { toast(e.message, true); } }));
     body.appendChild(acts);
   }).catch((e) => body.appendChild(el("div", "empty", e.message)));
 }
