@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Models in Admin** (your YES, #187): the tier tables, the tier each kind of work uses, the default agent for New
+  session and the second reviewer, set on the page and applied at once to sessions started from then on; config.toml
+  gives the starting values, and "Use config.toml's" goes back to them. A **project's card** can set the tier its new
+  sessions, workers and night tasks start on (a tier picked when starting still wins; the chief and the reviewers
+  keep their own).
 - **Who gives the second review** (#187, your YES on items 647 and 692): `[roles] review2` names the agent (Grok by
   default, or Claude Code), and `[reviews] other_than_author = true` picks one other than the agent that built the
   pull request. `nd checks` reads these instead of always asking for Grok. The review queue's table was rebuilt to

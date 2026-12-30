@@ -161,8 +161,9 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
     from_role = bool(role) and not (tier or model or effort)     # nothing named: whatever comes is the role's
     dropped = None
     try:                                    # the owner's own words win over a role; a tier fills only what is unnamed
-        tier, model, effort = tiers.launch_opts(settings.tiers, adapter.name, tier=tier, model=model, effort=effort,
-                                                role=role)
+        cfg = tiers.effective(db, settings.tiers)[0]          # config.toml, with the owner's Admin settings over it
+        tier, model, effort = tiers.launch_opts(cfg, adapter.name, tier=tier, model=model, effort=effort, role=role,
+                                                project=tiers.project_tier(db, cwd))
     except tiers.TierError as e:
         raise Refused(str(e))
     # Options must be ones the agent itself lists (Claude Code's own aliases too). Claude Code always lists them, so

@@ -130,7 +130,8 @@ CREATE TABLE IF NOT EXISTS projects(
   suggested_by TEXT,
   suggested_at TEXT,
   agents       TEXT,             -- agents the owner allowed here besides Claude Code, a JSON list (allow.py)
-  primary_agent TEXT             -- the agent that works in the main checkout; NULL is Claude Code (guard.py)
+  primary_agent TEXT,            -- the agent that works in the main checkout; NULL is Claude Code (guard.py)
+  tier          TEXT             -- the owner's tier for new sessions there; NULL is the roles' (tiers.py)
 );
 
 CREATE TABLE IF NOT EXISTS token_days(
@@ -522,6 +523,8 @@ class DB:
             self.conn.execute("ALTER TABLE projects ADD COLUMN agents TEXT")
         if "primary_agent" not in prcols:      # the agent that works in the main checkout (guard.py)
             self.conn.execute("ALTER TABLE projects ADD COLUMN primary_agent TEXT")
+        if "tier" not in prcols:               # the owner's tier for new sessions there (tiers.py, #187)
+            self.conn.execute("ALTER TABLE projects ADD COLUMN tier TEXT")
         pcols = {r[1] for r in self.conn.execute("PRAGMA table_info(prompts)")}
         if pcols and "form" not in pcols:
             self.conn.execute("ALTER TABLE prompts ADD COLUMN form TEXT")

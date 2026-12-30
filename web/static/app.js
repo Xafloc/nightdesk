@@ -966,6 +966,7 @@ async function projectCard(cwd) {
   projectChecks(m.body, c);
   projectUpkeep(m.body, c);
   projectAgents(m.body, c);
+  projectTier(m.body, c);
   m.foot.appendChild(btn("Close", "", () => m.close()));
   m.foot.appendChild(btn("Save note", "primary", async () => {
     try { await post("/api/projects/card", { cwd: c.cwd, note: note.value }); m.close(); toast(note.value.trim() ? "Note saved." : "Note cleared."); }
@@ -1013,6 +1014,23 @@ function projectUpkeep(body, c) {
   const sel = el("select", "finput"); UPKEEP_DAYS.forEach(([v, t]) => { const o = el("option", "", t); o.value = v; sel.appendChild(o); });
   sel.value = day; drow.appendChild(sel); body.appendChild(drow);
   sel.addEventListener("change", () => { const was = day; day = sel.value; save(() => { day = was; sel.value = was; }); });
+}
+// The tier new sessions here start on (#187; tiers.py): its sessions, workers and night tasks, unless one is picked
+// when starting. "Its roles" goes back to Admin, Models. Saved at once; the page is its only writer.
+function projectTier(body, c) {
+  body.appendChild(el("div", "label flabel", "Tier for new sessions here"));
+  body.appendChild(el("div", "cmeta", "Sessions, workers and night tasks started in this project use it, unless a tier, model or effort is picked when starting. A running chat keeps its own (its Tier button switches it)."));
+  const row = el("div", "picker"); let now = c.tier || "";
+  [["", "Its roles"], ["default", "Default"], ["light", "Light"], ["normal", "Normal"], ["hard", "Hard"], ["premium", "Premium"]].forEach(([v, t]) => {
+    const b = el("button", "pchip", t); b.setAttribute("aria-pressed", String(now === v));
+    b.title = v === "" ? "The tier each role has in Admin, Models" : v === "default" ? "No model or effort flag" : "";
+    b.addEventListener("click", async () => {
+      try { await post("/api/projects/tier", { cwd: c.cwd, tier: v || null }); now = v;
+        row.querySelectorAll(".pchip").forEach((x) => x.setAttribute("aria-pressed", "false")); b.setAttribute("aria-pressed", "true");
+        toast(v ? "New sessions in " + c.project + " start on " + t + "." : c.project + " follows the roles' tiers again."); }
+      catch (e) { if (e.message !== "signed out") toast(e.message, true); } });
+    row.appendChild(b); });
+  body.appendChild(row);
 }
 // Agents allowed in a project besides Claude Code (owner, item 527; allow.py). Off by default; each box saves at once,
 // and its warning always shows: the project's code goes to that agent's maker. Nothing is excluded by name.
@@ -1212,6 +1230,7 @@ function fold(title, right, open, build) {
 async function loadAdmin() {
   const r = await api("/api/tokens?weeks=12" + wsAmp()); const main = $("content"); main.textContent = "";
   main.appendChild(fold("Look", "theme · motion · seasonal touches", false, (b) => lookAdmin(b)));
+  main.appendChild(fold("Models", "tiers · who uses which · the second reviewer", false, (b) => modelsAdmin(b)));
   main.appendChild(fold("Morning brief", "news on your topics · weekdays", false, (b) => newsAdmin(b)));
   main.appendChild(fold("Notifications", "phone and browser · quiet hours · other channels", false, (b) => notifyAdmin(b)));
   main.appendChild(fold("Clock", "night hours · budget · autopilot · checkpoints", false, (b) => clockAdmin(b)));
@@ -2282,6 +2301,55 @@ function lookAdmin(body) {
   if (pinned) body.appendChild(el("p", "ftext", pinned.label + " stays until you change it: shuffling is off. Choose Shuffle scenes to rotate again."));
   body.appendChild(el("p", "ftext", "Clearing the whiteboard's Waiting on you is celebrated, more with Lively motion and not at all with Off."));
   body.appendChild(btn("Preview the celebration", "tiny", () => celebrate()));
+}
+// Models (#187; tiers.py): the tier tables, who uses which tier, and the second reviewer. config.toml gives the
+// starting values; what is saved here lies over it and applies at once. The page is the only writer.
+function modelsAdmin(body) {
+  body.textContent = "";
+  body.appendChild(el("p", "ftext", "A tier is a model and an effort level. Light, Normal, Hard and Premium mean what each agent's table says; each kind of work uses a tier (Default adds no flag: the agent's own choice). A tier picked when starting a session wins, and a project's card can set its own. Saved here, it applies to sessions started from now on; config.toml gives the starting values."));
+  api("/api/models").then((d) => {
+    const f = d.in_force; const tiersL = d.tiers;
+    if (d.error) body.appendChild(el("div", "cmeta pwarn", d.error));
+    (d.problems || []).forEach((p) => body.appendChild(el("div", "cmeta pwarn", "Claude Code would refuse " + p)));
+    const row = (t, node, note) => { const r = el("div", "wsrow"); r.appendChild(el("span", "ftitle cl", t)); r.appendChild(node); if (note) r.title = note; body.appendChild(r); return r; };
+    const chipsOf = (opts, cur, onpick) => { const box = el("div", "picker");
+      opts.forEach(([v, t]) => { const c = el("button", "pchip", t); c.setAttribute("aria-pressed", String(v === cur));
+        c.addEventListener("click", () => { box.querySelectorAll(".pchip").forEach((x) => x.setAttribute("aria-pressed", "false")); c.setAttribute("aria-pressed", "true"); onpick(v); });
+        box.appendChild(c); }); return box; };
+    const st = { provider: f.provider, tables: {}, roles: {}, review2: "", other: !!f.other_than_author };
+    const agentsL = [...new Set(Object.keys(f.tables).concat(d.agents || []))];   // each agent with a tier table
+    row("New session starts on", chipsOf(agentsL.map((a) => [a, a]), f.provider, (v) => { st.provider = v; }));
+    body.appendChild(el("div", "label flabel", "What each tier means"));
+    const dl = el("datalist"); dl.id = "claudemodels"; (d.claude_models || []).forEach((m) => { const o = el("option"); o.value = m; dl.appendChild(o); }); body.appendChild(dl);
+    Object.entries(f.tables).forEach(([prov, table]) => {
+      st.tables[prov] = {};
+      tiersL.forEach((t) => {
+        const [m0, e0] = (table[t] || "").split(" "); const r = el("div", "picker");
+        const mi = el("input", "finput short"); mi.value = m0 || ""; mi.placeholder = "model"; mi.spellcheck = false; if (prov === "claude") mi.setAttribute("list", "claudemodels");
+        r.appendChild(mi); let es = null;
+        if (prov === "claude") { es = el("select", "finput short");   // the line's own effort is always offered, so a Save never drops it
+          [...new Set([""].concat(d.claude_efforts || [], e0 ? [e0] : []))].forEach((x) => { const o = el("option", "", x || "no effort"); o.value = x; es.appendChild(o); });
+          es.value = e0 || ""; r.appendChild(es); }
+        st.tables[prov][t] = () => [mi.value.trim(), es ? es.value : ""].filter(Boolean).join(" ");
+        row(prov + " · " + t[0].toUpperCase() + t.slice(1), r);
+      });
+    });
+    body.appendChild(el("div", "label flabel", "Who uses which tier"));
+    const tierOpts = [["default", "Default"]].concat(tiersL.map((t) => [t, t[0].toUpperCase() + t.slice(1)]));
+    f.roles.forEach((r) => { st.roles[r.role] = r.tier;
+      row(r.words, chipsOf(tierOpts, r.tier, (v) => { st.roles[r.role] = v; })); });
+    const rv = f.roles.find((r) => r.role === "review2"); st.review2 = (rv && rv.provider) || "grok";
+    row("The second reviewer is", chipsOf(agentsL.filter((a) => a === "claude" || a === "grok").map((a) => [a, a]), st.review2, (v) => { st.review2 = v; }),
+      "Over 400 changed lines, nd checks asks for a second review by this agent");
+    const ot = el("input"); ot.type = "checkbox"; ot.checked = st.other; ot.addEventListener("change", () => { st.other = ot.checked; });
+    row("Never the agent that built the pull request", ot, "With this on, the second reviewer is another agent than the one that built the pull request, when one is allowed in the project");
+    const settings = () => ({ tiers: Object.assign({ provider: st.provider }, Object.fromEntries(Object.entries(st.tables).map(([p, t]) => [p, Object.fromEntries(Object.entries(t).map(([k, fn]) => [k, fn()]))]))),
+      roles: Object.assign({}, st.roles, { review2: st.review2 + " " + st.roles.review2 }), reviews: { other_than_author: st.other } });
+    const acts = el("div", "picker");
+    acts.appendChild(btn("Save", "tiny primary", async () => { try { await post("/api/models", { settings: settings() }); toast("Saved. Sessions started from now on use it."); modelsAdmin(body); } catch (e) { toast(e.message, true); } }));
+    if (Object.keys(d.saved || {}).length) acts.appendChild(btn("Use config.toml's", "tiny", async () => { try { await post("/api/models", { reset: true }); toast("Back to config.toml's settings."); modelsAdmin(body); } catch (e) { toast(e.message, true); } }));
+    body.appendChild(acts);
+  }).catch((e) => body.appendChild(el("div", "empty", e.message)));
 }
 function newsAdmin(body) {
   body.textContent = "";

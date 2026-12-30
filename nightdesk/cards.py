@@ -257,6 +257,7 @@ def card(db: DB, name: str | None = None, *, cwd: str | None = None) -> dict:
             "files": shown.files_for_project(db, p["cwd"]),
             "agents": allow.allowed(db, p["cwd"]), "agent_choices": allow.choices(),
             "primary": allow.primary(db, p["cwd"]),
+            "tier": (db.query("SELECT tier FROM projects WHERE cwd=?", (p["cwd"],)) or [{"tier": None}])[0]["tier"],
             **_checks(db, p["cwd"], root)}
 
 

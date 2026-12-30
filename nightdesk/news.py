@@ -57,7 +57,7 @@ def model_and_effort(db: DB, adapter=None) -> tuple[str, str | None]:
     if m in MODELS:
         return m, None                      # picked in Admin: the owner's choice, never a role's
     from . import tiers
-    r_model, r_effort = tiers.role_opts("news", adapter=adapter)   # an unlisted model falls back to sonnet
+    r_model, r_effort = tiers.role_opts("news", adapter=adapter, db=db)   # an unlisted model falls back to sonnet
     return (r_model, r_effort) if r_model else ("sonnet", None)
 
 

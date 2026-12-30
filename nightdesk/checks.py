@@ -26,7 +26,7 @@ def second_reviewer(db: DB, repo: str, info: dict) -> tuple[str, str | None]:
     agent (Grok by default). With [reviews] other_than_author, an agent other than the one that built the PR: its
     branch (agent/<agent>/...) names a guest, else the project's primary agent built it."""
     from . import allow, registry, tiers
-    cfg, error = tiers.in_force_with_error()
+    cfg, error = tiers.in_force_with_error(db)
     agent = tiers.review_provider(cfg)
     if error:                               # never a silent fallback: say the settings were not used
         return agent, f"{error.rstrip('.')}, so the default review settings are used ({WORDS.get(agent, agent)})"

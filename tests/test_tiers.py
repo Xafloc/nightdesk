@@ -195,6 +195,18 @@ class LaunchByTierTest(TempCase):
         self.launch(name="plain2", tier="default", role="night")                  # the page's Default chip
         self.assertEqual((self.a.last["model"], self.a.last["effort"]), (None, None))
 
+    def test_a_launch_follows_the_page_settings_and_the_projects_tier_at_once(self):
+        tiers.save_settings(self.db, self.data, {"roles": {"night": "hard"}})         # no restart
+        self.launch(name="night", role="night")
+        self.assertEqual((self.a.last["model"], self.a.last["effort"]), ("opus", "high"))
+        with self.db as conn:
+            conn.execute("INSERT INTO projects(cwd, created_at) VALUES (?, 't')", (str(self.work),))
+        tiers.save_project_tier(self.db, self.data, str(self.work), "light")
+        self.launch(name="night2", role="night")
+        self.assertEqual(self.a.last["model"], "haiku")                             # the project's card wins
+        self.launch(name="mine", role="project", tier="normal")
+        self.assertEqual(self.a.last["model"], "sonnet")                            # a tier picked still wins
+
     def test_what_claude_code_does_not_list_is_refused_even_when_its_list_is_unreadable(self):
         self.settings.tiers = tiers.load({"tiers": {"claude": {"hard": "opus ludicrous"}}})
         with self.assertRaises(control.Refused):
@@ -576,3 +588,47 @@ class GrokTiersTest(TempCase):
         tiers.record(self.db, "c-1", "hard", "opus", "high")
         self.assertEqual(tiers.resume_opts(self.db, "g-1", "grok"), {"model": "grok-4.7"})   # Grok keeps none
         self.assertEqual(tiers.resume_opts(self.db, "c-1", "claude"), {})                      # Claude keeps its own
+
+
+class PageSettingsTest(TempCase):
+    def test_admin_settings_lie_over_config_toml_and_go_back_to_it(self):
+        base = tiers.load({"tiers": {"claude": {"normal": "sonnet high"}}})
+        self.assertEqual(tiers.effective(self.db, base), (base, None))                # nothing saved: config.toml
+        tiers.save_settings(self.db, self.data, {"tiers": {"claude": {"light": "sonnet low"}}, "roles": {"night": "hard"},
+                                                 "reviews": {"other_than_author": True}})
+        cfg, err = tiers.effective(self.db, base)
+        self.assertIsNone(err)
+        self.assertEqual(tiers.resolve(cfg, "claude", "light"), ("sonnet", "low"))   # the page's line
+        self.assertEqual(tiers.resolve(cfg, "claude", "normal"), ("sonnet", "high"))  # config.toml's kept
+        self.assertEqual((tiers.role_tier(cfg, "night"), cfg["other_than_author"]), ("hard", True))
+        from nightdesk.control import Refused
+        with self.assertRaises(Refused):                                              # checked whole, never kept
+            tiers.save_settings(self.db, self.data, {"roles": {"night": "huge"}})
+        self.assertEqual(tiers.role_tier(tiers.effective(self.db, base)[0], "night"), "hard")
+        tiers.save_settings(self.db, self.data, {})                                    # Use config.toml's
+        self.assertEqual(tiers.effective(self.db, base), (base, None))
+
+    def test_only_the_page_writes_the_models_settings_or_a_projects_tier(self):
+        import re
+        from pathlib import Path
+        root = Path(__file__).resolve().parent.parent / "nightdesk"
+        for name in ("save_settings", "save_project_tier"):
+            callers = [p.name for p in root.rglob("*.py") if re.search(rf"tiers\.{name}\b", p.read_text())]
+            self.assertEqual(callers, ["server.py"], name)
+
+    def test_a_projects_tier_comes_before_the_roles_and_never_for_the_chief(self):
+        d = tiers.load({})
+        opts = lambda **kw: tiers.launch_opts(d, "claude", **{"tier": None, "model": None, "effort": None, **kw})
+        self.assertEqual(opts(role="night", project="hard"), ("hard", "opus", "high"))
+        self.assertEqual(opts(role="project", project="default"), (None, None, None))
+        self.assertEqual(opts(role="chief", project="hard"), (None, None, None))      # the chief: its own role
+        self.assertEqual(opts(role="project", project="hard", tier="light"), ("light", "haiku", None))   # named wins
+        from nightdesk.control import Refused
+        with self.assertRaises(Refused):
+            tiers.save_project_tier(self.db, self.data, str(self.tmp), "huge")
+        with self.db as conn:
+            conn.execute("INSERT INTO projects(cwd, created_at) VALUES (?, 't')", (str(self.tmp),))
+        tiers.save_project_tier(self.db, self.data, str(self.tmp), "hard")
+        self.assertEqual(tiers.project_tier(self.db, str(self.tmp)), "hard")
+        tiers.save_project_tier(self.db, self.data, str(self.tmp), None)
+        self.assertIsNone(tiers.project_tier(self.db, str(self.tmp)))

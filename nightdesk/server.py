@@ -272,7 +272,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         return {**(tiers.of(db, sid) or {}),
                 "pending": bool(db.query("SELECT 1 FROM kv WHERE key=?", (f"tier_pending_{sid}",))),
                 "failed": next((r[0] for r in db.query("SELECT value FROM kv WHERE key=?", (f"tier_failed_{sid}",))), None),
-                "table": tiers.describe(settings.tiers)["tables"].get(agent, {})}
+                "table": tiers.describe(tiers.effective(db, settings.tiers)[0])["tables"].get(agent, {})}
 
     async def api_session(request: Request):
         d = await asyncio.to_thread(queries.session, db, request.path_params["sid"],
@@ -366,6 +366,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         return adapters.get(rows[0]["agent"]) if rows else None
 
     async def api_options(request: Request):
+        cfg, cfg_error = tiers.effective(db, settings.tiers)
         def build():
             known = registry.known()
             return {"agents": [{"name": name, "models": a.models(), "efforts": a.efforts(),
@@ -374,8 +375,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                                 "installed": bool(a.executable()) if hasattr(a, "executable") else None}
                                for name, a in adapters.items()],
                     "roots": list(settings.launch_roots), "folders": queries.folders(db, ws_param(request)),
-                    "tiers": tiers.describe(settings.tiers), "tiers_error": settings.tiers_error,
-                    "tiers_problems": tiers.problems(settings.tiers, adapters["claude"]) if "claude" in adapters else []}
+                    "tiers": tiers.describe(cfg), "tiers_error": " ".join(x for x in (settings.tiers_error, cfg_error) if x) or None,
+                    "tiers_problems": tiers.problems(cfg, adapters["claude"]) if "claude" in adapters else []}
         return JSONResponse(await asyncio.to_thread(build))
 
     async def api_launch(request: Request):
@@ -682,6 +683,28 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         if "primary" in b:
             return await act(allow.set_primary, db, data, str(b.get("cwd") or ""), b.get("primary"))
         return await act(allow.save, db, data, str(b.get("cwd") or ""), b.get("agents"))
+
+    async def api_project_tier(request: Request):
+        """The owner's tier for new sessions in one project (tiers.py). The page is its only writer."""
+        b = await body_of(request)
+        return await act(tiers.save_project_tier, db, data, str(b.get("cwd") or ""), b.get("tier") or None)
+
+    async def api_models(request: Request):
+        """Admin, Models: the tier tables, the roles and the review settings (tiers.py). The page is the only writer:
+        a tier spends the owner's plan. What is saved lies over config.toml and applies at once."""
+        if request.method == "POST":
+            b = await body_of(request)
+            return await act(tiers.save_settings, db, data, {} if b.get("reset") else b.get("settings"))
+        def read():
+            cfg, err = tiers.effective(db, settings.tiers)
+            claude = adapters.get("claude")
+            return {"in_force": tiers.describe(cfg), "base": tiers.describe(settings.tiers),
+                    "saved": tiers.page_settings(db), "error": " ".join(x for x in (settings.tiers_error, err) if x) or None,
+                    "problems": tiers.problems(cfg, claude) if claude else [], "agents": list(adapters),
+                    "tiers": list(tiers.TIERS), "roles": [{"role": r, "words": tiers.ROLE_WORDS[r]} for r in tiers.ROLES],
+                    "claude_models": [m["id"] for m in claude.models()] + list(tiers.CLAUDE_ALIASES) if claude else [],
+                    "claude_efforts": claude.efforts() if claude else []}
+        return JSONResponse(await asyncio.to_thread(read))
 
     async def api_project_upkeep(request: Request):
         """The owner's weekly upkeep for one project (upkeep.py). The page is its only writer."""
@@ -1150,7 +1173,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
 
     async def api_quick(request: Request):
         b = await body_of(request)
-        return await act(quick.ask, adapters["claude"], data, b.get("messages"))
+        return await act(quick.ask, adapters["claude"], data, b.get("messages"), None, db)
 
     async def api_health(request: Request):
         now = time.time()
@@ -1179,6 +1202,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/projects/card", api_project_card, methods=["GET", "POST"]),
         Route("/api/projects/agents", api_project_agents, methods=["POST"]),
         Route("/api/projects/upkeep", api_project_upkeep, methods=["POST"]),
+        Route("/api/projects/tier", api_project_tier, methods=["POST"]),
+        Route("/api/models", api_models, methods=["GET", "POST"]),
         Route("/api/agents/second", api_second_agents, methods=["GET", "POST"]),
         Route("/api/workspaces", api_workspaces, methods=["GET", "POST"]),
         Route("/api/messages", api_messages),

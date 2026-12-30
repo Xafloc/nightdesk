@@ -340,14 +340,16 @@ def cmd_tiers(args):
     """What each tier means per provider, and which tier each role uses (config.toml's [tiers] and [roles])."""
     from . import tiers
     settings = config_mod.load(paths.config_dir())
-    if settings.tiers_error:
-        print(settings.tiers_error)
-    d = tiers.describe(settings.tiers)
-    print("Nightdesk reads [tiers] and [roles] in config.toml when it starts: restart it after a change "
-          "(systemctl --user restart nightdesk). This is the file now.")
+    cfg, admin_error = tiers.effective(_db(), settings.tiers)
+    for e in (settings.tiers_error, admin_error):
+        if e:
+            print(e)
+    d = tiers.describe(cfg)
+    print("In force: config.toml's [tiers], [roles] and [reviews], with what you set in Admin, Models over them "
+          "(the page applies at once; a config.toml edit needs a restart).")
     print(f"Default provider (New session starts on it): {d['provider']}")
     claude = registry.adapters().get("claude")
-    for p in (tiers.problems(settings.tiers, claude) if claude else []):
+    for p in (tiers.problems(cfg, claude) if claude else []):
         print("Claude Code would refuse: " + p)
     for p, table in d["tables"].items():
         print(f"{p}: " + ", ".join(f"{t} = {table[t]}" for t in tiers.TIERS if t in table))
