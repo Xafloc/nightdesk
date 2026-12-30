@@ -806,6 +806,7 @@ async function newSession(folder) {
   const copts = el("div", "copts"), gnote = el("div", "cmeta pwarn"); gnote.hidden = true;
   const agentPicked = (v) => { const a = o.agents.find((x) => x.name === v) || ag; const second = !!a.second;
     copts.hidden = second; gnote.hidden = !second; if (second) { pick.agent_name = ""; pick.model = ""; pick.effort = ""; }
+    m.foot.querySelectorAll(".tpick").forEach((x) => x.remove());   // open Timer choices: they would start Claude Code
     m.foot.querySelectorAll(".claudeonly").forEach((b) => { b.hidden = second; });
     gnote.textContent = second ? a.display + " works on a new branch in its own git worktree beside the project, and only in a project whose card allows it. "
       + "The project's code, and anything it reads there, goes to " + (a.vendor || "its maker") + ". It runs on your plan's usage, or within the weekly cap if you pay per use (Admin, Agents)."
