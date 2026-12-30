@@ -6,6 +6,10 @@
   default, or Claude Code), and `[reviews] other_than_author = true` picks one other than the agent that built the
   pull request. `nd checks` reads these instead of always asking for Grok. The review queue's table was rebuilt to
   allow a Claude Code second review, every row kept.
+- The night shift's note no longer says a task could not start after it has started, or after you removed it; it
+  is read as it stands. A weekly upkeep task armed again shows under Lined up, not with last week's result (and
+  with no Remove, since Nightdesk keeps those). A start that crashes shows its error and
+  waits ten minutes, as a refused one does.
 
 ## 0.1.103
 
