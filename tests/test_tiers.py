@@ -255,14 +255,42 @@ class LaunchByTierTest(TempCase):
             conn.execute("INSERT INTO projects(cwd, created_at) VALUES (?, 't')", (str(sub),))
         self.assertEqual(tiers.project_tier(self.db, str(sub)), "light")
         from nightdesk import cards
-        self.assertEqual(cards.card(self.db, cwd=str(sub))["tier_from"], str(self.work))     # the card says where
-        out = tiers.save_project_tier(self.db, self.data, str(sub), "hard")                   # the same rule saves
-        self.assertEqual((out["cwd"], out["inherited"]), (str(self.work), True))
-        self.assertEqual(tiers.project_tier(self.db, str(self.work)), "hard")
-        with self.db as conn:                       # a tier set on the sub-folder's own row is its own
-            conn.execute("UPDATE projects SET tier='premium' WHERE cwd=?", (str(sub),))
-        self.assertEqual((tiers.project_tier(self.db, str(sub)), tiers.tier_owner(self.db, str(sub))),
-                         ("premium", str(sub)))
+        card = cards.card(self.db, cwd=str(sub))
+        self.assertEqual((card["tier"], card["tier_own"], card["tier_from"], card["tier_project"]),
+                         ("light", None, str(self.work), None))                 # the card says where it comes from
+
+    def test_a_project_inside_another_gets_its_own_tier_and_never_changes_its_siblings(self):
+        a, b = self.work / "a", self.work / "b"
+        a.mkdir()
+        b.mkdir()
+        with self.db as conn:
+            for p in (self.work, a, b):
+                conn.execute("INSERT INTO projects(cwd, created_at) VALUES (?, 't')", (str(p),))
+        tiers.save_project_tier(self.db, self.data, str(self.work), "light")
+        out = tiers.save_project_tier(self.db, self.data, str(a), "premium")
+        self.assertEqual((out["cwd"], out["saved"], out["tier"], out["tier_own"], out["tier_from"]),
+                         (str(a), "premium", "premium", "premium", None))
+        self.assertEqual([tiers.project_tier(self.db, str(p)) for p in (self.work, a, b)], ["light", "premium", "light"])
+        out = tiers.save_project_tier(self.db, self.data, str(a), None)        # Its roles: back to the one above
+        self.assertEqual((out["tier"], out["tier_own"], out["tier_from"]), ("light", None, str(self.work)))
+        tiers.save_project_tier(self.db, self.data, str(a), "hard")            # the next pick is its own again
+        self.assertEqual([tiers.project_tier(self.db, str(p)) for p in (self.work, a, b)], ["light", "hard", "light"])
+
+    def test_a_plain_subfolder_sets_its_projects_tier_and_says_so(self):
+        sub = self.work / "src"
+        sub.mkdir()
+        with self.db as conn:
+            conn.execute("INSERT INTO projects(cwd, created_at) VALUES (?, 't')", (str(self.work),))
+        out = tiers.save_project_tier(self.db, self.data, str(sub), "normal")
+        self.assertEqual((out["cwd"], out["inherited"], out["tier_project"], out["tier"]),
+                         (str(self.work), True, str(self.work), "normal"))
+        self.assertFalse(self.db.query("SELECT 1 FROM projects WHERE cwd=?", (str(sub),)))
+
+    def test_the_card_redraws_from_what_the_save_returns(self):
+        js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()
+        self.assertIn("Object.assign(c, { tier: r.tier, tier_own: r.tier_own, tier_project: r.tier_project, "
+                      "tier_from: r.tier_from });", js)
+        self.assertIn("a tier picked here applies to the whole project", js)
 
     def test_what_claude_code_does_not_list_is_refused_even_when_its_list_is_unreadable(self):
         self.settings.tiers = tiers.load({"tiers": {"claude": {"hard": "opus ludicrous"}}})
@@ -702,6 +730,31 @@ class PageSettingsTest(TempCase):
         self.assertEqual(tier("jobs"), {"bare": "default", "sonnet": None, "night": None})
         DB(path)                                                          # run again: nothing changes
         self.assertEqual(tier("plans")["bare"], "default")
+
+    def test_the_tier_migration_looks_again_under_the_lock(self):
+        import sqlite3
+        from unittest import mock
+        from nightdesk import db as dbmod
+        path = self.tmp / "race.sqlite"
+        dbmod.DB(path).conn.close()
+        other = sqlite3.connect(path)
+        other.execute("ALTER TABLE plans DROP COLUMN tier")
+        other.commit()
+
+        class Racing(sqlite3.Connection):       # another process adds it between the first look and the lock
+            raced = False
+
+            def execute(self, sql, *a):
+                if sql == "BEGIN IMMEDIATE" and not Racing.raced:
+                    Racing.raced = True
+                    other.execute("ALTER TABLE plans ADD COLUMN tier TEXT")
+                    other.commit()
+                return super().execute(sql, *a)
+        real = sqlite3.connect
+        with mock.patch.object(dbmod.sqlite3, "connect", lambda *a, **k: real(*a, factory=Racing, **k)):
+            dbmod.DB(path)                                                # no "duplicate column name"
+        other.close()
+        self.assertTrue(Racing.raced)
 
     def test_a_save_keeps_the_effort_of_a_line_with_no_effort_choice(self):
         from pathlib import Path

@@ -607,12 +607,15 @@ class DB:
             if tcols and "tier" not in tcols:
                 # saved before tiers with nothing picked meant "no flag": keep it, or NULL (Auto) would start them on
                 # a project's or role's tier set later. One transaction, so a crash never adds the column without it.
-                self.conn.execute("BEGIN IMMEDIATE")
-                try:
-                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN tier TEXT")
-                    self.conn.execute(f"UPDATE {table} SET tier='default' WHERE COALESCE(model, '')=''"
-                                      " AND COALESCE(effort, '')=''"
-                                      + (" AND started_session_id IS NULL" if table == "plans" else " AND kind='launch'"))
+                if self.conn.in_transaction:
+                    self.conn.commit()
+                self.conn.execute("BEGIN IMMEDIATE")    # the write lock first, then look again: another process may
+                try:                                     # have added it meanwhile
+                    if "tier" not in {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}:
+                        self.conn.execute(f"ALTER TABLE {table} ADD COLUMN tier TEXT")
+                        self.conn.execute(f"UPDATE {table} SET tier='default' WHERE COALESCE(model, '')=''"
+                                          " AND COALESCE(effort, '')=''"
+                                          + (" AND started_session_id IS NULL" if table == "plans" else " AND kind='launch'"))
                     self.conn.execute("COMMIT")
                 except Exception:
                     self.conn.execute("ROLLBACK")

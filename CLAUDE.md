@@ -272,8 +272,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   every review. Grok keeps no saved model, so its resume passes the recorded one. The server's copy is in force
   (`tiers.use`, read by quick chat and the brief through `in_force`, as by launches), and the owner's page settings
   lie over it (`tiers.effective`, kv `model_settings`: Admin, Models; `projects.tier`: a project's card, for
-  `PROJECT_ROLES` only; `tiers.tier_owner`: the nearest folder at or above with a tier set, which the card shows and
-  a save writes; plans and launch jobs saved before the column with no model or effort were set to `default`). `tiers.save_settings` and `tiers.save_project_tier` have one caller each, the page's
+  `PROJECT_ROLES` only; `tiers.tier_owner`: the nearest folder at or above with a tier set, read only; a save writes
+  the folder's own project (`allow.project_of`), never a parent's, and returns `tier_view` for the card to redraw; plans and launch jobs saved before the column with no model or effort were set to `default`). `tiers.save_settings` and `tiers.save_project_tier` have one caller each, the page's
   routes (a test checks): a tier spends the owner's plan. A page change applies at once; a config.toml edit needs a
   restart.
   `tiers.problems` names a Claude line Claude Code would refuse (`nd tiers`, New session); quick chat and the brief

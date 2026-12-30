@@ -315,9 +315,10 @@ def save_project_tier(db, data, cwd: str, tier) -> dict:
     from . import allow
     if tier is not None and tier not in TIERS + (DEFAULT,):
         raise Refused(f"A tier is light, normal, hard, premium or default, not {tier!r}.")
-    # set on the project the folder belongs to, as launches read it: a tier-only row for a sub-folder would cut it off
-    # from its parent's allowed agents and primary agent (allow.project_of stops at the nearest row)
-    key = (tier_owner(db, cwd) or allow.project_of(db, cwd) or cwd) if cwd else ""   # where project_tier reads it
+    # set on the project the folder belongs to (its own row, else the nearest above): a folder that is a project of
+    # its own gets its own tier and never changes its parent's or its siblings'. A tier-only row for a plain sub-folder
+    # would cut it off from its parent's allowed agents and primary agent (allow.project_of stops at the nearest row).
+    key = (allow.project_of(db, cwd) or cwd) if cwd else ""
     if not key or not (db.query("SELECT 1 FROM projects WHERE cwd=?", (key,))
                        or db.query("SELECT 1 FROM sessions WHERE cwd=? LIMIT 1", (key,))):
         raise Refused("Nightdesk does not know that project.")
@@ -325,7 +326,20 @@ def save_project_tier(db, data, cwd: str, tier) -> dict:
         conn.execute("INSERT INTO projects(cwd, tier, created_at) VALUES (?,?,?)"
                      " ON CONFLICT(cwd) DO UPDATE SET tier=excluded.tier", (key, tier, ledger.now_iso()))
     log_action(data, f"project {key!r} tier set to {tier or 'its roles'}")
-    return {"cwd": key, "tier": tier, "inherited": key != cwd}
+    return {"cwd": key, "saved": tier, "inherited": key != cwd, **tier_view(db, cwd)}   # the card redraws from it
+
+
+def tier_view(db, cwd: str) -> dict:
+    """What a project card shows about a folder's tier, as launches read it: `tier` in force (None: the roles'),
+    `tier_own` set on its project, `tier_project` (the project it is part of, when not itself) and `tier_from` (the
+    folder above whose tier it uses, when its project sets none)."""
+    from . import allow
+    own = allow.project_of(db, cwd)
+    owner = tier_owner(db, cwd)
+    row = db.query("SELECT tier FROM projects WHERE cwd=?", (own,)) if own else []
+    return {"tier": project_tier(db, cwd), "tier_own": (row[0]["tier"] or None) if row else None,
+            "tier_project": own if own and own != cwd else None,
+            "tier_from": owner if owner and owner != own else None}
 
 
 def role_opts(role: str, provider: str = "claude", adapter=None, db=None) -> tuple[str | None, str | None]:

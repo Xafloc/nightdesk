@@ -1013,22 +1013,35 @@ function projectUpkeep(body, c) {
   sel.addEventListener("change", () => { const was = day; day = sel.value; save(() => { day = was; sel.value = was; }); });
 }
 // The tier new sessions here start on (#187; tiers.py): its sessions, workers and night tasks, unless one is picked
-// when starting. "Its roles" goes back to Admin, Models. Saved at once; the page is its only writer.
+// when starting. "Its roles" goes back to Admin, Models. Saved at once on the folder's own project (never a parent's,
+// so a sibling never changes); the page is its only writer, and redraws from what the save says is now in force.
+const baseName = (p) => String(p || "").replace(/\/+$/, "").replace(/^.*\//, "");
 function projectTier(body, c) {
-  body.appendChild(el("div", "label flabel", "Tier for new sessions here"));
-  body.appendChild(el("div", "cmeta", "Sessions, workers and night tasks started in this project use it, unless a tier, model or effort is picked when starting. A running chat keeps its own (its Tier button switches it)."));
-  if (c.tier_from) body.appendChild(el("div", "cmeta", "This folder is part of " + c.tier_from.replace(/^.*\//, "") + ": its tier is set there, for both."));
-  const row = el("div", "picker"); let now = c.tier || "";
-  [["", "Its roles"], ["default", "Default"], ["light", "Light"], ["normal", "Normal"], ["hard", "Hard"], ["premium", "Premium"]].forEach(([v, t]) => {
-    const b = el("button", "pchip", t); b.setAttribute("aria-pressed", String(now === v));
-    b.title = v === "" ? "The tier each role has in Admin, Models" : v === "default" ? "No model or effort flag" : "";
-    b.addEventListener("click", async () => {
-      try { await post("/api/projects/tier", { cwd: c.cwd, tier: v || null }); now = v;
-        row.querySelectorAll(".pchip").forEach((x) => x.setAttribute("aria-pressed", "false")); b.setAttribute("aria-pressed", "true");
-        toast(v ? "New sessions in " + c.project + " start on " + t + "." : c.project + " follows the roles' tiers again."); }
-      catch (e) { if (e.message !== "signed out") toast(e.message, true); } });
-    row.appendChild(b); });
-  body.appendChild(row);
+  const box = el("div"); body.appendChild(box);
+  const TIERL = [["", "Its roles"], ["default", "Default"], ["light", "Light"], ["normal", "Normal"], ["hard", "Hard"], ["premium", "Premium"]];
+  const label = (v) => (TIERL.find(([x]) => x === (v || "")) || [, v])[1];
+  const draw = () => {
+    box.replaceChildren();
+    box.appendChild(el("div", "label flabel", "Tier for new sessions here"));
+    box.appendChild(el("div", "cmeta", "Sessions, workers and night tasks started in this project use it, unless a tier, model or effort is picked when starting. A running chat keeps its own (its Tier button switches it)."));
+    if (c.tier_project) box.appendChild(el("div", "cmeta", "This folder is part of the " + baseName(c.tier_project) + " project: a tier picked here applies to the whole project."));
+    if (c.tier_from) box.appendChild(el("div", "cmeta", "No tier is set on this project, so it uses " + baseName(c.tier_from) + "'s: " + label(c.tier) + ". Picking one here sets its own; " + baseName(c.tier_from) + " and the projects beside it do not change."));
+    const row = el("div", "picker"); const now = c.tier_own || "";
+    TIERL.forEach(([v, t]) => {
+      const b = el("button", "pchip", v === "" && c.tier_from ? "From " + baseName(c.tier_from) : t); b.setAttribute("aria-pressed", String(now === v));
+      b.title = v === "" ? (c.tier_from ? "Nothing set on this project: it uses " + baseName(c.tier_from) + "'s tier" : "The tier each role has in Admin, Models") : v === "default" ? "No model or effort flag" : "";
+      b.addEventListener("click", async () => {
+        try { const r = await post("/api/projects/tier", { cwd: c.cwd, tier: v || null });
+          Object.assign(c, { tier: r.tier, tier_own: r.tier_own, tier_project: r.tier_project, tier_from: r.tier_from });
+          draw();
+          toast(r.tier_own ? "New sessions in " + baseName(r.cwd) + " start on " + label(r.tier_own) + "."
+            : r.tier_from ? baseName(r.cwd) + " has no tier of its own now: it uses " + baseName(r.tier_from) + "'s, " + label(r.tier) + "."
+            : baseName(r.cwd) + " follows the roles' tiers again."); }
+        catch (e) { if (e.message !== "signed out") toast(e.message, true); } });
+      row.appendChild(b); });
+    box.appendChild(row);
+  };
+  draw();
 }
 // Agents allowed in a project besides Claude Code (owner, item 527; allow.py). Off by default; each box saves at once,
 // and its warning always shows: the project's code goes to that agent's maker. Nothing is excluded by name.

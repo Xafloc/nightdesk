@@ -8,7 +8,8 @@
   sessions, workers and night tasks start on (a tier picked when starting still wins; the chief and the reviewers
   keep their own). New session, Queue and Timer start on Auto: the project's tier, else the role's; Default is a
   pick of its own (no flag). Only what differs from config.toml is saved. The morning brief's Model gains "Its tier".
-  A sub-folder uses the nearest tier set at or above it. Up next cards and timed starts saved earlier with nothing
+  A sub-folder uses the nearest tier set at or above it; a project inside another can have its own, and picking it
+  never changes the projects around it. Up next cards and timed starts saved earlier with nothing
   picked stay on Default (no flag), as they were saved.
 - **Who gives the second review** (#187, your YES on items 647 and 692): `[roles] review2` names the agent (Grok by
   default, or Claude Code), and `[reviews] other_than_author = true` picks one other than the agent that built the
