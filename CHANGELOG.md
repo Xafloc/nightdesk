@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.104
 
 - **Models in Admin** (your YES, #187): the tier tables, the tier each kind of work uses, the default agent for New
   session and the second reviewer, set on the page and applied at once to sessions started from then on; config.toml
