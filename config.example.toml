@@ -44,3 +44,26 @@ remote_control = true
 # in /proc/PID/comm), any other of yours that hides its folder and never works in a worktree.
 # [worktrees]
 # skip_processes = []
+
+# Model tiers and roles (`nd tiers` shows what is in force). A tier is a model, then an effort level if any; change
+# one line to move a tier. A role is a tier, or a provider then a tier; "default" adds no flag (the agent's own
+# choice). A model or effort picked when starting a session wins over its tier.
+# [tiers]
+# provider = "claude"
+# [tiers.claude]
+# light = "haiku"
+# normal = "sonnet medium"
+# hard = "opus high"
+# premium = "opus max"
+# [tiers.grok]          # Grok lists no effort levels, so its tiers name a model only
+# light = "grok-4.7-build-fast"
+# normal = "grok-4.7"
+# [roles]
+# chief = "default"
+# project = "default"   # sessions you start
+# worker = "default"    # sessions another session starts
+# night = "normal"      # night tasks, unless the task names its own model
+# quick = "light"       # quick chat
+# news = "light"        # the morning brief, unless you picked its model in Admin
+# review1 = "default"   # the first reviewer
+# review2 = "grok default"

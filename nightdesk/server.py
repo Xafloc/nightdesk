@@ -20,7 +20,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from . import auth, control, importer, inbox, liveness, mail, prefs, queries, readings, registry, standing, term, tmuxctl, uploads
-from . import agents, allow, board, budget, cards, clock, floor, looks, news, releases, updates, notify, plugins, prompts, quick, registers, screen, shown, monitor, upkeep, workspaces
+from . import agents, allow, board, budget, cards, clock, floor, looks, news, releases, updates, notify, plugins, prompts, quick, registers, screen, shown, monitor, tiers, upkeep, workspaces
 from .channels import ntfy as ntfy_channel, webpush
 from .adapters import grok as grok_adapter
 from .config import Settings
@@ -339,7 +339,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                                 "vendor": known.get(name, {}).get("vendor"), "second": getattr(a, "typed", True) is False,
                                 "installed": bool(a.executable()) if hasattr(a, "executable") else None}
                                for name, a in adapters.items()],
-                    "roots": list(settings.launch_roots), "folders": queries.folders(db, ws_param(request))}
+                    "roots": list(settings.launch_roots), "folders": queries.folders(db, ws_param(request)),
+                    "tiers": tiers.describe(settings.tiers), "tiers_error": settings.tiers_error}
         return JSONResponse(await asyncio.to_thread(build))
 
     async def api_launch(request: Request):
@@ -351,7 +352,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             res = control.launch(db, data, tmux, adapter, settings, cwd=str(b.get("cwd") or ""),
                                  name=str(b.get("name") or ""), prompt=b.get("prompt") and str(b["prompt"]),
                                  model=b.get("model") or None, effort=b.get("effort") or None,
-                                 agent_name=b.get("agent_name") or None)
+                                 agent_name=b.get("agent_name") or None, tier=b.get("tier") or None, role="project")
             workspaces.file_new_folder(db, control.check_folder(str(b.get("cwd") or ""), settings), b.get("workspace_id"))
             return res
         return await act(do)

@@ -277,7 +277,7 @@ def fire(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
             if (note := untrusted_note(adapters["claude"], job["target"])) and night_on(db, now):
                 return _start_run(db, job["id"], "failed", note, now=now)
             out = control.launch(db, data, tmux, adapters["claude"], settings_, cwd=job["target"], name=job["name"],
-                                 prompt=job["text"], model=job["model"], effort=job["effort"])
+                                 prompt=job["text"], model=job["model"], effort=job["effort"], role="project")
             return _start_run(db, job["id"], "ok", f"Started session {out['session_id'][:8]}", out["session_id"], now)
         if kind == "command":
             return _fire_command(db, data, job, now)
@@ -486,7 +486,7 @@ def _start_night(db, data, tmux, adapters, settings_, job, now) -> int:
     out = control.launch(db, data, tmux, adapters["claude"], settings_, cwd=job["target"], name="Night: " + job["name"],
                          prompt=_night_prompt(job, push, branch), model=job["model"], effort=job["effort"], disallowed=block,
                          parent_session_id=job["created_by"] if job["created_by"] not in ("owner", "board") else None,
-                         worker=True)
+                         worker=True, role="night")
     with db as conn:
         conn.execute("UPDATE jobs SET enabled=0 WHERE id=?", (job["id"],))   # a night task runs once (upkeep re-arms weekly)
     rid = _start_run(db, job["id"], "running", None, out["session_id"], now)

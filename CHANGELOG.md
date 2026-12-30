@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Model tiers** (#187, your YES on item 647). Four tiers, Light, Normal, Hard and Premium, each a model and an effort
+  level per provider, one line each in config.toml (`[tiers.claude]`: Light = Haiku, Normal = Sonnet medium, Hard =
+  Opus high, Premium = Opus max). Pick one when starting a session (New session, or `nd launch --tier`); the card
+  shows it, and a resume, a restore or a /clear keeps the same model and effort. `nd tiers` lists what is in force.
+- **Roles** pick a tier, and a provider if not the default: night tasks start on Normal, quick chat and the morning
+  brief on Light (unless you picked the brief's model in Admin); the chief, your sessions, workers and the reviewers
+  stay on "default", which adds no flag, as before. A line Nightdesk cannot use keeps the defaults and says why.
+
 ## 0.1.102
 
 - A session started with a long first prompt starts again: the prompt is read from a file instead of going on

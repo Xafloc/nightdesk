@@ -98,10 +98,12 @@ def restore(db: DB, tmux: tmuxctl.Tmux, adapters: dict, log=print) -> list[dict]
         else:
             token = secrets.token_hex(8)
             try:
-                from . import guard, ids        # every block its launch had, and the guard rules, as control.resume
-                rules = guard.resume_rules(db, ids.session_id(row["agent"], asid), row["agent"],
-                                           getattr(adapter, "typed", True) is not False, row["cwd"])
-                argv = adapter.resume_argv(asid, name=name, remote_control=remote_allowed(row), **rules)
+                from . import guard, ids, tiers  # every block its launch had, and the guard rules, as control.resume
+                rsid = ids.session_id(row["agent"], asid)
+                rules = guard.resume_rules(db, rsid, row["agent"], getattr(adapter, "typed", True) is not False,
+                                           row["cwd"])
+                argv = adapter.resume_argv(asid, name=name, remote_control=remote_allowed(row), **rules,
+                                           **tiers.resume_opts(db, rsid))     # the model and effort it started with
                 tmux.new_session(
                     tname, row["cwd"],
                     claude_token.wrap(argv) if row["agent"] == "claude" else argv,   # never another agent

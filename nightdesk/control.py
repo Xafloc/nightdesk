@@ -125,8 +125,10 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
            agent_name: str | None = None, parent_session_id: str | None = None,
            check_root: bool = True, disallowed: list[str] | None = None, worktree: dict | None = None,
            read_only: bool = False, allow_rewrite: int | None = None, caller: str | None = None,
-           worker: bool = False) -> dict:
-    """`worker`: a short-lived session (a review desk, a night task, one another session starts), which gets
+           worker: bool = False, tier: str | None = None, role: str | None = None) -> dict:
+    """`tier` (light, normal, hard, premium, default) picks the model and effort from config.toml's table for this
+    agent; `role` gives the tier its role has when none is asked for. A model or effort named outright wins.
+    `worker`: a short-lived session (a review desk, a night task, one another session starts), which gets
     `[launch] remote_control_workers` (off by default) instead of `remote_control`; recorded so a resume keeps it."""
     try:
         name = _clean_name(name)
@@ -155,11 +157,27 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
                       "and point the session at it.")
     if prompt and (why := _prompt_problem(prompt, PREAMBLE_ROOM if worktree is not None or check_root else 0)):
         raise Refused(why)                  # by bytes, before anything is made; the kernel counts bytes
-    # Options must be ones the agent itself lists; anything else adds no flag at all.
-    if model and model not in {m["id"] for m in adapter.models()}:
+    from . import tiers
+    if model or effort:
+        tier = None                         # named outright: not a tier
+    else:
+        if not tier and role:
+            r_provider, r_tier = tiers.for_role(settings.tiers, role)
+            tier = r_tier if r_provider == adapter.name else None   # a role for another agent leaves this one alone
+        try:
+            model, effort = tiers.resolve(settings.tiers, adapter.name, tier)
+        except tiers.TierError as e:
+            raise Refused(str(e))
+        tier = None if tier == tiers.DEFAULT else tier
+    # Options must be ones the agent itself lists (Claude Code's own aliases too); anything else adds no flag at all.
+    # An agent that lists none (Grok) takes what config.toml names.
+    listed = {m["id"] for m in adapter.models()}
+    if model and listed and model not in listed and not (adapter.name == "claude" and model in tiers.CLAUDE_ALIASES):
         raise Refused(f"Claude Code does not list a model called {model!r}.")
     if effort and effort not in adapter.efforts():
-        raise Refused(f"Claude Code does not list an effort level called {effort!r}.")
+        if adapter.efforts():
+            raise Refused(f"Claude Code does not list an effort level called {effort!r}.")
+        effort = None                       # an agent with no listed levels gets no effort flag
     if agent_name and agent_name not in adapter.named_agents():
         raise Refused(f"There is no agent file named {agent_name!r}.")
 
@@ -190,6 +208,7 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
                      (token, adapter.name, asid, "launch", name, cwd, tname, ledger.now_iso(), time.time()))
     if read_only and not second:            # Claude Code: the tools that change files or the repository are refused
         disallowed = list(disallowed or []) + list(READ_ONLY_DISALLOWED)
+    tiers.record(db, sid, tier, model, effort)       # a resume starts it with the same model and effort
     guard.record(db, sid, guest, allow_rewrite if rewrite else None, project_cwd,
                  blocks=list(disallowed or []) if not second else None)   # the night list, read-only: kept for resume
     remote = settings.remote_control_workers if worker else settings.remote_control
@@ -283,7 +302,9 @@ def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
     try:
         from . import guard
         rules = guard.resume_rules(db, sid, adapter.name, getattr(adapter, "typed", True) is not False, s["cwd"])
-        argv = adapter.resume_argv(s["agent_session_id"], name=name, remote_control=remote_of(db, sid, settings), **rules)
+        from . import tiers
+        argv = adapter.resume_argv(s["agent_session_id"], name=name, remote_control=remote_of(db, sid, settings),
+                                   **rules, **tiers.resume_opts(db, sid))
         tmux.new_session(tname, s["cwd"],
                          claude_token.wrap(argv, force=with_token) if adapter.name == "claude" else argv,
                          env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name, **_session_env(db)})

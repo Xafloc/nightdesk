@@ -312,6 +312,13 @@ in. The owner edits the installed file to make the role their own.
   no parent. `nd session SESSION --detach` makes an existing worker an ordinary session; `--rename NAME` changes
   Nightdesk's name for it (never to a desk's or a running session's name, so mail by name stays unambiguous).
 
+**Model tiers and roles** (#187, owner item 647). Four tiers, light, normal, hard and premium, each a model and an
+effort level per provider (config.toml `[tiers.<provider>]`, one line each; `tiers.TABLES` holds the defaults). A
+session is started on a tier (New session, `nd launch --tier`), or on its role's tier (`[roles]`: the chief, project
+sessions, workers, night tasks, quick chat, the morning brief, the first and second reviewer); "default" adds no flag.
+A model or effort named outright wins. The tier, model and effort are recorded per session and passed again on
+resume, restore and /clear, and the card shows the tier. A line Nightdesk cannot use keeps the defaults and says why.
+
 ## 9. The chief and the whiteboard
 
 - The chief keeps the whiteboard through `nd` commands; it does not write a file the board

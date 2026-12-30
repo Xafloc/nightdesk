@@ -226,9 +226,11 @@ class Adapter:
         return argv
 
     def resume_argv(self, agent_session_id: str, *, name: str | None = None, remote_control: bool = True,
-                    deny: list[str] | None = None, confine: bool = False) -> list[str]:
+                    deny: list[str] | None = None, confine: bool = False, model: str | None = None,
+                    effort: str | None = None) -> list[str]:
         ro = SID.match(agent_session_id) is not None and (self.root / "readonly" / agent_session_id).exists()
-        return self._argv(agent_session_id, name or "Grok", read_only=ro, deny=deny, confine=confine)
+        argv = self._argv(agent_session_id, name or "Grok", read_only=ro, deny=deny, confine=confine)
+        return argv + (["--model", model] if model else [])     # Grok lists no effort levels: none is passed
 
     def send(self, agent_session_id: str, text: str, *, from_session: str | None = None, msg_id: int | None = None,
              from_label: str | None = None) -> None:

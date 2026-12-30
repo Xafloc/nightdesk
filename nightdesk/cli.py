@@ -336,6 +336,21 @@ def cmd_mail(args):
             print(f"{m['ts'][:16]} {m['sender_name']} -> {m['to_name']} [{m['kind']}, {m['state']}]\n  {m['text'][:300]}")
 
 
+def cmd_tiers(args):
+    """What each tier means per provider, and which tier each role uses (config.toml's [tiers] and [roles])."""
+    from . import tiers
+    settings = config_mod.load(paths.config_dir())
+    if settings.tiers_error:
+        print(settings.tiers_error)
+    d = tiers.describe(settings.tiers)
+    print(f"Default provider: {d['provider']}")
+    for p, table in d["tables"].items():
+        print(f"{p}: " + ", ".join(f"{t} = {table[t]}" for t in tiers.TIERS if t in table))
+    print("Roles:")
+    for r in d["roles"]:
+        print(f"  {r['words']}: {r['provider']} {r['tier']}")
+
+
 @_refusal
 def cmd_launch(args):
     from . import control
@@ -347,7 +362,8 @@ def cmd_launch(args):
     out = control.launch(db, paths.data_dir(), tmuxctl.Tmux(settings.tmux_socket), adapters["claude"], settings,
                          cwd=args.cwd, name=args.name, prompt=prompt, model=args.model, effort=args.effort,
                          parent_session_id=None if me == "owner" or args.for_owner else me,
-                         allow_rewrite=args.allow_rewrite, caller=me, worker=not (me == "owner" or args.for_owner))
+                         allow_rewrite=args.allow_rewrite, caller=me, worker=not (me == "owner" or args.for_owner),
+                         tier=args.tier, role="project" if me == "owner" or args.for_owner else "worker")
     print(f"Started {args.name} (session {out['session_id'][:8]})" + ("" if me == "owner" or args.for_owner else
           ", as your worker") + ". It is on the board with an End button.")
 
@@ -451,7 +467,7 @@ def cmd_handoff(args):
     out = control.launch(db, paths.data_dir(), tmuxctl.Tmux(settings.tmux_socket), adapters[args.to], settings,
                          cwd=cwd, name=args.name or f"{display}: {task[:40]}",
                          prompt=handoff.nd_handoff_prompt(task, who, cwd),
-                         parent_session_id=me if me != "owner" else None, worker=True)
+                         parent_session_id=me if me != "owner" else None, worker=True, role="worker")
     print(f"Handed to {display} as {out['tmux_session']}. Its report comes back to you by mail; rerun its tests "
           "before relying on it.")
 
@@ -953,9 +969,14 @@ def main(argv=None):
     s.add_argument("text", nargs="*")
     s.set_defaults(fn=cmd_mail)
 
+    s = sub.add_parser("tiers", help="model tiers per provider, and the tier each role uses")
+    s.set_defaults(fn=cmd_tiers)
+
     s = sub.add_parser("launch", help="start a session in tmux (from a session: a worker)")
     s.add_argument("--name", required=True)
     s.add_argument("--cwd", required=True)
+    s.add_argument("--tier", choices=("light", "normal", "hard", "premium", "default"),
+                   help="the model and effort from config.toml's tier table (nd tiers); --model or --effort wins")
     s.add_argument("--model")
     s.add_argument("--effort")
     s.add_argument("prompt", nargs="*")

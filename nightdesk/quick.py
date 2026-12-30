@@ -36,7 +36,11 @@ def transcript(messages: list) -> str:
     return text
 
 
-def ask(adapter, data: Path, messages: list, model: str = "haiku") -> dict:
+def ask(adapter, data: Path, messages: list, model: str | None = None) -> dict:
+    """`model`: quick chat's role tier (tiers.py, Light: haiku) unless one is named."""
+    if model is None:
+        from . import tiers
+        model = tiers.role_model("quick") or "haiku"
     text = transcript(messages)
     folder = data / "quick"          # an empty folder: no project instructions are picked up
     folder.mkdir(parents=True, exist_ok=True)

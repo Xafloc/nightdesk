@@ -48,8 +48,13 @@ def topics(db: DB) -> list[str]:
 
 
 def model(db: DB) -> str:
-    m = _kv(db, "news_model", "sonnet")
-    return m if m in MODELS else "sonnet"
+    """The owner's pick in Admin; else the morning brief's role tier (tiers.py), when it names one of MODELS."""
+    m = _kv(db, "news_model", "")
+    if m in MODELS:
+        return m
+    from . import tiers
+    r = tiers.role_model("news")
+    return r if r in MODELS else "sonnet"
 
 
 def job(db: DB):

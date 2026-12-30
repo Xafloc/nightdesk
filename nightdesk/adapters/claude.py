@@ -419,8 +419,13 @@ class Adapter:
         return argv
 
     def resume_argv(self, agent_session_id: str, *, name: str | None = None,
-                    remote_control: bool = True, disallowed: list[str] | None = None) -> list[str]:
+                    remote_control: bool = True, disallowed: list[str] | None = None, model: str | None = None,
+                    effort: str | None = None) -> list[str]:
         argv = [self.executable() or "claude", "--resume", agent_session_id]
+        if model:                           # the model and effort it was started with (tiers.resume_opts)
+            argv += ["--model", model]
+        if effort:
+            argv += ["--effort", effort]
         if disallowed:      # a list option: another option must follow before anything positional
             argv += ["--disallowedTools", ",".join(disallowed)]
         if remote_control:
