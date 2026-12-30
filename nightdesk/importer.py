@@ -43,6 +43,9 @@ def import_file(db: DB, adapter, path: Path) -> str | None:
             model=scan.model, summary=scan.summary,
             overwrite=("model", "summary"),
         )
+        if scan.model:
+            from . import tiers
+            tiers.saw(conn, sid, scan.model)
         if scan.custom_title:
             conn.execute(
                 "UPDATE sessions SET name=?, name_source='user' WHERE session_id=?"

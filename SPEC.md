@@ -315,11 +315,11 @@ in. The owner edits the installed file to make the role their own.
 **Model tiers and roles** (#187, owner item 647). Four tiers, light, normal, hard and premium, each a model and an
 effort level per provider (config.toml `[tiers.<provider>]`, one line each; `tiers.TABLES` holds the defaults). A
 session is started on a tier (New session, `nd launch --tier`), or on its role's tier (`[roles]`: the chief, project
-sessions, workers, night tasks, quick chat, the morning brief, the first and second reviewer; only the second reviewer
-also names a provider); "default" adds no flag. A model or effort the owner named always wins over a role; beside a
+sessions, workers, night tasks, quick chat, the morning brief, the first and second reviewer; the second reviewer is
+Grok until the review settings are built); "default" adds no flag, everywhere on the page. A model or effort the owner named always wins over a role; beside a
 named tier it replaces only that half (`tiers.launch_opts`). The tier, model and effort are recorded per session and
-passed again on resume, restore and /clear, except a model the transcript shows was picked in the session since
-(`tiers.resume_opts`); a chief desk with no record gets the chief role's tier. The card shows the tier. A line Nightdesk cannot use keeps the defaults and says why.
+passed again on resume, restore and /clear, except a model the transcript shows was picked in the session since its
+first turn (`tiers.saw` keeps that first full model id; `tiers.resume_opts`); a chief desk with no record gets the chief role's tier. The card shows the tier. A line Nightdesk cannot use keeps the defaults and says why.
 The owner switches a session's tier on the page only (Interact, Tier; `/api/sessions/{sid}/tier`). Claude Code's
 `/model X` and `/effort X` also save X as the owner's default for new sessions, so they are never typed: the session is
 ended and resumed with the new flags once nothing would be cut off (idle 20 s, nothing typed in its box, no question,

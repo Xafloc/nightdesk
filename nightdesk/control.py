@@ -158,6 +158,8 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
     if prompt and (why := _prompt_problem(prompt, PREAMBLE_ROOM if worktree is not None or check_root else 0)):
         raise Refused(why)                  # by bytes, before anything is made; the kernel counts bytes
     from . import tiers
+    from_role = bool(role) and not (tier or model or effort)     # nothing named: whatever comes is the role's
+    dropped = None
     try:                                    # the owner's own words win over a role; a tier fills only what is unnamed
         tier, model, effort = tiers.launch_opts(settings.tiers, adapter.name, tier=tier, model=model, effort=effort,
                                                 role=role)
@@ -171,9 +173,11 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
         if model and model not in listed and not (adapter.name == "claude" and model in tiers.CLAUDE_ALIASES):
             raise Refused(f"Claude Code does not list a model called {model!r}.")
     if effort and effort not in adapter.efforts():
-        if adapter.name == "claude" or adapter.efforts():
+        if adapter.efforts() or (adapter.name == "claude" and not from_role):
             raise Refused(f"Claude Code does not list an effort level called {effort!r}.")
-        effort = None
+        if adapter.name == "claude":   # said on the card: the tier ran without its effort
+            dropped = f"effort {effort} left out: Claude Code's effort levels could not be read"
+        effort = None           # unreadable list (or none by design): a role's effort is dropped, never refused
     if agent_name and agent_name not in adapter.named_agents():
         raise Refused(f"There is no agent file named {agent_name!r}.")
 
@@ -204,7 +208,7 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
                      (token, adapter.name, asid, "launch", name, cwd, tname, ledger.now_iso(), time.time()))
     if read_only and not second:            # Claude Code: the tools that change files or the repository are refused
         disallowed = list(disallowed or []) + list(READ_ONLY_DISALLOWED)
-    tiers.record(db, sid, tier, model, effort)       # a resume starts it with the same model and effort
+    tiers.record(db, sid, tier, model, effort, dropped)   # a resume starts it with the same model and effort
     guard.record(db, sid, guest, allow_rewrite if rewrite else None, project_cwd,
                  blocks=list(disallowed or []) if not second else None)   # the night list, read-only: kept for resume
     remote = settings.remote_control_workers if worker else settings.remote_control

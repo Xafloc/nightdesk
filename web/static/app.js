@@ -572,7 +572,8 @@ function sessionCard(s) {
   const top = el("div", "ctop"); top.appendChild(el("span", "tag", "#" + s.agent));
   if (state.ws === null && s.workspace_id) top.appendChild(wsTag(s.workspace_id));
   if (s.standing) top.appendChild(el("span", "tag solid", s.role || "desk"));
-  if (s.tier) { const t = el("span", "tag white", s.tier); t.title = "Model tier (nd tiers)"; top.appendChild(t); }
+  if (s.tier || s.tier_note) { const t = el("span", "tag white", (s.tier || "tier") + (s.tier_note ? " *" : ""));
+    t.title = "Model tier (nd tiers)" + (s.tier_note ? ": " + s.tier_note : ""); top.appendChild(t); }
   if (s.parent_session_id) { const w = el("span", "tag white", "worker of " + (s.parent_name || "a session")); w.title = "Started by another session"; top.appendChild(w); }
   if (s.managed === false) { const o = el("span", "tag white", "outside"); o.title = "Running in a terminal outside Nightdesk. You can read it here; to reply, end it or open its terminal, move it in."; top.appendChild(o); }
   const p = pill(s); const why = endedWhy(s); if (why) p.title = why; p.classList.add("right"); top.appendChild(p); c.appendChild(top);
@@ -848,7 +849,6 @@ async function newSession(folder) {
     mrow.appendChild(more); }
   if (!ag.models.length) mrow.appendChild(el("span", "cmeta", "Claude Code's model list could not be read."));
   cfield("Effort", chips("effort", [["", "Default"]].concat(ag.efforts.map((e) => [e, e]))));
-  if (pick.agent !== ag.name) agentPicked(pick.agent);
   const path = el("input", "finput"); path.value = pick.cwd; path.spellcheck = false;
   const frow = field("Folder", el("div", "picker"));
   o.folders.slice(0, 14).forEach((f) => { const c = el("button", "pchip", f.project); c.title = f.cwd; c.setAttribute("aria-pressed", String(f.cwd === pick.cwd));
@@ -875,6 +875,7 @@ async function newSession(folder) {
   const queue = btn("Queue", "claudeonly", () => go("/api/plans", "Queued under Up next.")); queue.title = "Put it under Up next on Now, to start later";
   m.foot.appendChild(queue);
   m.foot.appendChild(btn("Launch", "primary", () => go("/api/launch", "Launching. It appears as live in a few seconds.")));
+  if (pick.agent !== ag.name) agentPicked(pick.agent);   // after the footer: Timer and Queue are Claude Code's only
   name.focus();
 }
 

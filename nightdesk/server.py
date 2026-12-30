@@ -566,7 +566,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         def start():
             adapter = next(iter(adapters.values()))
             res = control.launch(db, data, tmux, adapter, settings, cwd=p["cwd"], name=p["name"], prompt=p["prompt"],
-                                 model=p["model"], effort=p["effort"], agent_name=p["agent_name"], role="project")
+                                 model=p["model"], effort=p["effort"], agent_name=p["agent_name"])   # chosen on the page
             with db as conn:
                 conn.execute("UPDATE plans SET started_session_id=? WHERE id=?", (res["session_id"], pid))
             return res

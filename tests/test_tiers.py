@@ -26,10 +26,10 @@ class TableTest(unittest.TestCase):
         self.assertEqual(tiers.role_tier(d, "project"), "default")                # as before tiers
         self.assertEqual(tiers.review_provider(d), "grok")
         d = tiers.load({"tiers": {"provider": "grok", "claude": {"normal": "opus high"}},
-                        "roles": {"night": "hard", "review2": "claude hard"}})
+                        "roles": {"night": "hard", "review2": "hard"}})
         self.assertEqual(tiers.resolve(d, "claude", "normal"), ("opus", "high"))  # one line changed
         self.assertEqual(tiers.resolve(d, "claude", "light"), ("haiku", None))   # the rest kept
-        self.assertEqual((d["provider"], tiers.role_tier(d, "night"), tiers.review_provider(d)), ("grok", "hard", "claude"))
+        self.assertEqual((d["provider"], tiers.role_tier(d, "night"), tiers.review_provider(d)), ("grok", "hard", "grok"))
 
     def test_lines_it_cannot_use_say_why(self):
         for data, words in [({"tiers": {"claude": {"huge": "opus"}}}, "the tiers are"),
@@ -40,8 +40,8 @@ class TableTest(unittest.TestCase):
                             ({"tiers": {"claude": "haiku"}}, "should list tiers"),
                             ({"roles": "normal"}, "should be a section"),
                             ({"roles": {"janitor": "light"}}, "no role called"),
-                            ({"roles": {"night": "grok hard"}}, "Only review2 names a provider"),
-                            ({"roles": {"review2": "gemini hard"}}, "no provider called"),
+                            ({"roles": {"night": "grok hard"}}, "names a tier only"),
+                            ({"roles": {"review2": "claude hard"}}, "Grok until the review settings"),
                             ({"roles": {"night": "extreme"}}, "A tier is")]:
             with self.assertRaises(tiers.TierError) as cm:
                 tiers.load(data)
@@ -124,20 +124,23 @@ class LaunchByTierTest(TempCase):
     def test_a_tier_starts_its_model_and_resume_keeps_it(self):
         res = self.launch(tier="normal")
         self.assertEqual((self.a.last["model"], self.a.last["effort"]), ("sonnet", "high"))   # an alias Claude takes
-        self.assertEqual({k: v for k, v in tiers.of(self.db, res["session_id"]).items() if k != "seen"},
+        self.assertEqual({k: v for k, v in tiers.of(self.db, res["session_id"]).items() if k not in ("seen", "dropped")},
                          {"tier": "normal", "model": "sonnet", "effort": "high"})
         row = next(r for r in queries.sessions(self.db)["sessions"] if r["session_id"] == res["session_id"]) \
             if isinstance(queries.sessions(self.db), dict) else queries.sessions(self.db)[0]
         self.assertEqual(row["tier"], "normal")                                   # shown on its card
         with self.db as conn:                                                     # its turns show the same model
             conn.execute("UPDATE sessions SET model='claude-sonnet-5-6' WHERE session_id=?", (res["session_id"],))
+            tiers.saw(conn, res["session_id"], "claude-sonnet-5-6")
         self.ended(res["session_id"])
         control.resume(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"])
         self.assertEqual((self.a.last_resume["model"], self.a.last_resume["effort"]), ("sonnet", "high"))
 
     def test_a_model_picked_in_the_session_survives_resume(self):
         res = self.launch(tier="normal")
-        with self.db as conn:                                                     # the owner ran /model opus
+        with self.db as conn:                                                     # its first turn, then /model opus
+            tiers.saw(conn, res["session_id"], "claude-sonnet-5-6")
+            tiers.saw(conn, res["session_id"], "claude-opus-5-6")                 # only the first is kept
             conn.execute("UPDATE sessions SET model='claude-opus-5-6' WHERE session_id=?", (res["session_id"],))
         self.ended(res["session_id"])
         control.resume(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"])
@@ -176,6 +179,7 @@ class LaunchByTierTest(TempCase):
         self.ended(res["session_id"])
         control.resume(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"])
         self.assertEqual((self.a.last_resume["model"], self.a.last_resume["effort"]), ("opus", "high"))
+        self.assertEqual(tiers.of(self.db, res["session_id"])["tier"], "hard")   # recorded: a later /model survives
 
     def come_alive(self, res, activity="idle"):
         pane = next(p for p in self.tmux.panes() if p.session == res["tmux_session"])
@@ -276,21 +280,36 @@ class LaunchByTierTest(TempCase):
         self.assertEqual(self.status(a["session_id"]) if hasattr(self, "status") else
                          self.db.query("SELECT status FROM sessions WHERE session_id=?", (a["session_id"],))[0][0], "live")
 
-    def test_a_night_task_that_cannot_start_fails_alone_and_the_queue_goes_on(self):
+    def test_a_refused_night_task_tries_again_and_never_holds_up_the_queue(self):
         from nightdesk import clock
         self.settings.tiers = tiers.load({"tiers": {"claude": {"normal": "sonnet ludicrous"}}})
         for name in ("first", "second"):
             clock.add_job(self.db, name=name, kind="night", by="owner", target=str(self.work), text="do it",
                           settings_=self.settings)
-        jobs = self.db.query("SELECT * FROM jobs ORDER BY id")
-        rid = clock._start_night(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, jobs[0], time.time())
+        first, second = self.db.query("SELECT * FROM jobs ORDER BY id")
+        now = time.time()
+        rid = clock._start_night(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, first, now)
         run = self.db.query("SELECT status, result FROM job_runs WHERE id=?", (rid,))[0]
         self.assertEqual(run["status"], "failed")
-        self.assertIn("effort level", run["result"])
-        self.assertEqual(self.db.query("SELECT enabled FROM jobs WHERE id=?", (jobs[0]["id"],))[0][0], 0)   # not again
+        self.assertIn("tries again", run["result"])
+        self.assertEqual(self.db.query("SELECT enabled FROM jobs WHERE id=?", (first["id"],))[0][0], 1)  # not set aside
+        self.assertGreater(float(clock.get(self.db, f"night_retry_at:{first['id']}")), now)   # waits its turn
+        for k in (2, 3):
+            rid = clock._start_night(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, first, now)
+        self.assertIn("could not start, 3 times", self.db.query("SELECT result FROM job_runs WHERE id=?", (rid,))[0][0])
+        self.assertEqual(self.db.query("SELECT enabled FROM jobs WHERE id=?", (first["id"],))[0][0], 0)
         self.settings.tiers = tiers.load({})
-        clock._start_night(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, jobs[1], time.time())
+        clock._start_night(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, second, now)
         self.assertEqual(self.a.last["model"], "sonnet")
+
+    def test_a_roles_effort_is_dropped_when_claude_codes_levels_cannot_be_read(self):
+        self.a.efforts = lambda: []                                               # `claude --help` failed
+        res = self.launch(name="night", role="night")
+        self.assertEqual((self.a.last["model"], self.a.last["effort"]), ("sonnet", None))
+        row = next(r for r in queries.sessions(self.db)["sessions"] if r["session_id"] == res["session_id"])
+        self.assertIn("effort high left out", row["tier_note"])                   # said on the card
+        with self.assertRaises(control.Refused):                                  # the owner's own effort: refused
+            self.launch(name="mine", effort="high")
 
 
 class GrokTiersTest(TempCase):
