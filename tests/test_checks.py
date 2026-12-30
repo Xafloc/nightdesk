@@ -627,6 +627,9 @@ class StartMissingTest(ChecksBase):
             with mock.patch.object(checks, "size", lambda *a: 900):
                 s = checks.status(self.db, str(self.repo), 7)
             self.assertEqual(s["second_agent"], "claude")
+            self.info["headRefName"] = "agent/mail/retry-fix"                     # no agent called mail: the primary
+            with mock.patch.object(checks, "size", lambda *a: 900):
+                self.assertEqual(checks.status(self.db, str(self.repo), 7)["second_agent"], "grok")
             self.info["headRefName"] = "feature"                                  # the primary (Claude Code) built it
             with mock.patch.object(checks, "size", lambda *a: 900):
                 self.assertEqual(checks.status(self.db, str(self.repo), 7)["second_agent"], "grok")

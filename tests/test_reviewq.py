@@ -203,6 +203,15 @@ class ReviewQueueTest(ChecksBase):
         reviewq.enqueue(self.db, str(self.repo), 7, "code-review", self.builder)
         self.assertEqual(self.tick(), ["#7 code-review: cancelled (head already covered)"])
 
+    def test_a_code_review_does_not_cover_a_claude_second_review(self):
+        reviewq.set_slots(self.db, self.data, True, "owner", ["claude"])
+        _, out = self.code_review()                                         # the first review, by Claude Code
+        checks.record_review(self.db, self.data, out["session_id"], out["worktree"], 7, 0, "Clean.")
+        reviewq.enqueue(self.db, str(self.repo), 7, "claude", self.builder)   # the second, also Claude Code
+        did = self.tick()
+        self.assertNotIn("#7 claude: cancelled (head already covered)", did)
+        self.assertEqual(self.db.query("SELECT state FROM review_queue WHERE kind='claude'")[0]["state"], "running")
+
     def test_g6_the_wait_line_counts_a_running_review(self):
         reviewq.set_slots(self.db, self.data, True, "owner", ["code-review"])
         reviewq.enqueue(self.db, str(self.repo), 7, "code-review", self.builder)

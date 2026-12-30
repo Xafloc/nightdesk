@@ -571,7 +571,16 @@ class DB:
         if qsql and "'claude'" not in qsql[0]:
             if self.conn.in_transaction:
                 self.conn.commit()
-            self.conn.execute("BEGIN")
+            self.conn.execute("BEGIN IMMEDIATE")    # the write lock first: it waits for another writer (busy_timeout)
+            try:
+                qsql = self.conn.execute("SELECT sql FROM sqlite_master WHERE name='review_queue'").fetchone()
+                if "'claude'" in qsql[0]:           # another process rebuilt it meanwhile
+                    self.conn.execute("COMMIT")
+                    qsql = None
+            except Exception:
+                self.conn.execute("ROLLBACK")
+                raise
+        if qsql and "'claude'" not in qsql[0]:
             try:
                 old = [r[1] for r in self.conn.execute("PRAGMA table_info(review_queue)")]
                 self.conn.execute("ALTER TABLE review_queue RENAME TO review_queue_old")

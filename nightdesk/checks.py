@@ -31,7 +31,8 @@ def second_reviewer(db: DB, repo: str, info: dict) -> tuple[str, str | None]:
     if not cfg.get("other_than_author"):
         return agent, None
     parts = str(info.get("headRefName") or "").split("/")
-    author = parts[1] if len(parts) >= 3 and parts[0] == "agent" else allow.primary(db, repo)
+    named = parts[1] if len(parts) >= 3 and parts[0] == "agent" else None
+    author = named if named in registry.known() else allow.primary(db, repo)   # agent/mail/... is no agent's
     if agent != author:
         return agent, None
     others = [a for a in registry.adapters() if a != author and a in allow.allowed(db, repo) and a in SECOND_KIND]
@@ -317,7 +318,7 @@ def status(db: DB, cwd: str, pr: int) -> dict:
     skills = verify_skills_at(repo, head)
     from . import reviewq
     queued = [q for q in reviewq.items(db) if q["pr"] == int(pr) and q["head"] == head]
-    second, second_note = second_reviewer(db, repo, info)
+    second, second_note = second_reviewer(db, project_repo(cwd) or repo, info)   # the project's allow-list and primary
     reviews = [{**c, "code_review": bool((review.of(db, c["session_id"]) or {}).get("code_review"))}
                for c in got if c["kind"] == "review"]
     return {"second_agent": second, "second_note": second_note,

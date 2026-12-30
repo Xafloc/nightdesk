@@ -193,8 +193,9 @@ def _finish(db: DB, data, tmux, adapters, it: dict, state: str, note: str) -> No
         _tell_callers(db, it)
     if state == "failed":
         text = (f"The {SLOTS[it['kind']]['name']} desk did not finish its review of #{it['pr']} at {it['head'][:9]}: "
-                f"{note} Queue it again with nd review {it['pr']}"
-                + (" --by grok" if it["kind"] == "grok" else " --code-review") + " if it is still needed.")
+                + (f"{note} Queue it again with nd checks {it['pr']} --start if it is still needed." if it["kind"] == "claude"
+                   else f"{note} Queue it again with nd review {it['pr']}"
+                   + (" --by grok" if it["kind"] == "grok" else " --code-review") + " if it is still needed."))
         for to in dict.fromkeys((board.chief_session(db), it["caller"] if it["caller"] != "owner" else None)):
             if to:
                 try:
@@ -305,8 +306,11 @@ def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = N
             now_head = review.pr_info(it["repo"], it["pr"])["headRefOid"]
         except Refused:
             now_head = it["head"]
-        covered = db.query("SELECT 1 FROM checks c WHERE c.kind='review' AND c.pr=? AND c.sha=? AND c.repo IN (?, ?)"
-                           " AND c.agent=?", (it["pr"], now_head, it["repo"], _key(it["repo"]), slot["agent"]))
+        # covered only by a review of this kind: the /code-review and a Claude Code second review share an agent
+        covered = [c for c in db.query(
+            "SELECT c.session_id FROM checks c WHERE c.kind='review' AND c.pr=? AND c.sha=? AND c.repo IN (?, ?)"
+            " AND c.agent=?", (it["pr"], now_head, it["repo"], _key(it["repo"]), slot["agent"]))
+            if bool((review.of(db, c["session_id"]) or {}).get("code_review")) == (kind == "code-review")]
         other = db.query("SELECT 1 FROM review_queue WHERE pr=? AND repo=? AND kind=? AND head=? AND state='running'"
                          " AND id<>?", (it["pr"], it["repo"], kind, now_head, it["id"]))
         if covered or other:
