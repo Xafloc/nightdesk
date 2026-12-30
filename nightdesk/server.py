@@ -684,7 +684,12 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
     async def api_project_card(request: Request):
         cwd = request.query_params.get("cwd", "") if request.method == "GET" else None
         if request.method == "GET":
-            return await act(lambda: {"card": cards.card(db, cwd=cwd)})
+            def read():
+                c = cards.card(db, cwd=cwd)
+                a = adapters.get(c.get("primary") or "claude")       # what Default starts this project's agent on
+                c["tier_default"] = tiers.default_shown(db, c.get("primary") or "claude", a, cwd=c["cwd"]) if a else None
+                return {"card": c}
+            return await act(read)
         b = await body_of(request)
         return await act(cards.save_note, db, data, str(b.get("cwd") or ""), b.get("note"))
 
@@ -714,6 +719,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             return {"in_force": tiers.describe(cfg), "base": tiers.describe(settings.tiers),
                     "saved": tiers.page_settings(db), "unused": unused,
                     "defaults": {n: tiers.default_shown(db, n, a) for n, a in adapters.items()},
+                    "role_defaults": tiers.role_defaults(db, adapters),
                     "save_refused": tiers.CONFIG_FIRST if settings.tiers_error else None, "error": " ".join(x for x in (settings.tiers_error, err) if x) or None,
                     "problems": tiers.problems(cfg, claude) if claude else [], "agents": list(adapters),
                     "tiers": list(tiers.TIERS), "roles": [{"role": r, "words": tiers.ROLE_WORDS[r]} for r in tiers.ROLES],
