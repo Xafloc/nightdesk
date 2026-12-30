@@ -105,6 +105,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/with_prompt.py` | a launch's first prompt, read from `<data>/launches/<token>.prompt.txt` and exec'd in place: never on tmux's command line (capped near 16 KB). Stdlib, run with `-I`. |
 | `nightdesk/claude_token.py`, `with_token.py` | the owner's long-lived Claude token (`<config>/claude-token`, 600): read inside each new session's own process, never passed on a command line. |
 | `nightdesk/grok_runner.py`, `adapters/grok.py` | a Grok Build session: the runner in its pane, and the adapter that reads its files. |
+| `nightdesk/tiers.py` | model tiers (light, normal, hard, premium: a model and effort per provider) and the tier each role uses, from config.toml's `[tiers]` and `[roles]`; a session's own in kv `tier_<sid>` (its card; /clear carries it); a tier applies at a start only (#187). |
 | `nightdesk/worktrees.py`, `handoff.py`, `budget.py` | a second agent's own worktree, its handoff report (from git, tests Nightdesk ran), its weekly budget. |
 | `nightdesk/upkeep.py`, `templates/upkeep.json` | weekly upkeep: routines the owner ticks on a project's card (`upkeep` table, page only), armed as night tasks on the chosen day, reported as a Done line or a branch for the chief to hand on. Plan: `docs/UPKEEP.md`. |
 | `nightdesk/checks.py` | verify runs and reviews recorded on a commit (`checks` table): `nd verify`, `nd reviewed`, `nd checks PR` for the chief. Plan: `docs/UPKEEP.md`. |
@@ -253,7 +254,22 @@ Restart the real server only through systemd. Never kill by matching a name or c
   `standing.remote_allowed` for restore and reconnect; `relabel.detach` clears the record, parent or not, so a worker the owner takes
   over resumes with the project setting). "Off" only omits the flag: Claude Code's `remoteControlAtStartup` overrides it.
 - Options offered in New session come from Claude Code: models from its catalogue cache,
-  effort levels from `claude --help`. "Default" adds no flag.
+  effort levels from `claude --help`. "Default" adds no flag. A tier (`tiers.py`, #187) names a model and effort
+  from config.toml's table (`tiers.launch_opts`): a model or effort the owner named always wins over a role, and beside
+  a named tier replaces only that half; Claude Code's own aliases (haiku, sonnet, opus) are accepted. Claude Code's
+  model and effort lists are required (unreadable refuses, as before tiers); an agent that lists none by design (Grok)
+  takes what config.toml names, and no effort flag. A `role` gives the tier when nothing is named; "default" adds no
+  flag; no role names a provider (the second reviewer is Grok until the review settings). A night task whose start is
+  refused is never disabled: it waits `NIGHT_RETRY_AFTER` behind the others, shows its reason under Lined up
+  (`night_refused:<id>`, cleared by `forget_refusals`) and in `night_note` (`clock._start_night`); a role's
+  effort is dropped, not refused, when Claude Code's levels cannot be read (a failed read is not cached), and the card
+  says so (`dropped` in the record, `tier_note`). The tier, model and effort are kept per session (`tiers.record`) for
+  its card. `control.resume` and `standing.restore` pass no model or effort to Claude Code (`tiers.resume_opts`): it
+  keeps the saved model and the owner's own /model or /effort; guessing those from the transcript found a new hole in
+  every review. Grok keeps no saved model, so its resume passes the recorded one. The server's copy is in force
+  (`tiers.use`, read by quick chat and the brief through `in_force`, as by launches): a change needs a restart.
+  `tiers.problems` names a Claude line Claude Code would refuse (`nd tiers`, New session); quick chat and the brief
+  never pass an unlisted model to `claude -p` (`role_opts(adapter=)` keeps their own).
 - Live checks that need a real agent use a scratch data folder, a scratch tmux socket, the
   small model and `remote_control = false`.
 
@@ -716,7 +732,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 
 Sessions use the `nd` command, not the HTTP API: `nd live` (who is running, a few lines),
 `nd sessions --q WORDS`, `nd read NAME --turns N`, `nd mail send --to NAME "TEXT"`,
-`nd mail log`, `nd launch`, `nd board ...`, `nd press verify N`, `nd rules`, `nd registers`, `nd projects [NAME]`, `nd projects NAME --move NEWPATH`, `nd session SESSION --rename NAME|--detach`, `nd show FILE`, `nd verify`,
+`nd mail log`, `nd launch [--tier T]`, `nd tiers`, `nd board ...`, `nd press verify N`, `nd rules`, `nd registers`, `nd projects [NAME]`, `nd projects NAME --move NEWPATH`, `nd session SESSION --rename NAME|--detach`, `nd show FILE`, `nd verify`,
 `nd reviewed`, `nd checks PR`. The templates
 name these; keep them in step.
 

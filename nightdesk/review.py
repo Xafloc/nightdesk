@@ -197,7 +197,7 @@ def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, ca
     out = control.launch(db, data, tmux, adapter, settings, cwd=wt["path"], name=name,
                          prompt=prompt_for(info, reviewer, who, nd_command(), code_review, chief, level),
                          parent_session_id=caller if caller != "owner" else None, worktree=wt, read_only=True,
-                         worker=True)
+                         worker=True, role="review1" if code_review else "review2")
     with db as conn:
         conn.execute("INSERT INTO kv(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                      (f"review_{out['session_id']}", json.dumps({"pr": pr, "url": info["url"], "by": reviewer,

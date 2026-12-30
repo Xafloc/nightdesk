@@ -136,6 +136,9 @@ def arm(db: DB, now: float | None = None) -> list[str]:
                          " VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(system) DO UPDATE SET name=excluded.name,"
                          " target=excluded.target, text=excluded.text, enabled=1",
                          (name, "night", row["cwd"], text, "night", 1, 1, key, "owner", ledger.now_iso()))
+            from .clock import forget_refusals      # a new week starts with no refused starts
+            for (jid,) in conn.execute("SELECT id FROM jobs WHERE system=?", (key,)).fetchall():
+                forget_refusals(conn, jid)
         armed.append(key)
     return armed
 

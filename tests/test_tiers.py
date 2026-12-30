@@ -1,0 +1,281 @@
+"""Model tiers and roles (#187): config.toml's tables, a launch by tier, and the same model and effort on resume."""
+import os
+import shutil
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from nightdesk import config, control, ledger, queries, tiers, tmuxctl
+from nightdesk.config import Settings
+from tests.test_control import FakeAdapter
+from tests.util import TempCase
+
+
+class TableTest(unittest.TestCase):
+    def test_defaults_and_one_line_changes(self):
+        d = tiers.load({})
+        self.assertEqual(d["provider"], "claude")
+        self.assertEqual(tiers.resolve(d, "claude", "light"), ("haiku", None))
+        self.assertEqual(tiers.resolve(d, "claude", "normal"), ("sonnet", "medium"))
+        self.assertEqual(tiers.resolve(d, "claude", "premium"), ("opus", "max"))
+        self.assertEqual(tiers.resolve(d, "claude", "default"), (None, None))
+        self.assertEqual(tiers.role_tier(d, "night"), "normal")
+        self.assertEqual(tiers.role_tier(d, "quick"), "light")
+        self.assertEqual(tiers.role_tier(d, "project"), "default")                # as before tiers
+        self.assertEqual(tiers.review_provider(d), "grok")
+        d = tiers.load({"tiers": {"provider": "grok", "claude": {"normal": "opus high"}},
+                        "roles": {"night": "hard", "review2": "hard"}})
+        self.assertEqual(tiers.resolve(d, "claude", "normal"), ("opus", "high"))  # one line changed
+        self.assertEqual(tiers.resolve(d, "claude", "light"), ("haiku", None))   # the rest kept
+        self.assertEqual((d["provider"], tiers.role_tier(d, "night"), tiers.review_provider(d)), ("grok", "hard", "grok"))
+
+    def test_lines_it_cannot_use_say_why(self):
+        for data, words in [({"tiers": {"claude": {"huge": "opus"}}}, "the tiers are"),
+                            ({"tiers": {"claude": {"light": "a b c"}}}, "a model, then"),
+                            ({"tiers": {"claude": {"light": 3}}}, "is text"),
+                            ({"tiers": {"provider": "nobody"}}, "no tier table"),
+                            ({"tiers": "claude"}, "should be a section"),              # not a table: no crash
+                            ({"tiers": {"claude": "haiku"}}, "should list tiers"),
+                            ({"roles": "normal"}, "should be a section"),
+                            ({"roles": {"janitor": "light"}}, "no role called"),
+                            ({"roles": {"night": "grok hard"}}, "names a tier only"),
+                            ({"roles": {"review2": "claude hard"}}, "Grok until the review settings"),
+                            ({"roles": {"night": "extreme"}}, "A tier is")]:
+            with self.assertRaises(tiers.TierError) as cm:
+                tiers.load(data)
+            self.assertIn(words, str(cm.exception))
+
+    def test_a_bad_config_keeps_the_defaults_and_says_so(self):
+        for text in ('[tiers.claude]\nlight = "a b c"\n', 'roles = "normal"\n', 'tiers = "claude"\n'):
+            with tempfile.TemporaryDirectory() as d:
+                (Path(d) / "config.toml").write_text(text)
+                s = config.load(Path(d))
+            self.assertIn("default tiers are used", s.tiers_error)
+            self.assertEqual(tiers.resolve(s.tiers, "claude", "light"), ("haiku", None))
+
+    def test_a_misspelled_line_is_named_and_never_reaches_claude_p(self):
+        from tests.test_control import FakeAdapter
+        a = FakeAdapter()                                                          # lists model-a; low, medium, high
+        d = tiers.load({"tiers": {"Claude": {"light": "hiaku", "normal": "sonnet hihg"}}})
+        self.assertEqual(tiers.resolve(d, "claude", "light"), ("hiaku", None))   # [tiers.Claude] is claude's
+        found = tiers.problems(d, a)
+        self.assertTrue(any("light" in p and "'hiaku'" in p for p in found))
+        self.assertTrue(any("normal" in p and "'hihg'" in p for p in found))
+        kept, tiers._IN_FORCE = tiers._IN_FORCE, d
+        try:
+            self.assertEqual(tiers.role_opts("quick", adapter=a), (None, None))   # quick chat keeps haiku
+            tiers._IN_FORCE = tiers.load({"tiers": {"claude": {"light": "sonnet hihg"}}})
+            self.assertEqual(tiers.role_opts("quick", adapter=a), ("sonnet", None))   # only the bad half goes
+        finally:
+            tiers._IN_FORCE = kept
+
+    def test_with_claude_codes_lists_unreadable_only_its_aliases_reach_claude_p(self):
+        from tests.test_control import FakeAdapter
+        a = FakeAdapter()
+        a.models, a.efforts = (lambda: []), (lambda: [])
+        kept = tiers._IN_FORCE
+        try:
+            tiers._IN_FORCE = tiers.load({"tiers": {"claude": {"light": "hiaku hihg"}}})
+            self.assertEqual(tiers.role_opts("quick", adapter=a), (None, None))   # quick chat keeps haiku
+            tiers._IN_FORCE = tiers.load({"tiers": {"claude": {"light": "sonnet hihg"}}})
+            self.assertEqual(tiers.role_opts("quick", adapter=a), ("sonnet", None))
+        finally:
+            tiers._IN_FORCE = kept
+
+    def test_the_owners_own_choice_wins_and_a_tier_fills_only_the_unnamed_half(self):
+        d = tiers.load({})
+        opts = lambda **kw: tiers.launch_opts(d, "claude", **{"tier": None, "model": None, "effort": None,
+                                                                "role": None, **kw})
+        self.assertEqual(opts(role="night"), ("normal", "sonnet", "medium"))
+        self.assertEqual(opts(role="night", model="opus"), (None, "opus", None))        # a night job's --model
+        self.assertEqual(opts(role="night", effort="low"), (None, None, "low"))         # its --effort alone
+        self.assertEqual(opts(tier="hard", effort="max"), ("hard", "opus", "max"))      # keeps Hard's model
+        self.assertEqual(opts(tier="hard", model="sonnet"), ("hard", "sonnet", "high"))
+        self.assertEqual(opts(tier="default", role="night"), (None, None, None))       # Default is no flag
+        self.assertEqual(opts(model="sonnet", effort="medium"), ("normal", "sonnet", "medium"))   # Queue, Timer
+        self.assertEqual(opts(role="project"), (None, None, None))
+
+    def test_the_brief_keeps_the_model_picked_in_admin_and_a_broken_config_never_sticks(self):
+        from nightdesk import news
+        from nightdesk.db import DB
+        with tempfile.TemporaryDirectory() as d:
+            db = DB(Path(d) / "x.sqlite")
+            with db as conn:
+                conn.execute("INSERT INTO kv(key, value) VALUES ('news_model', 'opus')")
+            self.assertEqual(news.model_and_effort(db), ("opus", None))               # Admin's pick wins
+            os.environ["NIGHTDESK_CONFIG"], old = d, os.environ.get("NIGHTDESK_CONFIG")
+            kept, tiers._IN_FORCE = tiers._IN_FORCE, None                        # no server copy: read the file
+            try:
+                (Path(d) / "config.toml").write_text("not [valid toml")
+                with db as conn:
+                    conn.execute("DELETE FROM kv WHERE key='news_model'")
+                self.assertEqual(news.model_and_effort(db), ("haiku", None))          # unreadable: the default Light
+                (Path(d) / "config.toml").write_text('[tiers.claude]\nlight = "claude-haiku-5-5 low"\n')
+                self.assertEqual(news.model_and_effort(db), ("claude-haiku-5-5", "low"))   # a full id, its effort
+                (Path(d) / "config.toml").write_text('[tiers.claude]\nlight = "a b c"\n')
+                self.assertEqual(news.model_and_effort(db), ("haiku", None))          # a bad line: the defaults
+                tiers.use(tiers.load({"tiers": {"claude": {"light": "sonnet low"}}}))
+                self.assertEqual(news.model_and_effort(db), ("sonnet", "low"))        # the server's copy wins
+            finally:
+                tiers._IN_FORCE = kept
+                if old is None:
+                    os.environ.pop("NIGHTDESK_CONFIG")
+                else:
+                    os.environ["NIGHTDESK_CONFIG"] = old
+
+
+@unittest.skipUnless(shutil.which("tmux"), "tmux is not installed")
+class LaunchByTierTest(TempCase):
+    def setUp(self):
+        super().setUp()
+        (self.data / "launches").mkdir()
+        self.tmux = tmuxctl.Tmux(f"nd-tier-{os.getpid()}")
+        self.a = FakeAdapter()
+        self.work = self.tmp / "work"
+        self.work.mkdir()
+        self.settings = Settings(launch_roots=(str(self.tmp),), remote_control=False,
+                                 tiers=tiers.load({"tiers": {"claude": {"normal": "sonnet high"}}}))
+
+    def tearDown(self):
+        self.tmux.kill_server()
+        super().tearDown()
+
+    def launch(self, **kw):
+        kw.setdefault("cwd", str(self.work))
+        kw.setdefault("name", "demo")
+        return control.launch(self.db, self.data, self.tmux, self.a, self.settings, **kw)
+
+    def ended(self, sid):
+        self.tmux.kill_server()
+        with self.db as conn:
+            ledger.set_ended(conn, sid, "ended", "test", "t")
+
+    def test_a_tier_applies_at_the_start_and_a_resume_passes_no_flags(self):
+        res = self.launch(tier="normal")
+        self.assertEqual((self.a.last["model"], self.a.last["effort"]), ("sonnet", "high"))   # an alias Claude takes
+        self.assertEqual({k: v for k, v in tiers.of(self.db, res["session_id"]).items() if k not in ("seen", "dropped")},
+                         {"tier": "normal", "model": "sonnet", "effort": "high"})
+        row = next(r for r in queries.sessions(self.db)["sessions"] if r["session_id"] == res["session_id"]) \
+            if isinstance(queries.sessions(self.db), dict) else queries.sessions(self.db)[0]
+        self.assertEqual(row["tier"], "normal")                                   # shown on its card
+        self.ended(res["session_id"])
+        control.resume(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"])
+        self.assertNotIn("model", self.a.last_resume)                             # Claude Code keeps its saved model
+        self.assertNotIn("effort", self.a.last_resume)                            # and the owner's own /model, /effort
+
+    def test_a_named_model_wins_and_a_role_gives_the_tier(self):
+        res = self.launch(tier="normal", model="model-a")
+        self.assertEqual((self.a.last["model"], self.a.last["effort"]), ("model-a", "high"))
+        self.assertEqual(tiers.of(self.db, res["session_id"])["tier"], "normal")
+        self.launch(name="night", role="night")
+        self.assertEqual(self.a.last["model"], "sonnet")                          # night: Normal
+        self.launch(name="night2", role="night", model="model-a")                 # a night job's own --model
+        self.assertEqual((self.a.last["model"], self.a.last["effort"]), ("model-a", None))
+        res = self.launch(name="plain", role="project")
+        self.assertEqual((self.a.last["model"], self.a.last["effort"]), (None, None))   # default: no flag
+        self.assertIsNone(tiers.of(self.db, res["session_id"]))
+        self.launch(name="plain2", tier="default", role="night")                  # the page's Default chip
+        self.assertEqual((self.a.last["model"], self.a.last["effort"]), (None, None))
+
+    def test_what_claude_code_does_not_list_is_refused_even_when_its_list_is_unreadable(self):
+        self.settings.tiers = tiers.load({"tiers": {"claude": {"hard": "opus ludicrous"}}})
+        with self.assertRaises(control.Refused):
+            self.launch(tier="hard")
+        self.a.models = lambda: []                                                # the catalogue cannot be read
+        with self.assertRaises(control.Refused):
+            self.launch(name="typo", model="sonet")
+        self.launch(name="alias", model="opus")                                   # its own alias still starts
+
+    def test_clear_carries_the_tier(self):
+        res = self.launch(tier="normal")
+        old = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?",
+                            (res["session_id"],))[0]["agent_session_id"]
+        proc = {"agent_pid": 999991, "agent_proc_start": 7, "boot_id": "b", "cwd": str(self.work)}
+        with self.db as conn:
+            ledger.apply_event(conn, {"agent": "claude", "agent_session_id": old, "event": "SessionStart",
+                                      "event_id": "t-0", "source": "startup", "ts": "2027-01-01T00:00:00.000Z", **proc})
+            ledger.apply_event(conn, {"agent": "claude", "agent_session_id": "after-clear", "event": "SessionStart",
+                                      "event_id": "t-1", "source": "clear", "ts": "2027-01-01T00:00:06.000Z", **proc})
+        new = self.db.query("SELECT session_id FROM sessions WHERE agent_session_id='after-clear'")[0]["session_id"]
+        self.assertEqual(tiers.of(self.db, new)["model"], "sonnet")              # the same process, the same model
+
+    def test_a_refused_night_task_waits_behind_the_others_and_is_never_set_aside(self):
+        from nightdesk import clock
+        self.settings.tiers = tiers.load({"tiers": {"claude": {"normal": "sonnet ludicrous"}}})
+        for name in ("first", "second"):
+            clock.add_job(self.db, name=name, kind="night", by="owner", target=str(self.work), text="do it",
+                          settings_=self.settings)
+        first, second = self.db.query("SELECT * FROM jobs ORDER BY id")
+        now = time.time()
+        for _ in range(4):                                                         # as often as it likes
+            with self.assertRaises(control.Refused):
+                clock._start_night(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, first, now)
+        self.assertEqual(self.db.query("SELECT enabled FROM jobs WHERE id=?", (first["id"],))[0][0], 1)  # never set aside
+        self.assertFalse(self.db.query("SELECT 1 FROM job_runs WHERE job_id=?", (first["id"],)))         # nor "failed"
+        row = next(r for r in clock.overview(self.db, now)["night"] if r["id"] == first["id"])
+        self.assertEqual(row["health"], "queued")                                  # still Lined up, with Remove
+        self.assertIn("effort level", row["refused"])
+        self.assertIn("first", clock.get(self.db, "night_note"))
+        self.assertGreater(float(clock.get(self.db, f"night_retry_at:{first['id']}")), now)   # waits its turn
+        self.settings.tiers = tiers.load({})
+        clock._start_night(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, second, now)
+        self.assertEqual(self.a.last["model"], "sonnet")                          # the others go on
+
+    def test_through_the_night_shift_a_refused_task_stays_lined_up_with_its_note(self):
+        from unittest import mock
+        from nightdesk import clock
+        self.settings.tiers = tiers.load({"tiers": {"claude": {"normal": "sonnet ludicrous"}}})
+        jid = clock.add_job(self.db, name="first", kind="night", by="owner", target=str(self.work), text="do it",
+                            settings_=self.settings)
+        now = time.time()
+        with mock.patch.object(clock, "night_on", lambda db, now: True), \
+                mock.patch.object(clock, "_budget_ok", lambda db, now: (True, "")):
+            out = clock.night_shift(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, now)
+            self.assertIn("could not start", out)
+            self.assertFalse(self.db.query("SELECT 1 FROM job_runs WHERE job_id=?", (jid,)))   # no "failed" run
+            row = next(r for r in clock.overview(self.db, now)["night"] if r["id"] == jid)
+            self.assertEqual(row["health"], "queued")                              # still under Lined up
+            clock.night_shift(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, now + 30)
+            self.assertIn("first", clock.get(self.db, "night_note"))               # the next tick keeps the reason
+
+    def test_a_new_night_task_never_inherits_a_removed_ones_refusals(self):
+        from nightdesk import clock
+        jid = clock.add_job(self.db, name="old", kind="night", by="owner", target=str(self.work), text="do it",
+                            settings_=self.settings)
+        clock.put(self.db, f"night_refused:{jid}", "2")
+        clock.put(self.db, f"night_retry_at:{jid}", str(time.time() + 600))
+        clock.remove_job(self.db, jid)
+        new = clock.add_job(self.db, name="new", kind="night", by="owner", target=str(self.work), text="do it",
+                            settings_=self.settings)
+        self.assertEqual(new, jid)                                                # SQLite gave the id again
+        self.assertEqual((clock.get(self.db, f"night_refused:{new}"), clock.get(self.db, f"night_retry_at:{new}")),
+                         ("", ""))
+        clock.put(self.db, f"night_refused:{new}", "2")
+        clock.set_enabled(self.db, new, False)
+        clock.set_enabled(self.db, new, True)                                     # turned on again: a fresh start
+        self.assertEqual(clock.get(self.db, f"night_refused:{new}"), "")
+
+    def test_a_roles_effort_is_dropped_when_claude_codes_levels_cannot_be_read(self):
+        self.a.efforts = lambda: []                                               # `claude --help` failed
+        res = self.launch(name="night", role="night")
+        self.assertEqual((self.a.last["model"], self.a.last["effort"]), ("sonnet", None))
+        row = next(r for r in queries.sessions(self.db)["sessions"] if r["session_id"] == res["session_id"])
+        self.assertIn("effort high left out", row["tier_note"])                   # said on the card
+        with self.assertRaises(control.Refused):                                  # the owner's own effort: refused
+            self.launch(name="mine", effort="high")
+
+
+class GrokTiersTest(TempCase):
+    def test_a_grok_resume_keeps_its_model_and_gets_no_effort_flag(self):
+        from nightdesk.adapters import grok
+        a = grok.Adapter(data=self.data, config_dir=self.tmp)
+        argv = a.resume_argv("0b9f5a52-0000-4000-8000-000000000000", model="grok-4.7", effort="high")
+        self.assertEqual(argv[-2:], ["--model", "grok-4.7"])
+        self.assertNotIn("high", argv)
+
+    def test_only_grok_gets_its_model_again_on_resume(self):
+        tiers.record(self.db, "g-1", "hard", "grok-4.7", None)
+        tiers.record(self.db, "c-1", "hard", "opus", "high")
+        self.assertEqual(tiers.resume_opts(self.db, "g-1", "grok"), {"model": "grok-4.7"})   # Grok keeps none
+        self.assertEqual(tiers.resume_opts(self.db, "c-1", "claude"), {})                      # Claude keeps its own

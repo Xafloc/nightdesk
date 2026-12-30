@@ -32,7 +32,7 @@ class FakeAdapter:
         return [{"id": "model-a", "label": "a", "main": True}]
 
     def efforts(self):
-        return ["low", "high"]
+        return ["low", "medium", "high"]
 
     def named_agents(self):
         return []

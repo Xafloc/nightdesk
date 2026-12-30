@@ -572,6 +572,8 @@ function sessionCard(s) {
   const top = el("div", "ctop"); top.appendChild(el("span", "tag", "#" + s.agent));
   if (state.ws === null && s.workspace_id) top.appendChild(wsTag(s.workspace_id));
   if (s.standing) top.appendChild(el("span", "tag solid", s.role || "desk"));
+  if (s.tier || s.tier_note) { const t = el("span", "tag white", (s.tier || "tier") + (s.tier_note ? " *" : ""));
+    t.title = "Model tier (nd tiers)" + (s.tier_note ? ": " + s.tier_note : ""); top.appendChild(t); }
   if (s.parent_session_id) { const w = el("span", "tag white", "worker of " + (s.parent_name || "a session")); w.title = "Started by another session"; top.appendChild(w); }
   if (s.managed === false) { const o = el("span", "tag white", "outside"); o.title = "Running in a terminal outside Nightdesk. You can read it here; to reply, end it or open its terminal, move it in."; top.appendChild(o); }
   const p = pill(s); const why = endedWhy(s); if (why) p.title = why; p.classList.add("right"); top.appendChild(p); c.appendChild(top);
@@ -787,7 +789,9 @@ async function terminal(s) {
 // ---- New session ---------------------------------------------------------
 async function newSession(folder) {
   let o; try { o = await api("/api/options?ws=" + wsVal()); } catch (e) { return toast(e.message, true); }
-  const ag = o.agents[0]; const pick = { agent: ag.name, agent_name: "", model: "", effort: "", cwd: folder || (o.folders[0] && o.folders[0].cwd) || o.roots[0] || "" };
+  const ag = o.agents[0];   // Claude Code's options; the agent picked first is config.toml's default provider (nd tiers)
+  const first = (o.tiers && o.agents.some((a) => a.name === o.tiers.provider)) ? o.tiers.provider : ag.name;
+  const pick = { agent: first, agent_name: "", model: "", effort: "", tier: "default", cwd: folder || (o.folders[0] && o.folders[0].cwd) || o.roots[0] || "" };
   const m = modal("New session", "narrow");
   const wsNow = typeof state.ws === "number" ? wsById(state.ws) : null;
   if (wsNow) m.head.appendChild(wsTag(wsNow.id, "Launched in " + wsNow.name + ". A folder not yet filed is filed there."));
@@ -802,12 +806,23 @@ async function newSession(folder) {
   const copts = el("div", "copts"), gnote = el("div", "cmeta pwarn"); gnote.hidden = true;
   const agentPicked = (v) => { const a = o.agents.find((x) => x.name === v) || ag; const second = !!a.second;
     copts.hidden = second; gnote.hidden = !second; if (second) { pick.agent_name = ""; pick.model = ""; pick.effort = ""; }
+    m.foot.querySelectorAll(".tpick").forEach((x) => x.remove());   // open Timer choices: they would start Claude Code
     m.foot.querySelectorAll(".claudeonly").forEach((b) => { b.hidden = second; });
     gnote.textContent = second ? a.display + " works on a new branch in its own git worktree beside the project, and only in a project whose card allows it. "
       + "The project's code, and anything it reads there, goes to " + (a.vendor || "its maker") + ". It runs on your plan's usage, or within the weekly cap if you pay per use (Admin, Agents)."
       + (a.installed === false ? " It is not installed on this machine yet." : "") : ""; };
-  field("Agent", chips("agent", o.agents.map((a) => [a.name, a.second ? a.display : "#" + a.name, a.installed === false ? "Not installed on this machine" : ""]), agentPicked));
-  m.body.appendChild(gnote); m.body.appendChild(copts);
+  const agentChips = field("Agent", chips("agent", o.agents.map((a) => [a.name, a.second ? a.display : "#" + a.name, a.installed === false ? "Not installed on this machine" : ""]), agentPicked));
+  m.body.appendChild(gnote);
+  // A tier names a model and effort from config.toml's table for the agent picked (nd tiers); "Default" adds no flag.
+  const tierLine = (t) => { const tb = (o.tiers && o.tiers.tables[pick.agent]) || {}; return tb[t] || ""; };
+  const trow = field("Tier", chips("tier", [["default", "Default", "No model or effort flag: the agent's own choice"]]
+    .concat(["light", "normal", "hard", "premium"].map((t) => [t, t[0].toUpperCase() + t.slice(1), tierLine(t)]))));
+  trow.title = "A model or effort picked below replaces only that half of the tier";
+  const tierTitles = () => trow.querySelectorAll(".pchip").forEach((c, i) => { if (i) c.title = tierLine(["light", "normal", "hard", "premium"][i - 1]); });
+  agentChips.addEventListener("click", tierTitles);   // each agent has its own table
+  if (o.tiers_error) m.body.appendChild(el("div", "cmeta pwarn", o.tiers_error));
+  (o.tiers_problems || []).forEach((p) => m.body.appendChild(el("div", "cmeta pwarn", "Claude Code would refuse " + p)));
+  m.body.appendChild(copts);
   const cfield = (label, node) => { copts.appendChild(el("div", "label flabel", label)); copts.appendChild(node); return node; };
   if (ag.named_agents.length) cfield("Named agent", chips("agent_name", [["", "None"]].concat(ag.named_agents.map((n) => [n, n]))));
   // "Default" adds no flag: the session gets whatever Claude Code would give it.
@@ -835,12 +850,17 @@ async function newSession(folder) {
         m.close(); toast("It starts in " + t + ". It waits at the top of Up next."); goTab("sprint"); } catch (e) { toast(e.message, true); } })));
     left.appendChild(box); });
   timer.title = "Start this session later"; timer.classList.add("claudeonly"); left.appendChild(timer);
-  const body = () => ({ agent: pick.agent, agent_name: pick.agent_name, model: pick.model, effort: pick.effort, cwd: path.value.trim(), name: name.value.trim(), prompt: pc.text(), workspace_id: typeof state.ws === "number" ? state.ws : null });
-  const go = async (pathname, done) => { if (pc.busy()) return toast("An attachment is still uploading."); try { await post(pathname, body()); m.close(); toast(done); await load(); await poll(); } catch (e) { if (e.message !== "signed out") toast(e.message, true); } };
+  // Timer and Queue store a model and effort, not a tier: a picked tier is sent as its table line's two words.
+  const tierPair = () => { const w = pick.tier !== "default" ? tierLine(pick.tier).split(" ") : [];   // the unnamed half from the tier
+    return { model: pick.model || w[0] || "", effort: pick.effort || w[1] || "" }; };
+  const body = (launch) => ({ agent: pick.agent, agent_name: pick.agent_name,
+    ...(launch ? { model: pick.model, effort: pick.effort } : tierPair()), tier: pick.tier, cwd: path.value.trim(), name: name.value.trim(), prompt: pc.text(), workspace_id: typeof state.ws === "number" ? state.ws : null });
+  const go = async (pathname, done) => { if (pc.busy()) return toast("An attachment is still uploading."); try { await post(pathname, body(pathname === "/api/launch")); m.close(); toast(done); await load(); await poll(); } catch (e) { if (e.message !== "signed out") toast(e.message, true); } };
   m.foot.appendChild(btn("Cancel", "", () => m.close()));
   const queue = btn("Queue", "claudeonly", () => go("/api/plans", "Queued under Up next.")); queue.title = "Put it under Up next on Now, to start later";
   m.foot.appendChild(queue);
   m.foot.appendChild(btn("Launch", "primary", () => go("/api/launch", "Launching. It appears as live in a few seconds.")));
+  if (pick.agent !== ag.name) agentPicked(pick.agent);   // after the footer: Timer and Queue are Claude Code's only
   name.focus();
 }
 
@@ -1876,7 +1896,8 @@ async function drawRoutines(holder) {
     if (!every.length) b.appendChild(el("div", "cempty", "Nothing runs every night.")); }));
   const queued = o.night.filter((r) => r.health === "queued");
   col.appendChild(chalkSection("Lined up for coming nights", queued.length, true, (b) => {
-    queued.forEach((r) => b.appendChild(boardRow({ text: r.name, meta: [el("span", "cmeta", (r.target || "").split("/").pop() + " · from " + r.created_by)],
+    queued.forEach((r) => b.appendChild(boardRow({ text: r.name, meta: [el("span", "cmeta", (r.target || "").split("/").pop() + " · from " + r.created_by),
+        r.refused ? el("span", "cmeta pwarn", r.refused + " It tries again after the others.") : null].filter(Boolean),
       acts: [btn("Remove", "", () => act(() => post("/api/jobs/" + r.id, { action: "delete" }), "Removed from the night queue."))] })));
     if (!queued.length) b.appendChild(el("div", "cempty", "Nothing queued."));
     b.appendChild(btn("Add a night task", "tiny", () => newRoutine("night")));

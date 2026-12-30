@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+
+from . import tiers as _tiers
 
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
 
@@ -31,14 +33,23 @@ class Settings:
     # The Sunday worktree survey (cleanup.py): more process names (as in /proc/PID/comm) that hide their folder and
     # work in no worktree, beside the built-in ssh-agent, gpg-agent and systemd. Empty by default.
     worktree_skip_processes: tuple[str, ...] = ()
+    # Model tiers and roles (tiers.py, #187): [tiers] and [roles]. A line Nightdesk cannot use keeps the defaults
+    # and says why (tiers_error), rather than stopping the server.
+    tiers: dict = field(default_factory=lambda: _tiers.load({}))
+    tiers_error: str | None = None
 
 
 def load(config: Path) -> Settings:
+    tiers = _tiers
     s = Settings()
     path = config / "config.toml"
     if path.is_file():
         with open(path, "rb") as f:
             data = tomllib.load(f)
+        try:
+            s.tiers = tiers.load(data)
+        except tiers.TierError as e:
+            s.tiers_error = f"config.toml: {e} The default tiers are used until it is fixed."
         server = data.get("server", {})
         s.host = str(server.get("host", s.host))
         s.port = int(server.get("port", s.port))
