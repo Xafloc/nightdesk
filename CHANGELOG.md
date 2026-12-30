@@ -5,10 +5,14 @@
 - **Model tiers** (#187, your YES on item 647). Four tiers, Light, Normal, Hard and Premium, each a model and an effort
   level per provider, one line each in config.toml (`[tiers.claude]`: Light = Haiku, Normal = Sonnet medium, Hard =
   Opus high, Premium = Opus max). Pick one when starting a session (New session, or `nd launch --tier`); a model or
-  effort you also pick replaces only that half. The card shows the tier, and a resume, a restore or a /clear keeps the
-  same model and effort, or the model you switched to inside the session. `nd tiers` lists what is in force.
-- **Roles** pick a tier: night tasks start on Normal, quick chat and the morning brief on Light; the chief, your
-  sessions, workers and the reviewers stay on "default", which adds no flag, as before. A model you chose yourself
+  effort you also pick replaces only that half. The card shows the tier it started on. A tier applies when a session
+  starts: a resume, a restore or a /clear passes no model or effort, so Claude Code keeps the model the conversation
+  was on, and a /model or /effort you use inside a chat is Claude Code's to keep (a restart may return the effort to
+  Claude Code's default if it does not save it). A Grok session gets its model again on resume, since Grok keeps none.
+  `nd tiers` lists what is in force.
+- **Roles** pick a tier: night tasks start on Normal, quick chat and the morning brief on Light; the chief (when its
+  desk is first made), `nd launch` from a terminal, workers and the reviewers stay on "default", which adds no flag,
+  as before. A model you chose yourself
   always wins: the brief's model picked in Admin, a night task queued with its own model or effort. Default means no
   flag everywhere on the page (Launch, Queue, Timer). A night task that cannot start tries again ten minutes later,
   and is set aside with the reason after three tries; the rest of the night goes on meanwhile. The second reviewer is

@@ -197,7 +197,7 @@ class TierSwitchTest(TempCase):
         self.assertEqual(r["applied"], "next start")
         self.assertEqual(tiers.of(self.db, sid)["model"], "opus")
         info = self.client.get(f"/api/sessions/{sid}/turns").json()["session"]["tier_info"]
-        self.assertEqual((info["tier"], info["pending"], info["table"]["hard"]), ("hard", False, "opus high"))
+        self.assertEqual((info["tier"], info["pending"], info["table"]["hard"]), ("hard", True, "opus high"))   # waits for its next start
         self.assertEqual(self.client.post(f"/api/sessions/{sid}/tier", json={"tier": "huge"}, headers=ORIGIN)
                          .status_code, 409)
         with self.db as conn:

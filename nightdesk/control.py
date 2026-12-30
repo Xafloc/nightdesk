@@ -172,8 +172,9 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
         listed = {m["id"] for m in adapter.models()}
         if model and model not in listed and not (adapter.name == "claude" and model in tiers.CLAUDE_ALIASES):
             raise Refused(f"Claude Code does not list a model called {model!r}.")
-    if effort and effort not in adapter.efforts():
-        if adapter.efforts() or (adapter.name == "claude" and not from_role):
+    levels = adapter.efforts() if effort else []    # read once: a failed --help read is not cached
+    if effort and effort not in levels:
+        if levels or (adapter.name == "claude" and not from_role):
             raise Refused(f"Claude Code does not list an effort level called {effort!r}.")
         if adapter.name == "claude":   # said on the card: the tier ran without its effort
             dropped = f"effort {effort} left out: Claude Code's effort levels could not be read"
@@ -275,9 +276,10 @@ def resume_blockers(db: DB, adapter, s) -> None:
 
 
 def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, sid: str,
-           with_token: bool = False) -> dict:
+           with_token: bool = False, model: str | None = None, effort: str | None = None) -> dict:
     """Start the conversation again. `with_token`: on the long-lived token even while the stored
-    login is usable (the /login fallback, `logins.py`)."""
+    login is usable (the /login fallback, `logins.py`). `model`, `effort`: only a tier switch passes them, once
+    (tiers.py); any other resume passes none, and Claude Code keeps what the conversation was on."""
     rows = db.query("SELECT * FROM sessions WHERE session_id=?", (sid,))
     if not rows:
         raise Refused("There is no such session.")
@@ -309,13 +311,14 @@ def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
         from . import guard
         rules = guard.resume_rules(db, sid, adapter.name, getattr(adapter, "typed", True) is not False, s["cwd"])
         from . import tiers
-        opts = tiers.resume_opts(db, sid, settings.tiers, adapter.name)
+        opts = {**tiers.resume_opts(db, sid, adapter.name), **tiers.switch_opts(db, sid),
+                **{k: v for k, v in (("model", model), ("effort", effort)) if v}}
         argv = adapter.resume_argv(s["agent_session_id"], name=name, remote_control=remote_of(db, sid, settings),
                                    **rules, **opts)
         tmux.new_session(tname, s["cwd"],
                          claude_token.wrap(argv, force=with_token) if adapter.name == "claude" else argv,
                          env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name, **_session_env(db)})
-        tiers.started(db, sid, opts)    # a waiting switch is done; the importer learns this start's first model
+        tiers.started(db, sid)          # a waiting switch is done
     except Exception as e:
         with db as conn:
             ledger.set_ended(conn, sid, "lost", "could not start", ledger.now_iso())
