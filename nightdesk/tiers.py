@@ -15,7 +15,7 @@ it name a provider.
 
 A model or effort the owner named outright always wins over a role's tier; with a tier named outright, a model or
 effort named beside it replaces only that half. A session's tier, model and effort are recorded when it starts (kv
-`tier_<sid>`), so a resume or a restore starts it with the same ones, and the page shows the tier on its card.
+`tier_<sid>`) and shown on its card. A tier applies at a start only: a resume keeps what the conversation was on.
 """
 from __future__ import annotations
 
@@ -35,8 +35,8 @@ TABLES = {
 
 # Who uses which tier, until config.toml says otherwise. "default" keeps what each did before tiers.
 ROLES = {
-    "chief": DEFAULT,
-    "project": DEFAULT,                 # a session the owner starts from the page or a terminal
+    "chief": DEFAULT,                   # when a chief desk is first made; a desk is only ever resumed after that
+    "project": DEFAULT,                 # `nd launch` from a terminal with nothing named (New session's Default: no flag)
     "worker": DEFAULT,                  # one another session starts (nd launch from a session, a handoff)
     "night": "normal",                  # night tasks, unless the task names its own model or effort
     "quick": "light",                   # quick chat
@@ -44,7 +44,7 @@ ROLES = {
     "review1": DEFAULT,                 # the first reviewer (Claude Code's /code-review)
     "review2": DEFAULT,                 # the second reviewer, over 400 changed lines: Grok, for now
 }
-ROLE_WORDS = {"chief": "the chief", "project": "project sessions", "worker": "workers", "night": "night tasks",
+ROLE_WORDS = {"chief": "the chief (when its desk is made)", "project": "nd launch from a terminal", "worker": "workers", "night": "night tasks",
               "quick": "quick chat", "news": "the morning brief", "review1": "the first reviewer",
               "review2": "the second reviewer"}
 PROVIDER_ROLES: tuple[str, ...] = ()   # roles that name which agent does them: none until the review settings (D)
@@ -185,28 +185,21 @@ def role_opts(role: str, provider: str = "claude") -> tuple[str | None, str | No
 
 
 # ---- what a session was started with ---------------------------------------------------------------------------
+# A tier applies when a session starts (and, phase C, on an explicit switch). Claude Code keeps the model a
+# conversation was saved on across --resume, and a /model or /effort change inside it is Claude Code's own, so a
+# resume, a restore or a /clear passes no model or effort flag. Grok keeps no saved model: each turn is a headless
+# run with the runner's --model, so a Grok resume passes the recorded model again.
 
 def record(db, sid: str, tier: str | None, model: str | None, effort: str | None, dropped: str | None = None) -> None:
-    """Kept so a resume or a restore starts the session with the same model and effort. Nothing to keep is no row.
-    `seen`: the full model id the transcript shows, now or (for a new session) from its first turn (importer.py); a
-    different one later means the owner changed it in the session (/model), and that one is kept instead.
-    `dropped`: what was left out and why, for the card (a role's effort Claude Code's levels could not confirm)."""
+    """What the session was started (or switched) on, for its card; and, for Grok, the model its resume passes.
+    Nothing to keep is no row. `dropped`: what was left out and why (a role's effort Claude Code could not confirm)."""
     with db as conn:
         if tier or model or effort or dropped:
-            seen = conn.execute("SELECT model FROM sessions WHERE session_id=?", (sid,)).fetchone()
             conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)",
                          (f"tier_{sid}", json.dumps({"tier": tier, "model": model, "effort": effort,
-                                                     "seen": seen[0] if seen else None, "dropped": dropped})))
+                                                     "dropped": dropped})))
         else:
             conn.execute("DELETE FROM kv WHERE key=?", (f"tier_{sid}",))
-
-
-def saw(conn, sid: str, model: str) -> None:
-    """The importer read a turn's model: a tier record learns the first full model id the session ran on, so a resume
-    can tell a model the owner picked later with /model from the one it started with (resume_opts)."""
-    if model and not str(model).startswith("<"):
-        conn.execute("UPDATE kv SET value=json_set(value, '$.seen', ?) WHERE key=? AND json_valid(value)"
-                     " AND json_extract(value, '$.seen') IS NULL", (model, f"tier_{sid}"))
 
 
 def of(db, sid: str) -> dict | None:
@@ -220,29 +213,13 @@ def of(db, sid: str) -> dict | None:
     return d if isinstance(d, dict) else None
 
 
-def resume_opts(db, sid: str, cfg: dict | None = None, agent: str = "claude") -> dict:
-    """The model and effort flags a resume or a restore passes on: the ones the session was started with, except a
-    model the transcript shows was picked in the session since (/model). A chief desk with no record gets the chief
-    role's tier, so `[roles] chief` reaches a desk made before tiers."""
-    d = of(db, sid)
-    if d is None:
-        if cfg is None or not db.query("SELECT 1 FROM standing st JOIN sessions s ON s.agent_session_id ="
-                                       " st.agent_session_id WHERE s.session_id=? AND st.role='chief'", (sid,)):
-            return {}
-        try:
-            t = role_tier(cfg, "chief")
-            m, e = resolve(cfg, agent, t)
-        except TierError:
-            return {}
-        if m or e:                          # recorded once, so a model picked later with /model survives
-            record(db, sid, t, m, e)
-        return {k: v for k, v in (("model", m), ("effort", e)) if v}
-    out = {k: d[k] for k in ("model", "effort") if d.get(k)}
-    now = db.query("SELECT model FROM sessions WHERE session_id=?", (sid,))
-    now = now[0]["model"] if now else None
-    if now and not str(now).startswith("<") and d.get("seen") and now != d["seen"]:
-        out["model"] = now                  # changed in the session since its first turn (/model): the owner's choice
-    return out
+def resume_opts(db, sid: str, agent: str = "claude") -> dict:
+    """The flags a resume or a restore passes: none for Claude Code (it keeps the saved model, and the owner's own
+    /model or /effort); the recorded model for Grok, which keeps none."""
+    if agent == "claude":
+        return {}
+    d = of(db, sid) or {}
+    return {"model": d["model"]} if d.get("model") else {}
 
 
 def current() -> dict | None:

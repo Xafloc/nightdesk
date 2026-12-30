@@ -116,7 +116,7 @@ class LaunchByTierTest(TempCase):
         with self.db as conn:
             ledger.set_ended(conn, sid, "ended", "test", "t")
 
-    def test_a_tier_starts_its_model_and_resume_keeps_it(self):
+    def test_a_tier_applies_at_the_start_and_a_resume_passes_no_flags(self):
         res = self.launch(tier="normal")
         self.assertEqual((self.a.last["model"], self.a.last["effort"]), ("sonnet", "high"))   # an alias Claude takes
         self.assertEqual({k: v for k, v in tiers.of(self.db, res["session_id"]).items() if k not in ("seen", "dropped")},
@@ -124,22 +124,10 @@ class LaunchByTierTest(TempCase):
         row = next(r for r in queries.sessions(self.db)["sessions"] if r["session_id"] == res["session_id"]) \
             if isinstance(queries.sessions(self.db), dict) else queries.sessions(self.db)[0]
         self.assertEqual(row["tier"], "normal")                                   # shown on its card
-        with self.db as conn:                                                     # its turns show the same model
-            conn.execute("UPDATE sessions SET model='claude-sonnet-5-6' WHERE session_id=?", (res["session_id"],))
-            tiers.saw(conn, res["session_id"], "claude-sonnet-5-6")
         self.ended(res["session_id"])
         control.resume(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"])
-        self.assertEqual((self.a.last_resume["model"], self.a.last_resume["effort"]), ("sonnet", "high"))
-
-    def test_a_model_picked_in_the_session_survives_resume(self):
-        res = self.launch(tier="normal")
-        with self.db as conn:                                                     # its first turn, then /model opus
-            tiers.saw(conn, res["session_id"], "claude-sonnet-5-6")
-            tiers.saw(conn, res["session_id"], "claude-opus-5-6")                 # only the first is kept
-            conn.execute("UPDATE sessions SET model='claude-opus-5-6' WHERE session_id=?", (res["session_id"],))
-        self.ended(res["session_id"])
-        control.resume(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"])
-        self.assertEqual(self.a.last_resume["model"], "claude-opus-5-6")
+        self.assertNotIn("model", self.a.last_resume)                             # Claude Code keeps its saved model
+        self.assertNotIn("effort", self.a.last_resume)                            # and the owner's own /model, /effort
 
     def test_a_named_model_wins_and_a_role_gives_the_tier(self):
         res = self.launch(tier="normal", model="model-a")
@@ -163,18 +151,6 @@ class LaunchByTierTest(TempCase):
         with self.assertRaises(control.Refused):
             self.launch(name="typo", model="sonet")
         self.launch(name="alias", model="opus")                                   # its own alias still starts
-
-    def test_a_chief_desk_made_before_tiers_gets_the_chief_role_on_resume(self):
-        self.settings.tiers = tiers.load({"roles": {"chief": "hard"}})
-        res = self.launch(name="Chief", tier="default")
-        asid = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (res["session_id"],))[0][0]
-        with self.db as conn:
-            conn.execute("INSERT INTO standing(agent, agent_session_id, name, cwd, role) VALUES ('claude', ?, 'Chief', ?,"
-                         " 'chief')", (asid, str(self.work)))
-        self.ended(res["session_id"])
-        control.resume(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"])
-        self.assertEqual((self.a.last_resume["model"], self.a.last_resume["effort"]), ("opus", "high"))
-        self.assertEqual(tiers.of(self.db, res["session_id"])["tier"], "hard")   # recorded: a later /model survives
 
     def test_clear_carries_the_tier(self):
         res = self.launch(tier="normal")
@@ -228,3 +204,9 @@ class GrokTiersTest(TempCase):
         argv = a.resume_argv("0b9f5a52-0000-4000-8000-000000000000", model="grok-4.7", effort="high")
         self.assertEqual(argv[-2:], ["--model", "grok-4.7"])
         self.assertNotIn("high", argv)
+
+    def test_only_grok_gets_its_model_again_on_resume(self):
+        tiers.record(self.db, "g-1", "hard", "grok-4.7", None)
+        tiers.record(self.db, "c-1", "hard", "opus", "high")
+        self.assertEqual(tiers.resume_opts(self.db, "g-1", "grok"), {"model": "grok-4.7"})   # Grok keeps none
+        self.assertEqual(tiers.resume_opts(self.db, "c-1", "claude"), {})                      # Claude keeps its own
