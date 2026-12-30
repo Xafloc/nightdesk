@@ -252,26 +252,75 @@ def page_settings(db) -> dict:
     return d if isinstance(d, dict) else {}
 
 
+def _leaves(over: dict, path: tuple = ()) -> list[tuple[tuple, object]]:
+    """Each setting the owner saved, as (path, value): ("tiers", "provider"), ("roles", "night"), ..."""
+    out = []
+    for k, v in (over or {}).items():
+        out.extend(_leaves(v, path + (k,)) if isinstance(v, dict) else [(path + (k,), v)])
+    return out
+
+
+def _tree(leaves) -> dict:
+    out: dict = {}
+    for path, v in leaves:
+        node = out
+        for k in path[:-1]:
+            node = node.setdefault(k, {})
+        node[path[-1]] = v
+    return out
+
+
+def overlay(base: dict, over: dict) -> tuple[dict, list[dict]]:
+    """config.toml's tiers (`base`) with the owner's settings laid over, each kept only if it can be used: one that
+    cannot (a provider whose table was taken out of config.toml, say) is left out alone, never the rest with it.
+    Returns the tiers and the settings left out ({"path", "value", "error"})."""
+    raw = to_raw(base)
+    try:
+        return load(_merge(raw, over)), []
+    except TierError:
+        pass
+    # tables before the provider that names one, the tiers before the roles that use them
+    order = lambda lv: (lv[0][0] != "tiers", lv[0][:2] == ("tiers", "provider"))
+    kept, bad = [], []
+    for leaf in sorted(_leaves(over), key=order):
+        try:
+            load(_merge(raw, _tree(kept + [leaf])))
+            kept.append(leaf)
+        except TierError as e:
+            bad.append({"path": ".".join(leaf[0]), "value": leaf[1], "error": str(e)})
+    return load(_merge(raw, _tree(kept))), bad
+
+
+def unused_words(bad: list[dict]) -> str | None:
+    if not bad:
+        return None
+    return ("Admin, Models: " + "; ".join(f"{b['path']} = {b['value']!r} is not used ({b['error'].rstrip('.')})"
+                                          for b in bad) + ". The rest of your settings are.")
+
+
 def effective(db, base: dict) -> tuple[dict, str | None]:
-    """config.toml's tiers (`base`) with the owner's page settings laid over. One that cannot be used (it should not
-    happen: save_settings checks) leaves `base` and says why."""
+    """config.toml's tiers (`base`) with the owner's page settings laid over (overlay). A setting that cannot be used
+    is left out on its own and said; it stays saved, so a later config.toml change can make it work again."""
     over = page_settings(db)
     if not over:
         return base, None
-    try:
-        return load(_merge(to_raw(base), over)), None
-    except TierError as e:
-        return base, f"Admin, Models: {e} config.toml's settings are used."
+    cfg, bad = overlay(base, over)
+    return cfg, unused_words(bad)
 
 
 def save_settings(db, data, over, base: dict | None = None) -> dict:
-    """The owner's Models settings from Admin (page only). `over` is in config.toml's shape; {} goes back to it."""
+    """The owner's Models settings from Admin (page only). `over` is in config.toml's shape; {} goes back to it.
+    Checked over what it will lie on before it is kept; a setting already saved and already unusable, sent back
+    unchanged, is kept as it is (the form keeps it until the owner drops it), never a reason to refuse the rest."""
     from .control import Refused, log_action
     import json as _json
     if not isinstance(over, dict):
         raise Refused("The settings are a table of tiers, roles and reviews.")
+    base = base or load({})
+    stale = {(tuple(b["path"].split(".")), _json.dumps(b["value"])) for b in overlay(base, page_settings(db))[1]}
+    fresh = [lv for lv in _leaves(over) if (lv[0], _json.dumps(lv[1])) not in stale]
     try:
-        load(_merge(to_raw(base or load({})), over))  # checked whole, over what it will lie on, before it is kept
+        load(_merge(to_raw(base), _tree(fresh)))
     except TierError as e:
         raise Refused(str(e))
     with db as conn:

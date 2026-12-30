@@ -218,6 +218,16 @@ class LaunchByTierTest(TempCase):
         self.launch(name="mine", role="project", tier="normal")
         self.assertEqual(self.a.last["model"], "sonnet")                            # a tier picked still wins
 
+    def test_a_saved_setting_that_stopped_working_is_left_out_alone_and_said_on_the_card(self):
+        self.settings.tiers = tiers.load({"tiers": {"foo": {"light": "foo-1"}}})
+        tiers.save_settings(self.db, self.data, {"tiers": {"provider": "foo"}, "roles": {"night": "hard"}},
+                            self.settings.tiers)
+        self.settings.tiers = tiers.load({})                       # [tiers.foo] taken out of config.toml
+        res = self.launch(name="night", role="night")
+        self.assertEqual((self.a.last["model"], self.a.last["effort"]), ("opus", "high"))   # the rest still applies
+        note = tiers.of(self.db, res["session_id"])["dropped"]
+        self.assertIn("tiers.provider = 'foo' is not used", note)
+
     def test_a_timed_start_takes_its_picked_tier_else_the_projects(self):
         from nightdesk import clock
         with self.db as conn:
@@ -688,6 +698,36 @@ class GrokTiersTest(TempCase):
 
 
 class PageSettingsTest(TempCase):
+    def test_one_unusable_setting_never_takes_the_others_with_it_and_a_save_keeps_it(self):
+        with_foo = tiers.load({"tiers": {"foo": {"light": "foo-1"}}})
+        tiers.save_settings(self.db, self.data, {"tiers": {"provider": "foo"}, "roles": {"night": "light"}}, with_foo)
+        base = tiers.load({})                                                         # the foo table is gone
+        cfg, err = tiers.effective(self.db, base)
+        self.assertEqual((cfg["provider"], tiers.role_tier(cfg, "night")), ("claude", "light"))
+        self.assertIn("tiers.provider = 'foo' is not used", err)
+        self.assertIn("The rest of your settings are", err)
+        _, bad = tiers.overlay(base, tiers.page_settings(self.db))
+        self.assertEqual([(b["path"], b["value"]) for b in bad], [("tiers.provider", "foo")])
+        # the form sends it back unchanged with another change: kept, never a reason to refuse the rest
+        tiers.save_settings(self.db, self.data, {"tiers": {"provider": "foo"}, "roles": {"night": "hard"}}, base)
+        self.assertEqual(tiers.page_settings(self.db), {"tiers": {"provider": "foo"}, "roles": {"night": "hard"}})
+        from nightdesk.control import Refused
+        with self.assertRaises(Refused):                                              # a new bad one still refused
+            tiers.save_settings(self.db, self.data, {"tiers": {"provider": "foo"}, "roles": {"night": "huge"}}, base)
+        tiers.save_settings(self.db, self.data, {"roles": {"night": "hard"}}, base)   # dropped by the owner
+        self.assertIsNone(tiers.effective(self.db, base)[1])
+
+    def test_the_form_keeps_an_unused_setting_and_cards_say_what_they_start_on(self):
+        js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()
+        self.assertIn('post("/api/models", { settings: withKept(settings()) })', js)
+        self.assertIn('"opens in " + p.project + " · " + startsOn(p)', js)
+        self.assertIn('+ " · " + startsOn(r)));', js)
+        from nightdesk import clock
+        with self.db as conn:
+            conn.execute("INSERT INTO jobs(name, kind, sched, tier, created_by, created_at)"
+                         " VALUES ('t', 'launch', 'manual', 'premium', 'owner', 't')")
+        self.assertEqual(clock.overview(self.db)["routines"][0]["tier"], "premium")
+
     def test_admin_settings_lie_over_config_toml_and_go_back_to_it(self):
         base = tiers.load({"tiers": {"claude": {"normal": "sonnet high"}}})
         self.assertEqual(tiers.effective(self.db, base), (base, None))                # nothing saved: config.toml

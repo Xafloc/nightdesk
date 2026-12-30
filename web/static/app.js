@@ -590,12 +590,16 @@ function sessionCard(s) {
     btn("Done", "", () => act(() => post("/api/sessions/" + s.session_id + "/archive"), "Filed. It stays in Sessions under Show noise."))]));
   return c;
 }
+// What a queued or timed start will start on: its tier ("Auto": the project's, else the role's), and any model or
+// effort picked with it.
+const tierWord = (t) => !t ? "Auto" : t === "default" ? "Default" : t[0].toUpperCase() + t.slice(1);
+const startsOn = (r) => [tierWord(r.tier), r.model ? shortModel(r.model) : null, r.effort].filter(Boolean).join(" ");
 function planCard(p) {
   const c = el("div", "scard"); c.dataset.search = (p.name + " " + p.project).toLowerCase();
   const top = el("div", "ctop"); top.appendChild(el("span", "tag", "#claude")); top.appendChild(el("span", "tag white", "planned"));
   top.appendChild(el("span", "cmeta right", p.words + (p.words === 1 ? " word" : " words"))); c.appendChild(top);
   c.appendChild(el("div", "ctitle", p.name));
-  c.appendChild(el("div", "cline", ["opens in " + p.project, p.model ? shortModel(p.model) : null, p.effort].filter(Boolean).join(" · ")));
+  c.appendChild(el("div", "cline", "opens in " + p.project + " · " + startsOn(p)));
   c.appendChild(chipRow([
     btn("Start", "primary", () => act(() => post("/api/plans/" + p.id), "Starting. It appears as live in a few seconds.")),
     btn("Cancel", "", async () => { if (await confirmBox("Remove the card “" + p.name + "” from the plan?", "Remove", true))
@@ -1924,7 +1928,7 @@ function timedCard(r) {
   const tickDown = () => { const s = r.next_due - Date.now() / 1000; cd.textContent = s > 0 ? "in " + until(r.next_due) : "starting"; };
   tickDown(); const iv = setInterval(() => { if (!cd.isConnected) clearInterval(iv); else tickDown(); }, 1000);
   c.appendChild(el("div", "ctitle", r.name));
-  c.appendChild(el("div", "cline", "opens in " + (r.target || "").replace(/\/$/, "").split("/").pop()));
+  c.appendChild(el("div", "cline", "opens in " + (r.target || "").replace(/\/$/, "").split("/").pop() + " · " + startsOn(r)));
   c.appendChild(chipRow([btn("Start now", "primary", () => act(() => post("/api/jobs/" + r.id, { action: "run" }), "Starting now.")),
     btn("Cancel", "", async () => { if (await confirmBox("Cancel the timed session “" + r.name + "”?", "Cancel it", true)) act(() => post("/api/jobs/" + r.id, { action: "delete" }), "Cancelled."); }),
     btn("Prompt", "", () => { const m = modal("Prompt", "small"); m.body.appendChild(el("pre", "ptext", r.text || "(no prompt: the session opens and waits)")); m.foot.appendChild(btn("Close", "", () => m.close())); })]));
@@ -2367,8 +2371,20 @@ function modelsAdmin(body) {
       if (Object.keys(roles).length) out.roles = roles;
       if (st.other !== !!b.other_than_author) out.reviews = { other_than_author: st.other };
       return out; };
+    // a saved setting that cannot be used now: shown with why, and kept by a Save until the owner drops it (a Save
+    // never loses it unseen); a value picked in the form for the same place replaces it
+    const keep = new Map();
+    (d.unused || []).forEach((u) => { keep.set(u.path, u.value);
+      const r = el("div", "picker"); r.appendChild(el("span", "cmeta pwarn", "Saved " + JSON.stringify(u.value) + ", not used: " + u.error));
+      const drop = el("input"); drop.type = "checkbox"; drop.title = "Drop it on the next Save";
+      drop.addEventListener("change", () => { if (drop.checked) keep.delete(u.path); else keep.set(u.path, u.value); });
+      const lab = el("label", "cmeta"); lab.appendChild(drop); lab.appendChild(document.createTextNode(" drop it")); r.appendChild(lab);
+      row(u.path, r); });
+    const withKept = (out) => { keep.forEach((v, path) => { const ks = path.split("."); let node = out;
+      ks.slice(0, -1).forEach((k) => { node = node[k] = node[k] || {}; }); if (!(ks[ks.length - 1] in node)) node[ks[ks.length - 1]] = v; });
+      return out; };
     const acts = el("div", "picker");
-    acts.appendChild(btn("Save", "tiny primary", async () => { try { await post("/api/models", { settings: settings() }); toast("Saved. Sessions started from now on use it."); modelsAdmin(body); } catch (e) { toast(e.message, true); } }));
+    acts.appendChild(btn("Save", "tiny primary", async () => { try { await post("/api/models", { settings: withKept(settings()) }); toast("Saved. Sessions started from now on use it."); modelsAdmin(body); } catch (e) { toast(e.message, true); } }));
     if (Object.keys(d.saved || {}).length) acts.appendChild(btn("Use config.toml's", "tiny", async () => { try { await post("/api/models", { reset: true }); toast("Back to config.toml's settings."); modelsAdmin(body); } catch (e) { toast(e.message, true); } }));
     body.appendChild(acts);
   }).catch((e) => body.appendChild(el("div", "empty", e.message)));

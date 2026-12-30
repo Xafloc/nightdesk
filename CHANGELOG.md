@@ -11,6 +11,9 @@
   A sub-folder uses the nearest tier set at or above it; a project inside another can have its own, and picking it
   never changes the projects around it. Up next cards and timed starts saved earlier with nothing
   picked stay on Default (no flag), as they were saved.
+  A saved setting that stops working (its agent's table taken out of config.toml) is left out on its own, said
+  in Admin, Models and on each session it would have applied to, and kept until you drop it. Up next and timed cards
+  say the tier they start on.
 - **Who gives the second review** (#187, your YES on items 647 and 692): `[roles] review2` names the agent (Grok by
   default, or Claude Code), and `[reviews] other_than_author = true` picks one other than the agent that built the
   pull request. `nd checks` reads these instead of always asking for Grok. The review queue's table was rebuilt to

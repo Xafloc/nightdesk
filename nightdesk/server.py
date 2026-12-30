@@ -706,10 +706,11 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             b = await body_of(request)
             return await act(tiers.save_settings, db, data, {} if b.get("reset") else b.get("settings"), settings.tiers)
         def read():
-            cfg, err = tiers.effective(db, settings.tiers)
+            cfg, unused = tiers.overlay(settings.tiers, tiers.page_settings(db))
+            err = tiers.unused_words(unused)
             claude = adapters.get("claude")
             return {"in_force": tiers.describe(cfg), "base": tiers.describe(settings.tiers),
-                    "saved": tiers.page_settings(db), "error": " ".join(x for x in (settings.tiers_error, err) if x) or None,
+                    "saved": tiers.page_settings(db), "unused": unused, "error": " ".join(x for x in (settings.tiers_error, err) if x) or None,
                     "problems": tiers.problems(cfg, claude) if claude else [], "agents": list(adapters),
                     "tiers": list(tiers.TIERS), "roles": [{"role": r, "words": tiers.ROLE_WORDS[r]} for r in tiers.ROLES],
                     "claude_models": [m["id"] for m in claude.models()] + list(tiers.CLAUDE_ALIASES) if claude else [],

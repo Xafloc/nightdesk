@@ -459,6 +459,7 @@ def overview(db: DB, now=None) -> dict:
         out.append({"id": j["id"], "name": j["name"], "kind": j["kind"], "target": j["target"], "text": j["text"],
                     "schedule": describe(j), "sched": j["sched"], "enabled": bool(j["enabled"]), "system": j["system"],
                     "night_ok": bool(j["night_ok"]), "next_due": j["next_due"], "health": state, "result": sentence,
+                    "tier": j["tier"], "model": j["model"], "effort": j["effort"],
                     "last_ran": last["started_at"] if last else None, "session_id": last["session_id"] if last else None,
                     "created_by": mail.label(db, j["created_by"]),
                     "refused": get(db, f"night_refused:{j['id']}") or None if j["kind"] == "night" else None})
