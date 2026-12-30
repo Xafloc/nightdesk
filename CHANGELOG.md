@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.1.103
+
+- **Model tiers** (#187, your YES on item 647). Four tiers, Light, Normal, Hard and Premium, each a model and an effort
+  level per provider, one line each in config.toml (`[tiers.claude]`: Light = Haiku, Normal = Sonnet medium, Hard =
+  Opus high, Premium = Opus max). Pick one when starting a session (New session, or `nd launch --tier`); a model or
+  effort you also pick replaces only that half. The card shows the tier it started on. A tier applies when a session
+  starts: a resume, a restore or a /clear passes no model or effort, so Claude Code keeps the model the conversation
+  was on, and a /model or /effort you use inside a chat is Claude Code's to keep (a restart may return the effort to
+  Claude Code's default if it does not save it). A Grok session gets its model again on resume, since Grok keeps none.
+  `nd tiers` lists what is in force.
+- **Roles** pick a tier: night tasks start on Normal, quick chat and the morning brief on Light; the chief (when its
+  desk is first made), `nd launch` from a terminal, workers and the reviewers stay on "default", which adds no flag,
+  as before. A model you chose yourself always wins: the brief's model picked in Admin, a night task queued with its
+  own model or effort. Default means no flag everywhere on the page (Launch, Queue, Timer). A night task that cannot
+  start is never set aside: it stays under Lined up with the reason and Remove, and tries again ten minutes later,
+  behind the others; the night's note says why. The second reviewer is Grok for now. A line Nightdesk cannot use
+  keeps the defaults and says why, and a model or effort Claude Code does not list is named in `nd tiers` and New
+  session. Nightdesk reads the tiers when it starts: restart it after a change.
+- **Switch a chat's tier** from its Interact window (Tier). Nightdesk never types Claude Code's /model or /effort, which
+  would also save them as your default for every new session: it ends the chat and resumes the same conversation on the
+  new model once its turn is over and nothing is typed in its box (as a Claude Code update does), or at its next start
+  if it is stopped. It is never ended unless it can be resumed, and a move that fails says why on the Tier button.
+  Default keeps the model a chat is on (it adds no flag). A review or night task the queue or the night shift still
+  runs keeps its role's tier.
+
 ## 0.1.102
 
 - A session started with a long first prompt starts again: the prompt is read from a file instead of going on

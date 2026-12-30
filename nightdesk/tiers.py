@@ -1,0 +1,486 @@
+"""Model tiers and roles (#187, owner item 647).
+
+A tier is a plain word (light, normal, hard, premium) that each provider maps to a model and an effort level, one line
+each in config.toml. A role (the chief, project sessions, workers, night tasks, quick chat and the morning brief, the
+two reviewers) names a tier, which each agent reads from its own table. "default" adds no flag: the agent's own choice,
+as before tiers existed. The second reviewer is Grok until the review settings are built (#187 phase D), which will let
+it name a provider.
+
+    [tiers]
+    provider = "claude"             # the agent New session starts with
+    [tiers.claude]
+    normal = "sonnet medium"        # a model, then an effort level (optional)
+    [roles]
+    night = "normal"
+
+A model or effort the owner named outright always wins over a role's tier; with a tier named outright, a model or
+effort named beside it replaces only that half. A session's tier, model and effort are recorded when it starts (kv
+`tier_<sid>`) and shown on its card. A tier applies at a start, and once more when the owner switches it from the
+page; any other resume keeps what the conversation was on.
+"""
+from __future__ import annotations
+
+import json
+import os
+
+TIERS = ("light", "normal", "hard", "premium")
+DEFAULT = "default"                     # no tier: no --model or --effort flag at all
+
+# What each tier means per provider, until config.toml says otherwise. Claude Code takes these model aliases itself.
+# Grok's effort levels are not listed by Grok, so its tiers name a model only.
+TABLES = {
+    "claude": {"light": ("haiku", None), "normal": ("sonnet", "medium"), "hard": ("opus", "high"),
+               "premium": ("opus", "max")},
+    "grok": {"light": ("grok-4.7-build-fast", None), "normal": ("grok-4.7", None), "hard": ("grok-4.7", None),
+             "premium": ("grok-4.7", None)},
+}
+
+# Who uses which tier, until config.toml says otherwise. "default" keeps what each did before tiers.
+ROLES = {
+    "chief": DEFAULT,                   # when a chief desk is first made; a desk is only ever resumed after that
+    "project": DEFAULT,                 # `nd launch` from a terminal with nothing named (New session's Default: no flag)
+    "worker": DEFAULT,                  # one another session starts (nd launch from a session, a handoff)
+    "night": "normal",                  # night tasks, unless the task names its own model or effort
+    "quick": "light",                   # quick chat
+    "news": "light",                    # the morning brief, unless its model was picked in Admin
+    "review1": DEFAULT,                 # the first reviewer (Claude Code's /code-review)
+    "review2": DEFAULT,                 # the second reviewer, over 400 changed lines: Grok, for now
+}
+ROLE_WORDS = {"chief": "the chief (when its desk is made)", "project": "nd launch from a terminal", "worker": "workers", "night": "night tasks",
+              "quick": "quick chat", "news": "the morning brief", "review1": "the first reviewer",
+              "review2": "the second reviewer"}
+PROVIDER_ROLES: tuple[str, ...] = ()   # roles that name which agent does them: none until the review settings (D)
+SECOND_REVIEWER = "grok"                # fixed until then (checks.py, reviewq.py)
+
+# Claude Code's own model aliases: accepted by `--model` though its catalogue lists full ids only.
+CLAUDE_ALIASES = ("haiku", "sonnet", "opus", "fable")
+
+
+class TierError(ValueError):
+    """A tier, role or table line that cannot be used, said in words for the owner."""
+
+
+def parse_line(text) -> tuple[str, str | None]:
+    """'sonnet medium' -> ('sonnet', 'medium'); 'haiku' -> ('haiku', None)."""
+    if not isinstance(text, str):
+        raise TierError(f"A tier line is text, a model then an effort level if any: {text!r}.")
+    words = text.split()
+    if not 1 <= len(words) <= 2:
+        raise TierError(f"A tier line is a model, then an effort level if any: {text!r}.")
+    return words[0], (words[1] if len(words) == 2 else None)
+
+
+def parse_role(role: str, text, providers) -> tuple[str | None, str]:
+    """'normal' -> (None, 'normal'); for the second reviewer, 'grok hard' -> ('grok', 'hard')."""
+    if not isinstance(text, str):
+        raise TierError(f"[roles] {role} is text, a tier: {text!r}.")
+    words = text.lower().split()
+    if len(words) == 1:
+        provider, tier = None, words[0]
+    elif len(words) == 2 and role in PROVIDER_ROLES:
+        provider, tier = words
+    elif len(words) == 2:
+        raise TierError(f"[roles] {role} names a tier only ({text!r}): it runs on whichever agent does that work, "
+                        "with that agent's tier. The second reviewer is Grok until the review settings are built.")
+    else:
+        raise TierError(f"[roles] {role} is a tier, not {text!r}.")
+    if provider is not None and provider not in providers:
+        raise TierError(f"There is no provider called {provider!r}.")
+    if tier not in TIERS + (DEFAULT,):
+        raise TierError(f"A tier is light, normal, hard, premium or default, not {tier!r}.")
+    return provider, tier
+
+
+def load(data: dict) -> dict:
+    """config.toml's [tiers] and [roles] over the defaults. Raises TierError on anything it cannot use."""
+    tables = {p: dict(t) for p, t in TABLES.items()}
+    section = data.get("tiers", {})
+    if not isinstance(section, dict):
+        raise TierError("[tiers] should be a section: provider, then one [tiers.<provider>] table each.")
+    provider = section.get("provider", "claude")
+    if not isinstance(provider, str):
+        raise TierError(f"[tiers] provider is the name of an agent, not {provider!r}.")
+    provider = provider.lower()
+    for p, lines in section.items():
+        if p == "provider":
+            continue
+        if not isinstance(lines, dict):
+            raise TierError(f"[tiers.{p}] should list tiers, one per line.")
+        table = tables.setdefault(p.lower(), {})     # an agent's name, as the provider is: [tiers.Claude] is claude
+        for tier, line in lines.items():
+            if tier not in TIERS:
+                raise TierError(f"[tiers.{p}] has {tier!r}; the tiers are light, normal, hard and premium.")
+            table[tier] = parse_line(line)
+    if provider not in tables:
+        raise TierError(f"The default provider {provider!r} has no tier table.")
+    roles = dict(ROLES)
+    given = data.get("roles", {})
+    if not isinstance(given, dict):
+        raise TierError("[roles] should be a section: one role per line.")
+    for role, text in given.items():
+        if role not in ROLES:
+            raise TierError(f"There is no role called {role!r}; the roles are {', '.join(ROLES)}.")
+        parse_role(role, text, tables)
+        roles[role] = text.lower()
+    return {"provider": provider, "tables": tables, "roles": roles}
+
+
+def resolve(cfg: dict, provider: str, tier: str | None) -> tuple[str | None, str | None]:
+    """The model and effort a tier means for a provider; (None, None) for default or no tier."""
+    if not tier or tier == DEFAULT:
+        return None, None
+    if tier not in TIERS:
+        raise TierError(f"A tier is light, normal, hard, premium or default, not {tier!r}.")
+    line = cfg["tables"].get(provider, {}).get(tier)
+    if line is None:
+        raise TierError(f"There is no {tier} tier for {provider}.")
+    return line
+
+
+def role_tier(cfg: dict, role: str) -> str:
+    return parse_role(role, cfg["roles"].get(role, DEFAULT), cfg["tables"])[1]
+
+
+def review_provider(cfg: dict) -> str:
+    """Which agent the second reviewer is: Grok, until the review settings are built (#187 phase D)."""
+    return SECOND_REVIEWER
+
+
+def launch_opts(cfg: dict, agent: str, *, tier: str | None, model: str | None, effort: str | None,
+                role: str | None) -> tuple[str | None, str | None, str | None]:
+    """(tier to record, model, effort) for a start. The owner's own words win: a model or effort named with no tier
+    is used as is and a role adds nothing; with a tier named, either one replaces only its half. With nothing named,
+    the role's tier. A model and effort that are exactly a tier's line are recorded as that tier."""
+    if tier and tier != DEFAULT:
+        t_model, t_effort = resolve(cfg, agent, tier)
+        return tier, model or t_model, effort or t_effort
+    if model or effort:
+        same = [t for t, line in cfg["tables"].get(agent, {}).items() if line == (model, effort)]
+        return (same[0] if same else None), model, effort
+    if tier == DEFAULT:
+        return None, None, None
+    if role:
+        r = role_tier(cfg, role)
+        if r != DEFAULT:
+            m, e = resolve(cfg, agent, r)
+            return r, m, e
+    return None, None, None
+
+
+def describe(cfg: dict) -> dict:
+    """What the page and `nd tiers` show."""
+    return {"provider": cfg["provider"],
+            "tables": {p: {t: " ".join(x for x in line if x) for t, line in table.items()}
+                       for p, table in cfg["tables"].items()},
+            "roles": [{"role": r, "words": ROLE_WORDS[r], "tier": role_tier(cfg, r),
+                       "provider": review_provider(cfg) if r == "review2" else None} for r in ROLES]}
+
+
+_IN_FORCE: dict | None = None             # the tiers the server loaded at start (use), so every path agrees
+
+
+def use(cfg: dict) -> None:
+    """The server's own copy: quick chat and the brief read this, as launches do, not config.toml as edited since.
+    Nightdesk reads [tiers] and [roles] when it starts; a change needs a restart."""
+    global _IN_FORCE
+    _IN_FORCE = cfg
+
+
+def in_force() -> dict:
+    """The server's copy when there is one; otherwise config.toml now (defaults when a line cannot be used)."""
+    if _IN_FORCE is not None:
+        return _IN_FORCE
+    try:
+        from . import config, paths
+        return config.load(paths.config_dir()).tiers
+    except (Exception, SystemExit):         # config.load exits on a host it refuses: never here
+        return load({})
+
+
+def role_opts(role: str, provider: str = "claude", adapter=None) -> tuple[str | None, str | None]:
+    """The model and effort a role's tier names for a provider, in force now. (None, None) on default. With
+    `adapter`, a model or effort it does not list is left out (quick chat and the brief keep their own model then):
+    never passed to `claude -p` unchecked. Nothing is raised."""
+    cfg = in_force()
+    try:
+        model, effort = resolve(cfg, provider, role_tier(cfg, role))
+    except TierError:
+        return None, None
+    if adapter is not None and (model or effort):
+        listed, levels = _lists(adapter, effort)
+        if model and not listed and model not in CLAUDE_ALIASES:
+            return None, None                # nothing to check it against: only Claude Code's own aliases pass
+        if effort and not levels:
+            effort = None
+        bad = problems_of(adapter, model, effort, (listed, levels))
+        if any(b.startswith("model") for b in bad):
+            return None, None
+        if bad:
+            effort = None
+    return model, effort
+
+
+def _lists(adapter, effort) -> tuple[set, list]:
+    """Claude Code's models and (when an effort needs checking) its levels, each read once; empty when unreadable."""
+    try:
+        listed = {m["id"] for m in adapter.models()} if hasattr(adapter, "models") else set()
+        levels = adapter.efforts() if effort and hasattr(adapter, "efforts") else []
+    except Exception:
+        listed, levels = set(), []
+    return listed, levels
+
+
+def problems_of(adapter, model: str | None, effort: str | None, lists: tuple | None = None) -> list[str]:
+    """What Claude Code would refuse in one tier line: words, not raised. `lists`: models and levels read already."""
+    out = []
+    if getattr(adapter, "name", "claude") != "claude":
+        return out
+    listed, levels = lists if lists is not None else _lists(adapter, effort)
+    if model and listed and model not in listed and model not in CLAUDE_ALIASES:
+        out.append(f"model {model!r} is not one Claude Code lists")
+    if effort and levels and effort not in levels:
+        out.append(f"effort {effort!r} is not one of Claude Code's levels ({', '.join(levels)})")
+    return out
+
+
+def problems(cfg: dict, adapter) -> list[str]:
+    """Each Claude tier line Claude Code would refuse, in words, for `nd tiers` and New session."""
+    out = []
+    lists = _lists(adapter, True)           # read once for every line
+    for tier, (model, effort) in cfg["tables"].get(adapter.name, {}).items():
+        for p in problems_of(adapter, model, effort, lists):
+            out.append(f"[tiers.{adapter.name}] {tier}: {p}.")
+    return out
+
+
+# ---- what a session was started with ---------------------------------------------------------------------------
+# A tier applies when a session starts, and on the start after a switch from the page (switch_opts). Claude Code keeps the model a
+# conversation was saved on across --resume, and a /model or /effort change inside it is Claude Code's own, so a
+# resume, a restore or a /clear passes no model or effort flag. Grok keeps no saved model: each turn is a headless
+# run with the runner's --model, so a Grok resume passes the recorded model again.
+
+def record(db, sid: str, tier: str | None, model: str | None, effort: str | None, dropped: str | None = None) -> None:
+    """What the session was started (or switched) on, for its card; and, for Grok, the model its resume passes.
+    Nothing to keep is no row. `dropped`: what was left out and why (a role's effort Claude Code could not confirm)."""
+    with db as conn:
+        if tier or model or effort or dropped:
+            conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)",
+                         (f"tier_{sid}", json.dumps({"tier": tier, "model": model, "effort": effort,
+                                                     "dropped": dropped})))
+        else:
+            conn.execute("DELETE FROM kv WHERE key=?", (f"tier_{sid}",))
+
+
+def of(db, sid: str) -> dict | None:
+    rows = db.query("SELECT value FROM kv WHERE key=?", (f"tier_{sid}",))
+    if not rows:
+        return None
+    try:
+        d = json.loads(rows[0]["value"])
+    except ValueError:
+        return None
+    return d if isinstance(d, dict) else None
+
+
+def resume_opts(db, sid: str, agent: str = "claude") -> dict:
+    """The flags a resume or a restore passes: none for Claude Code (it keeps the saved model, and the owner's own
+    /model or /effort); the recorded model for Grok, which keeps none."""
+    if agent == "claude":
+        return {}
+    d = of(db, sid) or {}
+    return {"model": d["model"]} if d.get("model") else {}
+
+
+
+# ---- switching a live chat's tier (phase C) ---------------------------------------------------------------------
+# Claude Code's own /model and /effort would also save the choice as the owner's default for every new session, so
+# Nightdesk never types them. A switch records the new tier and moves the session as an update does: ended and
+# resumed on the same conversation with the new flags, once nothing would be cut off. Until then it is pending (kv
+# `tier_pending_<sid>`), and the clock moves it after its current turn. A move that fails says why on the page
+# (kv `tier_failed_<sid>`).
+
+SETTLE = 50                             # seconds idle first: past loops.FINISH_GRACE, so an open loop closes as
+                                        # finished before the move, never as "stopped" during it
+PER_TICK = 2                            # moves per clock tick, as updates.move_stale
+
+
+def switch(db, data, tmux, adapter, settings, sid: str, tier: str, now: float) -> dict:
+    """The owner picks a tier for a session. Returns {"tier", "applied": "now" | "after this turn" | "next start" |
+    "kept", "why"}."""
+    if tier not in TIERS + (DEFAULT,):
+        raise TierError(f"A tier is light, normal, hard, premium or default, not {tier!r}.")
+    rows = db.query("SELECT status FROM sessions WHERE session_id=?", (sid,))
+    if not rows:
+        raise TierError("There is no such session.")
+    if tier == DEFAULT:
+        # no flag: a resumed conversation keeps the model it was on, so moving it now would change nothing. Kept as
+        # an explicit record, so a chief desk is not then given its role's tier (resume_opts)
+        rec = of(db, sid) or {}
+        waiting = bool(db.query("SELECT 1 FROM kv WHERE key=?", (f"tier_pending_{sid}",)))
+        # Grok keeps no model itself: the one it runs on, not a cancelled switch's
+        keep = None if adapter.name == "claude" else (rec.get("applied") if waiting and "applied" in rec
+                                                      else rec.get("model"))
+        record(db, sid, DEFAULT, keep, None)
+        _pending(db, sid, False)
+        _failed(db, sid, None)
+        return {"tier": tier, "applied": "kept", "why": "Default adds no flag: it keeps the model it is on, and "
+                "only a new session starts on the agent's own default"}
+    model, effort = resolve(settings.tiers, adapter.name, tier)
+    if adapter.name == "claude" or adapter.models():
+        listed = {m["id"] for m in adapter.models()}
+        if model and model not in listed and not (adapter.name == "claude" and model in CLAUDE_ALIASES):
+            raise TierError(f"The {tier} tier names {model!r}, which this agent does not list.")
+    if effort and effort not in adapter.efforts():
+        if adapter.name == "claude" or adapter.efforts():
+            raise TierError(f"The {tier} tier names the effort {effort!r}, which this agent does not list.")
+        effort = None
+    rec = of(db, sid) or {}
+    waiting = bool(db.query("SELECT 1 FROM kv WHERE key=?", (f"tier_pending_{sid}",)))
+    applied = rec.get("applied") if waiting and "applied" in rec else rec.get("model")   # what it runs on now
+    record(db, sid, tier, model, effort)
+    with db as conn:                        # kept aside while the switch waits, so Default can go back to it
+        conn.execute("UPDATE kv SET value=json_set(value, '$.applied', ?) WHERE key=?", (applied, f"tier_{sid}"))
+    _failed(db, sid, None)
+    _pending(db, sid, True)                 # its flags go with the next start, whichever it is (switch_opts)
+    if rows[0]["status"] not in ("live", "starting"):
+        return {"tier": tier, "applied": "next start", "why": None}
+    from .control import Refused
+    try:
+        why = _move_if_safe(db, data, tmux, adapter, settings, sid, now)
+    except Refused as e:
+        raise TierError(str(e))
+    if why == "not running inside Nightdesk":   # nothing Nightdesk can end and resume: its next start takes the tier
+        return {"tier": tier, "applied": "next start", "why": why}
+    return {"tier": tier, "applied": "now" if why is None else "after this turn", "why": why}
+
+
+def _pending(db, sid: str, on: bool) -> None:
+    with db as conn:
+        if on:
+            conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, '1')", (f"tier_pending_{sid}",))
+        else:
+            conn.execute("DELETE FROM kv WHERE key=?", (f"tier_pending_{sid}",))
+
+
+def _failed(db, sid: str, why: str | None) -> None:
+    with db as conn:
+        if why:
+            conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (f"tier_failed_{sid}", why))
+        else:
+            conn.execute("DELETE FROM kv WHERE key=?", (f"tier_failed_{sid}",))
+
+
+def _why_wait(db, tmux, adapter, sid: str, now: float) -> str | None:
+    """updates.why_not with a short settle instead of ten minutes, plus what an owner at the keyboard would lose: a
+    draft in the input box, or a turn Claude Code already runs that the database has not seen yet."""
+    from . import control, tmuxctl, updates
+    try:                                     # outside Nightdesk first: then nothing here can move it, busy or not
+        control.prove(db, tmux, adapter, sid)
+    except control.Refused:
+        return "not running inside Nightdesk"
+    s = db.query("SELECT transcript_path FROM sessions WHERE session_id=?", (sid,))
+    path = s[0]["transcript_path"] if s else None
+    if getattr(adapter, "typed", True) is not False and not (path and os.path.isfile(path)):
+        return "it has no saved conversation yet, so it could not be resumed"   # an empty chat, or just after /clear
+    why = updates.why_not(db, tmux, adapter, sid, now, idle_for=SETTLE)
+    if why or getattr(adapter, "typed", True) is False:
+        return why
+    asid = db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (sid,))[0][0]
+    info = adapter.live().get(asid)
+    if info is None or info.activity != "idle":
+        return "busy"                       # an unknown status word, or a status file it cannot read, holds too
+    _, pane = control.prove(db, tmux, adapter, sid)
+    if not tmuxctl.input_is_empty(tmux.capture_styled(pane.pane_id, 20)):
+        return "something is typed in its input box"
+    return None
+
+
+def _claim(db, sid: str) -> bool:
+    """Take the pending mark: only the one who deletes it moves the chat (the page and the clock run apart)."""
+    with db as conn:
+        return conn.execute("DELETE FROM kv WHERE key=?", (f"tier_pending_{sid}",)).rowcount > 0
+
+
+def _move_if_safe(db, data, tmux, adapter, settings, sid: str, now: float) -> str | None:
+    """Move it now if nothing would be cut off and it can be resumed; otherwise say why it waits. Raises Refused
+    when it cannot be resumed (asked before it is ended), or when ending or resuming it then failed."""
+    from . import claude_token, control, procs
+    why = _why_wait(db, tmux, adapter, sid, now)
+    if why is not None:
+        return why
+    s = db.query("SELECT * FROM sessions WHERE session_id=?", (sid,))[0]
+    control.resume_blockers(db, adapter, s)          # before it is ended: never a chat left stopped by a switch
+    _, pane = control.prove(db, tmux, adapter, sid)
+    token = adapter.name == "claude" and procs.env_has(pane.pid, claude_token.VAR) is True   # keep the token
+    from . import mail
+    with mail._DELIVERING:               # no mail is typed between the last check and the end: it would be cut off
+        why = _why_wait(db, tmux, adapter, sid, now)
+        if why is not None:
+            return why
+        if not _claim(db, sid):
+            return "it is already being moved"
+        try:
+            control.end(db, data, tmux, adapter, sid)
+        except Exception as e:           # end may have stopped it before refusing (or tmux timed out): say so
+            why = (f"Ending it for its new tier did not finish: {e} If it has stopped, resume it from its card; it "
+                   "starts on the new tier.")
+            _pending(db, sid, True)      # so that resume takes the new tier
+            _failed(db, sid, why)
+            raise control.Refused(why)
+    _pending(db, sid, True)              # resume reads the newest switch itself: one picked during the end wins
+    try:
+        control.resume(db, data, tmux, adapter, settings, sid, with_token=token)
+    except Exception as e:
+        why = f"It was ended for its new tier but did not start again: {e} Resume it from its card."
+        _pending(db, sid, True)
+        _failed(db, sid, why)
+        raise control.Refused(why)
+    control.log_action(data, f"tier: session={sid} moved to its new tier")
+    return None
+
+
+def switch_opts(db, sid: str) -> dict:
+    """The flags of a switch still waiting for this session's next start: whichever start comes first (the switch's
+    own move, the owner's Resume, a restore) passes them once, and `started` then clears the wait."""
+    if not db.query("SELECT 1 FROM kv WHERE key=?", (f"tier_pending_{sid}",)):
+        return {}
+    d = of(db, sid) or {}
+    return {k: d[k] for k in ("model", "effort") if d.get(k)}
+
+
+def started(db, sid: str, used: dict) -> None:
+    """A resume or a restore started with `used`, the switch_opts it read: that switch is done and an old failure
+    note goes. A switch picked while it was starting (other flags now) keeps waiting for the next start."""
+    if switch_opts(db, sid) != used:
+        return
+    with db as conn:
+        conn.execute("DELETE FROM kv WHERE key IN (?, ?)", (f"tier_pending_{sid}", f"tier_failed_{sid}"))
+
+
+def apply_pending(db, data, tmux, adapters: dict, settings, now: float, limit: int = PER_TICK) -> list[str]:
+    """Clock: each running session waiting for its new tier is moved once its turn is over, `limit` a tick. One that
+    has stopped keeps its wait: its next start takes the new tier. A move that is refused is said on the page; the
+    others go on."""
+    did = []
+    for r in db.query("SELECT substr(k.key, 14) AS sid, s.status, s.agent FROM kv k JOIN sessions s"
+                      " ON s.session_id = substr(k.key, 14) WHERE k.key LIKE 'tier_pending_%'"
+                      " AND NOT EXISTS (SELECT 1 FROM kv f WHERE f.key = 'tier_failed_' || s.session_id)"):   # said: no retry
+        if len(did) >= limit:
+            break
+        if r["status"] not in ("live", "starting"):
+            continue                    # stopped: its next start takes the new tier (switch_opts)
+        adapter = adapters.get(r["agent"])
+        if adapter is None:
+            continue
+        try:
+            if _move_if_safe(db, data, tmux, adapter, settings, r["sid"], now) is None:
+                did.append(r["sid"][:8])
+        except Exception as e:              # the wait stays for its next start; the note stops the retries
+            text = str(e)
+            _failed(db, r["sid"], text if text.startswith(("It was ended", "Ending it")) else
+                    f"Its new tier was not applied: {text} It starts on the new tier when it is next resumed.")
+            did.append(r["sid"][:8] + " failed")
+    with db as conn:                    # a wait whose session row is gone
+        conn.execute("DELETE FROM kv WHERE key LIKE 'tier_pending_%' AND substr(key, 14) NOT IN"
+                     " (SELECT session_id FROM sessions)")
+    return did

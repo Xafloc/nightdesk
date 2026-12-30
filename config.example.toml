@@ -44,3 +44,28 @@ remote_control = true
 # in /proc/PID/comm), any other of yours that hides its folder and never works in a worktree.
 # [worktrees]
 # skip_processes = []
+
+# Model tiers and roles (`nd tiers` shows them). Nightdesk reads these when it starts: restart it after a change. A tier is a model, then an effort level if any; change
+# one line to move a tier. A role is a tier, read from the table of whichever agent does that work; "default" adds no
+# flag (the agent's own choice). The second reviewer is Grok for now. A model or effort you name yourself always wins
+# over a role; beside a tier you named, it replaces only that half. A tier applies when a session starts: a resume
+# keeps the model it was on, and a /model or /effort you use inside a chat is Claude Code's to keep.
+# [tiers]
+# provider = "claude"   # the agent New session starts with
+# [tiers.claude]
+# light = "haiku"
+# normal = "sonnet medium"
+# hard = "opus high"
+# premium = "opus max"
+# [tiers.grok]          # Grok lists no effort levels, so its tiers name a model only
+# light = "grok-4.7-build-fast"
+# normal = "grok-4.7"
+# [roles]
+# chief = "default"     # applies when a chief desk is first made; a desk is then only resumed (Tier switches it)
+# project = "default"   # `nd launch` from a terminal with no --tier; New session's Default adds no flag
+# worker = "default"    # sessions another session starts
+# night = "normal"      # night tasks, unless the task names its own model
+# quick = "light"       # quick chat
+# news = "light"        # the morning brief, unless you picked its model in Admin
+# review1 = "default"   # the first reviewer
+# review2 = "default"  # the second reviewer (Grok)

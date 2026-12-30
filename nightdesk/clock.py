@@ -230,6 +230,12 @@ def get_job(db: DB, jid: int):
     return r[0]
 
 
+def forget_refusals(conn, jid: int) -> None:
+    """A night task's refused starts are its own: removed, turned on again or re-armed, it starts with none (an id
+    can be reused once a task is deleted)."""
+    conn.execute("DELETE FROM kv WHERE key IN (?, ?)", (f"night_refused:{int(jid)}", f"night_retry_at:{int(jid)}"))
+
+
 def remove_job(db: DB, jid: int) -> None:
     j = get_job(db, jid)
     if j["system"]:
@@ -237,6 +243,7 @@ def remove_job(db: DB, jid: int) -> None:
     with db as conn:
         conn.execute("DELETE FROM job_runs WHERE job_id=?", (jid,))
         conn.execute("DELETE FROM jobs WHERE id=?", (jid,))
+        forget_refusals(conn, jid)
 
 
 def set_enabled(db: DB, jid: int, on: bool) -> None:
@@ -244,6 +251,8 @@ def set_enabled(db: DB, jid: int, on: bool) -> None:
     with db as conn:
         conn.execute("UPDATE jobs SET enabled=?, next_due=? WHERE id=?",
                      (int(on), next_due(j, time.time()) if on else j["next_due"], jid))
+        if on:
+            forget_refusals(conn, jid)
 
 
 def _start_run(db: DB, jid: int, status="running", result=None, session_id=None, now=None) -> int:
@@ -261,9 +270,17 @@ def _end_run(db: DB, rid: int, status: str, result: str | None) -> None:
 
 
 def fire(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Settings, job, now=None) -> int:
-    """Run one job now. Returns the run id. Never raises: a failure is recorded as the run's result."""
+    """Run one job now. Returns the run id. A failure is recorded as the run's result, except a night task's refused
+    start: that is raised (Refused) and writes no run, since the task stays queued with its reason (#187)."""
     now = time.time() if now is None else now
     kind = job["kind"]
+    if kind == "night":
+        try:
+            return _start_night(db, data, tmux, adapters, settings_, job, now)
+        except Refused:
+            raise
+        except Exception as e:   # a job must never take the clock down
+            return _start_run(db, job["id"], "failed", f"{type(e).__name__}: {e}", now=now)
     try:
         if job["system"] == "news":
             from . import news
@@ -277,12 +294,10 @@ def fire(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
             if (note := untrusted_note(adapters["claude"], job["target"])) and night_on(db, now):
                 return _start_run(db, job["id"], "failed", note, now=now)
             out = control.launch(db, data, tmux, adapters["claude"], settings_, cwd=job["target"], name=job["name"],
-                                 prompt=job["text"], model=job["model"], effort=job["effort"])
+                                 prompt=job["text"], model=job["model"], effort=job["effort"])   # the page chose
             return _start_run(db, job["id"], "ok", f"Started session {out['session_id'][:8]}", out["session_id"], now)
         if kind == "command":
             return _fire_command(db, data, job, now)
-        if kind == "night":
-            return _start_night(db, data, tmux, adapters, settings_, job, now)
     except Refused as e:
         return _start_run(db, job["id"], "failed", str(e), now=now)
     except Exception as e:   # a job must never take the clock down
@@ -435,7 +450,8 @@ def overview(db: DB, now=None) -> dict:
                     "schedule": describe(j), "sched": j["sched"], "enabled": bool(j["enabled"]), "system": j["system"],
                     "night_ok": bool(j["night_ok"]), "next_due": j["next_due"], "health": state, "result": sentence,
                     "last_ran": last["started_at"] if last else None, "session_id": last["session_id"] if last else None,
-                    "created_by": mail.label(db, j["created_by"])})
+                    "created_by": mail.label(db, j["created_by"]),
+                    "refused": get(db, f"night_refused:{j['id']}") or None if j["kind"] == "night" else None})
     routines = [r for r in out if r["kind"] != "night"]
     bad = [r for r in routines if r["health"] in ("failed", "late")]
     return {"routines": routines, "night": [r for r in out if r["kind"] == "night"],
@@ -478,16 +494,28 @@ def untrusted_note(adapter, cwd: str) -> str | None:
     return None
 
 
+NIGHT_RETRY_AFTER = 600                 # a refused night task waits this long, behind the others; never set aside
+
+
 def _start_night(db, data, tmux, adapters, settings_, job, now) -> int:
     block, push = _night_rules(db, job["target"])
     branch = night_branch(job, now)
     from . import upkeep
     start = {"branch": branch, **upkeep.start_point(job["target"])}   # so the morning can count its own commits
-    out = control.launch(db, data, tmux, adapters["claude"], settings_, cwd=job["target"], name="Night: " + job["name"],
-                         prompt=_night_prompt(job, push, branch), model=job["model"], effort=job["effort"], disallowed=block,
-                         parent_session_id=job["created_by"] if job["created_by"] not in ("owner", "board") else None,
-                         worker=True)
+    try:
+        out = control.launch(db, data, tmux, adapters["claude"], settings_, cwd=job["target"], name="Night: " + job["name"],
+                             prompt=_night_prompt(job, push, branch), model=job["model"], effort=job["effort"],
+                             disallowed=block, worker=True, role="night",
+                             parent_session_id=job["created_by"] if job["created_by"] not in ("owner", "board") else None)
+    except control.Refused as e:          # never set aside: it waits behind the rest of the queue (#187)
+        why = f"It could not start: {e}"
+        put(db, f"night_refused:{job['id']}", why)          # shown under Lined up, with Remove
+        put(db, f"night_retry_at:{job['id']}", str(now + NIGHT_RETRY_AFTER))
+        put(db, "night_note", f"{job['name']}: {why} It tries again in {NIGHT_RETRY_AFTER // 60} minutes; the other "
+                              "tasks go first.")
+        raise control.Refused(why)
     with db as conn:
+        conn.execute("DELETE FROM kv WHERE key IN (?, ?)", (f"night_refused:{job['id']}", f"night_retry_at:{job['id']}"))
         conn.execute("UPDATE jobs SET enabled=0 WHERE id=?", (job["id"],))   # a night task runs once (upkeep re-arms weekly)
     rid = _start_run(db, job["id"], "running", None, out["session_id"], now)
     put(db, f"night_start:{rid}", json.dumps(start))
@@ -555,7 +583,11 @@ def night_shift(db: DB, data, tmux, adapters, settings_, now=None) -> str | None
     queued = db.query("SELECT * FROM jobs WHERE kind='night' AND enabled=1"   # the owner's own tasks before upkeep
                       " ORDER BY (COALESCE(system, '') LIKE 'upkeep:%'), id")
     notes = [n for n in (untrusted_note(adapters["claude"], j["target"]) for j in queued) if n]
-    ready = [j for j in queued if not untrusted_note(adapters["claude"], j["target"])]
+    notes += [f"{j['name']}: {why} It tries again after the others." for j in queued
+              if (why := get(db, f"night_refused:{j['id']}"))]          # kept on every tick, not only the one it failed
+    ready = [j for j in queued if not untrusted_note(adapters["claude"], j["target"])
+             and float(get(db, f"night_retry_at:{j['id']}") or 0) <= now]     # a refused start waits its turn
+    ready.sort(key=lambda j: bool(get(db, f"night_refused:{j['id']}")))      # and goes behind the others
     if not ready:
         put(db, "night_note", " ".join(dict.fromkeys(notes)))
         return notes[0] if notes else None
@@ -564,7 +596,10 @@ def night_shift(db: DB, data, tmux, adapters, settings_, now=None) -> str | None
         put(db, "night_note", why)
         return why
     put(db, "night_note", " ".join(dict.fromkeys(notes)))
-    fire(db, data, tmux, adapters, settings_, ready[0], now)
+    try:
+        fire(db, data, tmux, adapters, settings_, ready[0], now)
+    except Refused as e:                    # it waits its turn again and said why (night_note); the queue goes on
+        return str(e)
     return ready[0]["name"]
 
 
@@ -775,6 +810,11 @@ def _updates():
     return updates
 
 
+def _tiers():
+    from . import tiers
+    return tiers
+
+
 def _asks():
     from . import asks
     return asks
@@ -850,6 +890,7 @@ def tick(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
                      ("failover", lambda: _failover().notice(db, now)),
                      ("asks", lambda: _asks().scan(db, now)),
                      ("updates", lambda: _updates().tick(db, data, tmux, adapters, settings_, now)),
+                     ("tiers", lambda: _tiers().apply_pending(db, data, tmux, adapters, settings_, now)),
                      ("logins", lambda: _logins().tick(db, data, tmux, adapters, settings_, now)),
                      ("autopilot", lambda: autopilot(db, tmux, adapters, now)),
                      ("waiting", lambda: watch_waiting(db, now, tmux, adapters)),

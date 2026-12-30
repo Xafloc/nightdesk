@@ -312,6 +312,25 @@ in. The owner edits the installed file to make the role their own.
   no parent. `nd session SESSION --detach` makes an existing worker an ordinary session; `--rename NAME` changes
   Nightdesk's name for it (never to a desk's or a running session's name, so mail by name stays unambiguous).
 
+**Model tiers and roles** (#187, owner item 647). Four tiers, light, normal, hard and premium, each a model and an
+effort level per provider (config.toml `[tiers.<provider>]`, one line each; `tiers.TABLES` holds the defaults). A
+session is started on a tier (New session, `nd launch --tier`), or on its role's tier (`[roles]`: the chief when its
+desk is first made, `nd launch` from a terminal, workers, night tasks, quick chat, the morning brief, the first and second reviewer; the second reviewer is
+Grok until the review settings are built); "default" adds no flag, everywhere on the page. A model or effort the owner named always wins over a role; beside a
+named tier it replaces only that half (`tiers.launch_opts`). A tier applies at a start, and on the start after a
+switch from the page (below); any other resume, restore and /clear
+pass no model or effort to Claude Code, which keeps the model a conversation was saved on and the owner's own /model
+or /effort (a restart may return effort to Claude Code's default). Grok keeps no saved model, so its resume passes the
+recorded one (`tiers.resume_opts`). The tier, model and effort are recorded per session for its card. A line Nightdesk cannot use keeps the defaults and says why.
+The owner switches a session's tier on the page only (Interact, Tier; `/api/sessions/{sid}/tier`). Claude Code's
+`/model X` and `/effort X` also save X as the owner's default for new sessions, so they are never typed: the session is
+ended and resumed, passing the new tier's model and effort that once, when nothing would be cut off (idle 50 s, a saved conversation, nothing typed in its
+box, no question, mail or background command) and only if it can be resumed; until then the switch waits (kv `tier_pending_<sid>`) and
+the clock moves it (`tiers.apply_pending`); a move claims the waiting mark, so only one mover acts. A failed move,
+or an end refused after it stopped the chat, is said on the Tier button and not retried; the switch's flags go with
+the next start whichever it is (the owner's Resume, a restore), once, and that start clears the note. Default keeps the
+current model (an explicit record).
+
 ## 9. The chief and the whiteboard
 
 - The chief keeps the whiteboard through `nd` commands; it does not write a file the board

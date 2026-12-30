@@ -177,6 +177,11 @@ def apply_event(conn: sqlite3.Connection, ev: dict) -> bool:
             # a /resume opens another conversation, which is not this worker.
             conn.execute("INSERT OR IGNORE INTO kv(key, value) SELECT ?, value FROM kv WHERE key=?",
                          (f"remote_control_{sid}", f"remote_control_{prev_sid}"))
+            conn.execute("INSERT OR IGNORE INTO kv(key, value) SELECT ?, value FROM kv WHERE key=?",
+                         (f"tier_{sid}", f"tier_{prev_sid}"))      # the same process keeps its model and effort
+            conn.execute("INSERT OR IGNORE INTO kv(key, value) SELECT ?, value FROM kv WHERE key=?",
+                         (f"tier_pending_{sid}", f"tier_pending_{prev_sid}"))   # and a tier switch still waiting:
+            conn.execute("DELETE FROM kv WHERE key=?", (f"tier_pending_{prev_sid}",))   # moved, not left armed
             g = conn.execute("SELECT value FROM kv WHERE key=?", (f"guard_{prev_sid}",)).fetchone()
             if g:                         # its guard rules and launch blocks, but never a one-time rewrite approval:
                 try:                      # that belongs to the session it was given for

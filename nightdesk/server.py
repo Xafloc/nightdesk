@@ -20,7 +20,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from . import auth, control, importer, inbox, liveness, mail, prefs, queries, readings, registry, standing, term, tmuxctl, uploads
-from . import agents, allow, board, budget, cards, clock, floor, looks, news, releases, updates, notify, plugins, prompts, quick, registers, screen, shown, monitor, upkeep, workspaces
+from . import agents, allow, board, budget, cards, clock, floor, looks, news, releases, updates, notify, plugins, prompts, quick, registers, screen, shown, monitor, tiers, upkeep, workspaces
 from .channels import ntfy as ntfy_channel, webpush
 from .adapters import grok as grok_adapter
 from .config import Settings
@@ -50,6 +50,7 @@ OPEN_PATHS = ("/", "/api/state", "/api/login", "/manifest.webmanifest", "/sw.js"
 def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Settings | None = None,
                background: bool = True) -> Starlette:
     settings = settings or Settings()
+    tiers.use(settings.tiers)           # quick chat and the brief use the tiers this server loaded, as launches do
     limiter = auth.Limiter()
     login_lock = asyncio.Lock()
     tmux = tmuxctl.Tmux(settings.tmux_socket)
@@ -266,6 +267,13 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             return result
         return JSONResponse(await asyncio.to_thread(build))
 
+    def tier_info(sid: str, agent: str) -> dict:
+        """A session's tier for the Interact window: what it runs on, whether a switch waits, and its agent's table."""
+        return {**(tiers.of(db, sid) or {}),
+                "pending": bool(db.query("SELECT 1 FROM kv WHERE key=?", (f"tier_pending_{sid}",))),
+                "failed": next((r[0] for r in db.query("SELECT value FROM kv WHERE key=?", (f"tier_failed_{sid}",))), None),
+                "table": tiers.describe(settings.tiers)["tables"].get(agent, {})}
+
     async def api_session(request: Request):
         d = await asyncio.to_thread(queries.session, db, request.path_params["sid"],
                                     _int(request, "turns", 12))
@@ -276,7 +284,33 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         d["resume_hint"] = adapter.resume_hint(d["agent_session_id"]) if adapter else None
         from . import guard
         d["limits"] = await asyncio.to_thread(guard.limit_groups, db, d["session_id"], data)   # its launch's own limits
+        d["tier_info"] = await asyncio.to_thread(tier_info, d["session_id"], d["agent"])
         return JSONResponse(d)
+
+    async def api_session_tier(request: Request):
+        """The owner switches a session's tier (#187): only here, signed in and same origin, since a tier spends the
+        owner's plan. Nightdesk never types /model or /effort (they save the owner's default); it ends and resumes the
+        session on the new flags once its turn is over."""
+        sid = request.path_params["sid"]
+        b = await body_of(request)
+        tier = str(b.get("tier") or "")
+
+        def do():
+            rows = db.query("SELECT agent FROM sessions WHERE session_id=?", (sid,))
+            if not rows or rows[0]["agent"] not in adapters:
+                raise control.Refused("There is no such session.")
+            from . import reviewq
+            if reviewq.owns(db, sid):
+                raise control.Refused("The review queue runs this review on its own tier (nd tiers, review roles).")
+            if db.query("SELECT 1 FROM job_runs WHERE session_id=? AND status='running'", (sid,)):
+                raise control.Refused("The night shift runs this task on its own tier (nd tiers, the night role).")
+            try:
+                out = tiers.switch(db, data, tmux, adapters[rows[0]["agent"]], settings, sid, tier, time.time())
+            except tiers.TierError as e:
+                raise control.Refused(str(e))
+            control.log_action(data, f"session {sid}: tier {tier} chosen by the owner on the page ({out['applied']})")
+            return out
+        return await act(do)
 
     async def api_session_lift_limits(request: Request):
         """The owner lifts the limits a session was started with (owner, item 620): only here, signed in and same
@@ -339,7 +373,9 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                                 "vendor": known.get(name, {}).get("vendor"), "second": getattr(a, "typed", True) is False,
                                 "installed": bool(a.executable()) if hasattr(a, "executable") else None}
                                for name, a in adapters.items()],
-                    "roots": list(settings.launch_roots), "folders": queries.folders(db, ws_param(request))}
+                    "roots": list(settings.launch_roots), "folders": queries.folders(db, ws_param(request)),
+                    "tiers": tiers.describe(settings.tiers), "tiers_error": settings.tiers_error,
+                    "tiers_problems": tiers.problems(settings.tiers, adapters["claude"]) if "claude" in adapters else []}
         return JSONResponse(await asyncio.to_thread(build))
 
     async def api_launch(request: Request):
@@ -351,7 +387,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             res = control.launch(db, data, tmux, adapter, settings, cwd=str(b.get("cwd") or ""),
                                  name=str(b.get("name") or ""), prompt=b.get("prompt") and str(b["prompt"]),
                                  model=b.get("model") or None, effort=b.get("effort") or None,
-                                 agent_name=b.get("agent_name") or None)
+                                 agent_name=b.get("agent_name") or None, tier=b.get("tier") or None, role="project")
             workspaces.file_new_folder(db, control.check_folder(str(b.get("cwd") or ""), settings), b.get("workspace_id"))
             return res
         return await act(do)
@@ -488,6 +524,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                 mark_managed([d["session"]])
                 from . import guard           # the Interact window's "Lift its starting limits" reads this
                 d["session"]["limits"] = guard.limit_groups(db, sid, data)
+                d["session"]["tier_info"] = tier_info(sid, d["session"]["agent"])
                 d["shown"] = shown.for_session(db, sid)
                 d["shared"] = shown.docs_for_session(db, sid)
                 d["media"] = shown.media_for_session(db, sid)
@@ -531,7 +568,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         def start():
             adapter = next(iter(adapters.values()))
             res = control.launch(db, data, tmux, adapter, settings, cwd=p["cwd"], name=p["name"], prompt=p["prompt"],
-                                 model=p["model"], effort=p["effort"], agent_name=p["agent_name"])
+                                 model=p["model"], effort=p["effort"], agent_name=p["agent_name"])   # chosen on the page
             with db as conn:
                 conn.execute("UPDATE plans SET started_session_id=? WHERE id=?", (res["session_id"], pid))
             return res
@@ -1162,6 +1199,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/sessions/{sid}/workspace", api_session_workspace, methods=["POST"]),
         Route("/api/sessions/{sid}/standing", api_session_standing, methods=["POST"]),
         Route("/api/sessions/{sid}/lift-limits", api_session_lift_limits, methods=["POST"]),
+        Route("/api/sessions/{sid}/tier", api_session_tier, methods=["POST"]),
         Route("/api/heatmap", api_heatmap),
         Route("/api/tokens", api_tokens),
         Route("/api/options", api_options),

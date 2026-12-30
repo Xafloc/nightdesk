@@ -125,8 +125,10 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
            agent_name: str | None = None, parent_session_id: str | None = None,
            check_root: bool = True, disallowed: list[str] | None = None, worktree: dict | None = None,
            read_only: bool = False, allow_rewrite: int | None = None, caller: str | None = None,
-           worker: bool = False) -> dict:
-    """`worker`: a short-lived session (a review desk, a night task, one another session starts), which gets
+           worker: bool = False, tier: str | None = None, role: str | None = None) -> dict:
+    """`tier` (light, normal, hard, premium, default) picks the model and effort from config.toml's table for this
+    agent; `role` gives the tier its role has when none is asked for. A model or effort named outright wins.
+    `worker`: a short-lived session (a review desk, a night task, one another session starts), which gets
     `[launch] remote_control_workers` (off by default) instead of `remote_control`; recorded so a resume keeps it."""
     try:
         name = _clean_name(name)
@@ -155,11 +157,28 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
                       "and point the session at it.")
     if prompt and (why := _prompt_problem(prompt, PREAMBLE_ROOM if worktree is not None or check_root else 0)):
         raise Refused(why)                  # by bytes, before anything is made; the kernel counts bytes
-    # Options must be ones the agent itself lists; anything else adds no flag at all.
-    if model and model not in {m["id"] for m in adapter.models()}:
-        raise Refused(f"Claude Code does not list a model called {model!r}.")
-    if effort and effort not in adapter.efforts():
-        raise Refused(f"Claude Code does not list an effort level called {effort!r}.")
+    from . import tiers
+    from_role = bool(role) and not (tier or model or effort)     # nothing named: whatever comes is the role's
+    dropped = None
+    try:                                    # the owner's own words win over a role; a tier fills only what is unnamed
+        tier, model, effort = tiers.launch_opts(settings.tiers, adapter.name, tier=tier, model=model, effort=effort,
+                                                role=role)
+    except tiers.TierError as e:
+        raise Refused(str(e))
+    # Options must be ones the agent itself lists (Claude Code's own aliases too). Claude Code always lists them, so
+    # an unreadable list refuses, as before tiers; an agent that lists none by design (Grok) takes what config.toml
+    # names, and no effort flag.
+    if adapter.name == "claude" or adapter.models():
+        listed = {m["id"] for m in adapter.models()}
+        if model and model not in listed and not (adapter.name == "claude" and model in tiers.CLAUDE_ALIASES):
+            raise Refused(f"Claude Code does not list a model called {model!r}.")
+    levels = adapter.efforts() if effort else []    # read once: a failed --help read is not cached
+    if effort and effort not in levels:
+        if levels or (adapter.name == "claude" and not from_role):
+            raise Refused(f"Claude Code does not list an effort level called {effort!r}.")
+        if adapter.name == "claude":   # said on the card: the tier ran without its effort
+            dropped = f"effort {effort} left out: Claude Code's effort levels could not be read"
+        effort = None           # unreadable list (or none by design): a role's effort is dropped, never refused
     if agent_name and agent_name not in adapter.named_agents():
         raise Refused(f"There is no agent file named {agent_name!r}.")
 
@@ -190,6 +209,7 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
                      (token, adapter.name, asid, "launch", name, cwd, tname, ledger.now_iso(), time.time()))
     if read_only and not second:            # Claude Code: the tools that change files or the repository are refused
         disallowed = list(disallowed or []) + list(READ_ONLY_DISALLOWED)
+    tiers.record(db, sid, tier, model, effort, dropped)   # for its card (and a Grok resume's model)
     guard.record(db, sid, guest, allow_rewrite if rewrite else None, project_cwd,
                  blocks=list(disallowed or []) if not second else None)   # the night list, read-only: kept for resume
     remote = settings.remote_control_workers if worker else settings.remote_control
@@ -239,25 +259,11 @@ def remote_of(db: DB, sid: str, settings: Settings) -> bool:
     return settings.remote_control
 
 
-def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, sid: str,
-           with_token: bool = False) -> dict:
-    """Start the conversation again. `with_token`: on the long-lived token even while the stored
-    login is usable (the /login fallback, `logins.py`)."""
-    rows = db.query("SELECT * FROM sessions WHERE session_id=?", (sid,))
-    if not rows:
-        raise Refused("There is no such session.")
-    s = rows[0]
+def resume_blockers(db: DB, adapter, s) -> None:
+    """What would refuse a resume whether or not the session runs now: the agent not allowed there, its folder gone,
+    a copy Claude Code cannot resume, a second agent's budget. Raises Refused. A tier switch asks before it ends."""
     from . import allow
     allow.check(db, s["cwd"] or "", adapter.name)
-    if s["status"] in ("live", "starting"):
-        raise Refused("That session is already running. Nightdesk never opens a second copy of one conversation.")
-    if s["agent_session_id"] in adapter.live():
-        raise Refused("Claude Code says that conversation is already running somewhere on this machine.")
-    held = starting_panes(db, tmux, adapter, s["agent_session_id"])
-    if held:
-        raise Refused(f"Nightdesk already started this conversation (tmux session {held[0].session}) and it has not "
-                      "finished starting. Claude Code may be asking a question there: open its terminal to answer it, "
-                      "or end it.")
     if not s["cwd"] or not os.path.isdir(s["cwd"]):
         raise Refused(f"The session's folder is gone: {s['cwd'] or 'unknown'}.")
     problem = getattr(adapter, "resume_problem", None)
@@ -267,6 +273,27 @@ def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
     if getattr(adapter, "typed", True) is False:
         from . import budget, registry
         budget.check(db, adapter.name, registry.known().get(adapter.name, {}).get("display", adapter.name))
+
+
+def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, sid: str,
+           with_token: bool = False, model: str | None = None, effort: str | None = None) -> dict:
+    """Start the conversation again. `with_token`: on the long-lived token even while the stored
+    login is usable (the /login fallback, `logins.py`). `model`, `effort`: only a tier switch passes them, once
+    (tiers.py); any other resume passes none, and Claude Code keeps what the conversation was on."""
+    rows = db.query("SELECT * FROM sessions WHERE session_id=?", (sid,))
+    if not rows:
+        raise Refused("There is no such session.")
+    s = rows[0]
+    resume_blockers(db, adapter, s)
+    if s["status"] in ("live", "starting"):
+        raise Refused("That session is already running. Nightdesk never opens a second copy of one conversation.")
+    if s["agent_session_id"] in adapter.live():
+        raise Refused("Claude Code says that conversation is already running somewhere on this machine.")
+    held = starting_panes(db, tmux, adapter, s["agent_session_id"])
+    if held:
+        raise Refused(f"Nightdesk already started this conversation (tmux session {held[0].session}) and it has not "
+                      "finished starting. Claude Code may be asking a question there: open its terminal to answer it, "
+                      "or end it.")
     name = s["name"] if s["name_source"] == "user" and s["name"] else os.path.basename(s["cwd"].rstrip("/")) or "session"
     try:
         name = _clean_name(name)
@@ -275,7 +302,11 @@ def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
     token = secrets.token_hex(8)
     tname = _free_tmux_name(tmux, name, s["agent_session_id"])
     with db as conn:
-        conn.execute("UPDATE sessions SET status='starting', ended_at=NULL, end_reason=NULL WHERE session_id=?", (sid,))
+        # one claim: of two starts racing (a Resume click, a tier move, a restore), only the one that changes the row
+        # goes on, so one conversation is never started twice
+        if conn.execute("UPDATE sessions SET status='starting', ended_at=NULL, end_reason=NULL WHERE session_id=?"
+                        " AND status NOT IN ('live', 'starting')", (sid,)).rowcount == 0:
+            raise Refused("That session is already running. Nightdesk never opens a second copy of one conversation.")
         conn.execute("INSERT INTO launches(token, agent, agent_session_id, kind, name, cwd, tmux_session,"
                      " requested_at, requested_epoch) VALUES (?,?,?,?,?,?,?,?,?)",
                      (token, adapter.name, s["agent_session_id"], "resume", name, s["cwd"], tname,
@@ -283,10 +314,16 @@ def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
     try:
         from . import guard
         rules = guard.resume_rules(db, sid, adapter.name, getattr(adapter, "typed", True) is not False, s["cwd"])
-        argv = adapter.resume_argv(s["agent_session_id"], name=name, remote_control=remote_of(db, sid, settings), **rules)
+        from . import tiers
+        waiting = tiers.switch_opts(db, sid)
+        opts = {**tiers.resume_opts(db, sid, adapter.name), **waiting,
+                **{k: v for k, v in (("model", model), ("effort", effort)) if v}}
+        argv = adapter.resume_argv(s["agent_session_id"], name=name, remote_control=remote_of(db, sid, settings),
+                                   **rules, **opts)
         tmux.new_session(tname, s["cwd"],
                          claude_token.wrap(argv, force=with_token) if adapter.name == "claude" else argv,
                          env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name, **_session_env(db)})
+        tiers.started(db, sid, waiting)  # a waiting switch is done
     except Exception as e:
         with db as conn:
             ledger.set_ended(conn, sid, "lost", "could not start", ledger.now_iso())

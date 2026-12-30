@@ -360,18 +360,20 @@ class Adapter:
         return out
 
     def efforts(self) -> list[str]:
-        """Effort levels as `claude --help` lists them. Empty when they cannot be read."""
-        if self._efforts is None:
-            self._efforts = []
+        """Effort levels as `claude --help` lists them. Empty when they cannot be read. A failed read is remembered
+        for a minute only: one bad read must not refuse every night task until a restart, and a hanging --help must
+        not hold every page load."""
+        if not self._efforts and time.time() - getattr(self, "_efforts_failed_at", 0) >= 60:
+            self._efforts_failed_at = time.time()
             try:
                 text = subprocess.run([self.executable() or "claude", "--help"], capture_output=True,
                                       text=True, timeout=20).stdout
                 m = re.search(r"--effort\s+<\w+>.*?\(([^)]*)\)", text, re.S)
                 if m:
-                    self._efforts = [w.strip() for w in m.group(1).split(",") if w.strip().isalnum()]
+                    self._efforts = [w.strip() for w in m.group(1).split(",") if w.strip().isalnum()] or None
             except (OSError, subprocess.SubprocessError):
                 pass
-        return self._efforts
+        return self._efforts or []
 
     def folder_trusted(self, cwd: str) -> bool | None:
         """Whether Claude Code has been told to trust this folder. None when it cannot be read.
@@ -419,8 +421,13 @@ class Adapter:
         return argv
 
     def resume_argv(self, agent_session_id: str, *, name: str | None = None,
-                    remote_control: bool = True, disallowed: list[str] | None = None) -> list[str]:
+                    remote_control: bool = True, disallowed: list[str] | None = None, model: str | None = None,
+                    effort: str | None = None) -> list[str]:
         argv = [self.executable() or "claude", "--resume", agent_session_id]
+        if model:                           # only a tier switch passes these; any other resume passes none
+            argv += ["--model", model]
+        if effort:
+            argv += ["--effort", effort]
         if disallowed:      # a list option: another option must follow before anything positional
             argv += ["--disallowedTools", ",".join(disallowed)]
         if remote_control:
@@ -429,16 +436,18 @@ class Adapter:
                 argv.append(name)
         return argv
 
-    def quick_argv(self, system: str, model: str = "haiku") -> list[str]:
+    def quick_argv(self, system: str, model: str = "haiku", effort: str | None = None) -> list[str]:
         """One answer, no tools, no settings files (so no hooks: it is not a session), nothing
         saved. The question goes on stdin; the answer comes back as JSON."""
-        return [self.executable() or "claude", "-p", "--model", model, "--tools", "", "--setting-sources", "",
+        return [self.executable() or "claude", "-p", "--model", model, *(["--effort", effort] if effort else []),
+                "--tools", "", "--setting-sources", "",
                 "--strict-mcp-config", "--no-session-persistence", "--output-format", "json",
                 "--append-system-prompt", system]
 
-    def news_argv(self, model: str = "sonnet") -> list[str]:
+    def news_argv(self, model: str = "sonnet", effort: str | None = None) -> list[str]:
         """Like quick_argv, but it may search and read the web, and nothing else."""
-        return [self.executable() or "claude", "-p", "--model", model, "--tools", "WebSearch,WebFetch",
+        return [self.executable() or "claude", "-p", "--model", model, *(["--effort", effort] if effort else []),
+                "--tools", "WebSearch,WebFetch",
                 "--allowedTools", "WebSearch,WebFetch", "--setting-sources", "", "--strict-mcp-config",
                 "--no-session-persistence", "--output-format", "json"]
 
