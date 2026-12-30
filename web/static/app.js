@@ -2328,8 +2328,8 @@ function modelsAdmin(body) {
         if (prov === "claude") { es = el("select", "finput short");   // the line's own effort is always offered, so a Save never drops it
           [...new Set([""].concat(d.claude_efforts || [], e0 ? [e0] : []))].forEach((x) => { const o = el("option", "", x || "no effort"); o.value = x; es.appendChild(o); });
           es.value = e0 || ""; r.appendChild(es); }
-        // no model: nothing for this line (an effort alone is never saved as a model, and a gap is never saved as "")
-        st.tables[prov][t] = () => mi.value.trim() ? [mi.value.trim(), es ? es.value : ""].filter(Boolean).join(" ") : null;
+        // no select (not Claude): the line keeps its own effort. No model: nothing for this line (an effort alone is never saved as a model, and a gap is never saved as "")
+        st.tables[prov][t] = () => mi.value.trim() ? [mi.value.trim(), es ? es.value : (e0 || "")].filter(Boolean).join(" ") : null;
         row(prov + " · " + t[0].toUpperCase() + t.slice(1), r);
       });
     });

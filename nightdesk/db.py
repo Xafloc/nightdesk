@@ -605,7 +605,18 @@ class DB:
         for table in ("plans", "jobs"):         # the tier picked for a queued or timed start (tiers.py, #187)
             tcols = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}
             if tcols and "tier" not in tcols:
-                self.conn.execute(f"ALTER TABLE {table} ADD COLUMN tier TEXT")
+                # saved before tiers with nothing picked meant "no flag": keep it, or NULL (Auto) would start them on
+                # a project's or role's tier set later. One transaction, so a crash never adds the column without it.
+                self.conn.execute("BEGIN IMMEDIATE")
+                try:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN tier TEXT")
+                    self.conn.execute(f"UPDATE {table} SET tier='default' WHERE COALESCE(model, '')=''"
+                                      " AND COALESCE(effort, '')=''"
+                                      + (" AND started_session_id IS NULL" if table == "plans" else " AND kind='launch'"))
+                    self.conn.execute("COMMIT")
+                except Exception:
+                    self.conn.execute("ROLLBACK")
+                    raise
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(import_state)")}
         if "last_msg" not in cols:
             self.conn.execute("ALTER TABLE import_state ADD COLUMN last_msg TEXT")

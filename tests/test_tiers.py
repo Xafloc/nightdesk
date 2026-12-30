@@ -245,6 +245,25 @@ class LaunchByTierTest(TempCase):
         from nightdesk import allow
         self.assertIn("grok", allow.allowed(self.db, str(sub)))                     # the parent's agents still reach it
 
+    def test_a_subfolder_given_its_own_row_later_keeps_its_parents_tier(self):
+        sub = self.work / "pkg"
+        sub.mkdir()
+        with self.db as conn:
+            conn.execute("INSERT INTO projects(cwd, created_at) VALUES (?, 't')", (str(self.work),))
+        tiers.save_project_tier(self.db, self.data, str(self.work), "light")
+        with self.db as conn:                       # filed on its own, a note, its agents: a row with no tier
+            conn.execute("INSERT INTO projects(cwd, created_at) VALUES (?, 't')", (str(sub),))
+        self.assertEqual(tiers.project_tier(self.db, str(sub)), "light")
+        from nightdesk import cards
+        self.assertEqual(cards.card(self.db, cwd=str(sub))["tier_from"], str(self.work))     # the card says where
+        out = tiers.save_project_tier(self.db, self.data, str(sub), "hard")                   # the same rule saves
+        self.assertEqual((out["cwd"], out["inherited"]), (str(self.work), True))
+        self.assertEqual(tiers.project_tier(self.db, str(self.work)), "hard")
+        with self.db as conn:                       # a tier set on the sub-folder's own row is its own
+            conn.execute("UPDATE projects SET tier='premium' WHERE cwd=?", (str(sub),))
+        self.assertEqual((tiers.project_tier(self.db, str(sub)), tiers.tier_owner(self.db, str(sub))),
+                         ("premium", str(sub)))
+
     def test_what_claude_code_does_not_list_is_refused_even_when_its_list_is_unreadable(self):
         self.settings.tiers = tiers.load({"tiers": {"claude": {"hard": "opus ludicrous"}}})
         with self.assertRaises(control.Refused):
@@ -660,6 +679,34 @@ class PageSettingsTest(TempCase):
         self.assertEqual(tiers.effective(self.db, withcodex)[0]["provider"], "codex")
         tiers.save_settings(self.db, self.data, {})                                    # Use config.toml's
         self.assertEqual(tiers.effective(self.db, base), (base, None))
+
+    def test_cards_and_timed_starts_saved_before_tiers_keep_no_flag(self):
+        import sqlite3
+        from nightdesk.db import DB
+        path = self.tmp / "old.sqlite"
+        DB(path).conn.close()
+        c = sqlite3.connect(path)
+        for table in ("plans", "jobs"):
+            c.execute(f"ALTER TABLE {table} DROP COLUMN tier")            # as before #187
+        c.executemany("INSERT INTO plans(name, cwd, model, effort, created_at, started_session_id) VALUES (?,?,?,?,'t',?)",
+                      [("bare", "/w", None, None, None), ("opus", "/w", "opus", None, None), ("high", "/w", "", "high", None),
+                       ("started", "/w", None, None, "s1")])
+        c.executemany("INSERT INTO jobs(name, kind, sched, model, effort, created_by, created_at) VALUES (?,?,?,?,?,'owner','t')",
+                      [("bare", "launch", "daily", None, None), ("sonnet", "launch", "daily", "sonnet", None),
+                       ("night", "night", "night", None, None)])
+        c.commit()
+        c.close()
+        db = DB(path)
+        tier = lambda t: {r["name"]: r["tier"] for r in db.query(f"SELECT name, tier FROM {t}")}
+        self.assertEqual(tier("plans"), {"bare": "default", "opus": None, "high": None, "started": None})
+        self.assertEqual(tier("jobs"), {"bare": "default", "sonnet": None, "night": None})
+        DB(path)                                                          # run again: nothing changes
+        self.assertEqual(tier("plans")["bare"], "default")
+
+    def test_a_save_keeps_the_effort_of_a_line_with_no_effort_choice(self):
+        from pathlib import Path
+        js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()
+        self.assertIn('[mi.value.trim(), es ? es.value : (e0 || "")]', js)
 
     def test_only_the_page_writes_the_models_settings_or_a_projects_tier(self):
         import re

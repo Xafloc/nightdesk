@@ -283,11 +283,28 @@ def save_settings(db, data, over, base: dict | None = None) -> dict:
     return {"saved": bool(over)}
 
 
-def project_tier(db, cwd: str) -> str | None:
-    """The tier the owner set on this folder's project card, if any (None: its roles' tiers)."""
+def tier_owner(db, cwd: str) -> str | None:
+    """The project folder whose card sets this folder's tier: its own project (`allow.project_of`), else the nearest
+    folder above it with a tier set. A sub-folder that later gets a row of its own (filed, a note, its agents) keeps
+    its parent's tier until a tier is set on it. None when no folder on the way up sets one."""
     from . import allow
-    key = allow.project_of(db, cwd) or cwd
-    rows = db.query("SELECT tier FROM projects WHERE cwd=?", (key,))
+    p = allow.project_of(db, cwd)
+    if not p:
+        return None
+    rows = {r["cwd"] for r in db.query("SELECT cwd FROM projects WHERE tier IS NOT NULL AND tier <> ''")}
+    while True:
+        if p in rows:
+            return p
+        parent = os.path.dirname(p)
+        if parent == p:
+            return None
+        p = parent
+
+
+def project_tier(db, cwd: str) -> str | None:
+    """The tier the owner set on this folder's project card, or the nearest one above it (None: its roles' tiers)."""
+    key = tier_owner(db, cwd)
+    rows = db.query("SELECT tier FROM projects WHERE cwd=?", (key,)) if key else []
     return rows[0]["tier"] if rows and rows[0]["tier"] else None
 
 
@@ -300,7 +317,7 @@ def save_project_tier(db, data, cwd: str, tier) -> dict:
         raise Refused(f"A tier is light, normal, hard, premium or default, not {tier!r}.")
     # set on the project the folder belongs to, as launches read it: a tier-only row for a sub-folder would cut it off
     # from its parent's allowed agents and primary agent (allow.project_of stops at the nearest row)
-    key = (allow.project_of(db, cwd) or cwd) if cwd else ""
+    key = (tier_owner(db, cwd) or allow.project_of(db, cwd) or cwd) if cwd else ""   # where project_tier reads it
     if not key or not (db.query("SELECT 1 FROM projects WHERE cwd=?", (key,))
                        or db.query("SELECT 1 FROM sessions WHERE cwd=? LIMIT 1", (key,))):
         raise Refused("Nightdesk does not know that project.")

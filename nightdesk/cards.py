@@ -259,7 +259,8 @@ def card(db: DB, name: str | None = None, *, cwd: str | None = None) -> dict:
             "primary": allow.primary(db, p["cwd"]),
             # as launches read it: the nearest project at or above the folder (a sub-folder shares its parent's)
             "tier": tiers.project_tier(db, p["cwd"]),
-            "tier_from": (lambda k: k if k and k != p["cwd"] else None)(allow.project_of(db, p["cwd"])),
+            "tier_from": (lambda k: k if k and k != p["cwd"] else None)(tiers.tier_owner(db, p["cwd"])
+                                                                         or allow.project_of(db, p["cwd"])),
             **_checks(db, p["cwd"], root)}
 
 
