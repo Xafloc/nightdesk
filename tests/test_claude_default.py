@@ -95,3 +95,48 @@ class ClaudeDefaultTest(TempCase):
             self.assertEqual(callers, ["server.py"], name)
         js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()
         self.assertIn("Changing it here changes Claude Code's default outside Nightdesk too", js)
+
+    def test_undo_never_overwrites_a_model_chosen_since(self):
+        claude_default.set_model(self.db, self.data, self.a, "claude-opus-5-5")
+        mine = self.settings.read_text().replace('"claude-opus-5-5"', '"claude-sonnet-5-6"', 1)   # /model since
+        self.settings.write_text(mine)
+        with self.assertRaisesRegex(Refused, "leaves it alone"):
+            claude_default.undo(self.db, self.data, self.a)
+        self.assertEqual(self.settings.read_text(), mine)
+        self.assertFalse(claude_default.view(self.db, self.a)["can_undo"])     # nothing of ours left to undo
+
+    def test_backups_are_private_from_the_first_byte_and_never_share_a_name(self):
+        from unittest import mock
+        folder = self.data / "backups"
+        folder.mkdir(parents=True, exist_ok=True)
+        os.chmod(folder, 0o755)
+        old = os.umask(0)                                                       # a permissive umask changes nothing
+        try:
+            with mock.patch.object(claude_default.time, "strftime", return_value="20270101-000000"):
+                one = claude_default.set_model(self.db, self.data, self.a, "claude-opus-5-5")["backup"]
+                two = claude_default.set_model(self.db, self.data, self.a, "claude-sonnet-5-6")["backup"]
+        finally:
+            os.umask(old)
+        self.assertNotEqual(one, two)
+        self.assertEqual(Path(one).read_text(), ORIGINAL)                       # the original is never overwritten
+        self.assertEqual([os.stat(p).st_mode & 0o777 for p in (one, two)], [0o600, 0o600])
+        self.assertEqual(os.stat(folder).st_mode & 0o777, 0o700)
+
+    def test_a_file_the_system_refuses_is_said_in_words(self):
+        claude_default.set_model(self.db, self.data, self.a, "claude-opus-5-5")
+        self.settings.unlink()
+        self.settings.symlink_to(self.tmp / "gone.json")                        # a broken link
+        with self.assertRaisesRegex(Refused, "could not be read or written"):
+            claude_default.undo(self.db, self.data, self.a)
+
+    def test_an_odd_old_value_is_put_back_exactly(self):
+        self.settings.write_text('{"model": null, "theme": "dark"}')
+        claude_default.set_model(self.db, self.data, self.a, "claude-opus-5-5")
+        self.settings.write_text(self.settings.read_text().replace('"dark"', '"light"'))   # changed since
+        claude_default.undo(self.db, self.data, self.a)
+        self.assertEqual(self.settings.read_text(), '{"model": null, "theme": "light"}')
+
+    def test_the_page_names_the_real_file_and_what_overrides_it(self):
+        js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()
+        self.assertIn('"Claude Code\'s own default model, from " + cd.path', js)
+        self.assertIn("unless a project's own settings or ANTHROPIC_MODEL name another", js)

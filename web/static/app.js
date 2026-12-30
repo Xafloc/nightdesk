@@ -2389,12 +2389,12 @@ function modelsAdmin(body) {
       else { const sel = el("select", "finput short"); [...new Set([cd.model || ""].concat(cd.choices || []))].forEach((x) => { const o = el("option", "", x || "(none set: your plan's default)"); o.value = x; sel.appendChild(o); });
         sel.value = cd.model || ""; sel.style.width = "auto"; sel.style.maxWidth = "100%"; r.appendChild(sel);   // the whole id shows
         r.appendChild(btn("Set", "tiny", async () => { if (!sel.value || sel.value === cd.model) return;
-          if (!(await confirmBox("Make " + sel.value + " Claude Code's default model? This changes ~/.claude/settings.json, so every Claude Code session starts on it, in Nightdesk and outside it. The file is backed up first.", "Set it"))) return;
+          if (!(await confirmBox("Make " + sel.value + " Claude Code's default model? This changes " + cd.path + ", so Claude Code sessions start on it, in Nightdesk and outside it, unless a project's own settings or ANTHROPIC_MODEL name another. The file is backed up first.", "Set it"))) return;
           try { await post("/api/models/claude-default", { model: sel.value }); toast("Claude Code's default is now " + sel.value + ". Running sessions keep theirs until they restart."); modelsAdmin(body); } catch (e) { toast(e.message, true); } }));
         if (cd.can_undo) r.appendChild(btn("Undo", "tiny", async () => { try { const x = await post("/api/models/claude-default", { undo: true }); toast("Undone: " + x.how + "."); modelsAdmin(body); } catch (e) { toast(e.message, true); } })); }
       const cr = row("Claude Code's own default", r, "Default adds no flag, so Claude Code starts on this");
       body.insertBefore(cr, body.querySelector(".wsrow"));
-      body.insertBefore(el("div", "cmeta", "Claude Code's own default model, from ~/.claude/settings.json: Default uses it. Changing it here changes Claude Code's default outside Nightdesk too. Only that line is changed; the file is backed up first, and Undo puts it back."), cr); }
+      body.insertBefore(el("div", "cmeta", "Claude Code's own default model, from " + cd.path + ": Default uses it, unless a project's own settings or ANTHROPIC_MODEL name another. Changing it here changes Claude Code's default outside Nightdesk too. Only that line is changed; the file is backed up first, and Undo puts it back while the model is still the one set here."), cr); }
     const dfl = (a) => ((d.defaults || {})[a] || {});   // what Default starts each agent on (tiers.default_shown)
     // Default as each role really runs it (tiers.role_defaults): quick chat and the brief their own model, the chief
     // and the first reviewer Claude Code's; sessions, workers and night tasks the agent New session starts on, and the

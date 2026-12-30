@@ -18,7 +18,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import shutil
 import tempfile
 import time
 from pathlib import Path
@@ -104,9 +103,13 @@ def model_span(text: str) -> tuple[int, int] | None:
     return None
 
 
-def with_model(text: str, model: str | None) -> str:
-    """settings.json's text with only its top-level model changed (None takes the line out). Checked: the result
-    parses, and equals the old object with only "model" changed."""
+def with_model(text: str, model: str | None, raw: str | None = None) -> str:
+    """settings.json's text with only its top-level model changed (None takes the line out; `raw` puts back a value
+    exactly as its JSON text was, whatever its type). Checked: the result parses, and equals the old object with only
+    "model" changed."""
+    if raw is not None:
+        value = json.loads(raw)
+        model = raw                      # placed as written below
     old = json.loads(text)
     span = model_span(text)
     if model is None:
@@ -125,14 +128,14 @@ def with_model(text: str, model: str | None) -> str:
     elif span is None:
         brace = text.index("{")
         body_empty = text[_ws(text, brace + 1)] == "}"
-        new = text[:brace + 1] + f'\n  "model": {json.dumps(model)}' + ("\n" if body_empty else ",") + text[brace + 1:]
+        new = text[:brace + 1] + f'\n  "model": {raw if raw is not None else json.dumps(model)}' + ("\n" if body_empty else ",") + text[brace + 1:]
     else:
-        new = text[:span[0]] + json.dumps(model) + text[span[1]:]
+        new = text[:span[0]] + (raw if raw is not None else json.dumps(model)) + text[span[1]:]
     want = dict(old)
     if model is None:
         want.pop("model", None)
     else:
-        want["model"] = model
+        want["model"] = value if raw is not None else model
     if json.loads(new) != want:
         raise ValueError("the edit changed more than the model line")
     return new
@@ -168,6 +171,8 @@ def _write(real: Path, data: bytes, expect: bytes) -> None:
             f.flush()
             os.fsync(f.fileno())
         os.chmod(tmp, mode)
+        # Checked just before the rename. A write by Claude Code between this read and the rename would still be
+        # lost: a small window, which only a lock Claude Code also takes could close, and it takes none.
         if real.read_bytes() != expect:
             _refuse("Claude Code's settings.json changed just now (Claude Code may have written it). Try again.")
         os.replace(tmp, real)
@@ -195,6 +200,39 @@ def view(db: DB, adapter) -> dict | None:
             "can_undo": bool(undo)}
 
 
+def _backup(data: Path, raw: bytes) -> Path:
+    """The file as it was, private from the first byte (600, in a 700 folder) under a name no other backup has."""
+    folder = Path(data) / "backups"
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(folder, 0o700)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    for n in range(1000):
+        path = folder / (f"claude-settings.{stamp}.json" if n == 0 else f"claude-settings.{stamp}-{n}.json")
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        except FileExistsError:
+            continue
+        with os.fdopen(fd, "wb") as f:
+            f.write(raw)
+            f.flush()
+            os.fsync(f.fileno())
+        return path
+    _refuse("No free backup name was found, so settings.json was left alone.")
+
+
+def _in_words(fn):
+    """A file the system refuses (gone, a broken link, no permission) is said in words, never a bare error."""
+    def run(*a, **k):
+        try:
+            return fn(*a, **k)
+        except OSError as e:
+            _refuse(f"Claude Code's settings.json could not be read or written ({e.strerror or type(e).__name__}), "
+                    "so it was left as it was.")
+    run.__doc__ = fn.__doc__
+    return run
+
+
+@_in_words
 def set_model(db: DB, data: Path, adapter, model) -> dict:
     """The owner picks Claude Code's default model (page only). Only a model Claude Code lists; only that line."""
     from .control import log_action
@@ -209,27 +247,26 @@ def set_model(db: DB, data: Path, adapter, model) -> dict:
         text = before.decode("utf-8")
         new = with_model(text, model).encode("utf-8")
         old_model = json.loads(text).get("model")
+        span = model_span(text)
     except (UnicodeDecodeError, ValueError) as e:
         _refuse(f"Claude Code's settings.json could not be edited safely ({e}), so it was left alone.")
     if new == before:
         return {"model": model, "changed": False}
-    backups = Path(data) / "backups"
-    backups.mkdir(parents=True, exist_ok=True, mode=0o700)
-    backup = backups / f"claude-settings.{time.strftime('%Y%m%d-%H%M%S')}.json"
-    shutil.copyfile(real, backup)
-    os.chmod(backup, 0o600)
+    backup = _backup(data, before)
     _write(real, new, before)
     with db as conn:
         conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (UNDO_KEY, json.dumps(
-            {"backup": str(backup), "wrote": _sha(new), "old_model": old_model if isinstance(old_model, str) else None,
-             "had_model": model_span(text) is not None})))
+            {"backup": str(backup), "wrote": _sha(new), "model": model,
+             "old_raw": text[span[0]:span[1]] if span else None})))   # the old value exactly as written, any type
     log_action(data, f"claude default model: {old_model!r} -> {model!r} in {real} (backup {backup})")
     return {"model": model, "changed": True, "backup": str(backup)}
 
 
+@_in_words
 def undo(db: DB, data: Path, adapter) -> dict:
     """Back to what settings.json said before the last change made here. The backup as it was, if the file is
-    unchanged since; otherwise only the model line goes back, so Claude Code's own later changes stay."""
+    unchanged since; otherwise only the model line goes back, so Claude Code's own later changes stay, and only while
+    the model is still the one Nightdesk wrote: a model the owner chose since (/model writes the same line) is the owner's."""
     from .control import log_action
     rows = db.query("SELECT value FROM kv WHERE key=?", (UNDO_KEY,))
     if not rows:
@@ -242,7 +279,18 @@ def undo(db: DB, data: Path, adapter) -> dict:
         how = "the backup put back"
     else:
         try:
-            new = with_model(now.decode("utf-8"), rec["old_model"] if rec["had_model"] else None).encode("utf-8")
+            text = now.decode("utf-8")
+            current = json.loads(text).get("model")
+        except (UnicodeDecodeError, ValueError, AttributeError) as e:
+            _refuse(f"settings.json changed since and cannot be read safely ({e}). The backup is {rec['backup']}.")
+        if current != rec.get("model"):
+            with db as conn:            # nothing of ours left to undo: the model there now is someone else's choice
+                conn.execute("DELETE FROM kv WHERE key=?", (UNDO_KEY,))
+            _refuse(f"The model in settings.json is now {current!r}, not the {rec.get('model')!r} set here, so Undo "
+                    f"leaves it alone. The file before the change is kept at {rec['backup']}.")
+        try:
+            raw = rec.get("old_raw")
+            new = (with_model(text, None, raw=raw) if raw is not None else with_model(text, None)).encode("utf-8")
         except (UnicodeDecodeError, ValueError) as e:
             _refuse(f"settings.json changed since, and its model line could not be put back safely ({e}). "
                     f"The backup is {rec['backup']}.")
@@ -251,4 +299,5 @@ def undo(db: DB, data: Path, adapter) -> dict:
     with db as conn:
         conn.execute("DELETE FROM kv WHERE key=?", (UNDO_KEY,))
     log_action(data, f"claude default model: undone, {how}")
-    return {"model": rec["old_model"], "how": how}
+    back = json.loads(rec["old_raw"]) if rec.get("old_raw") else None
+    return {"model": back if isinstance(back, str) else None, "how": how}
