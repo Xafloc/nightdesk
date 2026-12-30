@@ -14,6 +14,9 @@
   A saved setting that stops working (its agent's table taken out of config.toml) is left out on its own, said
   in Admin, Models and on each session it would have applied to, and kept until you drop it. Up next and timed cards
   say the tier they start on.
+- **Grok's usage card** (your YES on item 698) shows Grok's own tokens and cost over the last 5 hours and 7 days,
+  added up from what each turn reported. There is no percent bar: Grok reports no plan limit, and the card says so
+  (see grok.com). A turn that reported no figure is counted as unknown, never as zero.
 - **Who gives the second review** (#187, your YES on items 647 and 692): `[roles] review2` names the agent (Grok by
   default, or Claude Code), and `[reviews] other_than_author = true` picks one other than the agent that built the
   pull request. `nd checks` reads these instead of always asking for Grok. The review queue's table was rebuilt to

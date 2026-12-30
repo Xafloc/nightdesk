@@ -1007,7 +1007,9 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
     def shell(ws=None):
         """Everything the page frame needs in one small answer."""
         agents = [{"name": name, "display": row.get("display", name),
-                   "short": row.get("display_short", name.upper()), "usage": readings.usage(db, name)}
+                   "short": row.get("display_short", name.upper()), "usage": readings.usage(db, name),
+                   # a second agent has no status line: its own per-turn totals instead (budget.totals)
+                   **({"totals": budget.totals(db, name)} if name != "claude" else {})}
                   for name, row in registry.rows().items()]
         claude = adapters.get("claude")
         office = agents_mod.desks(db, claude, ws) if claude else queries.office(db, ws)

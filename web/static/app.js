@@ -276,6 +276,12 @@ function drawUsage(agents) {
   agents.forEach((ag) => {
     const cell = el("div", "ucell"); cell.appendChild(el("span", "who", ag.short));
     const wins = el("div", "wins");
+    if (ag.totals) {   // a second agent (Grok): its own per-turn totals; no plan limit is reported, so no bar
+      ag.totals.forEach((t) => { const row = el("div", "uwin utot"); row.appendChild(el("span", "wl", t.label));
+        row.appendChild(el("span", "unote", totalsWords(t))); row.title = totalsTitle(t); wins.appendChild(row); });
+      const n = el("div", "unote", "no plan limit reported; see grok.com"); wins.appendChild(n);
+      cell.appendChild(wins); u.appendChild(cell); return;
+    }
     if (!ag.usage.windows.length) wins.appendChild(el("div", "unote", "no reading yet"));
     ag.usage.windows.forEach((w) => {
       const row = el("div", "uwin"); row.appendChild(el("span", "wl", w.label));
@@ -292,10 +298,23 @@ function drawUsage(agents) {
     cell.appendChild(wins); u.appendChild(cell);
   });
 }
+// A second agent's totals (budget.totals): tokens and cost as it reported them; a turn with no figure is unknown.
+function totalsWords(t) {
+  if (!t.turns) return "no turns";
+  const tk = t.unknown_tokens === t.turns ? "tokens unknown" : tokens(t.tokens) + " tok" + (t.unknown_tokens ? "+" : "");
+  const c = t.unknown_cost === t.turns ? "cost unknown" : "$" + t.cost.toFixed(2) + (t.unknown_cost ? "+" : "");
+  return tk + " · " + c;
+}
+function totalsTitle(t) {
+  return t.turns + " turn" + (t.turns === 1 ? "" : "s") + " in the last " + (t.label === "5h" ? "5 hours" : "7 days") + ": "
+    + (t.tokens || 0).toLocaleString() + " tokens (input, output and cache writes), " + (t.cache_read || 0).toLocaleString()
+    + " cache reads, $" + (t.cost || 0).toFixed(4) + (t.unknown_tokens || t.unknown_cost ? ". " + Math.max(t.unknown_tokens, t.unknown_cost) + " turn(s) reported no figure: the totals are at least this." : ".");
+}
 function usageText() {
   const agents = (state.shell && state.shell.agents) || []; const out = [];
   agents.forEach((ag) => {
     out.push(ag.display);
+    if (ag.totals) { ag.totals.forEach((t) => out.push("  " + t.label + ": " + totalsWords(t))); out.push("  No plan limit is reported; see grok.com."); return; }
     if (!ag.usage.windows.length) out.push("  No usage reading yet. One arrives after a session's next reply.");
     ag.usage.windows.forEach((w) => {
       if (w.state === "not_started") return out.push("  " + w.label + ": window not started");
@@ -428,7 +447,7 @@ async function poll() {
     if (wkey !== state.wkey) { state.wkey = wkey; state.workspaces = r.workspaces; state.unassigned = r.unassigned;
       if (typeof state.ws === "number" && !wsById(state.ws)) { setWs(null); return; } drawWsBar(); }
     const skey = JSON.stringify(r.switches); if ($("switches").dataset.key !== skey) { $("switches").dataset.key = skey; drawSwitches(); }
-    const ukey = JSON.stringify(r.agents.map((a) => a.usage.windows));
+    const ukey = JSON.stringify(r.agents.map((a) => [a.usage.windows, a.totals || null]));
     if ($("usage").dataset.key !== ukey) { $("usage").dataset.key = ukey; drawUsage(r.agents); }
     drawOffice(r.office);
     if (window.drawTower) window.drawTower(r.live);   // floor.js: the Night Office

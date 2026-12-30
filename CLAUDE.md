@@ -631,13 +631,18 @@ Restart the real server only through systemd. Never kill by matching a name or c
   answers (`grok_runner.refuse`, `--confine`); Claude Code: `--disallowedTools`. What this cannot stop is listed in
   docs/SECOND-AGENT.md; keep that list honest when adding a rule. Never add a blocking hook for it.
 - No Claude token on another agent: `claude_token.wrap` is applied only when `adapter.name == "claude"`.
+- `budget.totals` (owner item 698): a second agent's usage card is its own per-turn figures from `agent_spend` (`tokens` =
+  input + output + cache writes, `cache_read` beside, from Grok's `--output-format json` usage; NULL is unknown), over
+  5 hours and 7 days. No percent: Grok reports no plan limit, and the card says so.
 - `budget.py`: how the owner pays, set only from Admin, Agents (`/api/agents/second`). `plan` (default; owner: "it
   just spends until I get blocked, kind of like claude"): `check` holds nothing; the plan's own limit stops it.
   `cap` (pay per use): a weekly dollar ceiling; none set means it does not run, and a turn with no reported cost is
   unknown (NULL in `agent_spend`) and holds new work until the owner's Carry on.
 - `handoff.drain` (clock): each finished turn records its cost and mails a report built from git (branch, base,
   diff stat, uncommitted files, tests Nightdesk ran via `nd report --tests`), the agent's words last and marked
-  unchecked, to the asker, the parent and the project's desks (`fyi`). The receiver reruns the tests.
+  unchecked, to the asker, the parent and the project's desks (`fyi`). The receiver reruns the tests. A send that
+  raises leaves the file for the next tick to try again; its cost is recorded once all the same (kv
+  `spend_recorded:<agent>:<file>`, cleared when the file is handled).
 - `_me` knows a second agent's commands by `NIGHTDESK_AGENT` and `NIGHTDESK_AGENT_SESSION_ID` (set by the runner),
   only for an agent in `agents.toml`. `nd handoff --to grok "TASK"` starts one from a session, which gets its report.
 - `review.start` (`nd review PR`): the other agent reviews, in a worktree at the PR head (`worktrees.create(...,

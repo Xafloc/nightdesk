@@ -66,6 +66,8 @@ button { cursor: pointer; }
 .ucell .wins { display: grid; gap: 6px; }
 .uwin { display: grid; grid-template-columns: 22px 64px; gap: 6px; align-items: center; }
 .uwin .wl { font: 10px/1 var(--mono); color: var(--dim); text-align: right; }
+.uwin.utot { grid-template-columns: 22px max-content; }   /* a second agent's totals: words, not 64px of bars */
+.utot .unote { white-space: nowrap; }
 .bars { display: grid; gap: 3px; }
 .bar { height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .bar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); min-width: 5px; }
