@@ -627,6 +627,14 @@ class StartMissingTest(ChecksBase):
             with mock.patch.object(checks, "size", lambda *a: 900):
                 s = checks.status(self.db, str(self.repo), 7)
             self.assertEqual(s["second_agent"], "claude")
+            from nightdesk import allow as _allow
+            _allow.set_primary(self.db, self.data, str(self.repo.resolve()), "grok")   # Grok works in the checkout
+            self.info["headRefName"] = "night/2027-01-01-tidy"                    # but the night shift runs Claude
+            tiers.use(tiers.load({"roles": {"review2": "claude normal"}, "reviews": {"other_than_author": True}}))
+            with mock.patch.object(checks, "size", lambda *a: 900):
+                self.assertEqual(checks.status(self.db, str(self.repo), 7)["second_agent"], "grok")
+            _allow.set_primary(self.db, self.data, str(self.repo.resolve()), "claude")
+            tiers.use(tiers.load({"reviews": {"other_than_author": True}}))
             self.info["headRefName"] = "agent/mail/retry-fix"                     # no agent called mail: the primary
             with mock.patch.object(checks, "size", lambda *a: 900):
                 self.assertEqual(checks.status(self.db, str(self.repo), 7)["second_agent"], "grok")

@@ -3,8 +3,8 @@
 A tier is a plain word (light, normal, hard, premium) that each provider maps to a model and an effort level, one line
 each in config.toml. A role (the chief, project sessions, workers, night tasks, quick chat and the morning brief, the
 two reviewers) names a tier, which each agent reads from its own table. "default" adds no flag: the agent's own choice,
-as before tiers existed. The second reviewer is Grok until the review settings are built (#187 phase D), which will let
-it name a provider.
+as before tiers existed. Only the second reviewer's role also names a provider: which agent gives the second review
+(Grok by default).
 
     [tiers]
     provider = "claude"             # the agent New session starts with
