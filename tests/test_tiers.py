@@ -468,7 +468,7 @@ class LaunchByTierTest(TempCase):
         row = next(r for r in clock.overview(self.db, now)["night"] if r["id"] == first["id"])
         self.assertEqual(row["health"], "queued")                                  # still Lined up, with Remove
         self.assertIn("effort level", row["refused"])
-        self.assertIn("first", clock.get(self.db, "night_note"))
+        self.assertIn("first", clock.night_note_now(self.db))
         self.assertGreater(float(clock.get(self.db, f"night_retry_at:{first['id']}")), now)   # waits its turn
         self.settings.tiers = tiers.load({})
         clock._start_night(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, second, now)
@@ -489,7 +489,22 @@ class LaunchByTierTest(TempCase):
             row = next(r for r in clock.overview(self.db, now)["night"] if r["id"] == jid)
             self.assertEqual(row["health"], "queued")                              # still under Lined up
             clock.night_shift(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, now + 30)
-            self.assertIn("first", clock.get(self.db, "night_note"))               # the next tick keeps the reason
+            self.assertIn("first", clock.night_note_now(self.db))                  # the next tick keeps the reason
+            self.settings.tiers = tiers.load({})                                   # fixed: its retry starts it
+            clock.night_shift(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, now + 700)
+            self.assertNotIn("first", clock.night_note_now(self.db) or "")        # no stale "could not start"
+
+    def test_a_night_task_armed_again_is_lined_up_not_last_weeks_result(self):
+        from nightdesk import clock
+        jid = clock.add_job(self.db, name="weekly", kind="night", by="owner", target=str(self.work), text="do it",
+                            settings_=self.settings)
+        rid = clock._start_run(self.db, jid, "ok", "Done last week.", now=time.time() - 7 * 86400)
+        row = next(r for r in clock.overview(self.db)["night"] if r["id"] == jid)
+        self.assertEqual(row["health"], "queued")                                  # enabled: lined up again
+        with self.db as conn:
+            conn.execute("UPDATE jobs SET enabled=0 WHERE id=?", (jid,))
+        row = next(r for r in clock.overview(self.db)["night"] if r["id"] == jid)
+        self.assertEqual((row["health"], row["result"]), ("healthy", "Done last week."))
 
     def test_a_new_night_task_never_inherits_a_removed_ones_refusals(self):
         from nightdesk import clock
