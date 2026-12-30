@@ -885,7 +885,7 @@ class DefaultShownTest(unittest.TestCase):
         self.assertEqual(out["label"], "Sonnet 5.6 high")
         out = tiers.default_shown(None, "claude", self.claude())          # no settings.json: the plan's default
         self.assertEqual(out["label"], "plan's model")
-        self.assertIn("No model in Claude Code's settings.json", out["title"])
+        self.assertIn("No model is set", out["title"])
 
     def test_grok_names_its_server_default_and_never_reads_the_sign_in(self):
         from nightdesk.adapters import grok
@@ -909,12 +909,60 @@ class DefaultShownTest(unittest.TestCase):
         self.assertEqual(out["label"], "Grok 9 high")
         self.assertFalse([p for p in opened if "auth" in p])
 
+    def test_an_odd_file_or_a_failing_read_is_unknown_never_an_error(self):
+        from nightdesk.adapters import grok
+        d = self.tmp / "dotgrok2"
+        d.mkdir()
+        (d / "settings_cache.json").write_text(self.json.dumps(
+            {"payload": self.json.dumps({"settings": {"default_model": "grok-9"}})}))
+        for info in (None, "text", [1]):
+            (d / "models_cache.json").write_text(self.json.dumps({"models": {"grok-9": {"info": info}}}))
+            self.assertEqual(tiers.default_shown(None, "grok", grok.Adapter(data=self.tmp, config_dir=d))["label"], "grok-9")
+        (d / "settings_cache.json").write_text(self.json.dumps({"payload": self.json.dumps(["x"])}))
+        self.assertEqual(tiers.default_shown(None, "grok", grok.Adapter(data=self.tmp, config_dir=d))["label"], "unknown")
+
+        class Broken:
+            def default_choice(self, **kw):
+                raise RuntimeError("boom")
+        self.assertEqual(tiers.default_shown(None, "claude", Broken())["label"], "unknown")
+
+    def test_claude_reads_the_environment_then_the_project_then_the_user(self):
+        from unittest import mock
+        a = self.claude({"model": "opus"})
+        proj = self.tmp / "proj"
+        (proj / ".claude").mkdir(parents=True)
+        out = tiers.default_shown(None, "claude", a, cwd=str(proj))
+        self.assertIn("From your user setting", out["title"])
+        (proj / ".claude" / "settings.json").write_text(self.json.dumps({"model": "claude-sonnet-5-6"}))
+        self.assertEqual(tiers.default_shown(None, "claude", a, cwd=str(proj))["label"], "Sonnet 5.6")
+        (proj / ".claude" / "settings.local.json").write_text(self.json.dumps({"model": "claude-opus-5-5"}))
+        out = tiers.default_shown(None, "claude", a, cwd=str(proj))
+        self.assertEqual(out["label"], "Opus 5.5")
+        self.assertIn("this project's settings.local.json", out["title"])
+        self.assertEqual(tiers.default_shown(None, "claude", a)["label"], "Opus 5.6")          # no folder: the user's
+        with mock.patch.dict(os.environ, {"ANTHROPIC_MODEL": "claude-sonnet-5-6"}):
+            out = tiers.default_shown(None, "claude", a, cwd=str(proj))
+        self.assertEqual(out["label"], "Sonnet 5.6")
+        self.assertIn("ANTHROPIC_MODEL", out["title"])
+
+    def test_each_role_shows_what_it_really_runs_on_default(self):
+        from nightdesk import news, quick
+        a = self.claude({"model": "opus"}, catalogue=("claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"))
+        out = tiers.role_defaults(None, {"claude": a})
+        self.assertEqual((out["quick"]["label"], out["news"]["label"]), ("Haiku 5.5", "Sonnet 5.6"))
+        self.assertEqual((quick.NO_TIER_MODEL, news.NO_TIER_MODEL), ("haiku", "sonnet"))
+        self.assertEqual(out["chief"]["label"], "Opus 5.6")                    # always Claude Code, whatever the provider
+        self.assertEqual(out["review1"]["label"], "Opus 5.6")
+        self.assertNotIn("project", out)                                       # these follow the agent picked on the page
+
     def test_the_page_shows_it_beside_each_default_chip(self):
         js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()
         self.assertIn('c.textContent = d.label ? "Default · " + d.label : "Default"', js)       # New session
-        self.assertIn('"Default" + (dfl(a).label ? " · " + dfl(a).label : "")', js)   # Admin, Models
-        self.assertIn('r.role === "review2" ? optsFor((rv0 && rv0.provider) || "grok") : tierOpts', js)
-        self.assertIn('b.textContent = "Default · " + x.label', js)                              # a project's card
+        self.assertIn('const dfltOf = (role) => (d.role_defaults || {})[role] || dfl(role === "review2" ? st.review2 : st.provider);', js)
+        self.assertIn('(v) => { st.provider = v; relabel(); }', js)                           # redrawn on the agent chip
+        self.assertIn('if (v === "default" && x.label) b.textContent = "Default · " + x.label;', js)   # a project's card
         srv = (Path(__file__).resolve().parent.parent / "nightdesk/server.py").read_text()
         self.assertIn('"default": tiers.default_shown(db, name, a)', srv)
         self.assertIn('"defaults": {n: tiers.default_shown(db, n, a) for n, a in adapters.items()}', srv)
+        self.assertIn('"role_defaults": tiers.role_defaults(db, adapters)', srv)
+        self.assertIn('tiers.default_shown(db, c.get("primary") or "claude", a, cwd=c["cwd"])', srv)

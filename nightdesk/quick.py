@@ -17,6 +17,9 @@ SYSTEM = ("You answer quick questions from the owner of a Nightdesk board, in a 
           "needs them, and suggest asking the chief. Be brief and plain. Markdown is rendered.")
 
 
+NO_TIER_MODEL = "haiku"     # what quick chat runs on when its role tier is Default (Admin, Models shows it)
+
+
 def transcript(messages: list) -> str:
     if not isinstance(messages, list) or not messages:
         raise Refused("Ask something first.")
@@ -42,7 +45,7 @@ def ask(adapter, data: Path, messages: list, model: str | None = None, db=None) 
     if model is None:
         from . import tiers
         model, effort = tiers.role_opts("quick", adapter=adapter, db=db)   # never an unlisted model to claude -p
-        model = model or "haiku"
+        model = model or NO_TIER_MODEL
     text = transcript(messages)
     folder = data / "quick"          # an empty folder: no project instructions are picked up
     folder.mkdir(parents=True, exist_ok=True)

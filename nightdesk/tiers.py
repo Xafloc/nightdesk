@@ -192,27 +192,62 @@ def _pretty(model: str) -> str:
     return f"{m.group(1).capitalize()} {m.group(2)}.{m.group(3)}" if m else model
 
 
-def default_shown(db, agent: str, adapter) -> dict:
+def alias_name(adapter, model: str) -> str:
+    """A Claude Code alias (opus, sonnet, haiku, fable) named as the newest of its family in Claude Code's own
+    catalogue (which lists the newest first); a full id made readable."""
+    if model in CLAUDE_ALIASES:
+        listed = [m["id"] for m in (adapter.models() or []) if m["id"].startswith(f"claude-{model}-")]
+        return _pretty(listed[0]) if listed else model.capitalize()
+    return _pretty(model)
+
+
+def default_shown(db, agent: str, adapter, cwd: str | None = None) -> dict:
     """What "Default" (no flag) starts this agent on, for the page: {"label", "title"}. Read from the agent's own
-    settings, never guessed: Claude Code's settings.json model (an alias like "opus" named by the first model of that
-    family in Claude Code's own catalogue, which lists the newest first), Grok's server-sent default. A part that cannot be read is said as unknown."""
-    c = getattr(adapter, "default_choice", lambda: {})() or {}
+    settings, never guessed: for Claude Code, ANTHROPIC_MODEL, else the folder's own settings when `cwd` is known,
+    else the user's settings.json (the title says which); Grok's server-sent default. Anything that cannot be read,
+    or that fails, is said as unknown: a page never fails over it."""
+    try:
+        return _default_shown(agent, adapter, cwd)
+    except Exception as e:          # an odd file must never stop New session or Admin from opening
+        return {"label": "unknown", "title": f"Its default could not be read ({type(e).__name__})."}
+
+
+def _default_shown(agent: str, adapter, cwd: str | None) -> dict:
+    fn = getattr(adapter, "default_choice", None)
+    c = (fn(cwd=cwd) if agent == "claude" else fn()) if fn else {}
+    c = c or {}
     model, effort = c.get("model"), c.get("effort")
     if agent == "claude":
-        if model in CLAUDE_ALIASES:      # the alias is the family's newest: the first Claude Code's catalogue lists
-            listed = [m["id"] for m in (adapter.models() or []) if m["id"].startswith(f"claude-{model}-")]
-            name = _pretty(listed[0]) if listed else model.capitalize()
-        else:
-            name = _pretty(model) if model else None
-        title = ((f"Claude Code's settings.json names {model!r}" + (f", today {name}" if name != model else "") + ". ")
-                 if model else "No model in Claude Code's settings.json: your plan's default model. ")
-        title += f"Effort: {effort} (settings.json)." if effort else "Effort: Claude Code's own for that model (it does not say which)."
+        name = alias_name(adapter, model) if model else None
+        where = c.get("source") or "your user setting"
+        title = ((f"From {where}: {model!r}" + (f", today {name}" if name != model else "") + ". ") if model
+                 else "No model is set (your user setting or this project's): your plan's default model. ")
+        title += f"Effort: {effort} (settings)." if effort else "Effort: Claude Code's own for that model (it does not say which)."
         return {"label": " ".join(x for x in (name or "plan's model", effort) if x), "title": title}
     if not model:
         return {"label": "unknown", "title": "Its default model could not be read."}
     name = c.get("name") or model
     return {"label": " ".join(x for x in (name, effort) if x),
             "title": f"Its own default: {name}" + (f" at {effort} reasoning" if effort else "") + ", as its server sent it."}
+
+
+def role_defaults(db, adapters: dict) -> dict:
+    """Default for each role, as that role really runs with no tier: quick chat and the brief name their own model
+    (quick.NO_TIER_MODEL, news.NO_TIER_MODEL), the chief and the first reviewer are always Claude Code; the others
+    (sessions, workers, night tasks, the second reviewer) follow their agent, which the page picks."""
+    from . import news, quick
+    claude = adapters.get("claude")
+    out = {}
+    if claude:
+        cd = default_shown(db, "claude", claude)
+        out.update({"chief": cd, "review1": cd})
+        for role, m, why in (("quick", quick.NO_TIER_MODEL, "Quick chat"), ("news", news.NO_TIER_MODEL, "The brief")):
+            try:
+                n = alias_name(claude, m)
+            except Exception:
+                n = m
+            out[role] = {"label": n, "title": f"{why} runs with no settings of yours, so with no tier it uses {m!r} ({n})."}
+    return out
 
 
 _IN_FORCE: dict | None = None             # the tiers the server loaded at start (use), so every path agrees
