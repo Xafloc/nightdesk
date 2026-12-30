@@ -411,16 +411,21 @@ def _move_if_safe(db, data, tmux, adapter, settings, sid: str, now: float) -> st
     control.resume_blockers(db, adapter, s)          # before it is ended: never a chat left stopped by a switch
     _, pane = control.prove(db, tmux, adapter, sid)
     token = adapter.name == "claude" and procs.env_has(pane.pid, claude_token.VAR) is True   # keep the token
-    if not _claim(db, sid):
-        return "it is already being moved"
-    try:
-        control.end(db, data, tmux, adapter, sid)
-    except Exception as e:               # end may have stopped it before refusing (or tmux timed out): say so
-        why = (f"Ending it for its new tier did not finish: {e} If it has stopped, resume it from its card; it starts "
-               "on the new tier.")
-        _pending(db, sid, True)          # so that resume takes the new tier
-        _failed(db, sid, why)
-        raise control.Refused(why)
+    from . import mail
+    with mail._DELIVERING:               # no mail is typed between the last check and the end: it would be cut off
+        why = _why_wait(db, tmux, adapter, sid, now)
+        if why is not None:
+            return why
+        if not _claim(db, sid):
+            return "it is already being moved"
+        try:
+            control.end(db, data, tmux, adapter, sid)
+        except Exception as e:           # end may have stopped it before refusing (or tmux timed out): say so
+            why = (f"Ending it for its new tier did not finish: {e} If it has stopped, resume it from its card; it "
+                   "starts on the new tier.")
+            _pending(db, sid, True)      # so that resume takes the new tier
+            _failed(db, sid, why)
+            raise control.Refused(why)
     _pending(db, sid, True)              # resume reads the newest switch itself: one picked during the end wins
     try:
         control.resume(db, data, tmux, adapter, settings, sid, with_token=token)

@@ -329,6 +329,28 @@ class LaunchByTierTest(TempCase):
         out = tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, res2["session_id"], "normal", later)
         self.assertEqual(out["why"], "busy")
 
+    def test_mail_waiting_at_the_last_check_holds_the_move(self):
+        from unittest import mock
+        later = datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp() + 60
+        res = self.launch(tier="light")
+        sid = res["session_id"]
+        pane = self.come_alive(res)
+        with self.db as conn:
+            conn.execute("UPDATE sessions SET activity_at='2027-01-01T00:00:00Z' WHERE session_id=?", (sid,))
+        real = tiers._why_wait
+        calls = []
+        def first_clear_then_mail(*a, **k):                                        # mail arrives after the first check
+            calls.append(1)
+            if len(calls) == 2:
+                with self.db as conn:
+                    conn.execute("INSERT INTO messages(ts, sender, to_session_id, kind, text, state)"
+                                 " VALUES ('t', 'owner', ?, 'reply', 'hello', 'queued')", (sid,))
+            return real(*a, **k)
+        with mock.patch.object(tiers, "_why_wait", first_clear_then_mail):
+            out = tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, sid, "hard", later)
+        self.assertEqual((out["applied"], out["why"]), ("after this turn", "mail is waiting for it"))
+        self.assertIsNotNone(procs.proc_start(pane.pid))                            # not ended
+
     def test_a_draft_in_the_input_box_holds_the_move(self):
         res = self.launch(tier="light")
         self.come_alive(res)

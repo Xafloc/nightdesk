@@ -277,7 +277,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   fresh idle reading from `adapter.live()`, an empty input box), else it waits
   (`tier_pending_<sid>`, moved by /clear to the new id) for `tiers.apply_pending` (clock, `PER_TICK`, each refusal its own). It
   asks `control.resume_blockers` before ending, keeps the long-lived token if the process ran on it, and says a failed
-  move in `tier_failed_<sid>` (the Tier button), an end refused after it stopped the chat too. A move claims the
+  move in `tier_failed_<sid>` (the Tier button), an end refused after it stopped the chat too. The last check, the claim and the end run under mail's `_DELIVERING` lock,
+  so no mail is typed into a chat about to be ended. A move claims the
   pending mark first (`_claim`), so the page and the clock never both move one chat. A switch's model and effort go
   with the next start only, whichever it is (`tiers.switch_opts`: its own move, the owner's Resume, a restore); that
   start calls `tiers.started` with the flags it read, which ends the wait and the failure note only if no newer
