@@ -661,7 +661,7 @@ async function interact(sid) {
     let d; try { d = await api("/api/sessions/" + sid + "/turns?limit=" + limit); } catch (e) { convo.textContent = e.message; return; }
     sess = d.session; const live = sess.status === "live" || sess.status === "starting";
     const pics = d.shown || [], docs = d.shared || [], media = d.media || [];
-    const key = JSON.stringify([d.turns.length && d.turns[d.turns.length - 1].id, d.turns.length, pics.map((p) => p.id), docs.map((x) => x.id), sess.status, sess.activity, sess.context_pct, d.pending.map((p) => [p.id, p.note]), sess.prompt && sess.prompt.hash]);
+    const key = JSON.stringify([d.turns.length && d.turns[d.turns.length - 1].id, d.turns.length, pics.map((p) => p.id), docs.map((x) => x.id), sess.status, sess.activity, sess.context_pct, d.pending.map((p) => [p.id, p.note]), sess.prompt && sess.prompt.hash, sess.tier_info]);
     if (key === lastKey && !force) return; lastKey = key;
     sub.textContent = ""; sub.appendChild(el("span", "tag", "#" + sess.agent)); sub.appendChild(el("span", "ititle", titleOf(sess)));
     const wb = el("button", "wsbtn"); wb.appendChild(wsTag(sess.workspace_id)); if (sess.workspace_override !== null) wb.appendChild(el("span", "cmeta", " moved on its own"));

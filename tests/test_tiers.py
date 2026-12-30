@@ -255,6 +255,34 @@ class LaunchByTierTest(TempCase):
         self.assertTrue(self.db.query("SELECT 1 FROM kv WHERE key=?", (f"tier_failed_{sid}",)))
         self.assertEqual(tiers.switch_opts(self.db, sid), {"model": "opus", "effort": "high"})   # a Resume takes it
 
+    def test_a_tier_picked_during_a_move_wins_and_an_unknown_status_holds(self):
+        from unittest import mock
+        later = datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp() + 60
+        res = self.launch(tier="light")
+        sid = res["session_id"]
+        self.come_alive(res)
+        with self.db as conn:
+            conn.execute("UPDATE sessions SET activity_at='2027-01-01T00:00:00Z' WHERE session_id=?", (sid,))
+        real_end = control.end
+        def end_then_pick(*a, **k):                                               # Premium picked while it ends
+            out = real_end(*a, **k)
+            tiers.record(self.db, sid, "premium", "opus", "max")
+            tiers._pending(self.db, sid, True)
+            return out
+        with mock.patch.object(control, "end", end_then_pick):
+            tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, sid, "hard", later)
+        self.assertEqual((self.a.last_resume["model"], self.a.last_resume["effort"]), ("opus", "max"))
+        self.a.live = lambda: {self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (sid,))[0][0]:
+                               mock.Mock(activity=None)}                          # a status word Nightdesk does not know
+        res2 = self.launch(name="other", tier="light")
+        self.come_alive(res2)
+        with self.db as conn:
+            conn.execute("UPDATE sessions SET activity_at='2027-01-01T00:00:00Z' WHERE session_id=?", (res2["session_id"],))
+        asid2 = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (res2["session_id"],))[0][0]
+        self.a.live = lambda: {asid2: mock.Mock(activity=None)}
+        out = tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, res2["session_id"], "hard", later)
+        self.assertEqual(out["why"], "busy")
+
     def test_a_draft_in_the_input_box_holds_the_move(self):
         res = self.launch(tier="light")
         self.come_alive(res)
@@ -389,6 +417,16 @@ class LaunchByTierTest(TempCase):
 
 
 class GrokTiersTest(TempCase):
+    def test_default_on_a_grok_session_keeps_its_model(self):
+        from nightdesk.adapters import grok
+        a = grok.Adapter(data=self.data, config_dir=self.tmp)
+        with self.db as conn:
+            ledger.ensure_session(conn, "grok", "g-2", status_if_new="ended", cwd=str(self.tmp))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='g-2'").fetchone()[0]
+        tiers.record(self.db, sid, "hard", "grok-4.7", None)
+        tiers.switch(self.db, self.data, None, a, Settings(), sid, "default", 0)
+        self.assertEqual(tiers.resume_opts(self.db, sid, "grok"), {"model": "grok-4.7"})   # Grok keeps none itself
+
     def test_a_grok_resume_keeps_its_model_and_gets_no_effort_flag(self):
         from nightdesk.adapters import grok
         a = grok.Adapter(data=self.data, config_dir=self.tmp)

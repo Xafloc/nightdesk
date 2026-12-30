@@ -256,7 +256,8 @@ def switch(db, data, tmux, adapter, settings, sid: str, tier: str, now: float) -
     if tier == DEFAULT:
         # no flag: a resumed conversation keeps the model it was on, so moving it now would change nothing. Kept as
         # an explicit record, so a chief desk is not then given its role's tier (resume_opts)
-        record(db, sid, DEFAULT, None, None)
+        keep = None if adapter.name == "claude" else (of(db, sid) or {}).get("model")   # Grok keeps no model itself
+        record(db, sid, DEFAULT, keep, None)
         _pending(db, sid, False)
         _failed(db, sid, None)
         return {"tier": tier, "applied": "kept", "why": "Default adds no flag: it keeps the model it is on, and "
@@ -318,8 +319,8 @@ def _why_wait(db, tmux, adapter, sid: str, now: float) -> str | None:
         return why
     asid = db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (sid,))[0][0]
     info = adapter.live().get(asid)
-    if info is not None and info.activity not in ("idle", None):
-        return "busy"
+    if info is not None and info.activity != "idle":
+        return "busy"                       # an unknown status word holds too, as it holds mail
     _, pane = control.prove(db, tmux, adapter, sid)
     if not tmuxctl.input_is_empty(tmux.capture_styled(pane.pane_id, 20)):
         return "something is typed in its input box"
@@ -343,7 +344,6 @@ def _move_if_safe(db, data, tmux, adapter, settings, sid: str, now: float) -> st
     control.resume_blockers(db, adapter, s)          # before it is ended: never a chat left stopped by a switch
     _, pane = control.prove(db, tmux, adapter, sid)
     token = adapter.name == "claude" and procs.env_has(pane.pid, claude_token.VAR) is True   # keep the token
-    flags = switch_opts(db, sid)
     if not _claim(db, sid):
         return "it is already being moved"
     try:
@@ -354,8 +354,9 @@ def _move_if_safe(db, data, tmux, adapter, settings, sid: str, now: float) -> st
         _pending(db, sid, True)          # so that resume takes the new tier
         _failed(db, sid, why)
         raise control.Refused(why)
+    _pending(db, sid, True)              # resume reads the newest switch itself: one picked during the end wins
     try:
-        control.resume(db, data, tmux, adapter, settings, sid, with_token=token, **flags)   # the new tier, once
+        control.resume(db, data, tmux, adapter, settings, sid, with_token=token)
     except Exception as e:
         why = f"It was ended for its new tier but did not start again: {e} Resume it from its card."
         _pending(db, sid, True)

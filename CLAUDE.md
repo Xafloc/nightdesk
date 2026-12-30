@@ -277,7 +277,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   pending mark first (`_claim`), so the page and the clock never both move one chat. A switch's model and effort go
   with the next start only, whichever it is (`tiers.switch_opts`: its own move, the owner's Resume, a restore); that
   start calls `tiers.started` with the flags it read, which ends the wait and the failure note only if no newer
-  switch came in meanwhile; any exception while moving is caught, said and never retried. A failed move keeps the wait, so a Resume
+  switch came in meanwhile (when the pane opens: a start that then dies is #159). The move restores the wait before
+  resuming, so a switch picked during its end wins. A live status other than exactly idle holds the move; any exception while moving is caught, said and never retried. A failed move keeps the wait, so a Resume
   still takes the new tier, and its note stops the clock retrying. Default stores an explicit `default` record: no flag, so the chat
   keeps the model it is on.
 - Live checks that need a real agent use a scratch data folder, a scratch tmux socket, the
