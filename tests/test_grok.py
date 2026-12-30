@@ -323,6 +323,32 @@ class BudgetTest(TempCase):
         self.assertEqual((week["turns"], week["tokens"], week["cost"]), (3, 13553, 0.5287))
         self.assertNotIn("used_pct", five)                                         # no limit: no bar
 
+    def test_a_turn_whose_report_mail_is_refused_is_counted_once(self):
+        from nightdesk.ids import session_id
+        d = self.data / "grok" / "done"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "1-turn.json").write_text(json.dumps({"sessionId": "11111111-1111-4111-8111-111111111111", "exit": 0,
+                                                   "text": "x", "costUsd": 0.5, "usage": {"input_tokens": 9,
+                                                   "output_tokens": 1}, "ts": ledger.now_iso()}))
+        with mock.patch.object(handoff, "recipients", lambda *a: ["someone"]), \
+                mock.patch.object(mail, "send", side_effect=Refused("This session has sent 30 messages")):
+            handoff.drain(self.db, self.data)
+            handoff.drain(self.db, self.data)                                   # the next tick: not counted again
+        self.assertEqual(self.db.query("SELECT COUNT(*) n FROM agent_spend")[0]["n"], 1)
+
+    def test_a_half_done_spend_migration_heals_on_the_next_start(self):
+        import sqlite3
+        from nightdesk.db import DB
+        path = self.tmp / "half.sqlite"
+        c = sqlite3.connect(path)
+        c.execute("CREATE TABLE agent_spend(id INTEGER PRIMARY KEY, agent TEXT NOT NULL, session_id TEXT, ts TEXT NOT NULL,"
+                  " cost_usd REAL, tokens INTEGER)")                           # stopped after the first ALTER
+        c.commit()
+        c.close()
+        db = DB(path)
+        self.assertIn("cache_read", {r[1] for r in db.query("PRAGMA table_info(agent_spend)")})
+        budget.totals(db, "grok")                                               # the card reads again
+
     def test_none_set_spent_and_unknown(self):
         budget.set_mode(self.db, "grok", "cap")
         with self.assertRaisesRegex(Refused, "no weekly budget"):

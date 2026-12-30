@@ -447,7 +447,7 @@ async function poll() {
     if (wkey !== state.wkey) { state.wkey = wkey; state.workspaces = r.workspaces; state.unassigned = r.unassigned;
       if (typeof state.ws === "number" && !wsById(state.ws)) { setWs(null); return; } drawWsBar(); }
     const skey = JSON.stringify(r.switches); if ($("switches").dataset.key !== skey) { $("switches").dataset.key = skey; drawSwitches(); }
-    const ukey = JSON.stringify(r.agents.map((a) => a.usage.windows));
+    const ukey = JSON.stringify(r.agents.map((a) => [a.usage.windows, a.totals || null]));
     if ($("usage").dataset.key !== ukey) { $("usage").dataset.key = ukey; drawUsage(r.agents); }
     drawOffice(r.office);
     if (window.drawTower) window.drawTower(r.live);   // floor.js: the Night Office

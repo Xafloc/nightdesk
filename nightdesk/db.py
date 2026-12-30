@@ -568,9 +568,9 @@ class DB:
                 self.conn.execute("ROLLBACK")
                 raise
         scols = {r[1] for r in self.conn.execute("PRAGMA table_info(agent_spend)")}
-        if scols and "tokens" not in scols:   # a second agent's own token figures per turn (owner item 698)
-            self.conn.execute("ALTER TABLE agent_spend ADD COLUMN tokens INTEGER")
-            self.conn.execute("ALTER TABLE agent_spend ADD COLUMN cache_read INTEGER")
+        for col in ("tokens", "cache_read"):  # a second agent's own token figures per turn (owner item 698); each
+            if scols and col not in scols:     # checked on its own, so a stop between the two heals on the next start
+                self.conn.execute(f"ALTER TABLE agent_spend ADD COLUMN {col} INTEGER")
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(import_state)")}
         if "last_msg" not in cols:
             self.conn.execute("ALTER TABLE import_state ADD COLUMN last_msg TEXT")
