@@ -130,7 +130,8 @@ CREATE TABLE IF NOT EXISTS projects(
   suggested_by TEXT,
   suggested_at TEXT,
   agents       TEXT,             -- agents the owner allowed here besides Claude Code, a JSON list (allow.py)
-  primary_agent TEXT             -- the agent that works in the main checkout; NULL is Claude Code (guard.py)
+  primary_agent TEXT,            -- the agent that works in the main checkout; NULL is Claude Code (guard.py)
+  tier          TEXT             -- the owner's tier for new sessions there; NULL is the roles' (tiers.py)
 );
 
 CREATE TABLE IF NOT EXISTS token_days(
@@ -168,7 +169,8 @@ CREATE TABLE IF NOT EXISTS plans(
   effort     TEXT,
   agent_name TEXT,
   created_at TEXT NOT NULL,
-  started_session_id TEXT              -- set when it was launched; the card then leaves the plan
+  started_session_id TEXT,             -- set when it was launched; the card then leaves the plan
+  tier       TEXT                      -- the tier picked (tiers.py); NULL: the project's or the role's at the start
 );
 
 -- Everything said to a session through Nightdesk, in order. The readable log.
@@ -288,7 +290,9 @@ CREATE TABLE IF NOT EXISTS agent_spend(
   agent      TEXT NOT NULL,
   session_id TEXT,
   ts         TEXT NOT NULL,
-  cost_usd   REAL
+  cost_usd   REAL,
+  tokens     INTEGER,             -- input + output + cache writes, as the agent reported them; NULL is unknown
+  cache_read INTEGER              -- cache reads, beside it (the counting rules)
 );
 CREATE INDEX IF NOT EXISTS agent_spend_ts ON agent_spend(agent, ts);
 -- Tests a session ran through `nd report --tests`: Nightdesk ran them and kept the result (handoff.py).
@@ -324,7 +328,8 @@ CREATE TABLE IF NOT EXISTS jobs(
   next_due    REAL,
   system      TEXT UNIQUE,     -- set for jobs Nightdesk itself keeps (the morning report)
   created_by  TEXT NOT NULL,
-  created_at  TEXT NOT NULL
+  created_at  TEXT NOT NULL,
+  tier        TEXT              -- a timed start's tier picked in New session (tiers.py); NULL: the project's or role's
 );
 
 -- Reviews waiting for, or done by, the two reviewer desk slots (reviewq.py).
@@ -334,7 +339,7 @@ CREATE TABLE IF NOT EXISTS review_queue(
   repo       TEXT NOT NULL,
   cwd        TEXT,
   head       TEXT NOT NULL,
-  kind       TEXT NOT NULL CHECK(kind IN ('code-review','grok')),
+  kind       TEXT NOT NULL CHECK(kind IN ('code-review','grok','claude')),   -- claude: a second review by Claude Code
   caller     TEXT NOT NULL,
   state      TEXT NOT NULL CHECK(state IN ('queued','running','done','failed','cancelled')),
   session_id TEXT,
@@ -522,6 +527,8 @@ class DB:
             self.conn.execute("ALTER TABLE projects ADD COLUMN agents TEXT")
         if "primary_agent" not in prcols:      # the agent that works in the main checkout (guard.py)
             self.conn.execute("ALTER TABLE projects ADD COLUMN primary_agent TEXT")
+        if "tier" not in prcols:               # the owner's tier for new sessions there (tiers.py, #187)
+            self.conn.execute("ALTER TABLE projects ADD COLUMN tier TEXT")
         pcols = {r[1] for r in self.conn.execute("PRAGMA table_info(prompts)")}
         if pcols and "form" not in pcols:
             self.conn.execute("ALTER TABLE prompts ADD COLUMN form TEXT")
@@ -565,6 +572,60 @@ class DB:
             except Exception:
                 self.conn.execute("ROLLBACK")
                 raise
+        scols = {r[1] for r in self.conn.execute("PRAGMA table_info(agent_spend)")}
+        for col in ("tokens", "cache_read"):  # a second agent's own token figures per turn (owner item 698); each
+            if scols and col not in scols:     # checked on its own, so a stop between the two heals on the next start
+                self.conn.execute(f"ALTER TABLE agent_spend ADD COLUMN {col} INTEGER")
+        # The review queue gained 'claude' (a second review by Claude Code, #187, owner item 692). As for presses:
+        # copied into a new table, every row and id kept, in one transaction; the columns both share are copied.
+        qsql = self.conn.execute("SELECT sql FROM sqlite_master WHERE name='review_queue'").fetchone()
+        if qsql and "'claude'" not in qsql[0]:
+            if self.conn.in_transaction:
+                self.conn.commit()
+            self.conn.execute("BEGIN IMMEDIATE")    # the write lock first: it waits for another writer (busy_timeout)
+            try:
+                qsql = self.conn.execute("SELECT sql FROM sqlite_master WHERE name='review_queue'").fetchone()
+                if "'claude'" in qsql[0]:           # another process rebuilt it meanwhile
+                    self.conn.execute("COMMIT")
+                    qsql = None
+            except Exception:
+                self.conn.execute("ROLLBACK")
+                raise
+        if qsql and "'claude'" not in qsql[0]:
+            try:
+                old = [r[1] for r in self.conn.execute("PRAGMA table_info(review_queue)")]
+                self.conn.execute("ALTER TABLE review_queue RENAME TO review_queue_old")
+                start = SCHEMA.index("CREATE TABLE IF NOT EXISTS review_queue(")
+                self.conn.execute(SCHEMA[start:SCHEMA.index(");", start) + 2])
+                new = {r[1] for r in self.conn.execute("PRAGMA table_info(review_queue)")}
+                both = ", ".join(c for c in old if c in new)
+                self.conn.execute(f"INSERT INTO review_queue({both}) SELECT {both} FROM review_queue_old")
+                if (self.conn.execute("SELECT COUNT(*) FROM review_queue").fetchone()[0]
+                        != self.conn.execute("SELECT COUNT(*) FROM review_queue_old").fetchone()[0]):
+                    raise RuntimeError("review_queue rebuild: row counts differ; nothing was changed")
+                self.conn.execute("DROP TABLE review_queue_old")
+                self.conn.execute("COMMIT")
+            except Exception:
+                self.conn.execute("ROLLBACK")
+                raise
+        for table in ("plans", "jobs"):         # the tier picked for a queued or timed start (tiers.py, #187)
+            tcols = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}
+            if tcols and "tier" not in tcols:
+                # saved before tiers with nothing picked meant "no flag": keep it, or NULL (Auto) would start them on
+                # a project's or role's tier set later. One transaction, so a crash never adds the column without it.
+                if self.conn.in_transaction:
+                    self.conn.commit()
+                self.conn.execute("BEGIN IMMEDIATE")    # the write lock first, then look again: another process may
+                try:                                     # have added it meanwhile
+                    if "tier" not in {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}:
+                        self.conn.execute(f"ALTER TABLE {table} ADD COLUMN tier TEXT")
+                        self.conn.execute(f"UPDATE {table} SET tier='default' WHERE COALESCE(model, '')=''"
+                                          " AND COALESCE(effort, '')=''"
+                                          + (" AND started_session_id IS NULL" if table == "plans" else " AND kind='launch'"))
+                    self.conn.execute("COMMIT")
+                except Exception:
+                    self.conn.execute("ROLLBACK")
+                    raise
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(import_state)")}
         if "last_msg" not in cols:
             self.conn.execute("ALTER TABLE import_state ADD COLUMN last_msg TEXT")

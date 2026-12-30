@@ -276,6 +276,12 @@ function drawUsage(agents) {
   agents.forEach((ag) => {
     const cell = el("div", "ucell"); cell.appendChild(el("span", "who", ag.short));
     const wins = el("div", "wins");
+    if (ag.totals) {   // a second agent (Grok): its own per-turn totals; no plan limit is reported, so no bar
+      ag.totals.forEach((t) => { const row = el("div", "uwin utot"); row.appendChild(el("span", "wl", t.label));
+        row.appendChild(el("span", "unote", totalsWords(t))); row.title = totalsTitle(t); wins.appendChild(row); });
+      const n = el("div", "unote", "no plan limit reported; see grok.com"); wins.appendChild(n);
+      cell.appendChild(wins); u.appendChild(cell); return;
+    }
     if (!ag.usage.windows.length) wins.appendChild(el("div", "unote", "no reading yet"));
     ag.usage.windows.forEach((w) => {
       const row = el("div", "uwin"); row.appendChild(el("span", "wl", w.label));
@@ -292,10 +298,23 @@ function drawUsage(agents) {
     cell.appendChild(wins); u.appendChild(cell);
   });
 }
+// A second agent's totals (budget.totals): tokens and cost as it reported them; a turn with no figure is unknown.
+function totalsWords(t) {
+  if (!t.turns) return "no turns";
+  const tk = t.unknown_tokens === t.turns ? "tokens unknown" : tokens(t.tokens) + " tok" + (t.unknown_tokens ? "+" : "");
+  const c = t.unknown_cost === t.turns ? "cost unknown" : "$" + t.cost.toFixed(2) + (t.unknown_cost ? "+" : "");
+  return tk + " · " + c;
+}
+function totalsTitle(t) {
+  return t.turns + " turn" + (t.turns === 1 ? "" : "s") + " in the last " + (t.label === "5h" ? "5 hours" : "7 days") + ": "
+    + (t.tokens || 0).toLocaleString() + " tokens (input, output and cache writes), " + (t.cache_read || 0).toLocaleString()
+    + " cache reads, $" + (t.cost || 0).toFixed(4) + (t.unknown_tokens || t.unknown_cost ? ". " + Math.max(t.unknown_tokens, t.unknown_cost) + " turn(s) reported no figure: the totals are at least this." : ".");
+}
 function usageText() {
   const agents = (state.shell && state.shell.agents) || []; const out = [];
   agents.forEach((ag) => {
     out.push(ag.display);
+    if (ag.totals) { ag.totals.forEach((t) => out.push("  " + t.label + ": " + totalsWords(t))); out.push("  No plan limit is reported; see grok.com."); return; }
     if (!ag.usage.windows.length) out.push("  No usage reading yet. One arrives after a session's next reply.");
     ag.usage.windows.forEach((w) => {
       if (w.state === "not_started") return out.push("  " + w.label + ": window not started");
@@ -428,7 +447,7 @@ async function poll() {
     if (wkey !== state.wkey) { state.wkey = wkey; state.workspaces = r.workspaces; state.unassigned = r.unassigned;
       if (typeof state.ws === "number" && !wsById(state.ws)) { setWs(null); return; } drawWsBar(); }
     const skey = JSON.stringify(r.switches); if ($("switches").dataset.key !== skey) { $("switches").dataset.key = skey; drawSwitches(); }
-    const ukey = JSON.stringify(r.agents.map((a) => a.usage.windows));
+    const ukey = JSON.stringify(r.agents.map((a) => [a.usage.windows, a.totals || null]));
     if ($("usage").dataset.key !== ukey) { $("usage").dataset.key = ukey; drawUsage(r.agents); }
     drawOffice(r.office);
     if (window.drawTower) window.drawTower(r.live);   // floor.js: the Night Office
@@ -590,12 +609,20 @@ function sessionCard(s) {
     btn("Done", "", () => act(() => post("/api/sessions/" + s.session_id + "/archive"), "Filed. It stays in Sessions under Show noise."))]));
   return c;
 }
+// What a queued or timed start will start on: its tier ("Auto": the project's, else the role's), and any model or
+// effort picked with it.
+const tierWord = (t) => !t ? "Auto" : t === "default" ? "Default" : t[0].toUpperCase() + t.slice(1);
+// as tiers.launch_opts resolves it: a named tier (Light to Premium) keeps the half not picked; on Auto or Default a
+// picked model or effort is used on its own
+const startsOn = (r) => { const picked = [r.model ? shortModel(r.model) : null, r.effort].filter(Boolean);
+  const named = r.tier && r.tier !== "default";
+  return picked.length && !named ? picked.join(" ") + " only" : [tierWord(r.tier)].concat(picked).join(" "); };
 function planCard(p) {
   const c = el("div", "scard"); c.dataset.search = (p.name + " " + p.project).toLowerCase();
   const top = el("div", "ctop"); top.appendChild(el("span", "tag", "#claude")); top.appendChild(el("span", "tag white", "planned"));
   top.appendChild(el("span", "cmeta right", p.words + (p.words === 1 ? " word" : " words"))); c.appendChild(top);
   c.appendChild(el("div", "ctitle", p.name));
-  c.appendChild(el("div", "cline", ["opens in " + p.project, p.model ? shortModel(p.model) : null, p.effort].filter(Boolean).join(" · ")));
+  c.appendChild(el("div", "cline", "opens in " + p.project + " · " + startsOn(p)));
   c.appendChild(chipRow([
     btn("Start", "primary", () => act(() => post("/api/plans/" + p.id), "Starting. It appears as live in a few seconds.")),
     btn("Cancel", "", async () => { if (await confirmBox("Remove the card “" + p.name + "” from the plan?", "Remove", true))
@@ -808,7 +835,7 @@ async function newSession(folder) {
   let o; try { o = await api("/api/options?ws=" + wsVal()); } catch (e) { return toast(e.message, true); }
   const ag = o.agents[0];   // Claude Code's options; the agent picked first is config.toml's default provider (nd tiers)
   const first = (o.tiers && o.agents.some((a) => a.name === o.tiers.provider)) ? o.tiers.provider : ag.name;
-  const pick = { agent: first, agent_name: "", model: "", effort: "", tier: "default", cwd: folder || (o.folders[0] && o.folders[0].cwd) || o.roots[0] || "" };
+  const pick = { agent: first, agent_name: "", model: "", effort: "", tier: "", cwd: folder || (o.folders[0] && o.folders[0].cwd) || o.roots[0] || "" };
   const m = modal("New session", "narrow");
   const wsNow = typeof state.ws === "number" ? wsById(state.ws) : null;
   if (wsNow) m.head.appendChild(wsTag(wsNow.id, "Launched in " + wsNow.name + ". A folder not yet filed is filed there."));
@@ -832,10 +859,10 @@ async function newSession(folder) {
   m.body.appendChild(gnote);
   // A tier names a model and effort from config.toml's table for the agent picked (nd tiers); "Default" adds no flag.
   const tierLine = (t) => { const tb = (o.tiers && o.tiers.tables[pick.agent]) || {}; return tb[t] || ""; };
-  const trow = field("Tier", chips("tier", [["default", "Default", "No model or effort flag: the agent's own choice"]]
+  const trow = field("Tier", chips("tier", [["", "Auto", "The project's tier from its card, else the one Admin, Models gives sessions you start; a model or effort picked below is used on its own instead"], ["default", "Default", "No model or effort flag (the agent's own choice), unless one is picked below"]]
     .concat(["light", "normal", "hard", "premium"].map((t) => [t, t[0].toUpperCase() + t.slice(1), tierLine(t)]))));
-  trow.title = "A model or effort picked below replaces only that half of the tier";
-  const tierTitles = () => trow.querySelectorAll(".pchip").forEach((c, i) => { if (i) c.title = tierLine(["light", "normal", "hard", "premium"][i - 1]); });
+  trow.title = "Light to Premium: a model or effort picked below replaces only that half of the tier. On Auto or Default, a model or effort picked below is used on its own";
+  const tierTitles = () => trow.querySelectorAll(".pchip").forEach((c, i) => { if (i >= 2) c.title = tierLine(["light", "normal", "hard", "premium"][i - 2]); });
   agentChips.addEventListener("click", tierTitles);   // each agent has its own table
   if (o.tiers_error) m.body.appendChild(el("div", "cmeta pwarn", o.tiers_error));
   (o.tiers_problems || []).forEach((p) => m.body.appendChild(el("div", "cmeta pwarn", "Claude Code would refuse " + p)));
@@ -863,16 +890,13 @@ async function newSession(folder) {
   const timer = btn("Timer", "", () => { if (left.querySelector(".tpick")) return left.querySelector(".tpick").remove();
     const box = el("span", "tpick"); [["30 min", 30], ["1 h", 60], ["2 h", 120], ["4 h", 240]].forEach(([t, mins]) => box.appendChild(btn(t, "tiny", async () => {
       const b = body(); if (pc.busy()) return toast("An attachment is still uploading.");
-      try { await post("/api/jobs", { kind: "launch", name: b.name || "Timed session", target: b.cwd, text: b.prompt, model: b.model, effort: b.effort, sched: "once", in_minutes: mins });
+      try { await post("/api/jobs", { kind: "launch", name: b.name || "Timed session", target: b.cwd, text: b.prompt, model: b.model, effort: b.effort, tier: b.tier, sched: "once", in_minutes: mins });
         m.close(); toast("It starts in " + t + ". It waits at the top of Up next."); goTab("sprint"); } catch (e) { toast(e.message, true); } })));
     left.appendChild(box); });
   timer.title = "Start this session later"; timer.classList.add("claudeonly"); left.appendChild(timer);
-  // Timer and Queue store a model and effort, not a tier: a picked tier is sent as its table line's two words.
-  const tierPair = () => { const w = pick.tier !== "default" ? tierLine(pick.tier).split(" ") : [];   // the unnamed half from the tier
-    return { model: pick.model || w[0] || "", effort: pick.effort || w[1] || "" }; };
-  const body = (launch) => ({ agent: pick.agent, agent_name: pick.agent_name,
-    ...(launch ? { model: pick.model, effort: pick.effort } : tierPair()), tier: pick.tier, cwd: path.value.trim(), name: name.value.trim(), prompt: pc.text(), workspace_id: typeof state.ws === "number" ? state.ws : null });
-  const go = async (pathname, done) => { if (pc.busy()) return toast("An attachment is still uploading."); try { await post(pathname, body(pathname === "/api/launch")); m.close(); toast(done); await load(); await poll(); } catch (e) { if (e.message !== "signed out") toast(e.message, true); } };
+  // Launch, Queue and Timer all send what was picked: the tier ("" is Auto: the project's or the role's at the start)
+  const body = () => ({ agent: pick.agent, agent_name: pick.agent_name, model: pick.model, effort: pick.effort, tier: pick.tier, cwd: path.value.trim(), name: name.value.trim(), prompt: pc.text(), workspace_id: typeof state.ws === "number" ? state.ws : null });
+  const go = async (pathname, done) => { if (pc.busy()) return toast("An attachment is still uploading."); try { await post(pathname, body()); m.close(); toast(done); await load(); await poll(); } catch (e) { if (e.message !== "signed out") toast(e.message, true); } };
   m.foot.appendChild(btn("Cancel", "", () => m.close()));
   const queue = btn("Queue", "claudeonly", () => go("/api/plans", "Queued under Up next.")); queue.title = "Put it under Up next on Now, to start later";
   m.foot.appendChild(queue);
@@ -966,6 +990,7 @@ async function projectCard(cwd) {
   projectChecks(m.body, c);
   projectUpkeep(m.body, c);
   projectAgents(m.body, c);
+  projectTier(m.body, c);
   m.foot.appendChild(btn("Close", "", () => m.close()));
   m.foot.appendChild(btn("Save note", "primary", async () => {
     try { await post("/api/projects/card", { cwd: c.cwd, note: note.value }); m.close(); toast(note.value.trim() ? "Note saved." : "Note cleared."); }
@@ -1013,6 +1038,37 @@ function projectUpkeep(body, c) {
   const sel = el("select", "finput"); UPKEEP_DAYS.forEach(([v, t]) => { const o = el("option", "", t); o.value = v; sel.appendChild(o); });
   sel.value = day; drow.appendChild(sel); body.appendChild(drow);
   sel.addEventListener("change", () => { const was = day; day = sel.value; save(() => { day = was; sel.value = was; }); });
+}
+// The tier new sessions here start on (#187; tiers.py): its sessions, workers and night tasks, unless one is picked
+// when starting. "Its roles" goes back to Admin, Models. Saved at once on the folder's own project (never a parent's,
+// so a sibling never changes); the page is its only writer, and redraws from what the save says is now in force.
+const baseName = (p) => String(p || "").replace(/\/+$/, "").replace(/^.*\//, "");
+function projectTier(body, c) {
+  const box = el("div"); body.appendChild(box);
+  const TIERL = [["", "Its roles"], ["default", "Default"], ["light", "Light"], ["normal", "Normal"], ["hard", "Hard"], ["premium", "Premium"]];
+  const label = (v) => (TIERL.find(([x]) => x === (v || "")) || [, v])[1];
+  const draw = () => {
+    box.replaceChildren();
+    box.appendChild(el("div", "label flabel", "Tier for new sessions here"));
+    box.appendChild(el("div", "cmeta", "Sessions, workers and night tasks started in this project use it, unless a tier, model or effort is picked when starting. A running chat keeps its own (its Tier button switches it)."));
+    if (c.tier_project) box.appendChild(el("div", "cmeta", "This folder is part of the " + baseName(c.tier_project) + " project: a tier picked here applies to the whole project."));
+    if (c.tier_from) box.appendChild(el("div", "cmeta", "No tier is set on this project, so it uses " + baseName(c.tier_from) + "'s: " + label(c.tier) + ". Picking one here sets its own; " + baseName(c.tier_from) + " and the projects beside it do not change."));
+    const row = el("div", "picker"); const now = c.tier_own || "";
+    TIERL.forEach(([v, t]) => {
+      const b = el("button", "pchip", v === "" && c.tier_from ? "From " + baseName(c.tier_from) : t); b.setAttribute("aria-pressed", String(now === v));
+      b.title = v === "" ? (c.tier_from ? "Nothing set on this project: it uses " + baseName(c.tier_from) + "'s tier" : "The tier each role has in Admin, Models") : v === "default" ? "No model or effort flag" : "";
+      b.addEventListener("click", async () => {
+        try { const r = await post("/api/projects/tier", { cwd: c.cwd, tier: v || null });
+          Object.assign(c, { tier: r.tier, tier_own: r.tier_own, tier_project: r.tier_project, tier_from: r.tier_from });
+          draw();
+          toast(r.tier_own ? "New sessions in " + baseName(r.cwd) + " start on " + label(r.tier_own) + "."
+            : r.tier_from ? baseName(r.cwd) + " has no tier of its own now: it uses " + baseName(r.tier_from) + "'s, " + label(r.tier) + "."
+            : baseName(r.cwd) + " follows the roles' tiers again."); }
+        catch (e) { if (e.message !== "signed out") toast(e.message, true); } });
+      row.appendChild(b); });
+    box.appendChild(row);
+  };
+  draw();
 }
 // Agents allowed in a project besides Claude Code (owner, item 527; allow.py). Off by default; each box saves at once,
 // and its warning always shows: the project's code goes to that agent's maker. Nothing is excluded by name.
@@ -1212,6 +1268,7 @@ function fold(title, right, open, build) {
 async function loadAdmin() {
   const r = await api("/api/tokens?weeks=12" + wsAmp()); const main = $("content"); main.textContent = "";
   main.appendChild(fold("Look", "theme · motion · seasonal touches", false, (b) => lookAdmin(b)));
+  main.appendChild(fold("Models", "tiers · who uses which · the second reviewer", false, (b) => modelsAdmin(b)));
   main.appendChild(fold("Morning brief", "news on your topics · weekdays", false, (b) => newsAdmin(b)));
   main.appendChild(fold("Notifications", "phone and browser · quiet hours · other channels", false, (b) => notifyAdmin(b)));
   main.appendChild(fold("Clock", "night hours · budget · autopilot · checkpoints", false, (b) => clockAdmin(b)));
@@ -1894,7 +1951,7 @@ function timedCard(r) {
   const tickDown = () => { const s = r.next_due - Date.now() / 1000; cd.textContent = s > 0 ? "in " + until(r.next_due) : "starting"; };
   tickDown(); const iv = setInterval(() => { if (!cd.isConnected) clearInterval(iv); else tickDown(); }, 1000);
   c.appendChild(el("div", "ctitle", r.name));
-  c.appendChild(el("div", "cline", "opens in " + (r.target || "").replace(/\/$/, "").split("/").pop()));
+  c.appendChild(el("div", "cline", "opens in " + (r.target || "").replace(/\/$/, "").split("/").pop() + " · " + startsOn(r)));
   c.appendChild(chipRow([btn("Start now", "primary", () => act(() => post("/api/jobs/" + r.id, { action: "run" }), "Starting now.")),
     btn("Cancel", "", async () => { if (await confirmBox("Cancel the timed session “" + r.name + "”?", "Cancel it", true)) act(() => post("/api/jobs/" + r.id, { action: "delete" }), "Cancelled."); }),
     btn("Prompt", "", () => { const m = modal("Prompt", "small"); m.body.appendChild(el("pre", "ptext", r.text || "(no prompt: the session opens and waits)")); m.foot.appendChild(btn("Close", "", () => m.close())); })]));
@@ -1915,11 +1972,11 @@ async function drawRoutines(holder) {
   col.appendChild(chalkSection("Lined up for coming nights", queued.length, true, (b) => {
     queued.forEach((r) => b.appendChild(boardRow({ text: r.name, meta: [el("span", "cmeta", (r.target || "").split("/").pop() + " · from " + r.created_by),
         r.refused ? el("span", "cmeta pwarn", r.refused + " It tries again after the others.") : null].filter(Boolean),
-      acts: [btn("Remove", "", () => act(() => post("/api/jobs/" + r.id, { action: "delete" }), "Removed from the night queue."))] })));
+      acts: [r.system ? null : btn("Remove", "", () => act(() => post("/api/jobs/" + r.id, { action: "delete" }), "Removed from the night queue."))] })));
     if (!queued.length) b.appendChild(el("div", "cempty", "Nothing queued."));
     b.appendChild(btn("Add a night task", "tiny", () => newRoutine("night")));
   }));
-  const done = o.night.filter((r) => r.health !== "queued");
+  const done = o.night.filter((r) => r.health !== "queued" && r.health !== "paused");   // paused: unticked, never run
   if (done.length) col.appendChild(chalkSection("Last nights", done.length, false, (b) => done.forEach((r) => b.appendChild(boardRow({ text: r.name + ": " + r.result, meta: [el("span", "pill " + (HEALTH_CLASS[r.health] || ""), r.health)],
     acts: [r.session_id ? btn("Open", "tiny", () => interact(r.session_id)) : null] })))));
   if (o.night_note) col.appendChild(el("div", "bnote", o.night_note));
@@ -2283,6 +2340,79 @@ function lookAdmin(body) {
   body.appendChild(el("p", "ftext", "Clearing the whiteboard's Waiting on you is celebrated, more with Lively motion and not at all with Off."));
   body.appendChild(btn("Preview the celebration", "tiny", () => celebrate()));
 }
+// Models (#187; tiers.py): the tier tables, who uses which tier, and the second reviewer. config.toml gives the
+// starting values; what is saved here lies over it and applies at once. The page is the only writer.
+function modelsAdmin(body) {
+  body.textContent = "";
+  body.appendChild(el("p", "ftext", "A tier is a model and an effort level. Light, Normal, Hard and Premium mean what each agent's table says; each kind of work uses a tier (Default adds no flag: the agent's own choice). A tier picked when starting a session wins, and a project's card can set its own. Saved here, it applies to sessions started from now on; config.toml gives the starting values."));
+  api("/api/models").then((d) => {
+    const f = d.in_force; const tiersL = d.tiers;
+    if (d.error) body.appendChild(el("div", "cmeta pwarn", d.error));
+    (d.problems || []).forEach((p) => body.appendChild(el("div", "cmeta pwarn", "Claude Code would refuse " + p)));
+    const row = (t, node, note) => { const r = el("div", "wsrow"); r.appendChild(el("span", "ftitle cl", t)); r.appendChild(node); if (note) r.title = note; body.appendChild(r); return r; };
+    const chipsOf = (opts, cur, onpick) => { const box = el("div", "picker");
+      opts.forEach(([v, t]) => { const c = el("button", "pchip", t); c.setAttribute("aria-pressed", String(v === cur));
+        c.addEventListener("click", () => { box.querySelectorAll(".pchip").forEach((x) => x.setAttribute("aria-pressed", "false")); c.setAttribute("aria-pressed", "true"); onpick(v); });
+        box.appendChild(c); }); return box; };
+    const st = { provider: f.provider, tables: {}, roles: {}, review2: "", other: !!f.other_than_author };
+    const agentsL = [...new Set(Object.keys(f.tables).concat(d.agents || []))];   // each agent with a tier table
+    row("New session starts on", chipsOf(agentsL.map((a) => [a, a]), f.provider, (v) => { st.provider = v; }));
+    body.appendChild(el("div", "label flabel", "What each tier means"));
+    const dl = el("datalist"); dl.id = "claudemodels"; (d.claude_models || []).forEach((m) => { const o = el("option"); o.value = m; dl.appendChild(o); }); body.appendChild(dl);
+    Object.entries(f.tables).forEach(([prov, table]) => {
+      st.tables[prov] = {};
+      tiersL.forEach((t) => {
+        const [m0, e0] = (table[t] || "").split(" "); const r = el("div", "picker");
+        const mi = el("input", "finput short"); mi.value = m0 || ""; mi.placeholder = "model"; mi.spellcheck = false; if (prov === "claude") mi.setAttribute("list", "claudemodels");
+        r.appendChild(mi); let es = null;
+        if (prov === "claude") { es = el("select", "finput short");   // the line's own effort is always offered, so a Save never drops it
+          [...new Set([""].concat(d.claude_efforts || [], e0 ? [e0] : []))].forEach((x) => { const o = el("option", "", x || "no effort"); o.value = x; es.appendChild(o); });
+          es.value = e0 || ""; r.appendChild(es); }
+        // no select (not Claude): the line keeps its own effort. No model: nothing for this line (an effort alone is never saved as a model, and a gap is never saved as "")
+        st.tables[prov][t] = () => mi.value.trim() ? [mi.value.trim(), es ? es.value : (e0 || "")].filter(Boolean).join(" ") : null;
+        row(prov + " · " + t[0].toUpperCase() + t.slice(1), r);
+      });
+    });
+    body.appendChild(el("div", "label flabel", "Who uses which tier"));
+    const tierOpts = [["default", "Default"]].concat(tiersL.map((t) => [t, t[0].toUpperCase() + t.slice(1)]));
+    f.roles.forEach((r) => { st.roles[r.role] = r.tier;
+      const rw = row(r.words, chipsOf(tierOpts, r.tier, (v) => { st.roles[r.role] = v; }));
+      if (r.role === "news" && d.news_picked) rw.appendChild(el("span", "cmeta pwarn", "The brief uses " + d.news_picked + ", picked under Morning brief: choose Its tier there for this to apply.")); });
+    const rv = f.roles.find((r) => r.role === "review2"); st.review2 = (rv && rv.provider) || "grok";
+    row("The second reviewer is", chipsOf(agentsL.filter((a) => a === "claude" || a === "grok").map((a) => [a, a]), st.review2, (v) => { st.review2 = v; }),
+      "Over 400 changed lines, nd checks asks for a second review by this agent");
+    const ot = el("input"); ot.type = "checkbox"; ot.checked = st.other; ot.addEventListener("change", () => { st.other = ot.checked; });
+    row("Never the agent that built the pull request", ot, "With this on, the second reviewer is another agent than the one that built the pull request, when one is allowed in the project");
+    // only what differs from config.toml is saved, so a later config.toml edit still shows through the rest
+    const b = d.base; const baseRole = Object.fromEntries(b.roles.map((r) => [r.role, r.role === "review2" ? (r.provider || "grok") + " " + r.tier : r.tier]));
+    const settings = () => { const tiersO = {}, roles = {}, out = {};
+      if (st.provider !== b.provider) tiersO.provider = st.provider;
+      Object.entries(st.tables).forEach(([p, t]) => Object.entries(t).forEach(([k, fn]) => { const v = fn();
+        if (v !== null && v !== ((b.tables[p] || {})[k] || "")) (tiersO[p] = tiersO[p] || {})[k] = v; }));
+      Object.entries(Object.assign({}, st.roles, { review2: st.review2 + " " + st.roles.review2 })).forEach(([r, v]) => { if (v !== baseRole[r]) roles[r] = v; });
+      if (Object.keys(tiersO).length) out.tiers = tiersO;
+      if (Object.keys(roles).length) out.roles = roles;
+      if (st.other !== !!b.other_than_author) out.reviews = { other_than_author: st.other };
+      return out; };
+    // a saved setting that cannot be used now: shown with why, and kept by a Save until the owner drops it (a Save
+    // never loses it unseen); a value picked in the form for the same place replaces it
+    const keep = new Map();
+    (d.unused || []).forEach((u) => { keep.set(u.path, u.value);
+      const r = el("div", "picker"); r.appendChild(el("span", "cmeta pwarn", "Saved " + JSON.stringify(u.value) + ", not used: " + u.error));
+      const drop = el("input"); drop.type = "checkbox"; drop.title = "Drop it on the next Save";
+      drop.addEventListener("change", () => { if (drop.checked) keep.delete(u.path); else keep.set(u.path, u.value); });
+      const lab = el("label", "cmeta"); lab.appendChild(drop); lab.appendChild(document.createTextNode(" drop it")); r.appendChild(lab);
+      row(u.path, r); });
+    const withKept = (out) => { keep.forEach((v, path) => { const ks = path.split("."); let node = out;
+      ks.slice(0, -1).forEach((k) => { node = node[k] = node[k] || {}; }); if (!(ks[ks.length - 1] in node)) node[ks[ks.length - 1]] = v; });
+      return out; };
+    const acts = el("div", "picker");
+    if (d.save_refused) body.appendChild(el("div", "cmeta pwarn", d.save_refused));   // config.toml first: a Save could drop a saved value
+    if (!d.save_refused) acts.appendChild(btn("Save", "tiny primary", async () => { try { await post("/api/models", { settings: withKept(settings()) }); toast("Saved. Sessions started from now on use it."); modelsAdmin(body); } catch (e) { toast(e.message, true); } }));
+    if (!d.save_refused && Object.keys(d.saved || {}).length) acts.appendChild(btn("Use config.toml's", "tiny", async () => { try { await post("/api/models", { reset: true }); toast("Back to config.toml's settings."); modelsAdmin(body); } catch (e) { toast(e.message, true); } }));
+    body.appendChild(acts);
+  }).catch((e) => body.appendChild(el("div", "empty", e.message)));
+}
 function newsAdmin(body) {
   body.textContent = "";
   body.appendChild(el("p", "ftext", "A short TL;DR of the news on your topics, posted on the whiteboard as a sticky note (which also sends a notification). It is one run of Claude that may only search and read the web: no commands, no files, nothing saved. Yesterday's brief is taken down when today's arrives."));
@@ -2296,7 +2426,9 @@ function newsAdmin(body) {
     ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].forEach((d) => dbox.appendChild(btn(d, "tiny" + (days.has(d) ? " primary" : ""), () => {
       if (days.has(d)) days.delete(d); else days.add(d); save({ days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].filter((x) => days.has(x)).join(",") }); })));
     row("Days", dbox);
-    const mbox = el("div", "swatches"); n.models.forEach((m) => mbox.appendChild(btn(m, "tiny" + (n.model === m ? " primary" : ""), () => save({ model: m })))); row("Model", mbox);
+    const mbox = el("div", "swatches");   // "Its tier": Admin, Models decides (the pick here, when made, wins over it)
+    mbox.appendChild(btn("Its tier", "tiny" + (n.picked ? "" : " primary"), () => save({ model: "tier" })));
+    n.models.forEach((m) => mbox.appendChild(btn(m, "tiny" + (n.picked && n.model === m ? " primary" : ""), () => save({ model: m })))); row("Model", mbox);
     const last = n.last ? n.last.status + " · " + new Date(n.last.at * 1000).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" }) + (n.last.result ? " · " + n.last.result : "") : "has not run yet";
     row("Last brief", el("span", "cmeta", last + (n.enabled ? "" : " · paused (Routines)")));
     body.appendChild(btn("Write one now", "tiny", async () => { try { await post("/api/jobs/" + n.job_id, { action: "run" }); toast("Writing the brief. It appears on the whiteboard in a minute or two."); } catch (e) { toast(e.message, true); } }));

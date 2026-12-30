@@ -159,10 +159,11 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
         raise Refused(why)                  # by bytes, before anything is made; the kernel counts bytes
     from . import tiers
     from_role = bool(role) and not (tier or model or effort)     # nothing named: whatever comes is the role's
-    dropped = None
     try:                                    # the owner's own words win over a role; a tier fills only what is unnamed
-        tier, model, effort = tiers.launch_opts(settings.tiers, adapter.name, tier=tier, model=model, effort=effort,
-                                                role=role)
+        cfg, dropped = tiers.effective(db, settings.tiers)    # config.toml, with the owner's Admin settings over it;
+        # a saved setting that cannot be used is left out, and said on the card
+        tier, model, effort = tiers.launch_opts(cfg, adapter.name, tier=tier, model=model, effort=effort, role=role,
+                                                project=tiers.project_tier(db, cwd))
     except tiers.TierError as e:
         raise Refused(str(e))
     # Options must be ones the agent itself lists (Claude Code's own aliases too). Claude Code always lists them, so
@@ -177,7 +178,8 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
         if levels or (adapter.name == "claude" and not from_role):
             raise Refused(f"Claude Code does not list an effort level called {effort!r}.")
         if adapter.name == "claude":   # said on the card: the tier ran without its effort
-            dropped = f"effort {effort} left out: Claude Code's effort levels could not be read"
+            dropped = " ".join(x for x in (f"effort {effort} left out: Claude Code's effort levels could not be read.",
+                                           dropped) if x)
         effort = None           # unreadable list (or none by design): a role's effort is dropped, never refused
     if agent_name and agent_name not in adapter.named_agents():
         raise Refused(f"There is no agent file named {agent_name!r}.")

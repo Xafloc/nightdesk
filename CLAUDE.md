@@ -27,7 +27,7 @@ Who approves a merge (DEC-003): the owner, or the chief under the owner's agreed
 item 80, `nd rules`): CI green, Nightdesk only, and not sign-in, cookies, security headers, board
 press rights, the host screen, or a database change that rebuilds or deletes data.
 - Before asking for the go on any PR (upkeep design, owner item 562): `nd checks PR --start` starts a code review
-  (and a Grok review above 400 changed lines) on its head; answer every finding, then mail the chief.
+  (and a second review above 400 changed lines, Grok unless `[roles] review2` says otherwise) on its head; answer every finding, then mail the chief.
 - Eligible: mail the chief, not the board: `nd mail send --to Chief "Nightdesk PR #N ready: <what it
   does>. CI green. Approve under the merge rule?"`. On its yes, merge, tag, restart, and post
   `nd board done "Nightdesk 0.1.x deployed: <what> (approved by the chief under the merge rule)"`.
@@ -105,12 +105,12 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/with_prompt.py` | a launch's first prompt, read from `<data>/launches/<token>.prompt.txt` and exec'd in place: never on tmux's command line (capped near 16 KB). Stdlib, run with `-I`. |
 | `nightdesk/claude_token.py`, `with_token.py` | the owner's long-lived Claude token (`<config>/claude-token`, 600): read inside each new session's own process, never passed on a command line. |
 | `nightdesk/grok_runner.py`, `adapters/grok.py` | a Grok Build session: the runner in its pane, and the adapter that reads its files. |
-| `nightdesk/tiers.py` | model tiers (light, normal, hard, premium: a model and effort per provider) and the tier each role uses, from config.toml's `[tiers]` and `[roles]`; a session's own in kv `tier_<sid>` (its card; /clear carries it); a tier applies at a start and on the start after a switch from the page, never on another resume (#187). |
+| `nightdesk/tiers.py` (Admin, Models; a project card's tier) | model tiers (light, normal, hard, premium: a model and effort per provider) and the tier each role uses, from config.toml's `[tiers]` and `[roles]`; a session's own in kv `tier_<sid>` (its card; /clear carries it); a tier applies at a start and on the start after a switch from the page, never on another resume (#187). |
 | `nightdesk/worktrees.py`, `handoff.py`, `budget.py` | a second agent's own worktree, its handoff report (from git, tests Nightdesk ran), its weekly budget. |
 | `nightdesk/upkeep.py`, `templates/upkeep.json` | weekly upkeep: routines the owner ticks on a project's card (`upkeep` table, page only), armed as night tasks on the chosen day, reported as a Done line or a branch for the chief to hand on. Plan: `docs/UPKEEP.md`. |
 | `nightdesk/checks.py` | verify runs and reviews recorded on a commit (`checks` table): `nd verify`, `nd reviewed`, `nd checks PR` for the chief. Plan: `docs/UPKEEP.md`. |
 | `nightdesk/weekly.py`, `cleanup.py` | Sunday chores: the survey of worktrees Nightdesk made, removed only on the owner's YES (`nd worktrees prune --item N`). Plan: `docs/UPKEEP.md`. |
-| `nightdesk/reviewq.py` | the review queue and its two desk slots, Reviewer (Claude's /code-review) and Grok Reviewer: one card per slot, one fresh read-only session per review, ended and its worktree removed once it has recorded. |
+| `nightdesk/reviewq.py` | the review queue and its desk slots, Reviewer (Claude's /code-review), Grok Reviewer and Second Reviewer (a plain Claude Code review when the settings make it the second reviewer; the table's CHECK was rebuilt for it, owner item 692): one card per slot, one fresh read-only session per review, ended and its worktree removed once it has recorded. |
 | `nightdesk/allow.py` | which agents may work in a project: Claude Code always, others only by the owner's choice on the project's card (`projects.agents`). Plan: `docs/SECOND-AGENT.md`. |
 | `nightdesk/leaks.py` | key-shaped text (Anthropic, OpenAI, GitHub, AWS, Slack, Google, Stripe, private keys): refused by the board, mail and quick chat. |
 | `nightdesk/prefs.py` | the owner's theme choice, saved on the server (`/api/look`) so every tab and device starts with it. |
@@ -259,15 +259,27 @@ Restart the real server only through systemd. Never kill by matching a name or c
   a named tier replaces only that half; Claude Code's own aliases (haiku, sonnet, opus) are accepted. Claude Code's
   model and effort lists are required (unreadable refuses, as before tiers); an agent that lists none by design (Grok)
   takes what config.toml names, and no effort flag. A `role` gives the tier when nothing is named; "default" adds no
-  flag; no role names a provider (the second reviewer is Grok until the review settings). A night task whose start is
+  flag; only review2 names a provider: the second reviewer (`tiers.review_provider`, Grok by default), and
+  `[reviews] other_than_author` makes it another agent than the PR's builder (`checks.second_reviewer`: an `agent/<x>/`
+  branch, else the project's primary). A night task whose start is
   refused is never disabled: it waits `NIGHT_RETRY_AFTER` behind the others, shows its reason under Lined up
-  (`night_refused:<id>`, cleared by `forget_refusals`) and in `night_note` (`clock._start_night`); a role's
+  (`night_refused:<id>`, cleared by `forget_refusals`) and in the night's note, read live (`clock.night_note_now`), so a start
+  or a Remove drops it at once; any enabled night task reads as queued (`clock.health`); a role's
   effort is dropped, not refused, when Claude Code's levels cannot be read (a failed read is not cached), and the card
   says so (`dropped` in the record, `tier_note`). The tier, model and effort are kept per session (`tiers.record`) for
   its card. `control.resume` and `standing.restore` pass no model or effort to Claude Code (`tiers.resume_opts`): it
   keeps the saved model and the owner's own /model or /effort; guessing those from the transcript found a new hole in
   every review. Grok keeps no saved model, so its resume passes the recorded one. The server's copy is in force
-  (`tiers.use`, read by quick chat and the brief through `in_force`, as by launches): a change needs a restart.
+  (`tiers.use`, read by quick chat and the brief through `in_force`, as by launches), and the owner's page settings
+  lie over it (`tiers.effective`, kv `model_settings`: Admin, Models; `projects.tier`: a project's card, for
+  `PROJECT_ROLES` only; `tiers.tier_owner`: the nearest folder at or above with a tier set, read only; a save writes
+  the folder's own project (`allow.project_of`), never a parent's, and returns `tier_view` for the card to redraw; plans and launch jobs saved before the column with no model or effort were set to `default`). A saved setting that cannot be used (a provider whose table left config.toml) is left out on its own
+  (`tiers.overlay`: each kept only if the result still loads), said on the card of each start (`dropped`) and beside
+  it in Admin, Models, and kept by a Save until the owner drops it. While config.toml's tiers cannot be read (`tiers_error`), a Save is
+  refused (`CONFIG_FIRST`): the form sends only what differs from the base, so a saved value equal to a default would
+  be dropped. `tiers.save_settings` and `tiers.save_project_tier` have one caller each, the page's
+  routes (a test checks): a tier spends the owner's plan. A page change applies at once; a config.toml edit needs a
+  restart.
   `tiers.problems` names a Claude line Claude Code would refuse (`nd tiers`, New session); quick chat and the brief
   never pass an unlisted model to `claude -p` (`role_opts(adapter=)` keeps their own).
 - A live session's tier is switched only from the page (`api_session_tier`, refused while the review queue or the
@@ -621,13 +633,18 @@ Restart the real server only through systemd. Never kill by matching a name or c
   answers (`grok_runner.refuse`, `--confine`); Claude Code: `--disallowedTools`. What this cannot stop is listed in
   docs/SECOND-AGENT.md; keep that list honest when adding a rule. Never add a blocking hook for it.
 - No Claude token on another agent: `claude_token.wrap` is applied only when `adapter.name == "claude"`.
+- `budget.totals` (owner item 698): a second agent's usage card is its own per-turn figures from `agent_spend` (`tokens` =
+  input + output + cache writes, `cache_read` beside, from Grok's `--output-format json` usage; NULL is unknown), over
+  5 hours and 7 days. No percent: Grok reports no plan limit, and the card says so.
 - `budget.py`: how the owner pays, set only from Admin, Agents (`/api/agents/second`). `plan` (default; owner: "it
   just spends until I get blocked, kind of like claude"): `check` holds nothing; the plan's own limit stops it.
   `cap` (pay per use): a weekly dollar ceiling; none set means it does not run, and a turn with no reported cost is
   unknown (NULL in `agent_spend`) and holds new work until the owner's Carry on.
 - `handoff.drain` (clock): each finished turn records its cost and mails a report built from git (branch, base,
   diff stat, uncommitted files, tests Nightdesk ran via `nd report --tests`), the agent's words last and marked
-  unchecked, to the asker, the parent and the project's desks (`fyi`). The receiver reruns the tests.
+  unchecked, to the asker, the parent and the project's desks (`fyi`). The receiver reruns the tests. A send that
+  raises leaves the file for the next tick to try again; its cost is recorded once all the same (kv
+  `spend_recorded:<agent>:<file>`, cleared when the file is handled).
 - `_me` knows a second agent's commands by `NIGHTDESK_AGENT` and `NIGHTDESK_AGENT_SESSION_ID` (set by the runner),
   only for an agent in `agents.toml`. `nd handoff --to grok "TASK"` starts one from a session, which gets its report.
 - `review.start` (`nd review PR`): the other agent reviews, in a worktree at the PR head (`worktrees.create(...,
@@ -661,9 +678,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
   by its role (`board.chief_session`), never by the name "Chief". Rows are keyed by the main repository (`checks.repo_of`, a worktree's
   common git folder) and never edited. `nd review PR --code-review` is Claude Code running /code-review medium,
   read-only, whoever built the PR; never with --fix or --comment. `nd checks PR` counts only records on the PR's
-  current head, and says when it is over `GROK_REVIEW_LINES` (400, owner item 562) without a Grok review.
-  `--start` (`checks.start_missing`) starts only what the current head lacks (a /code-review counts, a plain Claude
-  review does not) and nothing already running on that head; a refused start is reported, never hides the other, and
+  current head, and says when it is over `GROK_REVIEW_LINES` (400, owner item 562) without the second review
+  (`checks.second_reviewer`, from the settings).
+  `--start` (`checks.start_missing`) starts only what the current head lacks (the first review is a /code-review; the second
+  is a review by the settings' second reviewer that is not a /code-review) and nothing already running on that head; a refused start is reported, never hides the other, and
   `review._unused_worktree` reuses the worktree it left; `--project NAME`
   lets the chief read it from its own folder. The chief's template checks it before approving; the checks gate
   nothing until the owner agrees a rule that says so (decision 1).

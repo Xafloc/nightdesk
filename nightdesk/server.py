@@ -50,7 +50,7 @@ OPEN_PATHS = ("/", "/api/state", "/api/login", "/manifest.webmanifest", "/sw.js"
 def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Settings | None = None,
                background: bool = True) -> Starlette:
     settings = settings or Settings()
-    tiers.use(settings.tiers)           # quick chat and the brief use the tiers this server loaded, as launches do
+    tiers.use(settings.tiers, settings.tiers_error)   # quick chat and the brief use this server's tiers, as launches do
     limiter = auth.Limiter()
     login_lock = asyncio.Lock()
     tmux = tmuxctl.Tmux(settings.tmux_socket)
@@ -272,7 +272,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         return {**(tiers.of(db, sid) or {}),
                 "pending": bool(db.query("SELECT 1 FROM kv WHERE key=?", (f"tier_pending_{sid}",))),
                 "failed": next((r[0] for r in db.query("SELECT value FROM kv WHERE key=?", (f"tier_failed_{sid}",))), None),
-                "table": tiers.describe(settings.tiers)["tables"].get(agent, {})}
+                "table": tiers.describe(tiers.effective(db, settings.tiers)[0])["tables"].get(agent, {})}
 
     async def api_session(request: Request):
         d = await asyncio.to_thread(queries.session, db, request.path_params["sid"],
@@ -366,6 +366,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         return adapters.get(rows[0]["agent"]) if rows else None
 
     async def api_options(request: Request):
+        cfg, cfg_error = tiers.effective(db, settings.tiers)
         def build():
             known = registry.known()
             return {"agents": [{"name": name, "models": a.models(), "efforts": a.efforts(),
@@ -374,9 +375,17 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                                 "installed": bool(a.executable()) if hasattr(a, "executable") else None}
                                for name, a in adapters.items()],
                     "roots": list(settings.launch_roots), "folders": queries.folders(db, ws_param(request)),
-                    "tiers": tiers.describe(settings.tiers), "tiers_error": settings.tiers_error,
-                    "tiers_problems": tiers.problems(settings.tiers, adapters["claude"]) if "claude" in adapters else []}
+                    "tiers": tiers.describe(cfg), "tiers_error": " ".join(x for x in (settings.tiers_error, cfg_error) if x) or None,
+                    "tiers_problems": tiers.problems(cfg, adapters["claude"]) if "claude" in adapters else []}
         return JSONResponse(await asyncio.to_thread(build))
+
+    def _tier_of(b: dict) -> str | None:
+        """The tier the page picked: a tier word or 'default' (no flag); nothing picked is None (the project's or the
+        role's applies at the start)."""
+        t = b.get("tier") or None
+        if t is not None and t not in tiers.TIERS + (tiers.DEFAULT,):
+            raise control.Refused(f"A tier is light, normal, hard, premium or default, not {t!r}.")
+        return t
 
     async def api_launch(request: Request):
         b = await body_of(request)
@@ -547,9 +556,10 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             cwd = control.check_folder(str(b.get("cwd") or ""), settings)
             with db as conn:
                 cur = conn.execute(
-                    "INSERT INTO plans(name, cwd, prompt, model, effort, agent_name, created_at) VALUES (?,?,?,?,?,?,?)",
+                    "INSERT INTO plans(name, cwd, prompt, model, effort, agent_name, created_at, tier)"
+                    " VALUES (?,?,?,?,?,?,?,?)",
                     (name, cwd, (str(b.get("prompt") or "").strip() or None), b.get("model") or None,
-                     b.get("effort") or None, b.get("agent_name") or None, ledger_now()))
+                     b.get("effort") or None, b.get("agent_name") or None, ledger_now(), _tier_of(b)))
             workspaces.file_new_folder(db, cwd, b.get("workspace_id"))
             return {"id": cur.lastrowid}
         return await act(add)
@@ -568,7 +578,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         def start():
             adapter = next(iter(adapters.values()))
             res = control.launch(db, data, tmux, adapter, settings, cwd=p["cwd"], name=p["name"], prompt=p["prompt"],
-                                 model=p["model"], effort=p["effort"], agent_name=p["agent_name"])   # chosen on the page
+                                 model=p["model"], effort=p["effort"], agent_name=p["agent_name"], tier=p["tier"],
+                                 role="project")   # its picked tier, else the project's or the role's
             with db as conn:
                 conn.execute("UPDATE plans SET started_session_id=? WHERE id=?", (res["session_id"], pid))
             return res
@@ -682,6 +693,32 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         if "primary" in b:
             return await act(allow.set_primary, db, data, str(b.get("cwd") or ""), b.get("primary"))
         return await act(allow.save, db, data, str(b.get("cwd") or ""), b.get("agents"))
+
+    async def api_project_tier(request: Request):
+        """The owner's tier for new sessions in one project (tiers.py). The page is its only writer."""
+        b = await body_of(request)
+        return await act(tiers.save_project_tier, db, data, str(b.get("cwd") or ""), b.get("tier") or None)
+
+    async def api_models(request: Request):
+        """Admin, Models: the tier tables, the roles and the review settings (tiers.py). The page is the only writer:
+        a tier spends the owner's plan. What is saved lies over config.toml and applies at once."""
+        if request.method == "POST":
+            b = await body_of(request)
+            return await act(tiers.save_settings, db, data, {} if b.get("reset") else b.get("settings"), settings.tiers,
+                             settings.tiers_error)
+        def read():
+            cfg, unused = tiers.overlay(settings.tiers, tiers.page_settings(db))
+            err = tiers.unused_words(unused)
+            claude = adapters.get("claude")
+            return {"in_force": tiers.describe(cfg), "base": tiers.describe(settings.tiers),
+                    "saved": tiers.page_settings(db), "unused": unused,
+                    "save_refused": tiers.CONFIG_FIRST if settings.tiers_error else None, "error": " ".join(x for x in (settings.tiers_error, err) if x) or None,
+                    "problems": tiers.problems(cfg, claude) if claude else [], "agents": list(adapters),
+                    "tiers": list(tiers.TIERS), "roles": [{"role": r, "words": tiers.ROLE_WORDS[r]} for r in tiers.ROLES],
+                    "claude_models": [m["id"] for m in claude.models()] + list(tiers.CLAUDE_ALIASES) if claude else [],
+                    "claude_efforts": claude.efforts() if claude else [],
+                    "news_picked": news.view(db).get("picked") and news.model(db)}
+        return JSONResponse(await asyncio.to_thread(read))
 
     async def api_project_upkeep(request: Request):
         """The owner's weekly upkeep for one project (upkeep.py). The page is its only writer."""
@@ -909,7 +946,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                                 text=b.get("text"), sched=str(b.get("sched") or "manual"), at_time=b.get("at_time"),
                                 days=b.get("days"), every_min=b.get("every_min"), once_at=once_at,
                                 night_ok=bool(b.get("night_ok")), model=b.get("model") or None,
-                                effort=b.get("effort") or None, settings_=settings)
+                                effort=b.get("effort") or None, tier=_tier_of(b), settings_=settings)
             control.log_action(data, f"routine added id={jid} kind={b.get('kind')}")
             return {"id": jid}
         return await act(add)
@@ -972,7 +1009,9 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
     def shell(ws=None):
         """Everything the page frame needs in one small answer."""
         agents = [{"name": name, "display": row.get("display", name),
-                   "short": row.get("display_short", name.upper()), "usage": readings.usage(db, name)}
+                   "short": row.get("display_short", name.upper()), "usage": readings.usage(db, name),
+                   # a second agent has no status line: its own per-turn totals instead (budget.totals)
+                   **({"totals": budget.totals(db, name)} if name != "claude" else {})}
                   for name, row in registry.rows().items()]
         claude = adapters.get("claude")
         office = agents_mod.desks(db, claude, ws) if claude else queries.office(db, ws)
@@ -1150,7 +1189,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
 
     async def api_quick(request: Request):
         b = await body_of(request)
-        return await act(quick.ask, adapters["claude"], data, b.get("messages"))
+        return await act(quick.ask, adapters["claude"], data, b.get("messages"), None, db)
 
     async def api_health(request: Request):
         now = time.time()
@@ -1179,6 +1218,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/projects/card", api_project_card, methods=["GET", "POST"]),
         Route("/api/projects/agents", api_project_agents, methods=["POST"]),
         Route("/api/projects/upkeep", api_project_upkeep, methods=["POST"]),
+        Route("/api/projects/tier", api_project_tier, methods=["POST"]),
+        Route("/api/models", api_models, methods=["GET", "POST"]),
         Route("/api/agents/second", api_second_agents, methods=["GET", "POST"]),
         Route("/api/workspaces", api_workspaces, methods=["GET", "POST"]),
         Route("/api/messages", api_messages),

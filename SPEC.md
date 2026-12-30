@@ -315,8 +315,8 @@ in. The owner edits the installed file to make the role their own.
 **Model tiers and roles** (#187, owner item 647). Four tiers, light, normal, hard and premium, each a model and an
 effort level per provider (config.toml `[tiers.<provider>]`, one line each; `tiers.TABLES` holds the defaults). A
 session is started on a tier (New session, `nd launch --tier`), or on its role's tier (`[roles]`: the chief when its
-desk is first made, `nd launch` from a terminal, workers, night tasks, quick chat, the morning brief, the first and second reviewer; the second reviewer is
-Grok until the review settings are built); "default" adds no flag, everywhere on the page. A model or effort the owner named always wins over a role; beside a
+desk is first made, sessions the owner starts with nothing picked (New session on Auto, Queue, Timer, `nd launch`), workers, night tasks, quick chat, the morning brief, the first and second reviewer; the second reviewer's
+role also names its agent, Grok by default); "default" adds no flag, everywhere on the page. A model or effort the owner named always wins over a role; beside a
 named tier it replaces only that half (`tiers.launch_opts`). A tier applies at a start, and on the start after a
 switch from the page (below); any other resume, restore and /clear
 pass no model or effort to Claude Code, which keeps the model a conversation was saved on and the owner's own /model

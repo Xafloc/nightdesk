@@ -163,7 +163,8 @@ def next_due(job, after: float) -> float | None:
 def add_job(db: DB, *, name: str, kind: str, by: str, target: str | None = None, text: str | None = None,
             sched: str = "manual", at_time: str | None = None, days: str | None = None, every_min: int | None = None,
             once_at: float | None = None, night_ok: bool = False, model: str | None = None, effort: str | None = None,
-            system: str | None = None, settings_: Settings | None = None, now: float | None = None) -> int:
+            system: str | None = None, settings_: Settings | None = None, now: float | None = None,
+            tier: str | None = None) -> int:
     now = time.time() if now is None else now
     name = " ".join(str(name or "").split())[:80]
     if not name:
@@ -200,9 +201,9 @@ def add_job(db: DB, *, name: str, kind: str, by: str, target: str | None = None,
     with db as conn:
         cur = conn.execute(
             "INSERT INTO jobs(name, kind, target, text, model, effort, sched, at_time, days, every_min, once_at,"
-            " night_ok, next_due, system, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " night_ok, next_due, system, created_by, created_at, tier) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (name, kind, target, (text or "").strip() or None, model, effort, sched, at_time, days, every_min,
-             once_at, int(bool(night_ok)), next_due(row, now), system, by, ledger.now_iso()))
+             once_at, int(bool(night_ok)), next_due(row, now), system, by, ledger.now_iso(), tier))
         return cur.lastrowid
 
 
@@ -279,8 +280,12 @@ def fire(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
             return _start_night(db, data, tmux, adapters, settings_, job, now)
         except Refused:
             raise
-        except Exception as e:   # a job must never take the clock down
-            return _start_run(db, job["id"], "failed", f"{type(e).__name__}: {e}", now=now)
+        except Exception as e:   # a job must never take the clock down; a crash waits and shows, as a refusal does
+            why = f"It could not start: {type(e).__name__}: {e}"
+            if db.query("SELECT enabled FROM jobs WHERE id=? AND enabled=1", (job["id"],)):
+                put(db, f"night_refused:{job['id']}", why)
+                put(db, f"night_retry_at:{job['id']}", str(now + NIGHT_RETRY_AFTER))
+            return _start_run(db, job["id"], "failed", why, now=now)
     try:
         if job["system"] == "news":
             from . import news
@@ -294,7 +299,8 @@ def fire(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
             if (note := untrusted_note(adapters["claude"], job["target"])) and night_on(db, now):
                 return _start_run(db, job["id"], "failed", note, now=now)
             out = control.launch(db, data, tmux, adapters["claude"], settings_, cwd=job["target"], name=job["name"],
-                                 prompt=job["text"], model=job["model"], effort=job["effort"])   # the page chose
+                                 prompt=job["text"], model=job["model"], effort=job["effort"], tier=job["tier"],
+                                 role="project")   # its picked tier, else the project's or the role's
             return _start_run(db, job["id"], "ok", f"Started session {out['session_id'][:8]}", out["session_id"], now)
         if kind == "command":
             return _fire_command(db, data, job, now)
@@ -401,8 +407,12 @@ def health(job, last, now=None) -> tuple[str, str]:
     """(state, sentence). Read from the job's own runs, never from the scheduler's hopes."""
     now = time.time() if now is None else now
     if job["kind"] == "night":
-        if last is None:
+        # queued while enabled: a night task is turned off the moment it starts, so an enabled one (new, refused and
+        # waiting, or an upkeep task armed again this week) is lined up, whatever an earlier run said
+        if job["enabled"] and (last is None or last["status"] != "running"):
             return "queued", "Waiting for the night shift."
+        if last is None:                    # off and never run: an upkeep routine unticked before its first night
+            return "paused", "Taken off the queue."
         return {"running": ("running", "Working on it now."), "ok": ("healthy", last["result"] or "Done."),
                 "failed": ("failed", last["result"] or "Failed.")}.get(last["status"], ("unknown", ""))
     if not job["enabled"]:
@@ -449,6 +459,7 @@ def overview(db: DB, now=None) -> dict:
         out.append({"id": j["id"], "name": j["name"], "kind": j["kind"], "target": j["target"], "text": j["text"],
                     "schedule": describe(j), "sched": j["sched"], "enabled": bool(j["enabled"]), "system": j["system"],
                     "night_ok": bool(j["night_ok"]), "next_due": j["next_due"], "health": state, "result": sentence,
+                    "tier": j["tier"], "model": j["model"], "effort": j["effort"],
                     "last_ran": last["started_at"] if last else None, "session_id": last["session_id"] if last else None,
                     "created_by": mail.label(db, j["created_by"]),
                     "refused": get(db, f"night_refused:{j['id']}") or None if j["kind"] == "night" else None})
@@ -457,7 +468,7 @@ def overview(db: DB, now=None) -> dict:
     return {"routines": routines, "night": [r for r in out if r["kind"] == "night"],
             "healthy": len([r for r in routines if r["health"] not in ("failed", "late")]), "total": len(routines),
             "bad": [r["name"] for r in bad], "switches": switches(db, now), "settings": settings(db),
-            "night_note": get(db, "night_note") or None}
+            "night_note": night_note_now(db)}
 
 
 # ---- the night shift ----------------------------------------------------------
@@ -511,9 +522,7 @@ def _start_night(db, data, tmux, adapters, settings_, job, now) -> int:
         why = f"It could not start: {e}"
         put(db, f"night_refused:{job['id']}", why)          # shown under Lined up, with Remove
         put(db, f"night_retry_at:{job['id']}", str(now + NIGHT_RETRY_AFTER))
-        put(db, "night_note", f"{job['name']}: {why} It tries again in {NIGHT_RETRY_AFTER // 60} minutes; the other "
-                              "tasks go first.")
-        raise control.Refused(why)
+        raise control.Refused(why)          # the note shows it while it waits (night_note_now), and drops it after
     with db as conn:
         conn.execute("DELETE FROM kv WHERE key IN (?, ?)", (f"night_refused:{job['id']}", f"night_retry_at:{job['id']}"))
         conn.execute("UPDATE jobs SET enabled=0 WHERE id=?", (job["id"],))   # a night task runs once (upkeep re-arms weekly)
@@ -583,8 +592,6 @@ def night_shift(db: DB, data, tmux, adapters, settings_, now=None) -> str | None
     queued = db.query("SELECT * FROM jobs WHERE kind='night' AND enabled=1"   # the owner's own tasks before upkeep
                       " ORDER BY (COALESCE(system, '') LIKE 'upkeep:%'), id")
     notes = [n for n in (untrusted_note(adapters["claude"], j["target"]) for j in queued) if n]
-    notes += [f"{j['name']}: {why} It tries again after the others." for j in queued
-              if (why := get(db, f"night_refused:{j['id']}"))]          # kept on every tick, not only the one it failed
     ready = [j for j in queued if not untrusted_note(adapters["claude"], j["target"])
              and float(get(db, f"night_retry_at:{j['id']}") or 0) <= now]     # a refused start waits its turn
     ready.sort(key=lambda j: bool(get(db, f"night_refused:{j['id']}")))      # and goes behind the others
@@ -598,7 +605,7 @@ def night_shift(db: DB, data, tmux, adapters, settings_, now=None) -> str | None
     put(db, "night_note", " ".join(dict.fromkeys(notes)))
     try:
         fire(db, data, tmux, adapters, settings_, ready[0], now)
-    except Refused as e:                    # it waits its turn again and said why (night_note); the queue goes on
+    except Refused as e:                    # it waits its turn again (night_note_now says why); the queue goes on
         return str(e)
     return ready[0]["name"]
 
@@ -612,6 +619,16 @@ def _age(iso: str | None, now: float) -> float | None:
         return None
 
 
+def night_note_now(db: DB) -> str | None:
+    """The night's note as it stands: what the shift wrote, plus each queued task's refused start, read now. A task
+    that has since started, or was removed, is no longer named (its refusal keys are gone)."""
+    lines = [get(db, "night_note")] + [
+        f"{j['name']}: {why} It tries again after the others."
+        for j in db.query("SELECT id, name FROM jobs WHERE kind='night' AND enabled=1 ORDER BY id")
+        if (why := get(db, f"night_refused:{j['id']}"))]
+    return " ".join(dict.fromkeys(x for x in lines if x)) or None
+
+
 def night_report(db: DB, since_hours: float = 16, now=None) -> dict:
     now = time.time() if now is None else now
     rows = db.query("SELECT r.*, j.name, j.kind FROM job_runs r JOIN jobs j ON j.id=r.job_id WHERE r.started_at >= ?"
@@ -620,7 +637,7 @@ def night_report(db: DB, since_hours: float = 16, now=None) -> dict:
     return {"runs": [{"name": r["name"], "kind": r["kind"], "status": r["status"], "result": r["result"],
                       "session": mail.label(db, r["session_id"]) if r["session_id"] else None,
                       "started": datetime.fromtimestamp(r["started_at"]).strftime("%H:%M")} for r in rows],
-            "still_queued": [q["name"] for q in queued], "note": get(db, "night_note") or None}
+            "still_queued": [q["name"] for q in queued], "note": night_note_now(db)}
 
 
 # ---- autopilot, AFK and checkpoints --------------------------------------------

@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.1.104
+
+- **Models in Admin** (your YES, #187): the tier tables, the tier each kind of work uses, the default agent for New
+  session and the second reviewer, set on the page and applied at once to sessions started from then on; config.toml
+  gives the starting values, and "Use config.toml's" goes back to them. A **project's card** can set the tier its new
+  sessions, workers and night tasks start on (a tier picked when starting still wins; the chief and the reviewers
+  keep their own). New session, Queue and Timer start on Auto: the project's tier, else the role's; Default is a
+  pick of its own (no flag). Only what differs from config.toml is saved. The morning brief's Model gains "Its tier".
+  A sub-folder uses the nearest tier set at or above it; a project inside another can have its own, and picking it
+  never changes the projects around it. Up next cards and timed starts saved earlier with nothing
+  picked stay on Default (no flag), as they were saved.
+  A saved setting that stops working (its agent's table taken out of config.toml) is left out on its own, said
+  in Admin, Models and on each session it would have applied to, and kept until you drop it. Up next and timed cards
+  say the tier they start on. While config.toml's tier settings cannot be read, Admin, Models says so and offers
+  no Save and no "Use config.toml's", so nothing saved before is dropped. On Auto or Default, a model or effort
+  picked when starting is used on its own; only Light to Premium keep the half not picked, and the page says so.
+- **Grok's usage card** (your YES on item 698) shows Grok's own tokens and cost over the last 5 hours and 7 days,
+  added up from what each turn reported. There is no percent bar: Grok reports no plan limit, and the card says so
+  (see grok.com). A turn that reported no figure is counted as unknown, never as zero.
+- **Who gives the second review** (#187, your YES on items 647 and 692): `[roles] review2` names the agent (Grok by
+  default, or Claude Code), and `[reviews] other_than_author = true` picks one other than the agent that built the
+  pull request. `nd checks` reads these instead of always asking for Grok. The review queue's table was rebuilt to
+  allow a Claude Code second review, every row kept.
+- The night shift's note no longer says a task could not start after it has started, or after you removed it; it
+  is read as it stands. A weekly upkeep task armed again shows under Lined up, not with last week's result (and
+  with no Remove, since Nightdesk keeps those; untick it on the project's card to take it off). A start that crashes shows its error and
+  waits ten minutes, as a refused one does.
+
 ## 0.1.103
 
 - **Model tiers** (#187, your YES on item 647). Four tiers, Light, Normal, Hard and Premium, each a model and an effort

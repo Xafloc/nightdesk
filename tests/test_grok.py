@@ -90,6 +90,7 @@ class RunnerTest(Base):
         done = sorted((self.data / "grok/done").glob("*.json"))
         d = json.loads(done[0].read_text())
         self.assertEqual((d["fromSession"], d["msgId"], d["exit"], d["costUsd"]), ("asker-1", 7, 0, 0.25))
+        self.assertEqual(d["usage"], {"input_tokens": 10, "output_tokens": 5})   # kept for the usage card
         s = self.a.scan(next(self.a.transcripts()))
         self.assertEqual(s.agent_session_id, sid)
         self.assertEqual([t["role"] for t in s.turns], ["user", "assistant", "user", "assistant"])
@@ -305,6 +306,53 @@ class BudgetTest(TempCase):
         self.assertEqual(budget.status(self.db, "grok")["turns"], 2)    # still shown
         with self.assertRaises(Refused):
             budget.set_mode(self.db, "grok", "free")
+
+    def test_the_card_shows_grok_s_own_tokens_and_cost_over_5_hours_and_7_days(self):
+        """Owner item 698: Grok's own per-turn figures, summed; no percent (Grok reports no plan limit)."""
+        from datetime import datetime, timedelta, timezone
+        now = time.time()
+        at = lambda hours: (datetime.fromtimestamp(now, timezone.utc) - timedelta(hours=hours)).isoformat()
+        usage = {"input_tokens": 12512, "output_tokens": 31, "cache_creation_input_tokens": 0,
+                 "cache_read_input_tokens": 7040, "reasoning_tokens": 30, "total_tokens": 19583}
+        budget.record(self.db, "grok", "s", at(1), 0.02873, usage)                # this afternoon
+        budget.record(self.db, "grok", "s", at(30), 0.5, {"input_tokens": 1000, "output_tokens": 10})   # yesterday
+        budget.record(self.db, "grok", "s", at(2), None, None)                    # reported nothing
+        five, week = budget.totals(self.db, "grok", now)
+        self.assertEqual((five["label"], five["turns"], five["tokens"], five["cache_read"]), ("5h", 2, 12543, 7040))
+        self.assertEqual((five["cost"], five["unknown_tokens"], five["unknown_cost"]), (0.0287, 1, 1))   # never 0 for it
+        self.assertEqual((week["turns"], week["tokens"], week["cost"]), (3, 13553, 0.5287))
+        self.assertNotIn("used_pct", five)                                         # no limit: no bar
+
+    def test_a_turn_whose_report_mail_is_refused_is_counted_once(self):
+        d = self.data / "grok" / "done"
+        d.mkdir(parents=True, exist_ok=True)
+        f = d / "1-turn.json"
+        f.write_text(json.dumps({"sessionId": "11111111-1111-4111-8111-111111111111", "exit": 0, "text": "x",
+                                 "costUsd": 0.5, "usage": {"input_tokens": 9, "output_tokens": 1}, "ts": ledger.now_iso()}))
+        with mock.patch.object(handoff, "recipients", lambda *a: ["someone"]):
+            with mock.patch.object(mail, "send", side_effect=Refused("This session has sent 30 messages")):
+                for _ in range(2):                                          # the file stays; each tick tries again
+                    with self.assertRaises(Refused):
+                        handoff.drain(self.db, self.data)
+                    self.assertTrue(f.exists())
+            with mock.patch.object(mail, "send", return_value=1):
+                handoff.drain(self.db, self.data)                           # mailed at last
+        self.assertFalse(f.exists())
+        self.assertEqual(self.db.query("SELECT COUNT(*) n FROM agent_spend")[0]["n"], 1)   # counted once
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'spend_recorded:%'"))
+
+    def test_a_half_done_spend_migration_heals_on_the_next_start(self):
+        import sqlite3
+        from nightdesk.db import DB
+        path = self.tmp / "half.sqlite"
+        c = sqlite3.connect(path)
+        c.execute("CREATE TABLE agent_spend(id INTEGER PRIMARY KEY, agent TEXT NOT NULL, session_id TEXT, ts TEXT NOT NULL,"
+                  " cost_usd REAL, tokens INTEGER)")                           # stopped after the first ALTER
+        c.commit()
+        c.close()
+        db = DB(path)
+        self.assertIn("cache_read", {r[1] for r in db.query("PRAGMA table_info(agent_spend)")})
+        budget.totals(db, "grok")                                               # the card reads again
 
     def test_none_set_spent_and_unknown(self):
         budget.set_mode(self.db, "grok", "cap")
