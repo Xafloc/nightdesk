@@ -704,7 +704,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         a tier spends the owner's plan. What is saved lies over config.toml and applies at once."""
         if request.method == "POST":
             b = await body_of(request)
-            return await act(tiers.save_settings, db, data, {} if b.get("reset") else b.get("settings"))
+            return await act(tiers.save_settings, db, data, {} if b.get("reset") else b.get("settings"), settings.tiers)
         def read():
             cfg, err = tiers.effective(db, settings.tiers)
             claude = adapters.get("claude")

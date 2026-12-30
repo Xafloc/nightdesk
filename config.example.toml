@@ -63,7 +63,7 @@ remote_control = true
 # normal = "grok-4.7"
 # [roles]
 # chief = "default"     # applies when a chief desk is first made; a desk is then only resumed (Tier switches it)
-# project = "default"   # `nd launch` from a terminal with no --tier; New session's Default adds no flag
+# project = "default"   # sessions you start with nothing picked: New session on Auto, Queue, Timer, nd launch
 # worker = "default"    # sessions another session starts
 # night = "normal"      # night tasks, unless the task names its own model
 # quick = "light"       # quick chat

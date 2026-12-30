@@ -38,7 +38,8 @@ TABLES = {
 # Who uses which tier, until config.toml says otherwise. "default" keeps what each did before tiers.
 ROLES = {
     "chief": DEFAULT,                   # when a chief desk is first made; a desk is only ever resumed after that
-    "project": DEFAULT,                 # `nd launch` from a terminal with nothing named (New session's Default: no flag)
+    "project": DEFAULT,                 # sessions the owner starts with nothing picked: New session on Auto, Queue,
+                                        # Timer, `nd launch` (Default, picked, adds no flag)
     "worker": DEFAULT,                  # one another session starts (nd launch from a session, a handoff)
     "night": "normal",                  # night tasks, unless the task names its own model or effort
     "quick": "light",                   # quick chat
@@ -46,7 +47,8 @@ ROLES = {
     "review1": DEFAULT,                 # the first reviewer (Claude Code's /code-review)
     "review2": DEFAULT,                 # the second reviewer, over 400 changed lines: Grok, for now
 }
-ROLE_WORDS = {"chief": "the chief (when its desk is made)", "project": "nd launch from a terminal", "worker": "workers", "night": "night tasks",
+ROLE_WORDS = {"chief": "the chief (when its desk is made)",
+              "project": "sessions you start (New session on Auto, Queue, Timer, nd launch)", "worker": "workers", "night": "night tasks",
               "quick": "quick chat", "news": "the morning brief", "review1": "the first reviewer",
               "review2": "the second reviewer"}
 PROVIDER_ROLES: tuple[str, ...] = ("review2",)   # the only role that names which agent does it (#187 phase D)
@@ -262,14 +264,14 @@ def effective(db, base: dict) -> tuple[dict, str | None]:
         return base, f"Admin, Models: {e} config.toml's settings are used."
 
 
-def save_settings(db, data, over) -> dict:
+def save_settings(db, data, over, base: dict | None = None) -> dict:
     """The owner's Models settings from Admin (page only). `over` is in config.toml's shape; {} goes back to it."""
     from .control import Refused, log_action
     import json as _json
     if not isinstance(over, dict):
         raise Refused("The settings are a table of tiers, roles and reviews.")
     try:
-        load(_merge(to_raw(load({})), over))          # checked whole before it is kept
+        load(_merge(to_raw(base or load({})), over))  # checked whole, over what it will lie on, before it is kept
     except TierError as e:
         raise Refused(str(e))
     with db as conn:

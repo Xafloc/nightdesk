@@ -655,6 +655,9 @@ class PageSettingsTest(TempCase):
         with self.assertRaises(Refused):                                              # checked whole, never kept
             tiers.save_settings(self.db, self.data, {"roles": {"night": "huge"}})
         self.assertEqual(tiers.role_tier(tiers.effective(self.db, base)[0], "night"), "hard")
+        withcodex = tiers.load({"tiers": {"codex": {"normal": "m1"}}})              # config.toml's own table
+        tiers.save_settings(self.db, self.data, {"tiers": {"provider": "codex"}}, withcodex)
+        self.assertEqual(tiers.effective(self.db, withcodex)[0]["provider"], "codex")
         tiers.save_settings(self.db, self.data, {})                                    # Use config.toml's
         self.assertEqual(tiers.effective(self.db, base), (base, None))
 
