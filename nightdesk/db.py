@@ -288,7 +288,9 @@ CREATE TABLE IF NOT EXISTS agent_spend(
   agent      TEXT NOT NULL,
   session_id TEXT,
   ts         TEXT NOT NULL,
-  cost_usd   REAL
+  cost_usd   REAL,
+  tokens     INTEGER,             -- input + output + cache writes, as the agent reported them; NULL is unknown
+  cache_read INTEGER              -- cache reads, beside it (the counting rules)
 );
 CREATE INDEX IF NOT EXISTS agent_spend_ts ON agent_spend(agent, ts);
 -- Tests a session ran through `nd report --tests`: Nightdesk ran them and kept the result (handoff.py).
@@ -565,6 +567,10 @@ class DB:
             except Exception:
                 self.conn.execute("ROLLBACK")
                 raise
+        scols = {r[1] for r in self.conn.execute("PRAGMA table_info(agent_spend)")}
+        for col in ("tokens", "cache_read"):  # a second agent's own token figures per turn (owner item 698); each
+            if scols and col not in scols:     # checked on its own, so a stop between the two heals on the next start
+                self.conn.execute(f"ALTER TABLE agent_spend ADD COLUMN {col} INTEGER")
         # The review queue gained 'claude' (a second review by Claude Code, #187, owner item 692). As for presses:
         # copied into a new table, every row and id kept, in one transaction; the columns both share are copied.
         qsql = self.conn.execute("SELECT sql FROM sqlite_master WHERE name='review_queue'").fetchone()

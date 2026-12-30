@@ -75,10 +75,39 @@ def carry_on(db: DB, agent: str) -> dict:
     return status(db, agent)
 
 
-def record(db: DB, agent: str, session_id: str | None, ts: str, cost) -> None:
-    with db as conn:
-        conn.execute("INSERT INTO agent_spend(agent, session_id, ts, cost_usd) VALUES (?,?,?,?)",
-                     (agent, session_id, ts, float(cost) if isinstance(cost, (int, float)) else None))
+def record(db: DB, agent: str, session_id: str | None, ts: str, cost, usage=None, conn=None) -> None:
+    """One finished turn's cost and tokens, as the agent itself reported them (Grok's --output-format json `usage`);
+    anything it did not report is NULL, never 0."""
+    tokens = cache_read = None
+    if isinstance(usage, dict):
+        parts = [usage.get(k) for k in ("input_tokens", "output_tokens", "cache_creation_input_tokens")]
+        if all(isinstance(p, int) for p in parts[:2]):
+            tokens = sum(p for p in parts if isinstance(p, int))   # input + output + cache writes
+        cache_read = usage.get("cache_read_input_tokens") if isinstance(usage.get("cache_read_input_tokens"), int) else None
+    row = (agent, session_id, ts, float(cost) if isinstance(cost, (int, float)) else None, tokens, cache_read)
+    sql = "INSERT INTO agent_spend(agent, session_id, ts, cost_usd, tokens, cache_read) VALUES (?,?,?,?,?,?)"
+    if conn is not None:            # the caller's transaction (handoff.drain: with its spend_recorded mark)
+        conn.execute(sql, row)
+        return
+    with db as c:
+        c.execute(sql, row)
+
+
+def totals(db: DB, agent: str, now: float | None = None) -> list[dict]:
+    """Tokens and cost over the last 5 hours and 7 days, from the agent's own per-turn figures (owner item 698).
+    No percent: the agent reports no plan limit. A turn with no figure is counted as unknown, never as 0."""
+    now = time.time() if now is None else now
+    out = []
+    for label, secs in (("5h", 5 * 3600), ("7d", 7 * 86400)):
+        since = datetime.fromtimestamp(now - secs, timezone.utc).isoformat()
+        rows = db.query("SELECT cost_usd, tokens, cache_read FROM agent_spend WHERE agent=? AND ts>=?", (agent, since))
+        out.append({"label": label, "turns": len(rows),
+                    "tokens": sum(r["tokens"] for r in rows if r["tokens"] is not None),
+                    "cache_read": sum(r["cache_read"] for r in rows if r["cache_read"] is not None),
+                    "cost": round(sum(r["cost_usd"] for r in rows if r["cost_usd"] is not None), 4),
+                    "unknown_tokens": sum(1 for r in rows if r["tokens"] is None),
+                    "unknown_cost": sum(1 for r in rows if r["cost_usd"] is None)})
+    return out
 
 
 def status(db: DB, agent: str, now: float | None = None) -> dict:

@@ -150,7 +150,7 @@ class Runner:
                                  **({"acpSessionId": r["acp"]} if r.get("acp") else {})})
         write_whole(os.path.join(self.done_dir, f"{int(time.time() * 1000)}-{self.a.session_id}.json"),
                     {"sessionId": self.a.session_id, "cwd": self.a.cwd, "fromSession": frm, "msgId": item.get("msg_id"),
-                     "exit": code, "text": r["text"], "costUsd": r["cost"], "ts": ts})
+                     "exit": code, "text": r["text"], "costUsd": r["cost"], "usage": r["usage"], "ts": ts})
         os.replace(path, path + ".done")
         print(f"── Grok · {ts[11:19]} " + "─" * 30, flush=True)
         print(r["text"] or "(no reply text)", flush=True)

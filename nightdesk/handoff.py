@@ -205,7 +205,12 @@ def drain(db: DB, data: Path, limit: int = 20) -> int:
             except (OSError, ValueError, KeyError, TypeError):
                 os.replace(f, handled / (f.name + ".bad"))
                 continue
-            budget.record(db, agent, sid, str(t.get("ts") or ledger.now_iso()), t.get("costUsd"))
+            mark = f"spend_recorded:{agent}:{f.name}"   # once per turn, however often a failed mail retries the file
+            if not db.query("SELECT 1 FROM kv WHERE key=?", (mark,)):
+                with db as conn:
+                    budget.record(db, agent, sid, str(t.get("ts") or ledger.now_iso()), t.get("costUsd"), t.get("usage"),
+                                  conn=conn)
+                    conn.execute("INSERT OR IGNORE INTO kv(key, value) VALUES (?, '1')", (mark,))
             signin(db, agent, sid, t.get("exit") == 0, str(t.get("text") or ""))
             with db as conn:          # sessions started before 0.1.82 had no path until the full import found it
                 conn.execute("UPDATE sessions SET transcript_path=? WHERE session_id=? AND transcript_path IS NULL",
@@ -224,6 +229,8 @@ def drain(db: DB, data: Path, limit: int = 20) -> int:
                 conn.execute("INSERT INTO kv(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                              (f"handoff_since_{sid}", ledger.now_iso()))
             os.replace(f, handled / f.name)
+            with db as conn:
+                conn.execute("DELETE FROM kv WHERE key=?", (mark,))
         cutoff = time.time() - DONE_KEEP_DAYS * 86400
         for old in handled.glob("*"):
             try:
