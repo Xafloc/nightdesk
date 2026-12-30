@@ -361,6 +361,23 @@ class LaunchByTierTest(TempCase):
         clock._start_night(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, second, now)
         self.assertEqual(self.a.last["model"], "sonnet")
 
+    def test_a_new_night_task_never_inherits_a_removed_ones_refusals(self):
+        from nightdesk import clock
+        jid = clock.add_job(self.db, name="old", kind="night", by="owner", target=str(self.work), text="do it",
+                            settings_=self.settings)
+        clock.put(self.db, f"night_refused:{jid}", "2")
+        clock.put(self.db, f"night_retry_at:{jid}", str(time.time() + 600))
+        clock.remove_job(self.db, jid)
+        new = clock.add_job(self.db, name="new", kind="night", by="owner", target=str(self.work), text="do it",
+                            settings_=self.settings)
+        self.assertEqual(new, jid)                                                # SQLite gave the id again
+        self.assertEqual((clock.get(self.db, f"night_refused:{new}"), clock.get(self.db, f"night_retry_at:{new}")),
+                         ("", ""))
+        clock.put(self.db, f"night_refused:{new}", "2")
+        clock.set_enabled(self.db, new, False)
+        clock.set_enabled(self.db, new, True)                                     # turned on again: a fresh start
+        self.assertEqual(clock.get(self.db, f"night_refused:{new}"), "")
+
     def test_a_roles_effort_is_dropped_when_claude_codes_levels_cannot_be_read(self):
         self.a.efforts = lambda: []                                               # `claude --help` failed
         res = self.launch(name="night", role="night")
