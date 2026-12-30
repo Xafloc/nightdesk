@@ -183,24 +183,31 @@ def describe(cfg: dict) -> dict:
 
 
 _IN_FORCE: dict | None = None             # the tiers the server loaded at start (use), so every path agrees
+_IN_FORCE_ERROR: str | None = None
 
 
-def use(cfg: dict) -> None:
+def use(cfg: dict, error: str | None = None) -> None:
     """The server's own copy: quick chat and the brief read this, as launches do, not config.toml as edited since.
-    Nightdesk reads [tiers] and [roles] when it starts; a change needs a restart."""
-    global _IN_FORCE
-    _IN_FORCE = cfg
+    Nightdesk reads [tiers] and [roles] when it starts; a change needs a restart. `error`: why the defaults are used."""
+    global _IN_FORCE, _IN_FORCE_ERROR
+    _IN_FORCE, _IN_FORCE_ERROR = cfg, error
 
 
 def in_force() -> dict:
     """The server's copy when there is one; otherwise config.toml now (defaults when a line cannot be used)."""
+    return in_force_with_error()[0]
+
+
+def in_force_with_error() -> tuple[dict, str | None]:
+    """in_force, and why the defaults are used instead of config.toml, if they are (said where settings are used)."""
     if _IN_FORCE is not None:
-        return _IN_FORCE
+        return _IN_FORCE, _IN_FORCE_ERROR
     try:
         from . import config, paths
-        return config.load(paths.config_dir()).tiers
-    except (Exception, SystemExit):         # config.load exits on a host it refuses: never here
-        return load({})
+        s = config.load(paths.config_dir())
+        return s.tiers, s.tiers_error
+    except (Exception, SystemExit) as e:    # config.load exits on a host it refuses: never here
+        return load({}), f"config.toml could not be read ({type(e).__name__}); the default tiers are used."
 
 
 def role_opts(role: str, provider: str = "claude", adapter=None) -> tuple[str | None, str | None]:
