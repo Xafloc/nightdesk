@@ -1938,7 +1938,7 @@ async function drawRoutines(holder) {
     if (!queued.length) b.appendChild(el("div", "cempty", "Nothing queued."));
     b.appendChild(btn("Add a night task", "tiny", () => newRoutine("night")));
   }));
-  const done = o.night.filter((r) => r.health !== "queued");
+  const done = o.night.filter((r) => r.health !== "queued" && r.health !== "paused");   // paused: unticked, never run
   if (done.length) col.appendChild(chalkSection("Last nights", done.length, false, (b) => done.forEach((r) => b.appendChild(boardRow({ text: r.name + ": " + r.result, meta: [el("span", "pill " + (HEALTH_CLASS[r.health] || ""), r.health)],
     acts: [r.session_id ? btn("Open", "tiny", () => interact(r.session_id)) : null] })))));
   if (o.night_note) col.appendChild(el("div", "bnote", o.night_note));

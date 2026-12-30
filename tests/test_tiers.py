@@ -537,6 +537,18 @@ class LaunchByTierTest(TempCase):
         row = next(r for r in clock.overview(self.db)["night"] if r["id"] == jid)
         self.assertEqual((row["health"], row["result"]), ("healthy", "Done last week."))
 
+    def test_an_upkeep_task_unticked_before_its_first_night_leaves_the_lists(self):
+        from nightdesk import clock
+        jid = clock.add_job(self.db, name="upkeep", kind="night", by="owner", target=str(self.work), text="do it",
+                            settings_=self.settings)
+        clock.put(self.db, f"night_refused:{jid}", "It could not start: x")
+        with self.db as conn:
+            conn.execute("UPDATE jobs SET enabled=0 WHERE id=?", (jid,))       # what upkeep.save does on an untick
+            clock.forget_refusals(conn, jid)
+        row = next(r for r in clock.overview(self.db)["night"] if r["id"] == jid)
+        self.assertEqual(row["health"], "paused")                              # not Lined up, not Last nights
+        self.assertIsNone(clock.night_note_now(self.db))
+
     def test_a_new_night_task_never_inherits_a_removed_ones_refusals(self):
         from nightdesk import clock
         jid = clock.add_job(self.db, name="old", kind="night", by="owner", target=str(self.work), text="do it",

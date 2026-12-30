@@ -409,8 +409,8 @@ def health(job, last, now=None) -> tuple[str, str]:
         # waiting, or an upkeep task armed again this week) is lined up, whatever an earlier run said
         if job["enabled"] and (last is None or last["status"] != "running"):
             return "queued", "Waiting for the night shift."
-        if last is None:
-            return "queued", "Waiting for the night shift."
+        if last is None:                    # off and never run: an upkeep routine unticked before its first night
+            return "paused", "Taken off the queue."
         return {"running": ("running", "Working on it now."), "ok": ("healthy", last["result"] or "Done."),
                 "failed": ("failed", last["result"] or "Failed.")}.get(last["status"], ("unknown", ""))
     if not job["enabled"]:
