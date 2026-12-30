@@ -230,6 +230,12 @@ def get_job(db: DB, jid: int):
     return r[0]
 
 
+def forget_refusals(conn, jid: int) -> None:
+    """A night task's refused starts are its own: removed, turned on again or re-armed, it starts with none (an id
+    can be reused once a task is deleted)."""
+    conn.execute("DELETE FROM kv WHERE key IN (?, ?)", (f"night_refused:{int(jid)}", f"night_retry_at:{int(jid)}"))
+
+
 def remove_job(db: DB, jid: int) -> None:
     j = get_job(db, jid)
     if j["system"]:
@@ -237,6 +243,7 @@ def remove_job(db: DB, jid: int) -> None:
     with db as conn:
         conn.execute("DELETE FROM job_runs WHERE job_id=?", (jid,))
         conn.execute("DELETE FROM jobs WHERE id=?", (jid,))
+        forget_refusals(conn, jid)
 
 
 def set_enabled(db: DB, jid: int, on: bool) -> None:
@@ -244,6 +251,8 @@ def set_enabled(db: DB, jid: int, on: bool) -> None:
     with db as conn:
         conn.execute("UPDATE jobs SET enabled=?, next_due=? WHERE id=?",
                      (int(on), next_due(j, time.time()) if on else j["next_due"], jid))
+        if on:
+            forget_refusals(conn, jid)
 
 
 def _start_run(db: DB, jid: int, status="running", result=None, session_id=None, now=None) -> int:
