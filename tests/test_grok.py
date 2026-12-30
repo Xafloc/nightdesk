@@ -324,126 +324,22 @@ class BudgetTest(TempCase):
         self.assertNotIn("used_pct", five)                                         # no limit: no bar
 
     def test_a_turn_whose_report_mail_is_refused_is_counted_once(self):
-        from nightdesk.ids import session_id
         d = self.data / "grok" / "done"
         d.mkdir(parents=True, exist_ok=True)
-        (d / "1-turn.json").write_text(json.dumps({"sessionId": "11111111-1111-4111-8111-111111111111", "exit": 0,
-                                                   "text": "x", "costUsd": 0.5, "usage": {"input_tokens": 9,
-                                                   "output_tokens": 1}, "ts": ledger.now_iso()}))
-        with mock.patch.object(handoff, "recipients", lambda *a: ["someone"]), \
-                mock.patch.object(mail, "send", side_effect=Refused("This session has sent 30 messages")):
-            handoff.drain(self.db, self.data)
-            handoff.drain(self.db, self.data)                                   # the next tick: not counted again
-        self.assertEqual(self.db.query("SELECT COUNT(*) n FROM agent_spend")[0]["n"], 1)
-
-    def _capped_turn(self, me="Grok Helper", one="Reader One", two="Reader Two"):
-        """A Grok session at the hourly mail cap with a finished turn, and two readers of its report."""
-        asid = "22222222-2222-4222-8222-222222222222"
-        with self.db as conn:
-            sid, _ = ledger.ensure_session(conn, "grok", asid, status_if_new="live", name=me, name_source="user")
-            a, _ = ledger.ensure_session(conn, "claude", "c-a", status_if_new="live", name=one, name_source="user")
-            b, _ = ledger.ensure_session(conn, "claude", "c-b", status_if_new="live", name=two, name_source="user")
-            for _ in range(mail.AGENT_PER_HOUR - 1):          # one short of the cap: the first report fills it
-                conn.execute("INSERT INTO messages(ts, sender, to_session_id, kind, text, state) VALUES (?,?,?,?,?,?)",
-                             (ledger.now_iso(), sid, a, "mail", "earlier", "delivered"))
-        d = self.data / "grok" / "done"
-        d.mkdir(parents=True, exist_ok=True)
-        f = d / f"1-{asid}.json"
-        f.write_text(json.dumps({"sessionId": asid, "exit": 0, "text": "the review", "costUsd": 0.1, "ts": ledger.now_iso()}))
-        return sid, a, b, f
-
-    def _turn(self, n, asid="22222222-2222-4222-8222-222222222222", text="later turn", ts=None):
-        f = self.data / "grok" / "done" / f"{n}-{asid}.json"
-        f.write_text(json.dumps({"sessionId": asid, "exit": 0, "text": text, "costUsd": 0.1, "ts": ts or ledger.now_iso()}))
-        return f
-
-    def _reports(self, to):
-        return self.db.query("SELECT COUNT(*) n FROM messages WHERE to_session_id=? AND text LIKE '%the review%'",
-                             (to,))[0]["n"]
-
-    def test_a_report_refused_at_the_mail_cap_is_kept_and_retried_only_for_who_missed_it(self):
-        sid, a, b, f = self._capped_turn()
-        with mock.patch.object(handoff, "recipients", lambda *x: [a, b]):
-            handoff.drain(self.db, self.data)
-            self.assertTrue(f.exists())                                       # kept: reviewq sees the turn not over
-            self.assertEqual((self._reports(a), self._reports(b)), (1, 0))
-            handoff.drain(self.db, self.data)                                 # still capped: nothing new, still kept
-            self.assertTrue(f.exists())
-            with self.db as conn:                                             # an hour on, the cap has room again
-                conn.execute("UPDATE messages SET ts='2020-01-01T00:00:00.000Z' WHERE sender=?", (sid,))
-            handoff.drain(self.db, self.data)
+        f = d / "1-turn.json"
+        f.write_text(json.dumps({"sessionId": "11111111-1111-4111-8111-111111111111", "exit": 0, "text": "x",
+                                 "costUsd": 0.5, "usage": {"input_tokens": 9, "output_tokens": 1}, "ts": ledger.now_iso()}))
+        with mock.patch.object(handoff, "recipients", lambda *a: ["someone"]):
+            with mock.patch.object(mail, "send", side_effect=Refused("This session has sent 30 messages")):
+                for _ in range(2):                                          # the file stays; each tick tries again
+                    with self.assertRaises(Refused):
+                        handoff.drain(self.db, self.data)
+                    self.assertTrue(f.exists())
+            with mock.patch.object(mail, "send", return_value=1):
+                handoff.drain(self.db, self.data)                           # mailed at last
         self.assertFalse(f.exists())
-        self.assertEqual((self._reports(a), self._reports(b)), (1, 1))        # Reader One was not mailed twice
-        self.assertEqual(self.db.query("SELECT COUNT(*) n FROM agent_spend")[0]["n"], 1)
-        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'report_%'"))
-        self.assertFalse(self.db.query("SELECT 1 FROM items"))
-
-    def test_a_report_still_refused_after_an_hour_is_given_up_on_the_board(self):
-        sid, a, b, f = self._capped_turn()
-        with mock.patch.object(handoff, "recipients", lambda *x: [a, b]):
-            handoff.drain(self.db, self.data)
-            with self.db as conn:
-                conn.execute("UPDATE kv SET value=? WHERE key LIKE 'report_retry:%'",
-                             (str(time.time() - handoff.REPORT_GIVE_UP - 1),))
-            handoff.drain(self.db, self.data)
-        self.assertFalse(f.exists())                                          # given up, and said so
-        line = self.db.query("SELECT summary, detail, session_id FROM items")
-        self.assertEqual(len(line), 1)
-        self.assertIn("Grok Helper", line[0]["summary"])
-        self.assertIn("Reader Two", line[0]["summary"])
-        self.assertNotIn("Reader One", line[0]["summary"])
-        self.assertIn("in the last hour", line[0]["detail"])
-        self.assertEqual(line[0]["session_id"], sid)
-        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'report_%'"))
-
-    def test_a_held_turn_runs_signin_once_and_keeps_the_report_it_built_first(self):
-        sid, a, b, f = self._capped_turn()
-        calls = []
-        with mock.patch.object(handoff, "recipients", lambda *x: [a, b]), \
-                mock.patch.object(handoff, "signin", lambda *x: calls.append(x)):
-            handoff.drain(self.db, self.data)
-            turn_ts = json.loads(f.read_text())["ts"]
-            self.assertEqual(self.db.query("SELECT value FROM kv WHERE key=?", (f"handoff_since_{sid}",))[0][0], turn_ts)
-            with self.db as conn:                       # the next turn runs tests while this report is held
-                conn.execute("INSERT INTO test_runs(session_id, cmd, exit, ts) VALUES (?, 'later-tests', 0, ?)",
-                             (sid, ledger.now_iso()))
-                conn.execute("UPDATE messages SET ts='2020-01-01T00:00:00.000Z' WHERE sender=?", (sid,))
-            handoff.drain(self.db, self.data)
-        self.assertFalse(f.exists())
-        self.assertEqual(len(calls), 1)                                       # no second sign-in check, no false line
-        late = self.db.query("SELECT text FROM messages WHERE to_session_id=? AND text LIKE '%the review%'", (b,))[0][0]
-        self.assertNotIn("later-tests", late)                                 # the report built when the turn ended
-
-    def test_held_files_never_hold_back_newer_turns_or_their_cost(self):
-        sid, a, b, f = self._capped_turn()
-        g = self._turn(2)
-        with mock.patch.object(handoff, "recipients", lambda *x: [a, b]):
-            handoff.drain(self.db, self.data, limit=1)
-            self.assertEqual(self.db.query("SELECT COUNT(*) FROM agent_spend")[0][0], 1)   # the limit: one new file
-            handoff.drain(self.db, self.data, limit=1)                        # the held one does not count
-        self.assertTrue(f.exists() and g.exists())                            # both held at the cap
-        self.assertEqual(self.db.query("SELECT COUNT(*) FROM agent_spend")[0][0], 2)
-
-    def test_the_give_up_line_fits_the_board_with_long_names_and_a_refused_one_is_logged(self):
-        long = lambda w: (w + " ") * 16                                       # 80-odd characters each
-        sid, a, b, f = self._capped_turn(me=long("helper").strip(), one=long("one").strip(), two=long("two").strip())
-        (self.data / "logs").mkdir(parents=True, exist_ok=True)
-        with mock.patch.object(handoff, "recipients", lambda *x: [a, b]):
-            handoff.drain(self.db, self.data)
-            with self.db as conn:
-                conn.execute("UPDATE kv SET value=? WHERE key LIKE 'report_retry:%'",
-                             (str(time.time() - handoff.REPORT_GIVE_UP - 1),))
-            from nightdesk import board
-            with mock.patch.object(board, "add", side_effect=Refused("no")):
-                handoff.drain(self.db, self.data)
-            self.assertTrue(f.exists())                                       # not said yet: kept
-            self.assertIn("board note refused", (self.data / "logs" / "actions.log").read_text())
-            handoff.drain(self.db, self.data)
-        self.assertFalse(f.exists())
-        line = self.db.query("SELECT summary, detail FROM items")[0]
-        self.assertLessEqual(len(line["summary"]), 300)
-        self.assertIn("1 recipient(s) (two two", line["summary"])              # short names, clipped
-        self.assertIn(long("two").strip(), line["detail"])
+        self.assertEqual(self.db.query("SELECT COUNT(*) n FROM agent_spend")[0]["n"], 1)   # counted once
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'spend_recorded:%'"))
 
     def test_a_half_done_spend_migration_heals_on_the_next_start(self):
         import sqlite3

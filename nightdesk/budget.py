@@ -86,7 +86,7 @@ def record(db: DB, agent: str, session_id: str | None, ts: str, cost, usage=None
         cache_read = usage.get("cache_read_input_tokens") if isinstance(usage.get("cache_read_input_tokens"), int) else None
     row = (agent, session_id, ts, float(cost) if isinstance(cost, (int, float)) else None, tokens, cache_read)
     sql = "INSERT INTO agent_spend(agent, session_id, ts, cost_usd, tokens, cache_read) VALUES (?,?,?,?,?,?)"
-    if conn is not None:            # the caller's transaction (handoff.drain: with the turn's other first-pass marks)
+    if conn is not None:            # the caller's transaction (handoff.drain: with its spend_recorded mark)
         conn.execute(sql, row)
         return
     with db as c:

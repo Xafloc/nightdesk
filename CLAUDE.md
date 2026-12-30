@@ -633,13 +633,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
   unknown (NULL in `agent_spend`) and holds new work until the owner's Carry on.
 - `handoff.drain` (clock): each finished turn records its cost and mails a report built from git (branch, base,
   diff stat, uncommitted files, tests Nightdesk ran via `nd report --tests`), the agent's words last and marked
-  unchecked, to the asker, the parent and the project's desks (`fyi`). The receiver reruns the tests. A done file's
-  first pass does everything once: its cost, `signin`, the report (kept in kv `report_held:...`) and `handoff_since`
-  from the turn's own `ts`. A refused send (the hourly cap, a database error) keeps the file: later ticks mail the kept
-  report only to who missed it (`report_mailed:...`), held files do not count toward the drain's limit, and after
-  `REPORT_GIVE_UP` (70 minutes, past the cap's hour) one board note (under 300 characters: a count and short names,
-  full names in its detail) is posted by `_give_up`, a refused one logged and retried, so a report is never lost
-  silently.
+  unchecked, to the asker, the parent and the project's desks (`fyi`). The receiver reruns the tests. A send that
+  raises leaves the file for the next tick to try again; its cost is recorded once all the same (kv
+  `spend_recorded:<agent>:<file>`, cleared when the file is handled).
 - `_me` knows a second agent's commands by `NIGHTDESK_AGENT` and `NIGHTDESK_AGENT_SESSION_ID` (set by the runner),
   only for an agent in `agents.toml`. `nd handoff --to grok "TASK"` starts one from a session, which gets its report.
 - `review.start` (`nd review PR`): the other agent reviews, in a worktree at the PR head (`worktrees.create(...,

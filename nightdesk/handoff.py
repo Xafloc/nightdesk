@@ -186,57 +186,8 @@ def signin(db: DB, agent: str, sid: str, ok: bool, text: str) -> int | None:
     return item
 
 
-REPORT_GIVE_UP = 70 * 60   # past the mail cap's hour, so a cap refusal always gets a retry after it rolls over
-
-
-def _like(text: str) -> str:
-    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
-
-def board_max() -> int:
-    from . import board
-    return board.MAX_SUMMARY
-
-
-def _give_up(db: DB, data: Path, agent: str, sid: str, name: str, missed: list) -> bool:
-    """A report some recipients could not be mailed: retried for REPORT_GIVE_UP, then one board line names the
-    session and how many missed it (names and reasons in its detail), so a report is never lost silently. True once
-    it is given up; a refused line is logged and tried again on the next tick."""
-    key = f"report_retry:{agent}:{name}"
-    with db as conn:
-        conn.execute("INSERT OR IGNORE INTO kv(key, value) VALUES (?, ?)", (key, str(time.time())))
-    first = float(db.query("SELECT value FROM kv WHERE key=?", (key,))[0]["value"])
-    if time.time() - first < REPORT_GIVE_UP:
-        return False
-    names = {r["session_id"]: r["name"] for r in db.query(
-        "SELECT session_id, COALESCE(name, session_id) name FROM sessions WHERE session_id IN (%s)"
-        % ",".join("?" * (len(missed) + 1)), [sid] + [to for to, _ in missed])}
-    display = registry.known().get(agent, {}).get("display", agent)
-    me = names.get(sid, sid)
-    clip = lambda n, k: n if len(n) <= k else n[:k - 1] + "…"
-    who = ", ".join(clip(names.get(to, to), 24) for to, _ in missed)
-    line = lambda w: (f"{clip(me, 40)} ({clip(display, 20)}) finished a turn whose report could not be mailed to "
-                      f"{len(missed)} recipient(s){w} for over an hour, so it was given up. Read it with `nd read`; "
-                      "the detail says who and why.")
-    summary = line(f" ({who})")
-    if len(summary) > board_max():
-        summary = line("")                      # a count only: the names are in the detail
-    detail = f"Session: {me}. " + "; ".join(f"{names.get(to, to)}: {why}" for to, why in missed)
-    try:
-        from . import board
-        board.add(db, "note", summary[:board_max()], by="board", session_id=sid, detail=detail[:4000])
-    except Exception as e:          # not said yet: logged, and tried again next tick, never dropped silently
-        from .control import log_action
-        log_action(data, f"report of {me} ({name}) not mailed to {len(missed)} and its board note refused: {e}")
-        return False
-    return True
-
-
 def drain(db: DB, data: Path, limit: int = 20) -> int:
-    """Finished turns of every second agent. A done file's first pass does everything once: records its cost, runs
-    signin, builds its report (kept in kv) and moves handoff_since to the turn's own time. Its mail then goes to each
-    recipient once; a refused send keeps the file, and later ticks mail the kept report only to who missed it, until
-    REPORT_GIVE_UP. Held files do not count toward `limit`."""
+    """Finished turns of every second agent: record the cost, mail the report. Each file is handled once."""
     sent = 0
     for agent in [a for a in registry.known() if a != "claude"]:
         d = Path(data) / agent / "done"
@@ -244,12 +195,7 @@ def drain(db: DB, data: Path, limit: int = 20) -> int:
             continue
         handled = d / "handled"
         handled.mkdir(exist_ok=True, mode=0o700)
-        fresh = 0
-        for f in sorted(d.glob("*.json")):
-            held = f"report_held:{agent}:{f.name}"
-            kept = db.query("SELECT value FROM kv WHERE key=?", (held,))
-            if not kept and fresh >= limit:
-                continue                    # the rest wait for the next tick; held files keep retrying
+        for f in sorted(d.glob("*.json"))[:limit]:
             try:
                 fd = os.open(f, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
                 with os.fdopen(fd) as fh:
@@ -259,46 +205,32 @@ def drain(db: DB, data: Path, limit: int = 20) -> int:
             except (OSError, ValueError, KeyError, TypeError):
                 os.replace(f, handled / (f.name + ".bad"))
                 continue
-            if kept:
-                held_report = json.loads(kept[0]["value"])
-            else:
-                fresh += 1
-                prev = db.query("SELECT value FROM kv WHERE key=?", (f"handoff_since_{sid}",))
-                since = prev[0]["value"] if prev else ""
-                held_report = {"text": report(db, sid, since, str(t.get("text") or ""), t.get("exit")), "since": since}
-                with db as conn:            # once: the cost, the report, and where the next turn's report starts
+            mark = f"spend_recorded:{agent}:{f.name}"   # once per turn, however often a failed mail retries the file
+            if not db.query("SELECT 1 FROM kv WHERE key=?", (mark,)):
+                with db as conn:
                     budget.record(db, agent, sid, str(t.get("ts") or ledger.now_iso()), t.get("costUsd"), t.get("usage"),
                                   conn=conn)
-                    conn.execute("INSERT INTO kv(key, value) VALUES (?, ?)", (held, json.dumps(held_report)))
-                    conn.execute("INSERT INTO kv(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                                 (f"handoff_since_{sid}", str(t.get("ts") or ledger.now_iso())))
-                    # sessions started before 0.1.82 had no path until the full import found it
-                    conn.execute("UPDATE sessions SET transcript_path=? WHERE session_id=? AND transcript_path IS NULL",
-                                 (str(Path(data) / agent / "transcripts" / f"{t['sessionId']}.jsonl"), sid))
-                signin(db, agent, sid, t.get("exit") == 0, str(t.get("text") or ""))
-            missed = []
+                    conn.execute("INSERT OR IGNORE INTO kv(key, value) VALUES (?, '1')", (mark,))
+            signin(db, agent, sid, t.get("exit") == 0, str(t.get("text") or ""))
+            with db as conn:          # sessions started before 0.1.82 had no path until the full import found it
+                conn.execute("UPDATE sessions SET transcript_path=? WHERE session_id=? AND transcript_path IS NULL",
+                             (str(Path(data) / agent / "transcripts" / f"{t['sessionId']}.jsonl"), sid))
+            prev = db.query("SELECT value FROM kv WHERE key=?", (f"handoff_since_{sid}",))
+            since = prev[0]["value"] if prev else ""
+            text = report(db, sid, since, str(t.get("text") or ""), t.get("exit"))
             for to in recipients(db, sid, t.get("fromSession")):
-                got = f"report_mailed:{agent}:{f.name}:{to}"     # a retry mails only who did not get it yet
-                if db.query("SELECT 1 FROM kv WHERE key=?", (got,)):
-                    continue
                 try:
-                    try:
-                        mail.send(db, to, held_report["text"], sender=sid, kind="mail", fyi=True)
-                    except Exception as e:  # key-shaped words, too long: the report goes without its words
-                        mail.send(db, to, report(db, sid, held_report["since"], f"(its words were not sent: {e})",
-                                                 t.get("exit")), sender=sid, kind="mail", fyi=True)
-                except Exception as e:      # the hourly limit, a database error: kept, and tried again next tick
-                    missed.append((to, str(e)))
-                    continue
-                with db as conn:
-                    conn.execute("INSERT OR IGNORE INTO kv(key, value) VALUES (?, '1')", (got,))
+                    mail.send(db, to, text, sender=sid, kind="mail", fyi=True)
+                except Exception as e:      # refused (key-shaped words, too long): the report goes without its words
+                    mail.send(db, to, report(db, sid, since, f"(its words were not sent: {e})", t.get("exit")),
+                              sender=sid, kind="mail", fyi=True)
                 sent += 1
-            if missed and not _give_up(db, data, agent, sid, f.name, missed):
-                continue                    # the done file stays: the next tick retries
+            with db as conn:
+                conn.execute("INSERT INTO kv(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                             (f"handoff_since_{sid}", ledger.now_iso()))
             os.replace(f, handled / f.name)
             with db as conn:
-                conn.execute("DELETE FROM kv WHERE key=? OR key=? OR key LIKE ? ESCAPE '\\'",
-                             (held, f"report_retry:{agent}:{f.name}", _like(f"report_mailed:{agent}:{f.name}:") + "%"))
+                conn.execute("DELETE FROM kv WHERE key=?", (mark,))
         cutoff = time.time() - DONE_KEEP_DAYS * 86400
         for old in handled.glob("*"):
             try:

@@ -277,7 +277,7 @@ function drawUsage(agents) {
     const cell = el("div", "ucell"); cell.appendChild(el("span", "who", ag.short));
     const wins = el("div", "wins");
     if (ag.totals) {   // a second agent (Grok): its own per-turn totals; no plan limit is reported, so no bar
-      ag.totals.forEach((t) => { const row = el("div", "uwin"); row.appendChild(el("span", "wl", t.label));
+      ag.totals.forEach((t) => { const row = el("div", "uwin utot"); row.appendChild(el("span", "wl", t.label));
         row.appendChild(el("span", "unote", totalsWords(t))); row.title = totalsTitle(t); wins.appendChild(row); });
       const n = el("div", "unote", "no plan limit reported; see grok.com"); wins.appendChild(n);
       cell.appendChild(wins); u.appendChild(cell); return;
