@@ -75,7 +75,7 @@ def carry_on(db: DB, agent: str) -> dict:
     return status(db, agent)
 
 
-def record(db: DB, agent: str, session_id: str | None, ts: str, cost, usage=None) -> None:
+def record(db: DB, agent: str, session_id: str | None, ts: str, cost, usage=None, conn=None) -> None:
     """One finished turn's cost and tokens, as the agent itself reported them (Grok's --output-format json `usage`);
     anything it did not report is NULL, never 0."""
     tokens = cache_read = None
@@ -84,9 +84,13 @@ def record(db: DB, agent: str, session_id: str | None, ts: str, cost, usage=None
         if all(isinstance(p, int) for p in parts[:2]):
             tokens = sum(p for p in parts if isinstance(p, int))   # input + output + cache writes
         cache_read = usage.get("cache_read_input_tokens") if isinstance(usage.get("cache_read_input_tokens"), int) else None
-    with db as conn:
-        conn.execute("INSERT INTO agent_spend(agent, session_id, ts, cost_usd, tokens, cache_read) VALUES (?,?,?,?,?,?)",
-                     (agent, session_id, ts, float(cost) if isinstance(cost, (int, float)) else None, tokens, cache_read))
+    row = (agent, session_id, ts, float(cost) if isinstance(cost, (int, float)) else None, tokens, cache_read)
+    sql = "INSERT INTO agent_spend(agent, session_id, ts, cost_usd, tokens, cache_read) VALUES (?,?,?,?,?,?)"
+    if conn is not None:            # the caller's transaction (handoff.drain: with the turn's other first-pass marks)
+        conn.execute(sql, row)
+        return
+    with db as c:
+        c.execute(sql, row)
 
 
 def totals(db: DB, agent: str, now: float | None = None) -> list[dict]:
