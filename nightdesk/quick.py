@@ -37,15 +37,17 @@ def transcript(messages: list) -> str:
 
 
 def ask(adapter, data: Path, messages: list, model: str | None = None) -> dict:
-    """`model`: quick chat's role tier (tiers.py, Light: haiku) unless one is named."""
+    """`model`: quick chat's role tier (tiers.py, Light: haiku, with its effort) unless one is named."""
+    effort = None
     if model is None:
         from . import tiers
-        model = tiers.role_model("quick") or "haiku"
+        model, effort = tiers.role_opts("quick")
+        model = model or "haiku"
     text = transcript(messages)
     folder = data / "quick"          # an empty folder: no project instructions are picked up
     folder.mkdir(parents=True, exist_ok=True)
     try:
-        p = subprocess.run(adapter.quick_argv(SYSTEM, model), input=text, capture_output=True, text=True,
+        p = subprocess.run(adapter.quick_argv(SYSTEM, model, effort), input=text, capture_output=True, text=True,
                            cwd=folder, env=tmuxctl.clean_env(), timeout=TIMEOUT)
     except FileNotFoundError:
         raise Refused("Claude Code was not found on this machine.")

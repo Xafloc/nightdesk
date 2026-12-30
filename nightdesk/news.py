@@ -48,13 +48,17 @@ def topics(db: DB) -> list[str]:
 
 
 def model(db: DB) -> str:
-    """The owner's pick in Admin; else the morning brief's role tier (tiers.py), when it names one of MODELS."""
+    """The owner's pick in Admin always; else the morning brief's role tier (tiers.py); else sonnet."""
+    return model_and_effort(db)[0]
+
+
+def model_and_effort(db: DB) -> tuple[str, str | None]:
     m = _kv(db, "news_model", "")
     if m in MODELS:
-        return m
+        return m, None                      # picked in Admin: the owner's choice, never a role's
     from . import tiers
-    r = tiers.role_model("news")
-    return r if r in MODELS else "sonnet"
+    r_model, r_effort = tiers.role_opts("news")
+    return (r_model, r_effort) if r_model else ("sonnet", None)
 
 
 def job(db: DB):
@@ -187,10 +191,12 @@ def fire(db: DB, data: Path, adapters: dict, job_row, now: float, *, wait: bool 
     adapter = adapters.get("claude")
     if adapter is None:
         return _start_run(db, job_row["id"], "failed", "Claude Code is not set up here.", now=now)
+    m, e = model_and_effort(db)                 # before the run is marked running: nothing here may leave it stuck
+    argv = adapter.news_argv(m, e)
     rid = _start_run(db, job_row["id"], now=now)
     with _lock:
         _running.add(rid)
-    args = (db, data, adapter, rid, adapter.news_argv(model(db)),
+    args = (db, data, adapter, rid, argv,
             prompt(topics(db), lookback_hours(db, now), datetime.fromtimestamp(now).strftime("%A %d %B %Y")))
     if wait:
         _run(*args)

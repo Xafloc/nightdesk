@@ -4,11 +4,14 @@
 
 - **Model tiers** (#187, your YES on item 647). Four tiers, Light, Normal, Hard and Premium, each a model and an effort
   level per provider, one line each in config.toml (`[tiers.claude]`: Light = Haiku, Normal = Sonnet medium, Hard =
-  Opus high, Premium = Opus max). Pick one when starting a session (New session, or `nd launch --tier`); the card
-  shows it, and a resume, a restore or a /clear keeps the same model and effort. `nd tiers` lists what is in force.
-- **Roles** pick a tier, and a provider if not the default: night tasks start on Normal, quick chat and the morning
-  brief on Light (unless you picked the brief's model in Admin); the chief, your sessions, workers and the reviewers
-  stay on "default", which adds no flag, as before. A line Nightdesk cannot use keeps the defaults and says why.
+  Opus high, Premium = Opus max). Pick one when starting a session (New session, or `nd launch --tier`); a model or
+  effort you also pick replaces only that half. The card shows the tier, and a resume, a restore or a /clear keeps the
+  same model and effort, or the model you switched to inside the session. `nd tiers` lists what is in force.
+- **Roles** pick a tier: night tasks start on Normal, quick chat and the morning brief on Light; the chief, your
+  sessions, workers and the reviewers stay on "default", which adds no flag, as before. A model you chose yourself
+  always wins: the brief's model picked in Admin, a night task queued with its own model or effort. A night task that
+  cannot start fails on its own and says why; the rest of the night goes on. A line Nightdesk cannot use keeps the
+  defaults and says why.
 
 ## 0.1.102
 

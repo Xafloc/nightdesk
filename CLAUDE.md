@@ -255,9 +255,11 @@ Restart the real server only through systemd. Never kill by matching a name or c
   over resumes with the project setting). "Off" only omits the flag: Claude Code's `remoteControlAtStartup` overrides it.
 - Options offered in New session come from Claude Code: models from its catalogue cache,
   effort levels from `claude --help`. "Default" adds no flag. A tier (`tiers.py`, #187) names a model and effort
-  from config.toml's table; a model or effort named outright wins, and Claude Code's own aliases (haiku, sonnet, opus)
-  are accepted. An agent that lists no models (Grok) takes what config.toml names, and no effort flag. A `role` gives
-  the tier when none is asked for; "default" adds no flag. The tier, model and effort are kept per session
+  from config.toml's table (`tiers.launch_opts`): a model or effort the owner named always wins over a role, and beside
+  a named tier replaces only that half; Claude Code's own aliases (haiku, sonnet, opus) are accepted. Claude Code's
+  model and effort lists are required (unreadable refuses, as before tiers); an agent that lists none by design (Grok)
+  takes what config.toml names, and no effort flag. A `role` gives the tier when nothing is named; "default" adds no
+  flag; only review2 names a provider. A night task whose start is refused fails alone (`clock._start_night`). The tier, model and effort are kept per session
   (`tiers.record`) and passed again by `control.resume` and `standing.restore` (`tiers.resume_opts`).
 - Live checks that need a real agent use a scratch data folder, a scratch tmux socket, the
   small model and `remote_control = false`.

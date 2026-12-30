@@ -155,7 +155,7 @@ class QuickAdapter:
     def __init__(self, reply=None, error=False):
         self.reply, self.error = reply, error
 
-    def quick_argv(self, system, model="haiku"):
+    def quick_argv(self, system, model="haiku", effort=None):
         out = json.dumps({"type": "result", "subtype": "success", "is_error": self.error,
                           "result": self.reply if self.reply is not None else "__ECHO__"})
         code = ("import sys,json,os; t=sys.stdin.read(); o=json.loads(%r);"
