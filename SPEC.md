@@ -324,7 +324,9 @@ The owner switches a session's tier on the page only (Interact, Tier; `/api/sess
 `/model X` and `/effort X` also save X as the owner's default for new sessions, so they are never typed: the session is
 ended and resumed with the new flags once nothing would be cut off (idle 20 s, nothing typed in its box, no question,
 mail or background command) and only if it can be resumed; until then the switch waits (kv `tier_pending_<sid>`) and
-the clock moves it (`tiers.apply_pending`). A failed move is said on the Tier button. Default keeps the current model.
+the clock moves it (`tiers.apply_pending`); a move claims the waiting mark, so only one mover acts. A failed move,
+or an end refused after it stopped the chat, is said on the Tier button; a later resume clears it. Default keeps the
+current model (an explicit record).
 
 ## 9. The chief and the whiteboard
 

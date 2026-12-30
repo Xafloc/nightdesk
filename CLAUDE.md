@@ -271,7 +271,11 @@ Restart the real server only through systemd. Never kill by matching a name or c
   (`updates.why_not` with a 20 s settle, a fresh idle reading from `adapter.live()`, an empty input box), else it waits
   (`tier_pending_<sid>`, carried by /clear) for `tiers.apply_pending` (clock, `PER_TICK`, each refusal its own). It
   asks `control.resume_blockers` before ending, keeps the long-lived token if the process ran on it, and says a failed
-  move in `tier_failed_<sid>` (the Tier button). Default only clears the record: a resumed chat keeps its model.
+  move in `tier_failed_<sid>` (the Tier button), an end refused after it stopped the chat too. A move claims the
+  pending mark first (`_claim`), so the page and the clock never both move one chat. Every resume and restore that
+  used the record calls `tiers.started`: the switch is done, the failure note goes, and `seen` starts again so the
+  importer learns that start's first model. Default stores an explicit `default` record: a resumed chat keeps its
+  model, and a chief desk is not given its role tier.
 - Live checks that need a real agent use a scratch data folder, a scratch tmux socket, the
   small model and `remote_control = false`.
 

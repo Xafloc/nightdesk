@@ -309,11 +309,13 @@ def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
         from . import guard
         rules = guard.resume_rules(db, sid, adapter.name, getattr(adapter, "typed", True) is not False, s["cwd"])
         from . import tiers
+        opts = tiers.resume_opts(db, sid, settings.tiers, adapter.name)
         argv = adapter.resume_argv(s["agent_session_id"], name=name, remote_control=remote_of(db, sid, settings),
-                                   **rules, **tiers.resume_opts(db, sid, settings.tiers, adapter.name))
+                                   **rules, **opts)
         tmux.new_session(tname, s["cwd"],
                          claude_token.wrap(argv, force=with_token) if adapter.name == "claude" else argv,
                          env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name, **_session_env(db)})
+        tiers.started(db, sid, opts)    # a waiting switch is done; the importer learns this start's first model
     except Exception as e:
         with db as conn:
             ledger.set_ended(conn, sid, "lost", "could not start", ledger.now_iso())

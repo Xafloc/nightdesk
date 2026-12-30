@@ -233,7 +233,8 @@ class LaunchByTierTest(TempCase):
         self.assertIsNotNone(procs.proc_start(pane.pid))                            # still running
         out = tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"], "default", later)
         self.assertEqual(out["applied"], "kept")                                    # no flag: nothing to move
-        self.assertIsNone(tiers.of(self.db, res["session_id"]))
+        self.assertEqual((tiers.of(self.db, res["session_id"])["tier"], tiers.resume_opts(self.db, res["session_id"])),
+                         ("default", {}))                                           # explicit: no role tier later
         self.assertIsNotNone(procs.proc_start(pane.pid))
 
     def test_a_draft_in_the_input_box_holds_the_move(self):
@@ -246,6 +247,50 @@ class LaunchByTierTest(TempCase):
         with mock.patch.object(tmuxctl, "input_is_empty", lambda styled: False):
             out = tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"], "hard", later)
         self.assertEqual((out["applied"], out["why"]), ("after this turn", "something is typed in its input box"))
+
+    def test_a_tier_picked_mid_turn_is_kept_and_a_later_model_command_wins(self):
+        res = self.launch(tier="hard")                                             # opus
+        sid = res["session_id"]
+        with self.db as conn:                                                      # its first turn is still running
+            tiers.saw(conn, sid, "claude-opus-5-6")
+            conn.execute("UPDATE sessions SET model='claude-opus-5-6' WHERE session_id=?", (sid,))
+        tiers.record(self.db, sid, "light", "haiku", None)                         # Light picked meanwhile
+        self.ended(sid)
+        control.resume(self.db, self.data, self.tmux, self.a, self.settings, sid)
+        self.assertEqual(self.a.last_resume["model"], "haiku")                    # the move, not taken for /model
+        with self.db as conn:                                                      # its first turn after the move
+            tiers.saw(conn, sid, "claude-haiku-5-5")
+            conn.execute("UPDATE sessions SET model='claude-opus-5-6' WHERE session_id=?", (sid,))   # then /model opus
+        self.ended(sid)
+        control.resume(self.db, self.data, self.tmux, self.a, self.settings, sid)
+        self.assertEqual(self.a.last_resume["model"], "claude-opus-5-6")          # the owner's later choice
+
+    def test_a_start_finishes_a_waiting_switch_and_clears_an_old_failure(self):
+        res = self.launch(tier="light")
+        sid = res["session_id"]
+        tiers._pending(self.db, sid, True)
+        tiers._failed(self.db, sid, "It was ended for its new tier but did not start again.")
+        self.ended(sid)
+        control.resume(self.db, self.data, self.tmux, self.a, self.settings, sid)
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key IN (?, ?)", (f"tier_pending_{sid}", f"tier_failed_{sid}")))
+
+    def test_a_refused_end_is_said_and_only_one_mover_wins(self):
+        later = datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp() + 60
+        res = self.launch(tier="light")
+        sid = res["session_id"]
+        self.come_alive(res)
+        with self.db as conn:
+            conn.execute("UPDATE sessions SET activity_at='2027-01-01T00:00:00Z' WHERE session_id=?", (sid,))
+        from unittest import mock
+        with mock.patch.object(control, "end", side_effect=control.Refused("It is still running after 10 s.")):
+            with self.assertRaises(tiers.TierError) as cm:
+                tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, sid, "hard", later)
+        self.assertIn("did not finish", str(cm.exception))
+        self.assertIn("did not finish", self.db.query("SELECT value FROM kv WHERE key=?", (f"tier_failed_{sid}",))[0][0])
+        self.assertFalse(tiers._claim(self.db, sid))                               # nothing left to take
+        tiers._pending(self.db, sid, True)
+        self.assertTrue(tiers._claim(self.db, sid))
+        self.assertFalse(tiers._claim(self.db, sid))                               # the second mover gets nothing
 
     def test_clear_carries_the_tier(self):
         res = self.launch(tier="normal")

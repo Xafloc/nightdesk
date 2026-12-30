@@ -273,9 +273,11 @@ def switch(db, data, tmux, adapter, settings, sid: str, tier: str, now: float) -
     if not rows:
         raise TierError("There is no such session.")
     if tier == DEFAULT:
-        # no flag: a resumed conversation keeps the model it was on, so moving it now would change nothing
-        record(db, sid, None, None, None)
+        # no flag: a resumed conversation keeps the model it was on, so moving it now would change nothing. Kept as
+        # an explicit record, so a chief desk is not then given its role's tier (resume_opts)
+        record(db, sid, DEFAULT, None, None)
         _pending(db, sid, False)
+        _failed(db, sid, None)
         return {"tier": tier, "applied": "kept", "why": "Default adds no flag: it keeps the model it is on, and "
                 "only a new session starts on the agent's own default"}
     model, effort = resolve(settings.tiers, adapter.name, tier)
@@ -337,9 +339,15 @@ def _why_wait(db, tmux, adapter, sid: str, now: float) -> str | None:
     return None
 
 
+def _claim(db, sid: str) -> bool:
+    """Take the pending mark: only the one who deletes it moves the chat (the page and the clock run apart)."""
+    with db as conn:
+        return conn.execute("DELETE FROM kv WHERE key=?", (f"tier_pending_{sid}",)).rowcount > 0
+
+
 def _move_if_safe(db, data, tmux, adapter, settings, sid: str, now: float) -> str | None:
     """Move it now if nothing would be cut off and it can be resumed; otherwise say why it waits. Raises Refused
-    when it cannot be resumed (asked before it is ended), or when it was ended and the resume then failed."""
+    when it cannot be resumed (asked before it is ended), or when ending or resuming it then failed."""
     from . import claude_token, control, procs
     why = _why_wait(db, tmux, adapter, sid, now)
     if why is not None:
@@ -348,15 +356,42 @@ def _move_if_safe(db, data, tmux, adapter, settings, sid: str, now: float) -> st
     control.resume_blockers(db, adapter, s)          # before it is ended: never a chat left stopped by a switch
     _, pane = control.prove(db, tmux, adapter, sid)
     token = adapter.name == "claude" and procs.env_has(pane.pid, claude_token.VAR) is True   # keep the token
-    control.end(db, data, tmux, adapter, sid)
-    _pending(db, sid, False)
+    if not _claim(db, sid):
+        return "it is already being moved"
+    try:
+        control.end(db, data, tmux, adapter, sid)
+    except control.Refused as e:         # end may have stopped it before refusing: say so, never a silent stop
+        why = (f"Ending it for its new tier did not finish: {e} If it has stopped, resume it from its card; it starts "
+               "on the new tier.")
+        _failed(db, sid, why)
+        raise control.Refused(why)
     try:
         control.resume(db, data, tmux, adapter, settings, sid, with_token=token)
     except control.Refused as e:
-        _failed(db, sid, f"It was ended for its new tier but did not start again: {e} Resume it from its card.")
-        raise control.Refused(f"It was ended for its new tier but did not start again: {e} Resume it from its card.")
+        why = f"It was ended for its new tier but did not start again: {e} Resume it from its card."
+        _failed(db, sid, why)
+        raise control.Refused(why)
     control.log_action(data, f"tier: session={sid} moved to its new tier")
     return None
+
+
+def started(db, sid: str, opts: dict) -> None:
+    """A start (resume, restore) used the record's flags `opts`: a switch waiting for it is done, an old failure note
+    goes, the model it now runs on is the record's, and `seen` starts again so the importer learns the first model
+    of this start (a later /model is then told apart, and a tier picked mid-turn is not mistaken for one)."""
+    with db as conn:
+        conn.execute("DELETE FROM kv WHERE key IN (?, ?)", (f"tier_pending_{sid}", f"tier_failed_{sid}"))
+        row = conn.execute("SELECT value FROM kv WHERE key=?", (f"tier_{sid}",)).fetchone()
+        if not row:
+            return
+        try:
+            d = json.loads(row[0])
+        except ValueError:
+            return
+        if opts.get("model"):
+            d["model"] = opts["model"]
+        d["seen"] = None
+        conn.execute("UPDATE kv SET value=? WHERE key=?", (json.dumps(d), f"tier_{sid}"))
 
 
 def apply_pending(db, data, tmux, adapters: dict, settings, now: float, limit: int = PER_TICK) -> list[str]:
