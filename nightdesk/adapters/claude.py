@@ -359,6 +359,18 @@ class Adapter:
                             "main": m.get("section") == "main"})
         return out
 
+    def default_choice(self) -> dict:
+        """What Claude Code starts on with no --model or --effort flag: the `model` and `effortLevel` in its own
+        settings.json (None when not set or unreadable). Only those two keys are read."""
+        try:
+            with open(self.config_dir / "settings.json") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            return {"model": None, "effort": None}
+        d = d if isinstance(d, dict) else {}
+        pick = lambda k: d.get(k) if isinstance(d.get(k), str) and d.get(k).strip() else None
+        return {"model": pick("model"), "effort": pick("effortLevel")}
+
     def efforts(self) -> list[str]:
         """Effort levels as `claude --help` lists them. Empty when they cannot be read. A failed read is remembered
         for a minute only: one bad read must not refuse every night task until a restart, and a hanging --help must

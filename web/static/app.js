@@ -862,7 +862,11 @@ async function newSession(folder) {
   const trow = field("Tier", chips("tier", [["", "Auto", "The project's tier from its card, else the one Admin, Models gives sessions you start; a model or effort picked below is used on its own instead"], ["default", "Default", "No model or effort flag (the agent's own choice), unless one is picked below"]]
     .concat(["light", "normal", "hard", "premium"].map((t) => [t, t[0].toUpperCase() + t.slice(1), tierLine(t)]))));
   trow.title = "Light to Premium: a model or effort picked below replaces only that half of the tier. On Auto or Default, a model or effort picked below is used on its own";
-  const tierTitles = () => trow.querySelectorAll(".pchip").forEach((c, i) => { if (i >= 2) c.title = tierLine(["light", "normal", "hard", "premium"][i - 2]); });
+  // Default says what the agent itself starts on with no flag (tiers.default_shown), never a guess
+  const dflt = () => ((o.agents.find((x) => x.name === pick.agent) || {}).default || {});
+  const tierTitles = () => trow.querySelectorAll(".pchip").forEach((c, i) => { if (i >= 2) c.title = tierLine(["light", "normal", "hard", "premium"][i - 2]);
+    if (i === 1) { const d = dflt(); c.textContent = d.label ? "Default · " + d.label : "Default"; c.title = "No model or effort flag, unless one is picked below. " + (d.title || ""); } });
+  tierTitles();
   agentChips.addEventListener("click", tierTitles);   // each agent has its own table
   if (o.tiers_error) m.body.appendChild(el("div", "cmeta pwarn", o.tiers_error));
   (o.tiers_problems || []).forEach((p) => m.body.appendChild(el("div", "cmeta pwarn", "Claude Code would refuse " + p)));
@@ -1046,6 +1050,8 @@ const baseName = (p) => String(p || "").replace(/\/+$/, "").replace(/^.*\//, "")
 function projectTier(body, c) {
   const box = el("div"); body.appendChild(box);
   const TIERL = [["", "Its roles"], ["default", "Default"], ["light", "Light"], ["normal", "Normal"], ["hard", "Hard"], ["premium", "Premium"]];
+  // what Default starts this project's primary agent on (tiers.default_shown), read once per page
+  window.ndDefaults = window.ndDefaults || api("/api/models").then((d) => d.defaults || {}).catch(() => ({}));
   const label = (v) => (TIERL.find(([x]) => x === (v || "")) || [, v])[1];
   const draw = () => {
     box.replaceChildren();
@@ -1056,7 +1062,9 @@ function projectTier(body, c) {
     const row = el("div", "picker"); const now = c.tier_own || "";
     TIERL.forEach(([v, t]) => {
       const b = el("button", "pchip", v === "" && c.tier_from ? "From " + baseName(c.tier_from) : t); b.setAttribute("aria-pressed", String(now === v));
-      b.title = v === "" ? (c.tier_from ? "Nothing set on this project: it uses " + baseName(c.tier_from) + "'s tier" : "The tier each role has in Admin, Models") : v === "default" ? "No model or effort flag" : "";
+      if (v === "default") window.ndDefaults.then((ds) => { const x = ds[c.primary || "claude"] || {}; if (x.label) { b.textContent = "Default · " + x.label; b.dataset.dflt = x.title || ""; } });
+      b.title = v === "" ? (c.tier_from ? "Nothing set on this project: it uses " + baseName(c.tier_from) + "'s tier" : "The tier each role has in Admin, Models") : v === "default" ? "No model or effort flag: the agent's own choice" : "";
+      if (v === "default") window.ndDefaults.then((ds) => { const x = ds[c.primary || "claude"] || {}; if (x.title) b.title += ". " + x.title; });
       b.addEventListener("click", async () => {
         try { const r = await post("/api/projects/tier", { cwd: c.cwd, tier: v || null });
           Object.assign(c, { tier: r.tier, tier_own: r.tier_own, tier_project: r.tier_project, tier_from: r.tier_from });
@@ -2374,9 +2382,15 @@ function modelsAdmin(body) {
       });
     });
     body.appendChild(el("div", "label flabel", "Who uses which tier"));
-    const tierOpts = [["default", "Default"]].concat(tiersL.map((t) => [t, t[0].toUpperCase() + t.slice(1)]));
+    const dfl = (a) => ((d.defaults || {})[a] || {});   // what Default starts each agent on (tiers.default_shown)
+    const optsFor = (a) => [["default", "Default" + (dfl(a).label ? " · " + dfl(a).label : "")]].concat(tiersL.map((t) => [t, t[0].toUpperCase() + t.slice(1)]));
+    const rv0 = f.roles.find((r) => r.role === "review2");   // the second reviewer's Default is its own agent's
+    const tierOpts = optsFor(f.provider);
+    body.appendChild(el("div", "cmeta", "Default adds no flag, so each agent starts on its own choice: "
+      + Object.keys(d.defaults || {}).map((a) => a + ", " + (dfl(a).label || "unknown")).join("; ") + ". "
+      + Object.keys(d.defaults || {}).map((a) => dfl(a).title || "").join(" ")));
     f.roles.forEach((r) => { st.roles[r.role] = r.tier;
-      const rw = row(r.words, chipsOf(tierOpts, r.tier, (v) => { st.roles[r.role] = v; }));
+      const rw = row(r.words, chipsOf(r.role === "review2" ? optsFor((rv0 && rv0.provider) || "grok") : tierOpts, r.tier, (v) => { st.roles[r.role] = v; }));
       if (r.role === "news" && d.news_picked) rw.appendChild(el("span", "cmeta pwarn", "The brief uses " + d.news_picked + ", picked under Morning brief: choose Its tier there for this to apply.")); });
     const rv = f.roles.find((r) => r.role === "review2"); st.review2 = (rv && rv.provider) || "grok";
     row("The second reviewer is", chipsOf(agentsL.filter((a) => a === "claude" || a === "grok").map((a) => [a, a]), st.review2, (v) => { st.review2 = v; }),

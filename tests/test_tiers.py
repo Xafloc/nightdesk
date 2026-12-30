@@ -855,3 +855,66 @@ class PageSettingsTest(TempCase):
         self.assertEqual(tiers.project_tier(self.db, str(self.tmp)), "hard")
         tiers.save_project_tier(self.db, self.data, str(self.tmp), None)
         self.assertIsNone(tiers.project_tier(self.db, str(self.tmp)))
+
+
+class DefaultShownTest(unittest.TestCase):
+    """What "Default" (no flag) starts each agent on, read from the agent's own settings (owner item 715)."""
+
+    def setUp(self):
+        import json
+        self.json = json
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def claude(self, settings=None, catalogue=("claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-6")):
+        from nightdesk.adapters import claude
+        d = self.tmp / "dotclaude"
+        (d / "cache" / "model-catalog").mkdir(parents=True, exist_ok=True)
+        (d / "cache" / "model-catalog" / "x-cc.json").write_text(self.json.dumps(
+            {"catalog": {"config": {"models": [{"id": m, "section": "main"} for m in catalogue]}}}))
+        (d / "settings.json").unlink(missing_ok=True)
+        if settings is not None:
+            (d / "settings.json").write_text(self.json.dumps(settings))
+        return claude.Adapter(config_dir=d)
+
+    def test_claude_names_its_settings_model_and_says_when_effort_is_its_own(self):
+        out = tiers.default_shown(None, "claude", self.claude({"model": "opus", "permissions": {"allow": ["x"]}}))
+        self.assertEqual(out["label"], "Opus 5.6")                       # the alias as the catalogue's newest Opus
+        self.assertIn("Claude Code's own for that model", out["title"])
+        out = tiers.default_shown(None, "claude", self.claude({"model": "claude-sonnet-5-6", "effortLevel": "high"}))
+        self.assertEqual(out["label"], "Sonnet 5.6 high")
+        out = tiers.default_shown(None, "claude", self.claude())          # no settings.json: the plan's default
+        self.assertEqual(out["label"], "plan's model")
+        self.assertIn("No model in Claude Code's settings.json", out["title"])
+
+    def test_grok_names_its_server_default_and_never_reads_the_sign_in(self):
+        from nightdesk.adapters import grok
+        d = self.tmp / "dotgrok"
+        d.mkdir()
+        a = grok.Adapter(data=self.tmp / "data", config_dir=d)
+        self.assertEqual(tiers.default_shown(None, "grok", a)["label"], "unknown")     # nothing to read: unknown
+        (d / "settings_cache.json").write_text(self.json.dumps(
+            {"payload": self.json.dumps({"settings": {"default_model": "grok-9"}}), "signature": "s"}))
+        (d / "models_cache.json").write_text(self.json.dumps(
+            {"models": {"grok-9": {"info": {"name": "Grok 9", "reasoning_effort": "high"}}}}))
+        (d / "auth.json").write_text("not json, and never read")
+        opened = []
+        real = open
+        def watch(path, *a, **k):
+            opened.append(str(path))
+            return real(path, *a, **k)
+        from unittest import mock
+        with mock.patch("builtins.open", watch):
+            out = tiers.default_shown(None, "grok", a)
+        self.assertEqual(out["label"], "Grok 9 high")
+        self.assertFalse([p for p in opened if "auth" in p])
+
+    def test_the_page_shows_it_beside_each_default_chip(self):
+        js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()
+        self.assertIn('c.textContent = d.label ? "Default · " + d.label : "Default"', js)       # New session
+        self.assertIn('"Default" + (dfl(a).label ? " · " + dfl(a).label : "")', js)   # Admin, Models
+        self.assertIn('r.role === "review2" ? optsFor((rv0 && rv0.provider) || "grok") : tierOpts', js)
+        self.assertIn('b.textContent = "Default · " + x.label', js)                              # a project's card
+        srv = (Path(__file__).resolve().parent.parent / "nightdesk/server.py").read_text()
+        self.assertIn('"default": tiers.default_shown(db, name, a)', srv)
+        self.assertIn('"defaults": {n: tiers.default_shown(db, n, a) for n, a in adapters.items()}', srv)

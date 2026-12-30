@@ -372,7 +372,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             return {"agents": [{"name": name, "models": a.models(), "efforts": a.efforts(),
                                 "named_agents": a.named_agents(), "display": known.get(name, {}).get("display", name),
                                 "vendor": known.get(name, {}).get("vendor"), "second": getattr(a, "typed", True) is False,
-                                "installed": bool(a.executable()) if hasattr(a, "executable") else None}
+                                "installed": bool(a.executable()) if hasattr(a, "executable") else None,
+                                "default": tiers.default_shown(db, name, a)}     # what Default (no flag) starts on
                                for name, a in adapters.items()],
                     "roots": list(settings.launch_roots), "folders": queries.folders(db, ws_param(request)),
                     "tiers": tiers.describe(cfg), "tiers_error": " ".join(x for x in (settings.tiers_error, cfg_error) if x) or None,
@@ -712,6 +713,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             claude = adapters.get("claude")
             return {"in_force": tiers.describe(cfg), "base": tiers.describe(settings.tiers),
                     "saved": tiers.page_settings(db), "unused": unused,
+                    "defaults": {n: tiers.default_shown(db, n, a) for n, a in adapters.items()},
                     "save_refused": tiers.CONFIG_FIRST if settings.tiers_error else None, "error": " ".join(x for x in (settings.tiers_error, err) if x) or None,
                     "problems": tiers.problems(cfg, claude) if claude else [], "agents": list(adapters),
                     "tiers": list(tiers.TIERS), "roles": [{"role": r, "words": tiers.ROLE_WORDS[r]} for r in tiers.ROLES],

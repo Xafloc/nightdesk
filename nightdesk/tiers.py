@@ -21,6 +21,7 @@ page; any other resume keeps what the conversation was on.
 from __future__ import annotations
 
 import json
+import re
 import os
 
 TIERS = ("light", "normal", "hard", "premium")
@@ -183,6 +184,35 @@ def describe(cfg: dict) -> dict:
                        for p, table in cfg["tables"].items()},
             "roles": [{"role": r, "words": ROLE_WORDS[r], "tier": role_tier(cfg, r),
                        "provider": review_provider(cfg) if r == "review2" else None} for r in ROLES]}
+
+
+def _pretty(model: str) -> str:
+    """claude-opus-5-6 -> Opus 5.6; anything else as it is."""
+    m = re.fullmatch(r"claude-([a-z]+)-(\d+)-(\d+)(?:-\d{8})?", model or "")
+    return f"{m.group(1).capitalize()} {m.group(2)}.{m.group(3)}" if m else model
+
+
+def default_shown(db, agent: str, adapter) -> dict:
+    """What "Default" (no flag) starts this agent on, for the page: {"label", "title"}. Read from the agent's own
+    settings, never guessed: Claude Code's settings.json model (an alias like "opus" named by the first model of that
+    family in Claude Code's own catalogue, which lists the newest first), Grok's server-sent default. A part that cannot be read is said as unknown."""
+    c = getattr(adapter, "default_choice", lambda: {})() or {}
+    model, effort = c.get("model"), c.get("effort")
+    if agent == "claude":
+        if model in CLAUDE_ALIASES:      # the alias is the family's newest: the first Claude Code's catalogue lists
+            listed = [m["id"] for m in (adapter.models() or []) if m["id"].startswith(f"claude-{model}-")]
+            name = _pretty(listed[0]) if listed else model.capitalize()
+        else:
+            name = _pretty(model) if model else None
+        title = ((f"Claude Code's settings.json names {model!r}" + (f", today {name}" if name != model else "") + ". ")
+                 if model else "No model in Claude Code's settings.json: your plan's default model. ")
+        title += f"Effort: {effort} (settings.json)." if effort else "Effort: Claude Code's own for that model (it does not say which)."
+        return {"label": " ".join(x for x in (name or "plan's model", effort) if x), "title": title}
+    if not model:
+        return {"label": "unknown", "title": "Its default model could not be read."}
+    name = c.get("name") or model
+    return {"label": " ".join(x for x in (name, effort) if x),
+            "title": f"Its own default: {name}" + (f" at {effort} reasoning" if effort else "") + ", as its server sent it."}
 
 
 _IN_FORCE: dict | None = None             # the tiers the server loaded at start (use), so every path agrees
