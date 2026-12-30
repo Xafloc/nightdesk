@@ -7,6 +7,10 @@
   settings.json model (an alias such as "opus" named as the newest in Claude Code's list, today Opus 5.6) and its
   effort if set, else Claude Code's own; Grok's own default as its server sends it (Grok 4.7, high). Anything that
   cannot be read says so.
+- **Claude Code's own default model can be set in Admin, Models** (your YES on item 725). It changes the `model`
+  line in `~/.claude/settings.json`, so it is Claude Code's default outside Nightdesk too, and the page says so.
+  Only that line changes, only to a model Claude Code lists; the file is backed up first, and Undo puts it back.
+  Running sessions keep their model until they restart.
 
 ## 0.1.104
 

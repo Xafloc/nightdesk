@@ -2382,6 +2382,19 @@ function modelsAdmin(body) {
       });
     });
     body.appendChild(el("div", "label flabel", "Who uses which tier"));
+    // Claude Code's own default model (owner item 725): the model line in its settings.json, written only from here
+    const cd = d.claude_default;
+    if (cd) { const r = el("div", "picker");
+      if (cd.error) r.appendChild(el("span", "cmeta pwarn", cd.error));
+      else { const sel = el("select", "finput short"); [...new Set([cd.model || ""].concat(cd.choices || []))].forEach((x) => { const o = el("option", "", x || "(none set: your plan's default)"); o.value = x; sel.appendChild(o); });
+        sel.value = cd.model || ""; sel.style.width = "auto"; sel.style.maxWidth = "100%"; r.appendChild(sel);   // the whole id shows
+        r.appendChild(btn("Set", "tiny", async () => { if (!sel.value || sel.value === cd.model) return;
+          if (!(await confirmBox("Make " + sel.value + " Claude Code's default model? This changes ~/.claude/settings.json, so every Claude Code session starts on it, in Nightdesk and outside it. The file is backed up first.", "Set it"))) return;
+          try { await post("/api/models/claude-default", { model: sel.value }); toast("Claude Code's default is now " + sel.value + ". Running sessions keep theirs until they restart."); delete window.ndDefaults; modelsAdmin(body); } catch (e) { toast(e.message, true); } }));
+        if (cd.can_undo) r.appendChild(btn("Undo", "tiny", async () => { try { const x = await post("/api/models/claude-default", { undo: true }); toast("Undone: " + x.how + "."); delete window.ndDefaults; modelsAdmin(body); } catch (e) { toast(e.message, true); } })); }
+      const cr = row("Claude Code's own default", r, "Default adds no flag, so Claude Code starts on this");
+      body.insertBefore(cr, body.querySelector(".wsrow"));
+      body.insertBefore(el("div", "cmeta", "Claude Code's own default model, from ~/.claude/settings.json: Default uses it. Changing it here changes Claude Code's default outside Nightdesk too. Only that line is changed; the file is backed up first, and Undo puts it back."), cr); }
     const dfl = (a) => ((d.defaults || {})[a] || {});   // what Default starts each agent on (tiers.default_shown)
     const optsFor = (a) => [["default", "Default" + (dfl(a).label ? " · " + dfl(a).label : "")]].concat(tiersL.map((t) => [t, t[0].toUpperCase() + t.slice(1)]));
     const rv0 = f.roles.find((r) => r.role === "review2");   // the second reviewer's Default is its own agent's
