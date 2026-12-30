@@ -265,7 +265,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
   says so (`dropped` in the record, `tier_note`). The tier, model and effort are kept per session (`tiers.record`) for
   its card. `control.resume` and `standing.restore` pass no model or effort to Claude Code (`tiers.resume_opts`): it
   keeps the saved model and the owner's own /model or /effort; guessing those from the transcript found a new hole in
-  every review. Grok keeps no saved model, so its resume passes the recorded one.
+  every review. Grok keeps no saved model, so its resume passes the recorded one. The server's copy is in force
+  (`tiers.use`, read by quick chat and the brief through `in_force`, as by launches): a change needs a restart.
+  `tiers.problems` names a Claude line Claude Code would refuse (`nd tiers`, New session); quick chat and the brief
+  never pass an unlisted model to `claude -p` (`role_opts(adapter=)` keeps their own).
 - A live session's tier is switched only from the page (`api_session_tier`, refused while the review queue or the
   night shift owns it) by end + resume, never by typing `/model` or `/effort`: in Claude Code 2.1 both save the choice
   as the owner's default for every new session. `tiers.switch` moves it at once when `tiers._why_wait` is None

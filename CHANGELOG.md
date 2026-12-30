@@ -16,7 +16,8 @@
   always wins: the brief's model picked in Admin, a night task queued with its own model or effort. Default means no
   flag everywhere on the page (Launch, Queue, Timer). A night task that cannot start tries again ten minutes later,
   and is set aside with the reason after three tries; the rest of the night goes on meanwhile. The second reviewer is
-  Grok for now. A line Nightdesk cannot use keeps the defaults and says why.
+  Grok for now. A line Nightdesk cannot use keeps the defaults and says why, and a model or effort Claude Code does
+  not list is named in `nd tiers` and New session. Nightdesk reads the tiers when it starts: restart it after a change.
 - **Switch a chat's tier** from its Interact window (Tier). Nightdesk never types Claude Code's /model or /effort, which
   would also save them as your default for every new session: it ends the chat and resumes the same conversation on the
   new model once its turn is over and nothing is typed in its box (as a Claude Code update does), or at its next start

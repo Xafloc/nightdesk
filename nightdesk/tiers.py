@@ -105,7 +105,7 @@ def load(data: dict) -> dict:
             continue
         if not isinstance(lines, dict):
             raise TierError(f"[tiers.{p}] should list tiers, one per line.")
-        table = tables.setdefault(p, {})
+        table = tables.setdefault(p.lower(), {})     # an agent's name, as the provider is: [tiers.Claude] is claude
         for tier, line in lines.items():
             if tier not in TIERS:
                 raise TierError(f"[tiers.{p}] has {tier!r}; the tiers are light, normal, hard and premium.")
@@ -175,14 +175,69 @@ def describe(cfg: dict) -> dict:
                        "provider": review_provider(cfg) if r == "review2" else None} for r in ROLES]}
 
 
-def role_opts(role: str, provider: str = "claude") -> tuple[str | None, str | None]:
-    """The model and effort a role's tier names for a provider, read from config.toml now. (None, None) when the role
-    is on default or the file cannot be read or used: the caller keeps its own choice, and nothing is raised."""
-    cfg = current()
+_IN_FORCE: dict | None = None             # the tiers the server loaded at start (use), so every path agrees
+
+
+def use(cfg: dict) -> None:
+    """The server's own copy: quick chat and the brief read this, as launches do, not config.toml as edited since.
+    Nightdesk reads [tiers] and [roles] when it starts; a change needs a restart."""
+    global _IN_FORCE
+    _IN_FORCE = cfg
+
+
+def in_force() -> dict:
+    """The server's copy when there is one; otherwise config.toml now (defaults when a line cannot be used)."""
+    if _IN_FORCE is not None:
+        return _IN_FORCE
     try:
-        return resolve(cfg, provider, role_tier(cfg, role)) if cfg else (None, None)
+        from . import config, paths
+        return config.load(paths.config_dir()).tiers
+    except (Exception, SystemExit):         # config.load exits on a host it refuses: never here
+        return load({})
+
+
+def role_opts(role: str, provider: str = "claude", adapter=None) -> tuple[str | None, str | None]:
+    """The model and effort a role's tier names for a provider, in force now. (None, None) on default. With
+    `adapter`, a model or effort it does not list is left out (quick chat and the brief keep their own model then):
+    never passed to `claude -p` unchecked. Nothing is raised."""
+    cfg = in_force()
+    try:
+        model, effort = resolve(cfg, provider, role_tier(cfg, role))
     except TierError:
         return None, None
+    if adapter is not None and (model or effort):
+        bad = problems_of(adapter, model, effort)
+        if any(b.startswith("model") for b in bad):
+            return None, None
+        if bad:
+            effort = None
+    return model, effort
+
+
+def problems_of(adapter, model: str | None, effort: str | None) -> list[str]:
+    """What Claude Code would refuse in one tier line: words, not raised."""
+    out = []
+    if getattr(adapter, "name", "claude") != "claude":
+        return out
+    try:
+        listed = {m["id"] for m in adapter.models()} if hasattr(adapter, "models") else set()
+        levels = adapter.efforts() if effort and hasattr(adapter, "efforts") else []
+    except Exception:                       # unreadable lists: nothing to say, as at launch
+        listed, levels = set(), []
+    if model and listed and model not in listed and model not in CLAUDE_ALIASES:
+        out.append(f"model {model!r} is not one Claude Code lists")
+    if effort and levels and effort not in levels:
+        out.append(f"effort {effort!r} is not one of Claude Code's levels ({', '.join(levels)})")
+    return out
+
+
+def problems(cfg: dict, adapter) -> list[str]:
+    """Each Claude tier line Claude Code would refuse, in words, for `nd tiers` and New session."""
+    out = []
+    for tier, (model, effort) in cfg["tables"].get(adapter.name, {}).items():
+        for p in problems_of(adapter, model, effort):
+            out.append(f"[tiers.{adapter.name}] {tier}: {p}.")
+    return out
 
 
 # ---- what a session was started with ---------------------------------------------------------------------------
@@ -222,15 +277,6 @@ def resume_opts(db, sid: str, agent: str = "claude") -> dict:
     d = of(db, sid) or {}
     return {"model": d["model"]} if d.get("model") else {}
 
-
-def current() -> dict | None:
-    """config.toml's tiers now, for code that has no Settings at hand; None when it cannot be read or used."""
-    try:
-        from . import config, paths
-        s = config.load(paths.config_dir())
-        return None if s.tiers_error else s.tiers
-    except (Exception, SystemExit):         # config.load exits on a host it refuses: never here
-        return None
 
 
 # ---- switching a live chat's tier (phase C) ---------------------------------------------------------------------

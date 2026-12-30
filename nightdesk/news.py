@@ -52,12 +52,12 @@ def model(db: DB) -> str:
     return model_and_effort(db)[0]
 
 
-def model_and_effort(db: DB) -> tuple[str, str | None]:
+def model_and_effort(db: DB, adapter=None) -> tuple[str, str | None]:
     m = _kv(db, "news_model", "")
     if m in MODELS:
         return m, None                      # picked in Admin: the owner's choice, never a role's
     from . import tiers
-    r_model, r_effort = tiers.role_opts("news")
+    r_model, r_effort = tiers.role_opts("news", adapter=adapter)   # an unlisted model falls back to sonnet
     return (r_model, r_effort) if r_model else ("sonnet", None)
 
 
@@ -191,7 +191,7 @@ def fire(db: DB, data: Path, adapters: dict, job_row, now: float, *, wait: bool 
     adapter = adapters.get("claude")
     if adapter is None:
         return _start_run(db, job_row["id"], "failed", "Claude Code is not set up here.", now=now)
-    m, e = model_and_effort(db)                 # before the run is marked running: nothing here may leave it stuck
+    m, e = model_and_effort(db, adapter)        # before the run is marked running: nothing here may leave it stuck
     argv = adapter.news_argv(m, e)
     rid = _start_run(db, job_row["id"], now=now)
     with _lock:

@@ -838,6 +838,7 @@ async function newSession(folder) {
   const tierTitles = () => trow.querySelectorAll(".pchip").forEach((c, i) => { if (i) c.title = tierLine(["light", "normal", "hard", "premium"][i - 1]); });
   agentChips.addEventListener("click", tierTitles);   // each agent has its own table
   if (o.tiers_error) m.body.appendChild(el("div", "cmeta pwarn", o.tiers_error));
+  (o.tiers_problems || []).forEach((p) => m.body.appendChild(el("div", "cmeta pwarn", "Claude Code would refuse " + p)));
   m.body.appendChild(copts);
   const cfield = (label, node) => { copts.appendChild(el("div", "label flabel", label)); copts.appendChild(node); return node; };
   if (ag.named_agents.length) cfield("Named agent", chips("agent_name", [["", "None"]].concat(ag.named_agents.map((n) => [n, n]))));

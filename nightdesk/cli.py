@@ -343,7 +343,12 @@ def cmd_tiers(args):
     if settings.tiers_error:
         print(settings.tiers_error)
     d = tiers.describe(settings.tiers)
+    print("Nightdesk reads [tiers] and [roles] in config.toml when it starts: restart it after a change "
+          "(systemctl --user restart nightdesk). This is the file now.")
     print(f"Default provider (New session starts on it): {d['provider']}")
+    claude = registry.adapters().get("claude")
+    for p in (tiers.problems(settings.tiers, claude) if claude else []):
+        print("Claude Code would refuse: " + p)
     for p, table in d["tables"].items():
         print(f"{p}: " + ", ".join(f"{t} = {table[t]}" for t in tiers.TIERS if t in table))
     print("Roles:")
