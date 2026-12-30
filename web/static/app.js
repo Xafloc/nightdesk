@@ -809,13 +809,15 @@ async function newSession(folder) {
     gnote.textContent = second ? a.display + " works on a new branch in its own git worktree beside the project, and only in a project whose card allows it. "
       + "The project's code, and anything it reads there, goes to " + (a.vendor || "its maker") + ". It runs on your plan's usage, or within the weekly cap if you pay per use (Admin, Agents)."
       + (a.installed === false ? " It is not installed on this machine yet." : "") : ""; };
-  field("Agent", chips("agent", o.agents.map((a) => [a.name, a.second ? a.display : "#" + a.name, a.installed === false ? "Not installed on this machine" : ""]), agentPicked));
+  const agentChips = field("Agent", chips("agent", o.agents.map((a) => [a.name, a.second ? a.display : "#" + a.name, a.installed === false ? "Not installed on this machine" : ""]), agentPicked));
   m.body.appendChild(gnote);
   // A tier names a model and effort from config.toml's table for the agent picked (nd tiers); "Default" adds no flag.
   const tierLine = (t) => { const tb = (o.tiers && o.tiers.tables[pick.agent]) || {}; return tb[t] || ""; };
   const trow = field("Tier", chips("tier", [["default", "Default", "No model or effort flag: the agent's own choice"]]
     .concat(["light", "normal", "hard", "premium"].map((t) => [t, t[0].toUpperCase() + t.slice(1), tierLine(t)]))));
   trow.title = "A model or effort picked below replaces only that half of the tier";
+  const tierTitles = () => trow.querySelectorAll(".pchip").forEach((c, i) => { if (i) c.title = tierLine(["light", "normal", "hard", "premium"][i - 1]); });
+  agentChips.addEventListener("click", tierTitles);   // each agent has its own table
   if (o.tiers_error) m.body.appendChild(el("div", "cmeta pwarn", o.tiers_error));
   m.body.appendChild(copts);
   const cfield = (label, node) => { copts.appendChild(el("div", "label flabel", label)); copts.appendChild(node); return node; };
