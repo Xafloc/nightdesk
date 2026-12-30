@@ -5,6 +5,8 @@
 - **Grok's usage card** (your YES on item 698) shows Grok's own tokens and cost over the last 5 hours and 7 days,
   added up from what each turn reported. There is no percent bar: Grok reports no plan limit, and the card says so
   (see grok.com). A turn that reported no figure is counted as unknown, never as zero.
+- A Grok turn's report that cannot be mailed (the hourly mail limit) is kept and sent on a later tick to whoever
+  missed it; after an hour it is given up with one line on your board naming the session, never lost silently.
 - The night shift's note no longer says a task could not start after it has started, or after you removed it; it
   is read as it stands. A weekly upkeep task armed again shows under Lined up, not with last week's result (and
   with no Remove: Nightdesk keeps those; untick it on the project's card). A start that crashes shows its error and

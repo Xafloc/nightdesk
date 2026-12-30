@@ -186,6 +186,37 @@ def signin(db: DB, agent: str, sid: str, ok: bool, text: str) -> int | None:
     return item
 
 
+REPORT_GIVE_UP = 3600   # seconds a turn's report is retried before it is given up, and said so on the board
+
+
+def _like(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _give_up(db: DB, agent: str, sid: str, name: str, missed: list) -> bool:
+    """A report some recipients could not be mailed: retried for REPORT_GIVE_UP, then one board line names the
+    session, who missed it and why, so a report is never lost silently. True once it is given up."""
+    key = f"report_retry:{agent}:{name}"
+    with db as conn:
+        conn.execute("INSERT OR IGNORE INTO kv(key, value) VALUES (?, ?)", (key, str(time.time())))
+    first = float(db.query("SELECT value FROM kv WHERE key=?", (key,))[0]["value"])
+    if time.time() - first < REPORT_GIVE_UP:
+        return False
+    names = {r["session_id"]: r["name"] for r in db.query(
+        "SELECT session_id, COALESCE(name, session_id) name FROM sessions WHERE session_id IN (%s)"
+        % ",".join("?" * (len(missed) + 1)), [sid] + [to for to, _ in missed])}
+    display = registry.known().get(agent, {}).get("display", agent)
+    try:
+        from . import board
+        board.add(db, "note", f"{names.get(sid, sid)} ({display}) finished a turn whose report could not be mailed to "
+                  f"{', '.join(names.get(to, to) for to, _ in missed)} for an hour, so it was given up. Read it with "
+                  f"`nd read {names.get(sid, sid)}`.", by="board", session_id=sid,
+                  detail="; ".join(f"{names.get(to, to)}: {why}" for to, why in missed))
+    except Exception:
+        return False                # not said yet: keep trying, never drop it silently
+    return True
+
+
 def drain(db: DB, data: Path, limit: int = 20) -> int:
     """Finished turns of every second agent: record the cost, mail the report. Each file is handled once."""
     sent = 0
@@ -217,22 +248,32 @@ def drain(db: DB, data: Path, limit: int = 20) -> int:
             prev = db.query("SELECT value FROM kv WHERE key=?", (f"handoff_since_{sid}",))
             since = prev[0]["value"] if prev else ""
             text = report(db, sid, since, str(t.get("text") or ""), t.get("exit"))
+            missed = []
             for to in recipients(db, sid, t.get("fromSession")):
+                got = f"report_mailed:{agent}:{f.name}:{to}"     # a retry mails only who did not get it yet
+                if db.query("SELECT 1 FROM kv WHERE key=?", (got,)):
+                    continue
                 try:
-                    mail.send(db, to, text, sender=sid, kind="mail", fyi=True)
-                except Exception as e:      # refused (key-shaped words, too long): the report goes without its words
                     try:
+                        mail.send(db, to, text, sender=sid, kind="mail", fyi=True)
+                    except Exception as e:  # key-shaped words, too long: the report goes without its words
                         mail.send(db, to, report(db, sid, since, f"(its words were not sent: {e})", t.get("exit")),
                                   sender=sid, kind="mail", fyi=True)
-                    except Exception:       # refused again (the hourly limit): this turn is done all the same
-                        continue
+                except Exception as e:      # the hourly limit, a database error: kept, and tried again next tick
+                    missed.append((to, str(e)))
+                    continue
+                with db as conn:
+                    conn.execute("INSERT OR IGNORE INTO kv(key, value) VALUES (?, '1')", (got,))
                 sent += 1
+            if missed and not _give_up(db, agent, sid, f.name, missed):
+                continue                    # the done file and handoff_since stay: the next tick retries
             with db as conn:
                 conn.execute("INSERT INTO kv(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                              (f"handoff_since_{sid}", ledger.now_iso()))
             os.replace(f, handled / f.name)
             with db as conn:
-                conn.execute("DELETE FROM kv WHERE key=?", (mark,))
+                conn.execute("DELETE FROM kv WHERE key=? OR key=? OR key LIKE ? ESCAPE '\\'",
+                             (mark, f"report_retry:{agent}:{f.name}", _like(f"report_mailed:{agent}:{f.name}:") + "%"))
         cutoff = time.time() - DONE_KEEP_DAYS * 86400
         for old in handled.glob("*"):
             try:

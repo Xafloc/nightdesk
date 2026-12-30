@@ -336,6 +336,62 @@ class BudgetTest(TempCase):
             handoff.drain(self.db, self.data)                                   # the next tick: not counted again
         self.assertEqual(self.db.query("SELECT COUNT(*) n FROM agent_spend")[0]["n"], 1)
 
+    def _capped_turn(self):
+        """A Grok session at the hourly mail cap with a finished turn, and two readers of its report."""
+        asid = "22222222-2222-4222-8222-222222222222"
+        with self.db as conn:
+            sid, _ = ledger.ensure_session(conn, "grok", asid, status_if_new="live", name="Grok Helper", name_source="user")
+            a, _ = ledger.ensure_session(conn, "claude", "c-a", status_if_new="live", name="Reader One", name_source="user")
+            b, _ = ledger.ensure_session(conn, "claude", "c-b", status_if_new="live", name="Reader Two", name_source="user")
+            for _ in range(mail.AGENT_PER_HOUR - 1):          # one short of the cap: the first report fills it
+                conn.execute("INSERT INTO messages(ts, sender, to_session_id, kind, text, state) VALUES (?,?,?,?,?,?)",
+                             (ledger.now_iso(), sid, a, "mail", "earlier", "delivered"))
+        d = self.data / "grok" / "done"
+        d.mkdir(parents=True, exist_ok=True)
+        f = d / f"1-{asid}.json"
+        f.write_text(json.dumps({"sessionId": asid, "exit": 0, "text": "the review", "costUsd": 0.1, "ts": ledger.now_iso()}))
+        return sid, a, b, f
+
+    def _reports(self, to):
+        return self.db.query("SELECT COUNT(*) n FROM messages WHERE to_session_id=? AND text LIKE '%the review%'",
+                             (to,))[0]["n"]
+
+    def test_a_report_refused_at_the_mail_cap_is_kept_and_retried_only_for_who_missed_it(self):
+        sid, a, b, f = self._capped_turn()
+        with mock.patch.object(handoff, "recipients", lambda *x: [a, b]):
+            handoff.drain(self.db, self.data)
+            self.assertTrue(f.exists())                                       # kept: reviewq sees the turn not over
+            self.assertEqual((self._reports(a), self._reports(b)), (1, 0))
+            self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key=?", (f"handoff_since_{sid}",)))
+            handoff.drain(self.db, self.data)                                 # still capped: nothing new, still kept
+            self.assertTrue(f.exists())
+            with self.db as conn:                                             # an hour on, the cap has room again
+                conn.execute("UPDATE messages SET ts='2020-01-01T00:00:00.000Z' WHERE sender=?", (sid,))
+            handoff.drain(self.db, self.data)
+        self.assertFalse(f.exists())
+        self.assertEqual((self._reports(a), self._reports(b)), (1, 1))        # Reader One was not mailed twice
+        self.assertEqual(self.db.query("SELECT COUNT(*) n FROM agent_spend")[0]["n"], 1)
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'report_%' OR key LIKE 'spend_recorded:%'"))
+        self.assertFalse(self.db.query("SELECT 1 FROM items"))
+
+    def test_a_report_still_refused_after_an_hour_is_given_up_on_the_board(self):
+        sid, a, b, f = self._capped_turn()
+        with mock.patch.object(handoff, "recipients", lambda *x: [a, b]):
+            handoff.drain(self.db, self.data)
+            with self.db as conn:
+                conn.execute("UPDATE kv SET value=? WHERE key LIKE 'report_retry:%'",
+                             (str(time.time() - handoff.REPORT_GIVE_UP - 1),))
+            handoff.drain(self.db, self.data)
+        self.assertFalse(f.exists())                                          # given up, and said so
+        line = self.db.query("SELECT summary, detail, session_id FROM items")
+        self.assertEqual(len(line), 1)
+        self.assertIn("Grok Helper", line[0]["summary"])
+        self.assertIn("Reader Two", line[0]["summary"])
+        self.assertNotIn("Reader One", line[0]["summary"])
+        self.assertIn("in the last hour", line[0]["detail"])
+        self.assertEqual(line[0]["session_id"], sid)
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'report_%'"))
+
     def test_a_half_done_spend_migration_heals_on_the_next_start(self):
         import sqlite3
         from nightdesk.db import DB
