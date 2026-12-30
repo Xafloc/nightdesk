@@ -318,6 +318,10 @@ session is started on a tier (New session, `nd launch --tier`), or on its role's
 sessions, workers, night tasks, quick chat, the morning brief, the first and second reviewer); "default" adds no flag.
 A model or effort named outright wins. The tier, model and effort are recorded per session and passed again on
 resume, restore and /clear, and the card shows the tier. A line Nightdesk cannot use keeps the defaults and says why.
+The owner switches a session's tier on the page only (Interact, Tier; `/api/sessions/{sid}/tier`). Claude Code's
+`/model X` and `/effort X` also save X as the owner's default for new sessions, so they are never typed: the session is
+ended and resumed with the new flags once `updates.why_not` (with no idle wait) finds nothing to cut off; until then
+the switch waits (kv `tier_pending_<sid>`) and the clock moves it (`tiers.apply_pending`).
 
 ## 9. The chief and the whiteboard
 

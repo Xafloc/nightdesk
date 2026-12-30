@@ -173,3 +173,36 @@ class ServerTest(TempCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TierSwitchTest(TempCase):
+    sign_in = ServerTest.sign_in
+
+    def setUp(self):
+        super().setUp()
+        from tests.test_control import FakeAdapter
+        self.app = create_app(self.db, data=self.data, config=self.config, adapters={"claude": FakeAdapter()},
+                              background=False)
+        self.client = TestClient(self.app, base_url="http://localhost")
+
+    def test_only_the_signed_in_page_switches_a_tier_and_never_a_queued_review(self):
+        from nightdesk import tiers
+        with self.db as conn:
+            ledger.ensure_session(conn, "claude", "t-1", status_if_new="ended", cwd=str(self.tmp))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='t-1'").fetchone()[0]
+        self.assertNotEqual(self.client.post(f"/api/sessions/{sid}/tier", json={"tier": "hard"}, headers=ORIGIN)
+                            .status_code, 200)                                # signed out
+        self.sign_in()
+        r = self.client.post(f"/api/sessions/{sid}/tier", json={"tier": "hard"}, headers=ORIGIN).json()
+        self.assertEqual(r["applied"], "next start")
+        self.assertEqual(tiers.of(self.db, sid)["model"], "opus")
+        info = self.client.get(f"/api/sessions/{sid}/turns").json()["session"]["tier_info"]
+        self.assertEqual((info["tier"], info["pending"], info["table"]["hard"]), ("hard", False, "opus high"))
+        self.assertEqual(self.client.post(f"/api/sessions/{sid}/tier", json={"tier": "huge"}, headers=ORIGIN)
+                         .status_code, 409)
+        with self.db as conn:
+            conn.execute("INSERT INTO review_queue(pr, repo, cwd, head, kind, caller, state, session_id, created_at)"
+                         " VALUES (1, ?, ?, 'abc', 'code-review', 'owner', 'running', ?, 't')", (str(self.tmp), str(self.tmp), sid))
+        r = self.client.post(f"/api/sessions/{sid}/tier", json={"tier": "light"}, headers=ORIGIN)
+        self.assertEqual(r.status_code, 409)
+        self.assertIn("review queue", r.json()["error"])

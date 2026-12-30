@@ -9,6 +9,10 @@
 - **Roles** pick a tier, and a provider if not the default: night tasks start on Normal, quick chat and the morning
   brief on Light (unless you picked the brief's model in Admin); the chief, your sessions, workers and the reviewers
   stay on "default", which adds no flag, as before. A line Nightdesk cannot use keeps the defaults and says why.
+- **Switch a chat's tier** from its Interact window (Tier). Nightdesk never types Claude Code's /model or /effort, which
+  would also save them as your default for every new session: it ends the chat and resumes the same conversation on the
+  new model once its turn is over (as a Claude Code update does), or at its next start if it is stopped. A review or
+  night task the queue or the night shift still runs keeps its role's tier.
 
 ## 0.1.102
 

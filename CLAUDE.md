@@ -259,6 +259,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
   are accepted. An agent that lists no models (Grok) takes what config.toml names, and no effort flag. A `role` gives
   the tier when none is asked for; "default" adds no flag. The tier, model and effort are kept per session
   (`tiers.record`) and passed again by `control.resume` and `standing.restore` (`tiers.resume_opts`).
+- A live session's tier is switched only from the page (`api_session_tier`, refused while the review queue or the
+  night shift owns it) by end + resume, never by typing `/model` or `/effort`: in Claude Code 2.1 both save the choice
+  as the owner's default for every new session. `tiers.switch` moves it at once when `updates.why_not(idle_for=0)` is
+  None, else it waits (`tier_pending_<sid>`) for `tiers.apply_pending` (clock).
 - Live checks that need a real agent use a scratch data folder, a scratch tmux socket, the
   small model and `remote_control = false`.
 

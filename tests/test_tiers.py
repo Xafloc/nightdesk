@@ -3,7 +3,7 @@ import os
 import shutil
 import unittest
 
-from nightdesk import config, control, ledger, queries, tiers, tmuxctl
+from nightdesk import config, control, ledger, procs, queries, tiers, tmuxctl
 from nightdesk.config import Settings
 from tests.test_control import FakeAdapter
 from tests.util import TempCase
@@ -100,6 +100,42 @@ class LaunchByTierTest(TempCase):
         self.settings.tiers = tiers.load({"tiers": {"claude": {"hard": "opus ludicrous"}}})
         with self.assertRaises(control.Refused):
             self.launch(tier="hard")
+
+    def come_alive(self, res, activity="idle"):
+        pane = next(p for p in self.tmux.panes() if p.session == res["tmux_session"])
+        with self.db as conn:
+            ledger.open_run(conn, res["session_id"], pane.pid, procs.proc_start(pane.pid), procs.boot_id(), None, "t")
+            ledger.set_live(conn, res["session_id"])
+            ledger.set_activity(conn, res["session_id"], activity, "t")
+        return pane
+
+    def test_switching_a_stopped_chat_takes_effect_at_its_next_start(self):
+        res = self.launch(tier="light")
+        self.tmux.kill_server()
+        with self.db as conn:
+            ledger.set_ended(conn, res["session_id"], "ended", "test", "t")
+        out = tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"], "hard", 0)
+        self.assertEqual(out["applied"], "next start")
+        control.resume(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"])
+        self.assertEqual(self.a.last_resume["model"], "opus")
+
+    def test_a_busy_chat_moves_after_its_turn_and_never_gets_model_typed(self):
+        res = self.launch(tier="light")
+        pane = self.come_alive(res, activity="working")
+        out = tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"], "normal", 0)
+        self.assertEqual((out["applied"], out["why"]), ("after this turn", "busy"))
+        self.assertIsNotNone(procs.proc_start(pane.pid))                            # not cut off mid-turn
+        self.assertEqual(tiers.apply_pending(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, 0), [])
+        with self.db as conn:
+            ledger.set_activity(conn, res["session_id"], "idle", "t")
+        moved = tiers.apply_pending(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, 0)
+        self.assertEqual(moved, [res["session_id"][:8]])
+        self.assertIsNone(procs.proc_start(pane.pid))                               # ended, then resumed
+        self.assertEqual((self.a.last_resume["model"], self.a.last_resume["effort"]), ("sonnet", "high"))
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'tier_pending_%'"))
+        import inspect
+        self.assertNotIn('"/model', inspect.getsource(tiers))                      # never typed: it saves a default
+
 
     def test_clear_carries_the_tier(self):
         res = self.launch(tier="normal")

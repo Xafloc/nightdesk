@@ -169,3 +169,75 @@ def role_model(role: str, provider: str = "claude") -> str | None:
         return None
     p, tier = for_role(s.tiers, role)
     return resolve(s.tiers, provider, tier)[0] if p == provider else None
+
+
+# ---- switching a live chat's tier (phase C) ---------------------------------------------------------------------
+# Claude Code's own /model and /effort would also save the choice as the owner's default for every new session, so
+# Nightdesk never types them. A switch records the new tier and moves the session as an update does: ended and
+# resumed on the same conversation with the new flags, once it is idle and nothing would be cut off (updates.why_not).
+# Until then it is pending (kv `tier_pending_<sid>`), and the clock moves it after its current turn.
+
+def switch(db, data, tmux, adapter, settings, sid: str, tier: str, now: float) -> dict:
+    """The owner picks a tier for a session. Returns {"tier", "applied": "now" | "after this turn" | "next start",
+    "why"}."""
+    rows = db.query("SELECT status FROM sessions WHERE session_id=?", (sid,))
+    if not rows:
+        raise TierError("There is no such session.")
+    model, effort = resolve(settings.tiers, adapter.name, tier)
+    listed = {m["id"] for m in adapter.models()}
+    if model and listed and model not in listed and not (adapter.name == "claude" and model in CLAUDE_ALIASES):
+        raise TierError(f"The {tier} tier names {model!r}, which this agent does not list.")
+    if effort and adapter.efforts() and effort not in adapter.efforts():
+        raise TierError(f"The {tier} tier names the effort {effort!r}, which this agent does not list.")
+    if effort and not adapter.efforts():
+        effort = None
+    record(db, sid, None if tier == DEFAULT else tier, model, effort)
+    if rows[0]["status"] not in ("live", "starting"):
+        _pending(db, sid, False)
+        return {"tier": tier, "applied": "next start", "why": None}
+    _pending(db, sid, True)
+    why = _move_if_safe(db, data, tmux, adapter, settings, sid, now)
+    if why == "not running inside Nightdesk":   # nothing Nightdesk can end and resume: it takes the tier when it does
+        _pending(db, sid, False)
+        return {"tier": tier, "applied": "next start", "why": why}
+    return {"tier": tier, "applied": "now" if why is None else "after this turn", "why": why}
+
+
+def _pending(db, sid: str, on: bool) -> None:
+    with db as conn:
+        if on:
+            conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, '1')", (f"tier_pending_{sid}",))
+        else:
+            conn.execute("DELETE FROM kv WHERE key=?", (f"tier_pending_{sid}",))
+
+
+def _move_if_safe(db, data, tmux, adapter, settings, sid: str, now: float) -> str | None:
+    """Move it now if nothing would be cut off; otherwise say why it waits."""
+    from . import control, updates
+    why = updates.why_not(db, tmux, adapter, sid, now, idle_for=0)
+    if why is None:
+        control.end(db, data, tmux, adapter, sid)
+        control.resume(db, data, tmux, adapter, settings, sid)
+        control.log_action(data, f"tier: session={sid} moved to its new tier")
+        _pending(db, sid, False)
+    return why
+
+
+def apply_pending(db, data, tmux, adapters: dict, settings, now: float) -> list[str]:
+    """Clock: each session waiting for its new tier is moved once its turn is over. One that has stopped starts on
+    the new tier at its next start anyway, so its wait is dropped."""
+    did = []
+    for r in db.query("SELECT substr(k.key, 14) AS sid, s.status, s.agent FROM kv k JOIN sessions s"
+                      " ON s.session_id = substr(k.key, 14) WHERE k.key LIKE 'tier_pending_%'"):
+        if r["status"] not in ("live", "starting"):
+            _pending(db, r["sid"], False)
+            continue
+        adapter = adapters.get(r["agent"])
+        if adapter is None:
+            continue
+        if _move_if_safe(db, data, tmux, adapter, settings, r["sid"], now) is None:
+            did.append(r["sid"][:8])
+    with db as conn:                    # a wait whose session row is gone
+        conn.execute("DELETE FROM kv WHERE key LIKE 'tier_pending_%' AND substr(key, 14) NOT IN"
+                     " (SELECT session_id FROM sessions)")
+    return did
