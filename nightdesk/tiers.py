@@ -193,11 +193,14 @@ def _pretty(model: str) -> str:
 
 
 def alias_name(adapter, model: str) -> str:
-    """A Claude Code alias (opus, sonnet, haiku, fable) named as the newest of its family in Claude Code's own
-    catalogue (which lists the newest first); a full id made readable."""
+    """A Claude Code alias (opus, sonnet, haiku, fable) named as the newest of its family among Claude Code's main
+    models, by version (claude-opus-5-6 over claude-opus-5-5 over claude-opus-5); a full id made readable."""
     if model in CLAUDE_ALIASES:
-        listed = [m["id"] for m in (adapter.models() or []) if m["id"].startswith(f"claude-{model}-")]
-        return _pretty(listed[0]) if listed else model.capitalize()
+        def version(mid):
+            m = re.fullmatch(rf"claude-{model}-(\d+)(?:-(\d+))?(?:-\d{{8}})?", mid)
+            return (int(m.group(1)), int(m.group(2) or 0)) if m else None
+        listed = [(version(m["id"]), m["id"]) for m in (adapter.models() or []) if m.get("main") and version(m["id"])]
+        return _pretty(max(listed)[1]) if listed else model.capitalize()
     return _pretty(model)
 
 
@@ -218,12 +221,17 @@ def _default_shown(agent: str, adapter, cwd: str | None) -> dict:
     c = c or {}
     model, effort = c.get("model"), c.get("effort")
     if agent == "claude":
+        later = "" if cwd else " A project's .claude settings or an env override can change this."
+        if c.get("env_model"):          # an env block in settings.json names the model: said, never guessed
+            return {"label": "set by env in settings.json",
+                    "title": f"An env entry in {c['env_model']} sets the model, so Claude Code's own default is "
+                             "whatever it names." + later}
         name = alias_name(adapter, model) if model else None
         where = c.get("source") or "your user setting"
-        title = ((f"From {where}: {model!r}" + (f", today {name}" if name != model else "") + ". ") if model
+        title = ((f"From {where}: {model!r}" + (f", today {name}" if model in CLAUDE_ALIASES else "") + ". ") if model
                  else "No model is set (your user setting or this project's): your plan's default model. ")
         title += f"Effort: {effort} (settings)." if effort else "Effort: Claude Code's own for that model (it does not say which)."
-        return {"label": " ".join(x for x in (name or "plan's model", effort) if x), "title": title}
+        return {"label": " ".join(x for x in (name or "plan's model", effort) if x), "title": title + later}
     if not model:
         return {"label": "unknown", "title": "Its default model could not be read."}
     name = c.get("name") or model

@@ -286,7 +286,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - What Default (no flag) starts an agent on is `tiers.default_shown` (owner item 715), shown beside each Default chip:
   `adapter.default_choice()` reads only `model` and `effortLevel`: for Claude Code `ANTHROPIC_MODEL`, else the folder's
   `.claude/settings.local.json` and `.claude/settings.json` (the project card), else the user's settings.json (an alias
-  named by the first of that family in its catalogue; managed settings are not read, and the title says the source);
+  named by the newest main model of that family, by version; an `env` block naming or remapping the model is said as
+  "set by env in settings.json", never guessed; managed settings are not read, and the title says the source and
+  what can override it);
   Grok's `settings_cache.json` `default_model` and `models_cache.json` (never `auth.json`). `tiers.role_defaults`: quick
   chat and the brief show their own no-tier model (`quick.NO_TIER_MODEL`, `news.NO_TIER_MODEL`), the chief and the first
   reviewer Claude Code's. Unreadable or failing is said as unknown, never guessed, never an error.
