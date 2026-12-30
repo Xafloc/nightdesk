@@ -351,6 +351,22 @@ class LaunchByTierTest(TempCase):
         self.assertEqual((out["applied"], out["why"]), ("after this turn", "mail is waiting for it"))
         self.assertIsNotNone(procs.proc_start(pane.pid))                            # not ended
 
+    def test_two_starts_racing_never_open_a_second_copy(self):
+        from unittest import mock
+        res = self.launch(tier="light")
+        sid = res["session_id"]
+        self.ended(sid)
+        real = control.starting_panes
+        def another_start_claims_first(*a, **k):                                   # a Resume click lands meanwhile
+            with self.db as conn:
+                conn.execute("UPDATE sessions SET status='starting' WHERE session_id=?", (sid,))
+            return real(*a, **k)
+        with mock.patch.object(control, "starting_panes", another_start_claims_first):
+            with self.assertRaises(control.Refused) as cm:
+                control.resume(self.db, self.data, self.tmux, self.a, self.settings, sid)
+        self.assertIn("second copy", str(cm.exception))
+        self.assertEqual(self.tmux.panes(), [])                                    # nothing was started
+
     def test_a_draft_in_the_input_box_holds_the_move(self):
         res = self.launch(tier="light")
         self.come_alive(res)

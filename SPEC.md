@@ -317,7 +317,8 @@ effort level per provider (config.toml `[tiers.<provider>]`, one line each; `tie
 session is started on a tier (New session, `nd launch --tier`), or on its role's tier (`[roles]`: the chief when its
 desk is first made, `nd launch` from a terminal, workers, night tasks, quick chat, the morning brief, the first and second reviewer; the second reviewer is
 Grok until the review settings are built); "default" adds no flag, everywhere on the page. A model or effort the owner named always wins over a role; beside a
-named tier it replaces only that half (`tiers.launch_opts`). A tier applies at a start: resume, restore and /clear
+named tier it replaces only that half (`tiers.launch_opts`). A tier applies at a start, and on the start after a
+switch from the page (below); any other resume, restore and /clear
 pass no model or effort to Claude Code, which keeps the model a conversation was saved on and the owner's own /model
 or /effort (a restart may return effort to Claude Code's default). Grok keeps no saved model, so its resume passes the
 recorded one (`tiers.resume_opts`). The tier, model and effort are recorded per session for its card. A line Nightdesk cannot use keeps the defaults and says why.

@@ -15,7 +15,8 @@ it name a provider.
 
 A model or effort the owner named outright always wins over a role's tier; with a tier named outright, a model or
 effort named beside it replaces only that half. A session's tier, model and effort are recorded when it starts (kv
-`tier_<sid>`) and shown on its card. A tier applies at a start only: a resume keeps what the conversation was on.
+`tier_<sid>`) and shown on its card. A tier applies at a start, and once more when the owner switches it from the
+page; any other resume keeps what the conversation was on.
 """
 from __future__ import annotations
 
@@ -253,7 +254,7 @@ def problems(cfg: dict, adapter) -> list[str]:
 
 
 # ---- what a session was started with ---------------------------------------------------------------------------
-# A tier applies when a session starts (and, phase C, on an explicit switch). Claude Code keeps the model a
+# A tier applies when a session starts, and on the start after a switch from the page (switch_opts). Claude Code keeps the model a
 # conversation was saved on across --resume, and a /model or /effort change inside it is Claude Code's own, so a
 # resume, a restore or a /clear passes no model or effort flag. Grok keeps no saved model: each turn is a headless
 # run with the runner's --model, so a Grok resume passes the recorded model again.

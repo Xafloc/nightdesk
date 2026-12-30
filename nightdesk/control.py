@@ -302,7 +302,11 @@ def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
     token = secrets.token_hex(8)
     tname = _free_tmux_name(tmux, name, s["agent_session_id"])
     with db as conn:
-        conn.execute("UPDATE sessions SET status='starting', ended_at=NULL, end_reason=NULL WHERE session_id=?", (sid,))
+        # one claim: of two starts racing (a Resume click, a tier move, a restore), only the one that changes the row
+        # goes on, so one conversation is never started twice
+        if conn.execute("UPDATE sessions SET status='starting', ended_at=NULL, end_reason=NULL WHERE session_id=?"
+                        " AND status NOT IN ('live', 'starting')", (sid,)).rowcount == 0:
+            raise Refused("That session is already running. Nightdesk never opens a second copy of one conversation.")
         conn.execute("INSERT INTO launches(token, agent, agent_session_id, kind, name, cwd, tmux_session,"
                      " requested_at, requested_epoch) VALUES (?,?,?,?,?,?,?,?,?)",
                      (token, adapter.name, s["agent_session_id"], "resume", name, s["cwd"], tname,
