@@ -3,8 +3,8 @@
 A tier is a plain word (light, normal, hard, premium) that each provider maps to a model and an effort level, one line
 each in config.toml. A role (the chief, project sessions, workers, night tasks, quick chat and the morning brief, the
 two reviewers) names a tier, which each agent reads from its own table. "default" adds no flag: the agent's own choice,
-as before tiers existed. The second reviewer is Grok until the review settings are built (#187 phase D), which will let
-it name a provider.
+as before tiers existed. Only the second reviewer's role also names a provider: which agent gives the second review
+(Grok by default).
 
     [tiers]
     provider = "claude"             # the agent New session starts with
@@ -49,8 +49,8 @@ ROLES = {
 ROLE_WORDS = {"chief": "the chief (when its desk is made)", "project": "nd launch from a terminal", "worker": "workers", "night": "night tasks",
               "quick": "quick chat", "news": "the morning brief", "review1": "the first reviewer",
               "review2": "the second reviewer"}
-PROVIDER_ROLES: tuple[str, ...] = ()   # roles that name which agent does them: none until the review settings (D)
-SECOND_REVIEWER = "grok"                # fixed until then (checks.py, reviewq.py)
+PROVIDER_ROLES: tuple[str, ...] = ("review2",)   # the only role that names which agent does it (#187 phase D)
+SECOND_REVIEWER = "grok"                # the second reviewer when review2 names no provider
 
 # Claude Code's own model aliases: accepted by `--model` though its catalogue lists full ids only.
 CLAUDE_ALIASES = ("haiku", "sonnet", "opus", "fable")
@@ -81,7 +81,7 @@ def parse_role(role: str, text, providers) -> tuple[str | None, str]:
         provider, tier = words
     elif len(words) == 2:
         raise TierError(f"[roles] {role} names a tier only ({text!r}): it runs on whichever agent does that work, "
-                        "with that agent's tier. The second reviewer is Grok until the review settings are built.")
+                        "with that agent's tier. Only review2 also names a provider (the second reviewer).")
     else:
         raise TierError(f"[roles] {role} is a tier, not {text!r}.")
     if provider is not None and provider not in providers:
@@ -122,7 +122,13 @@ def load(data: dict) -> dict:
             raise TierError(f"There is no role called {role!r}; the roles are {', '.join(ROLES)}.")
         parse_role(role, text, tables)
         roles[role] = text.lower()
-    return {"provider": provider, "tables": tables, "roles": roles}
+    reviews = data.get("reviews", {})
+    if not isinstance(reviews, dict):
+        raise TierError("[reviews] should be a section: other_than_author = true or false.")
+    other = reviews.get("other_than_author", False)
+    if not isinstance(other, bool):
+        raise TierError(f"[reviews] other_than_author is true or false, not {other!r}.")
+    return {"provider": provider, "tables": tables, "roles": roles, "other_than_author": other}
 
 
 def resolve(cfg: dict, provider: str, tier: str | None) -> tuple[str | None, str | None]:
@@ -142,8 +148,8 @@ def role_tier(cfg: dict, role: str) -> str:
 
 
 def review_provider(cfg: dict) -> str:
-    """Which agent the second reviewer is: Grok, until the review settings are built (#187 phase D)."""
-    return SECOND_REVIEWER
+    """Which agent the second reviewer is: review2's provider, else Grok."""
+    return parse_role("review2", cfg["roles"].get("review2", ROLES["review2"]), cfg["tables"])[0] or SECOND_REVIEWER
 
 
 def launch_opts(cfg: dict, agent: str, *, tier: str | None, model: str | None, effort: str | None,
@@ -169,7 +175,7 @@ def launch_opts(cfg: dict, agent: str, *, tier: str | None, model: str | None, e
 
 def describe(cfg: dict) -> dict:
     """What the page and `nd tiers` show."""
-    return {"provider": cfg["provider"],
+    return {"provider": cfg["provider"], "other_than_author": cfg.get("other_than_author", False),
             "tables": {p: {t: " ".join(x for x in line if x) for t, line in table.items()}
                        for p, table in cfg["tables"].items()},
             "roles": [{"role": r, "words": ROLE_WORDS[r], "tier": role_tier(cfg, r),
@@ -177,24 +183,31 @@ def describe(cfg: dict) -> dict:
 
 
 _IN_FORCE: dict | None = None             # the tiers the server loaded at start (use), so every path agrees
+_IN_FORCE_ERROR: str | None = None
 
 
-def use(cfg: dict) -> None:
+def use(cfg: dict, error: str | None = None) -> None:
     """The server's own copy: quick chat and the brief read this, as launches do, not config.toml as edited since.
-    Nightdesk reads [tiers] and [roles] when it starts; a change needs a restart."""
-    global _IN_FORCE
-    _IN_FORCE = cfg
+    Nightdesk reads [tiers] and [roles] when it starts; a change needs a restart. `error`: why the defaults are used."""
+    global _IN_FORCE, _IN_FORCE_ERROR
+    _IN_FORCE, _IN_FORCE_ERROR = cfg, error
 
 
 def in_force() -> dict:
     """The server's copy when there is one; otherwise config.toml now (defaults when a line cannot be used)."""
+    return in_force_with_error()[0]
+
+
+def in_force_with_error() -> tuple[dict, str | None]:
+    """in_force, and why the defaults are used instead of config.toml, if they are (said where settings are used)."""
     if _IN_FORCE is not None:
-        return _IN_FORCE
+        return _IN_FORCE, _IN_FORCE_ERROR
     try:
         from . import config, paths
-        return config.load(paths.config_dir()).tiers
-    except (Exception, SystemExit):         # config.load exits on a host it refuses: never here
-        return load({})
+        s = config.load(paths.config_dir())
+        return s.tiers, s.tiers_error
+    except (Exception, SystemExit) as e:    # config.load exits on a host it refuses: never here
+        return load({}), f"config.toml could not be read ({type(e).__name__}); the default tiers are used."
 
 
 def role_opts(role: str, provider: str = "claude", adapter=None) -> tuple[str | None, str | None]:
