@@ -4,12 +4,20 @@ import shutil
 import tempfile
 import time
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
-from nightdesk import config, control, ledger, queries, tiers, tmuxctl
+from nightdesk import config, control, ledger, procs, queries, tiers, tmuxctl
 from nightdesk.config import Settings
 from tests.test_control import FakeAdapter
 from tests.util import TempCase
+
+
+class _AllIdle(dict):
+    """adapter.live() as Claude Code would give it with every session idle; empty to `in` (no copy is running)."""
+    def get(self, key, default=None):
+        from types import SimpleNamespace
+        return SimpleNamespace(activity="idle")
 
 
 class TableTest(unittest.TestCase):
@@ -136,6 +144,11 @@ class LaunchByTierTest(TempCase):
         self.work.mkdir()
         self.settings = Settings(launch_roots=(str(self.tmp),), remote_control=False,
                                  tiers=tiers.load({"tiers": {"claude": {"normal": "sonnet high"}}}))
+        from unittest import mock                    # the stand-in pane draws no input box: read it as empty
+        p = mock.patch.object(tmuxctl, "input_is_empty", lambda styled: True)
+        p.start()
+        self.addCleanup(p.stop)
+        self.a.live = lambda: _AllIdle()             # Claude Code's own reading: idle, for every session asked about
 
     def tearDown(self):
         self.tmux.kill_server()
@@ -187,11 +200,230 @@ class LaunchByTierTest(TempCase):
             self.launch(name="typo", model="sonet")
         self.launch(name="alias", model="opus")                                   # its own alias still starts
 
+    def come_alive(self, res, activity="idle"):
+        pane = next(p for p in self.tmux.panes() if p.session == res["tmux_session"])
+        with self.db as conn:
+            ledger.open_run(conn, res["session_id"], pane.pid, procs.proc_start(pane.pid), procs.boot_id(), None, "t")
+            ledger.set_live(conn, res["session_id"])
+            ledger.set_activity(conn, res["session_id"], activity, "t")
+            t = self.tmp / f"{res['session_id']}.jsonl"                           # a saved conversation to resume
+            t.write_text("{}\n")
+            conn.execute("UPDATE sessions SET transcript_path=? WHERE session_id=?", (str(t), res["session_id"]))
+        return pane
+
+    def test_switching_a_stopped_chat_takes_effect_at_its_next_start(self):
+        res = self.launch(tier="light")
+        self.tmux.kill_server()
+        with self.db as conn:
+            ledger.set_ended(conn, res["session_id"], "ended", "test", "t")
+        out = tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"], "hard", 0)
+        self.assertEqual(out["applied"], "next start")
+        control.resume(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"])
+        self.assertEqual(self.a.last_resume["model"], "opus")
+
+    def test_a_busy_chat_moves_after_its_turn_and_never_gets_model_typed(self):
+        res = self.launch(tier="light")
+        pane = self.come_alive(res, activity="working")
+        out = tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"], "normal", 0)
+        self.assertEqual((out["applied"], out["why"]), ("after this turn", "busy"))
+        self.assertIsNotNone(procs.proc_start(pane.pid))                            # not cut off mid-turn
+        self.assertEqual(tiers.apply_pending(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, 0), [])
+        with self.db as conn:
+            ledger.set_activity(conn, res["session_id"], "idle", "2027-01-01T00:00:00Z")
+        later = datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp()
+        self.assertEqual(tiers.apply_pending(self.db, self.data, self.tmux, {"claude": self.a}, self.settings,
+                                             later + 5), [])                       # idle a moment: let it settle
+        moved = tiers.apply_pending(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, later + 60)
+        self.assertEqual(moved, [res["session_id"][:8]])
+        self.assertIsNone(procs.proc_start(pane.pid))                               # ended, then resumed
+        self.assertEqual((self.a.last_resume["model"], self.a.last_resume["effort"]), ("sonnet", "high"))
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'tier_pending_%'"))
+        import inspect
+        self.assertNotIn('"/model', inspect.getsource(tiers))                      # never typed: it saves a default
+
+
+    def test_a_switch_never_leaves_a_chat_stopped_and_default_keeps_its_model(self):
+        res = self.launch(tier="light")
+        pane = self.come_alive(res)
+        with self.db as conn:
+            conn.execute("UPDATE sessions SET activity_at='2027-01-01T00:00:00Z' WHERE session_id=?", (res["session_id"],))
+        later = datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp() + 60
+        self.a.resume_problem = lambda cwd, asid, path: "Claude Code cannot resume this copy."
+        with self.assertRaises(tiers.TierError) as cm:                             # asked before it is ended
+            tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"], "hard", later)
+        self.assertIn("cannot resume", str(cm.exception))
+        self.assertIsNotNone(procs.proc_start(pane.pid))                            # still running
+        out = tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"], "default", later)
+        self.assertEqual(out["applied"], "kept")                                    # no flag: nothing to move
+        self.assertEqual((tiers.of(self.db, res["session_id"])["tier"], tiers.resume_opts(self.db, res["session_id"])),
+                         ("default", {}))                                           # explicit: no role tier later
+        self.assertIsNotNone(procs.proc_start(pane.pid))
+
+    def test_an_empty_chat_or_an_empty_tier_is_never_moved(self):
+        later = datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp() + 60
+        res = self.launch(tier="light")
+        pane = self.come_alive(res)
+        with self.db as conn:                                                      # nothing saved yet to resume
+            conn.execute("UPDATE sessions SET transcript_path=NULL, activity_at='2027-01-01T00:00:00Z'"
+                         " WHERE session_id=?", (res["session_id"],))
+        out = tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"], "hard", later)
+        self.assertIn("no saved conversation", out["why"])
+        self.assertIsNotNone(procs.proc_start(pane.pid))
+        with self.assertRaises(tiers.TierError):
+            tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"], "", later)
+
+    def test_a_switch_picked_while_it_starts_waits_for_the_next_start(self):
+        res = self.launch(tier="light")
+        sid = res["session_id"]
+        used = tiers.switch_opts(self.db, sid)                                     # the start read nothing waiting
+        tiers.record(self.db, sid, "hard", "opus", "high")                        # then a switch came in
+        tiers._pending(self.db, sid, True)
+        tiers.started(self.db, sid, used)
+        self.assertEqual(tiers.switch_opts(self.db, sid), {"model": "opus", "effort": "high"})   # still waiting
+
+    def test_a_tmux_timeout_while_moving_is_said_not_raised_past_the_clock(self):
+        import subprocess
+        from unittest import mock
+        later = datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp() + 60
+        res = self.launch(tier="light")
+        sid = res["session_id"]
+        self.come_alive(res)
+        with self.db as conn:
+            conn.execute("UPDATE sessions SET activity_at='2027-01-01T00:00:00Z' WHERE session_id=?", (sid,))
+        tiers.record(self.db, sid, "hard", "opus", "high")
+        tiers._pending(self.db, sid, True)
+        with mock.patch.object(control, "end", side_effect=subprocess.TimeoutExpired("tmux", 15)):
+            did = tiers.apply_pending(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, later)
+        self.assertEqual(did, [sid[:8] + " failed"])
+        self.assertTrue(self.db.query("SELECT 1 FROM kv WHERE key=?", (f"tier_failed_{sid}",)))
+        self.assertEqual(tiers.switch_opts(self.db, sid), {"model": "opus", "effort": "high"})   # a Resume takes it
+
+    def test_a_tier_picked_during_a_move_wins_and_an_unknown_status_holds(self):
+        from unittest import mock
+        later = datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp() + 60
+        res = self.launch(tier="light")
+        sid = res["session_id"]
+        self.come_alive(res)
+        with self.db as conn:
+            conn.execute("UPDATE sessions SET activity_at='2027-01-01T00:00:00Z' WHERE session_id=?", (sid,))
+        real_end = control.end
+        def end_then_pick(*a, **k):                                               # Premium picked while it ends
+            out = real_end(*a, **k)
+            tiers.record(self.db, sid, "premium", "opus", "max")
+            tiers._pending(self.db, sid, True)
+            return out
+        with mock.patch.object(control, "end", end_then_pick):
+            tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, sid, "hard", later)
+        self.assertEqual((self.a.last_resume["model"], self.a.last_resume["effort"]), ("opus", "max"))
+        self.a.live = lambda: {self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (sid,))[0][0]:
+                               mock.Mock(activity=None)}                          # a status word Nightdesk does not know
+        res2 = self.launch(name="other", tier="light")
+        self.come_alive(res2)
+        with self.db as conn:
+            conn.execute("UPDATE sessions SET activity_at='2027-01-01T00:00:00Z' WHERE session_id=?", (res2["session_id"],))
+        asid2 = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (res2["session_id"],))[0][0]
+        self.a.live = lambda: {asid2: mock.Mock(activity=None)}
+        out = tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, res2["session_id"], "hard", later)
+        self.assertEqual(out["why"], "busy")
+        self.a.live = lambda: {}                                                   # its status file cannot be read
+        out = tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, res2["session_id"], "normal", later)
+        self.assertEqual(out["why"], "busy")
+
+    def test_mail_waiting_at_the_last_check_holds_the_move(self):
+        from unittest import mock
+        later = datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp() + 60
+        res = self.launch(tier="light")
+        sid = res["session_id"]
+        pane = self.come_alive(res)
+        with self.db as conn:
+            conn.execute("UPDATE sessions SET activity_at='2027-01-01T00:00:00Z' WHERE session_id=?", (sid,))
+        real = tiers._why_wait
+        calls = []
+        def first_clear_then_mail(*a, **k):                                        # mail arrives after the first check
+            calls.append(1)
+            if len(calls) == 2:
+                with self.db as conn:
+                    conn.execute("INSERT INTO messages(ts, sender, to_session_id, kind, text, state)"
+                                 " VALUES ('t', 'owner', ?, 'reply', 'hello', 'queued')", (sid,))
+            return real(*a, **k)
+        with mock.patch.object(tiers, "_why_wait", first_clear_then_mail):
+            out = tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, sid, "hard", later)
+        self.assertEqual((out["applied"], out["why"]), ("after this turn", "mail is waiting for it"))
+        self.assertIsNotNone(procs.proc_start(pane.pid))                            # not ended
+
+    def test_two_starts_racing_never_open_a_second_copy(self):
+        from unittest import mock
+        res = self.launch(tier="light")
+        sid = res["session_id"]
+        self.ended(sid)
+        real = control.starting_panes
+        def another_start_claims_first(*a, **k):                                   # a Resume click lands meanwhile
+            with self.db as conn:
+                conn.execute("UPDATE sessions SET status='starting' WHERE session_id=?", (sid,))
+            return real(*a, **k)
+        with mock.patch.object(control, "starting_panes", another_start_claims_first):
+            with self.assertRaises(control.Refused) as cm:
+                control.resume(self.db, self.data, self.tmux, self.a, self.settings, sid)
+        self.assertIn("second copy", str(cm.exception))
+        self.assertEqual(self.tmux.panes(), [])                                    # nothing was started
+
+    def test_a_draft_in_the_input_box_holds_the_move(self):
+        res = self.launch(tier="light")
+        self.come_alive(res)
+        with self.db as conn:
+            conn.execute("UPDATE sessions SET activity_at='2027-01-01T00:00:00Z' WHERE session_id=?", (res["session_id"],))
+        later = datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp() + 60
+        from unittest import mock
+        with mock.patch.object(tmuxctl, "input_is_empty", lambda styled: False):
+            out = tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"], "hard", later)
+        self.assertEqual((out["applied"], out["why"]), ("after this turn", "something is typed in its input box"))
+
+    def test_a_switch_passes_its_flags_once_and_a_later_resume_passes_none(self):
+        res = self.launch(tier="light")
+        sid = res["session_id"]
+        self.ended(sid)
+        tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, sid, "hard", 0)
+        control.resume(self.db, self.data, self.tmux, self.a, self.settings, sid)        # the owner's own Resume
+        self.assertEqual((self.a.last_resume["model"], self.a.last_resume["effort"]), ("opus", "high"))
+        self.ended(sid)
+        control.resume(self.db, self.data, self.tmux, self.a, self.settings, sid)        # any later start
+        self.assertNotIn("model", self.a.last_resume)                             # Claude keeps it, and any /model
+        self.assertEqual(tiers.of(self.db, sid)["tier"], "hard")                  # the card still says so
+
+    def test_a_start_finishes_a_waiting_switch_and_clears_an_old_failure(self):
+        res = self.launch(tier="light")
+        sid = res["session_id"]
+        tiers._pending(self.db, sid, True)
+        tiers._failed(self.db, sid, "It was ended for its new tier but did not start again.")
+        self.ended(sid)
+        control.resume(self.db, self.data, self.tmux, self.a, self.settings, sid)
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key IN (?, ?)", (f"tier_pending_{sid}", f"tier_failed_{sid}")))
+
+    def test_a_refused_end_is_said_and_only_one_mover_wins(self):
+        later = datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp() + 60
+        res = self.launch(tier="light")
+        sid = res["session_id"]
+        self.come_alive(res)
+        with self.db as conn:
+            conn.execute("UPDATE sessions SET activity_at='2027-01-01T00:00:00Z' WHERE session_id=?", (sid,))
+        from unittest import mock
+        with mock.patch.object(control, "end", side_effect=control.Refused("It is still running after 10 s.")):
+            with self.assertRaises(tiers.TierError) as cm:
+                tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, sid, "hard", later)
+        self.assertIn("did not finish", str(cm.exception))
+        self.assertIn("did not finish", self.db.query("SELECT value FROM kv WHERE key=?", (f"tier_failed_{sid}",))[0][0])
+        self.assertEqual(tiers.switch_opts(self.db, sid), {"model": "opus", "effort": "high"})   # a Resume takes it
+        self.assertEqual(tiers.apply_pending(self.db, self.data, self.tmux, {"claude": self.a}, self.settings,
+                                             later), [])                           # said once, never retried
+        self.assertTrue(tiers._claim(self.db, sid))
+        self.assertFalse(tiers._claim(self.db, sid))                               # the second mover gets nothing
+
     def test_clear_carries_the_tier(self):
         res = self.launch(tier="normal")
         old = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?",
                             (res["session_id"],))[0]["agent_session_id"]
         proc = {"agent_pid": 999991, "agent_proc_start": 7, "boot_id": "b", "cwd": str(self.work)}
+        tiers._pending(self.db, res["session_id"], True)                         # a switch still waiting
         with self.db as conn:
             ledger.apply_event(conn, {"agent": "claude", "agent_session_id": old, "event": "SessionStart",
                                       "event_id": "t-0", "source": "startup", "ts": "2027-01-01T00:00:00.000Z", **proc})
@@ -199,6 +431,26 @@ class LaunchByTierTest(TempCase):
                                       "event_id": "t-1", "source": "clear", "ts": "2027-01-01T00:00:06.000Z", **proc})
         new = self.db.query("SELECT session_id FROM sessions WHERE agent_session_id='after-clear'")[0]["session_id"]
         self.assertEqual(tiers.of(self.db, new)["model"], "sonnet")              # the same process, the same model
+        self.assertTrue(self.db.query("SELECT 1 FROM kv WHERE key=?", (f"tier_pending_{new}",)))   # still to move
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key=?", (f"tier_pending_{res['session_id']}",)))   # moved
+
+    def test_one_refused_move_is_said_on_the_page_and_the_others_go_on(self):
+        later = datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp() + 60
+        a, b = self.launch(name="a", tier="light"), self.launch(name="b", tier="light")
+        for r in (a, b):
+            self.come_alive(r)
+            with self.db as conn:
+                conn.execute("UPDATE sessions SET activity_at='2027-01-01T00:00:00Z' WHERE session_id=?", (r["session_id"],))
+            tiers.record(self.db, r["session_id"], "hard", "opus", "high")
+            tiers._pending(self.db, r["session_id"], True)
+        self.a.resume_problem = lambda cwd, asid, path: "Claude Code cannot resume this copy." if asid == \
+            self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (a["session_id"],))[0][0] else None
+        did = tiers.apply_pending(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, later)
+        self.assertEqual(sorted(did), sorted([a["session_id"][:8] + " failed", b["session_id"][:8]]))
+        failed = self.db.query("SELECT value FROM kv WHERE key=?", (f"tier_failed_{a['session_id']}",))[0][0]
+        self.assertIn("cannot resume", failed)
+        self.assertEqual(self.status(a["session_id"]) if hasattr(self, "status") else
+                         self.db.query("SELECT status FROM sessions WHERE session_id=?", (a["session_id"],))[0][0], "live")
 
     def test_a_refused_night_task_waits_behind_the_others_and_is_never_set_aside(self):
         from nightdesk import clock
@@ -267,6 +519,17 @@ class LaunchByTierTest(TempCase):
 
 
 class GrokTiersTest(TempCase):
+    def test_default_on_a_grok_session_keeps_its_model(self):
+        from nightdesk.adapters import grok
+        a = grok.Adapter(data=self.data, config_dir=self.tmp)
+        with self.db as conn:
+            ledger.ensure_session(conn, "grok", "g-2", status_if_new="ended", cwd=str(self.tmp))
+            sid = conn.execute("SELECT session_id FROM sessions WHERE agent_session_id='g-2'").fetchone()[0]
+        tiers.record(self.db, sid, "hard", "grok-4.7", None)
+        tiers.switch(self.db, self.data, None, a, Settings(), sid, "light", 0)          # waits for its next start
+        tiers.switch(self.db, self.data, None, a, Settings(), sid, "default", 0)        # then cancelled
+        self.assertEqual(tiers.resume_opts(self.db, sid, "grok"), {"model": "grok-4.7"})   # the model it runs on
+
     def test_a_grok_resume_keeps_its_model_and_gets_no_effort_flag(self):
         from nightdesk.adapters import grok
         a = grok.Adapter(data=self.data, config_dir=self.tmp)

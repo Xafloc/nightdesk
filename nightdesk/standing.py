@@ -102,12 +102,14 @@ def restore(db: DB, tmux: tmuxctl.Tmux, adapters: dict, log=print) -> list[dict]
                 rsid = ids.session_id(row["agent"], asid)
                 rules = guard.resume_rules(db, rsid, row["agent"], getattr(adapter, "typed", True) is not False,
                                            row["cwd"])
-                argv = adapter.resume_argv(asid, name=name, remote_control=remote_allowed(row), **rules,
-                                           **tiers.resume_opts(db, rsid, row["agent"]))   # none for Claude Code: it keeps its own
+                waiting = tiers.switch_opts(db, rsid)
+                opts = {**tiers.resume_opts(db, rsid, row["agent"]), **waiting}   # and a waiting switch, once
+                argv = adapter.resume_argv(asid, name=name, remote_control=remote_allowed(row), **rules, **opts)
                 tmux.new_session(
                     tname, row["cwd"],
                     claude_token.wrap(argv) if row["agent"] == "claude" else argv,   # never another agent
                     env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name, **_session_env(db)})
+                tiers.started(db, rsid, waiting)
                 res.update(action="started", reason=f"tmux session {tname}")
             except Exception as e:
                 res.update(action="failed", reason=str(e))

@@ -18,6 +18,12 @@
   behind the others; the night's note says why. The second reviewer is Grok for now. A line Nightdesk cannot use
   keeps the defaults and says why, and a model or effort Claude Code does not list is named in `nd tiers` and New
   session. Nightdesk reads the tiers when it starts: restart it after a change.
+- **Switch a chat's tier** from its Interact window (Tier). Nightdesk never types Claude Code's /model or /effort, which
+  would also save them as your default for every new session: it ends the chat and resumes the same conversation on the
+  new model once its turn is over and nothing is typed in its box (as a Claude Code update does), or at its next start
+  if it is stopped. It is never ended unless it can be resumed, and a move that fails says why on the Tier button.
+  Default keeps the model a chat is on (it adds no flag). A review or night task the queue or the night shift still
+  runs keeps its role's tier.
 
 ## 0.1.102
 

@@ -661,7 +661,7 @@ async function interact(sid) {
     let d; try { d = await api("/api/sessions/" + sid + "/turns?limit=" + limit); } catch (e) { convo.textContent = e.message; return; }
     sess = d.session; const live = sess.status === "live" || sess.status === "starting";
     const pics = d.shown || [], docs = d.shared || [], media = d.media || [];
-    const key = JSON.stringify([d.turns.length && d.turns[d.turns.length - 1].id, d.turns.length, pics.map((p) => p.id), docs.map((x) => x.id), sess.status, sess.activity, sess.context_pct, d.pending.map((p) => [p.id, p.note]), sess.prompt && sess.prompt.hash]);
+    const key = JSON.stringify([d.turns.length && d.turns[d.turns.length - 1].id, d.turns.length, pics.map((p) => p.id), docs.map((x) => x.id), sess.status, sess.activity, sess.context_pct, d.pending.map((p) => [p.id, p.note]), sess.prompt && sess.prompt.hash, sess.tier_info]);
     if (key === lastKey && !force) return; lastKey = key;
     sub.textContent = ""; sub.appendChild(el("span", "tag", "#" + sess.agent)); sub.appendChild(el("span", "ititle", titleOf(sess)));
     const wb = el("button", "wsbtn"); wb.appendChild(wsTag(sess.workspace_id)); if (sess.workspace_override !== null) wb.appendChild(el("span", "cmeta", " moved on its own"));
@@ -733,6 +733,23 @@ async function interact(sid) {
         catch (e) { toast(e.message, true); } });
       lift.title = "Started with limits on: " + limits.join("; ") + ". Lifting them is yours to do."; left.appendChild(lift); }
     if (limits && !sess.standing) desk.title += " It would also lift the limits it was started with.";
+    const ti = sess.tier_info || {};      // its model tier (#187): switched by ending and resuming once its turn is over
+    const tierBtn = btn("Tier · " + (ti.tier || (ti.model ? "custom" : "default")) + (ti.pending ? " (pending)" : ""), "", () => {
+      if (left.querySelector(".tpick")) return left.querySelector(".tpick").remove();
+      const box = el("span", "tpick");
+      ["default", "light", "normal", "hard", "premium"].forEach((t) => { const b = btn(t[0].toUpperCase() + t.slice(1), "tiny", async () => {
+        try { const r = await post("/api/sessions/" + sid + "/tier", { tier: t });
+          toast(r.applied === "now" ? "Moved to " + t + ": ended and resumed on the same conversation."
+            : r.applied === "after this turn" ? "It moves to " + t + " once its turn is over (" + r.why + ")."
+            : r.applied === "kept" ? r.why + "."
+            : "It starts on " + t + " next time it is resumed."); box.remove(); refresh(true); }
+        catch (e) { toast(e.message, true); } });
+        b.title = t === "default" ? "No model or effort flag" : (ti.table && ti.table[t]) || ""; box.appendChild(b); });
+      left.appendChild(box); });
+    if (ti.failed) { tierBtn.classList.add("needs"); }
+    tierBtn.title = (ti.failed ? ti.failed + " " : "") + "The model and effort tier: " + (ti.model ? [ti.model, ti.effort].filter(Boolean).join(" ") : "the agent's own default")
+      + ". Switching ends and resumes it on the same conversation once its turn is over.";
+    left.appendChild(tierBtn);
     const pl = btn("Plugins", "", () => pluginsWindow(sess)); pl.title = "Claude Code plugins for this session: suggested, installed, and the marketplaces' catalogs"; left.appendChild(pl);
     if (live) api("/api/plugins?sid=" + sid).then((d) => { const n = pendingSetups(d).length;   // installed but not set up here: say so on the button
       if (n) { pl.textContent = "Plugins · " + n + " to set up"; pl.classList.add("needs"); pl.title = n + " installed plugin" + (n > 1 ? "s are" : " is") + " not set up in this project yet. Open to set up."; } }).catch(() => {});

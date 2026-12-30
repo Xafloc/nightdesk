@@ -15,11 +15,13 @@ it name a provider.
 
 A model or effort the owner named outright always wins over a role's tier; with a tier named outright, a model or
 effort named beside it replaces only that half. A session's tier, model and effort are recorded when it starts (kv
-`tier_<sid>`) and shown on its card. A tier applies at a start only: a resume keeps what the conversation was on.
+`tier_<sid>`) and shown on its card. A tier applies at a start, and once more when the owner switches it from the
+page; any other resume keeps what the conversation was on.
 """
 from __future__ import annotations
 
 import json
+import os
 
 TIERS = ("light", "normal", "hard", "premium")
 DEFAULT = "default"                     # no tier: no --model or --effort flag at all
@@ -252,7 +254,7 @@ def problems(cfg: dict, adapter) -> list[str]:
 
 
 # ---- what a session was started with ---------------------------------------------------------------------------
-# A tier applies when a session starts (and, phase C, on an explicit switch). Claude Code keeps the model a
+# A tier applies when a session starts, and on the start after a switch from the page (switch_opts). Claude Code keeps the model a
 # conversation was saved on across --resume, and a /model or /effort change inside it is Claude Code's own, so a
 # resume, a restore or a /clear passes no model or effort flag. Grok keeps no saved model: each turn is a headless
 # run with the runner's --model, so a Grok resume passes the recorded model again.
@@ -287,3 +289,198 @@ def resume_opts(db, sid: str, agent: str = "claude") -> dict:
         return {}
     d = of(db, sid) or {}
     return {"model": d["model"]} if d.get("model") else {}
+
+
+
+# ---- switching a live chat's tier (phase C) ---------------------------------------------------------------------
+# Claude Code's own /model and /effort would also save the choice as the owner's default for every new session, so
+# Nightdesk never types them. A switch records the new tier and moves the session as an update does: ended and
+# resumed on the same conversation with the new flags, once nothing would be cut off. Until then it is pending (kv
+# `tier_pending_<sid>`), and the clock moves it after its current turn. A move that fails says why on the page
+# (kv `tier_failed_<sid>`).
+
+SETTLE = 50                             # seconds idle first: past loops.FINISH_GRACE, so an open loop closes as
+                                        # finished before the move, never as "stopped" during it
+PER_TICK = 2                            # moves per clock tick, as updates.move_stale
+
+
+def switch(db, data, tmux, adapter, settings, sid: str, tier: str, now: float) -> dict:
+    """The owner picks a tier for a session. Returns {"tier", "applied": "now" | "after this turn" | "next start" |
+    "kept", "why"}."""
+    if tier not in TIERS + (DEFAULT,):
+        raise TierError(f"A tier is light, normal, hard, premium or default, not {tier!r}.")
+    rows = db.query("SELECT status FROM sessions WHERE session_id=?", (sid,))
+    if not rows:
+        raise TierError("There is no such session.")
+    if tier == DEFAULT:
+        # no flag: a resumed conversation keeps the model it was on, so moving it now would change nothing. Kept as
+        # an explicit record, so a chief desk is not then given its role's tier (resume_opts)
+        rec = of(db, sid) or {}
+        waiting = bool(db.query("SELECT 1 FROM kv WHERE key=?", (f"tier_pending_{sid}",)))
+        # Grok keeps no model itself: the one it runs on, not a cancelled switch's
+        keep = None if adapter.name == "claude" else (rec.get("applied") if waiting and "applied" in rec
+                                                      else rec.get("model"))
+        record(db, sid, DEFAULT, keep, None)
+        _pending(db, sid, False)
+        _failed(db, sid, None)
+        return {"tier": tier, "applied": "kept", "why": "Default adds no flag: it keeps the model it is on, and "
+                "only a new session starts on the agent's own default"}
+    model, effort = resolve(settings.tiers, adapter.name, tier)
+    if adapter.name == "claude" or adapter.models():
+        listed = {m["id"] for m in adapter.models()}
+        if model and model not in listed and not (adapter.name == "claude" and model in CLAUDE_ALIASES):
+            raise TierError(f"The {tier} tier names {model!r}, which this agent does not list.")
+    if effort and effort not in adapter.efforts():
+        if adapter.name == "claude" or adapter.efforts():
+            raise TierError(f"The {tier} tier names the effort {effort!r}, which this agent does not list.")
+        effort = None
+    rec = of(db, sid) or {}
+    waiting = bool(db.query("SELECT 1 FROM kv WHERE key=?", (f"tier_pending_{sid}",)))
+    applied = rec.get("applied") if waiting and "applied" in rec else rec.get("model")   # what it runs on now
+    record(db, sid, tier, model, effort)
+    with db as conn:                        # kept aside while the switch waits, so Default can go back to it
+        conn.execute("UPDATE kv SET value=json_set(value, '$.applied', ?) WHERE key=?", (applied, f"tier_{sid}"))
+    _failed(db, sid, None)
+    _pending(db, sid, True)                 # its flags go with the next start, whichever it is (switch_opts)
+    if rows[0]["status"] not in ("live", "starting"):
+        return {"tier": tier, "applied": "next start", "why": None}
+    from .control import Refused
+    try:
+        why = _move_if_safe(db, data, tmux, adapter, settings, sid, now)
+    except Refused as e:
+        raise TierError(str(e))
+    if why == "not running inside Nightdesk":   # nothing Nightdesk can end and resume: its next start takes the tier
+        return {"tier": tier, "applied": "next start", "why": why}
+    return {"tier": tier, "applied": "now" if why is None else "after this turn", "why": why}
+
+
+def _pending(db, sid: str, on: bool) -> None:
+    with db as conn:
+        if on:
+            conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, '1')", (f"tier_pending_{sid}",))
+        else:
+            conn.execute("DELETE FROM kv WHERE key=?", (f"tier_pending_{sid}",))
+
+
+def _failed(db, sid: str, why: str | None) -> None:
+    with db as conn:
+        if why:
+            conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (f"tier_failed_{sid}", why))
+        else:
+            conn.execute("DELETE FROM kv WHERE key=?", (f"tier_failed_{sid}",))
+
+
+def _why_wait(db, tmux, adapter, sid: str, now: float) -> str | None:
+    """updates.why_not with a short settle instead of ten minutes, plus what an owner at the keyboard would lose: a
+    draft in the input box, or a turn Claude Code already runs that the database has not seen yet."""
+    from . import control, tmuxctl, updates
+    try:                                     # outside Nightdesk first: then nothing here can move it, busy or not
+        control.prove(db, tmux, adapter, sid)
+    except control.Refused:
+        return "not running inside Nightdesk"
+    s = db.query("SELECT transcript_path FROM sessions WHERE session_id=?", (sid,))
+    path = s[0]["transcript_path"] if s else None
+    if getattr(adapter, "typed", True) is not False and not (path and os.path.isfile(path)):
+        return "it has no saved conversation yet, so it could not be resumed"   # an empty chat, or just after /clear
+    why = updates.why_not(db, tmux, adapter, sid, now, idle_for=SETTLE)
+    if why or getattr(adapter, "typed", True) is False:
+        return why
+    asid = db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (sid,))[0][0]
+    info = adapter.live().get(asid)
+    if info is None or info.activity != "idle":
+        return "busy"                       # an unknown status word, or a status file it cannot read, holds too
+    _, pane = control.prove(db, tmux, adapter, sid)
+    if not tmuxctl.input_is_empty(tmux.capture_styled(pane.pane_id, 20)):
+        return "something is typed in its input box"
+    return None
+
+
+def _claim(db, sid: str) -> bool:
+    """Take the pending mark: only the one who deletes it moves the chat (the page and the clock run apart)."""
+    with db as conn:
+        return conn.execute("DELETE FROM kv WHERE key=?", (f"tier_pending_{sid}",)).rowcount > 0
+
+
+def _move_if_safe(db, data, tmux, adapter, settings, sid: str, now: float) -> str | None:
+    """Move it now if nothing would be cut off and it can be resumed; otherwise say why it waits. Raises Refused
+    when it cannot be resumed (asked before it is ended), or when ending or resuming it then failed."""
+    from . import claude_token, control, procs
+    why = _why_wait(db, tmux, adapter, sid, now)
+    if why is not None:
+        return why
+    s = db.query("SELECT * FROM sessions WHERE session_id=?", (sid,))[0]
+    control.resume_blockers(db, adapter, s)          # before it is ended: never a chat left stopped by a switch
+    _, pane = control.prove(db, tmux, adapter, sid)
+    token = adapter.name == "claude" and procs.env_has(pane.pid, claude_token.VAR) is True   # keep the token
+    from . import mail
+    with mail._DELIVERING:               # no mail is typed between the last check and the end: it would be cut off
+        why = _why_wait(db, tmux, adapter, sid, now)
+        if why is not None:
+            return why
+        if not _claim(db, sid):
+            return "it is already being moved"
+        try:
+            control.end(db, data, tmux, adapter, sid)
+        except Exception as e:           # end may have stopped it before refusing (or tmux timed out): say so
+            why = (f"Ending it for its new tier did not finish: {e} If it has stopped, resume it from its card; it "
+                   "starts on the new tier.")
+            _pending(db, sid, True)      # so that resume takes the new tier
+            _failed(db, sid, why)
+            raise control.Refused(why)
+    _pending(db, sid, True)              # resume reads the newest switch itself: one picked during the end wins
+    try:
+        control.resume(db, data, tmux, adapter, settings, sid, with_token=token)
+    except Exception as e:
+        why = f"It was ended for its new tier but did not start again: {e} Resume it from its card."
+        _pending(db, sid, True)
+        _failed(db, sid, why)
+        raise control.Refused(why)
+    control.log_action(data, f"tier: session={sid} moved to its new tier")
+    return None
+
+
+def switch_opts(db, sid: str) -> dict:
+    """The flags of a switch still waiting for this session's next start: whichever start comes first (the switch's
+    own move, the owner's Resume, a restore) passes them once, and `started` then clears the wait."""
+    if not db.query("SELECT 1 FROM kv WHERE key=?", (f"tier_pending_{sid}",)):
+        return {}
+    d = of(db, sid) or {}
+    return {k: d[k] for k in ("model", "effort") if d.get(k)}
+
+
+def started(db, sid: str, used: dict) -> None:
+    """A resume or a restore started with `used`, the switch_opts it read: that switch is done and an old failure
+    note goes. A switch picked while it was starting (other flags now) keeps waiting for the next start."""
+    if switch_opts(db, sid) != used:
+        return
+    with db as conn:
+        conn.execute("DELETE FROM kv WHERE key IN (?, ?)", (f"tier_pending_{sid}", f"tier_failed_{sid}"))
+
+
+def apply_pending(db, data, tmux, adapters: dict, settings, now: float, limit: int = PER_TICK) -> list[str]:
+    """Clock: each running session waiting for its new tier is moved once its turn is over, `limit` a tick. One that
+    has stopped keeps its wait: its next start takes the new tier. A move that is refused is said on the page; the
+    others go on."""
+    did = []
+    for r in db.query("SELECT substr(k.key, 14) AS sid, s.status, s.agent FROM kv k JOIN sessions s"
+                      " ON s.session_id = substr(k.key, 14) WHERE k.key LIKE 'tier_pending_%'"
+                      " AND NOT EXISTS (SELECT 1 FROM kv f WHERE f.key = 'tier_failed_' || s.session_id)"):   # said: no retry
+        if len(did) >= limit:
+            break
+        if r["status"] not in ("live", "starting"):
+            continue                    # stopped: its next start takes the new tier (switch_opts)
+        adapter = adapters.get(r["agent"])
+        if adapter is None:
+            continue
+        try:
+            if _move_if_safe(db, data, tmux, adapter, settings, r["sid"], now) is None:
+                did.append(r["sid"][:8])
+        except Exception as e:              # the wait stays for its next start; the note stops the retries
+            text = str(e)
+            _failed(db, r["sid"], text if text.startswith(("It was ended", "Ending it")) else
+                    f"Its new tier was not applied: {text} It starts on the new tier when it is next resumed.")
+            did.append(r["sid"][:8] + " failed")
+    with db as conn:                    # a wait whose session row is gone
+        conn.execute("DELETE FROM kv WHERE key LIKE 'tier_pending_%' AND substr(key, 14) NOT IN"
+                     " (SELECT session_id FROM sessions)")
+    return did

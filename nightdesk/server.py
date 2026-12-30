@@ -267,6 +267,13 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             return result
         return JSONResponse(await asyncio.to_thread(build))
 
+    def tier_info(sid: str, agent: str) -> dict:
+        """A session's tier for the Interact window: what it runs on, whether a switch waits, and its agent's table."""
+        return {**(tiers.of(db, sid) or {}),
+                "pending": bool(db.query("SELECT 1 FROM kv WHERE key=?", (f"tier_pending_{sid}",))),
+                "failed": next((r[0] for r in db.query("SELECT value FROM kv WHERE key=?", (f"tier_failed_{sid}",))), None),
+                "table": tiers.describe(settings.tiers)["tables"].get(agent, {})}
+
     async def api_session(request: Request):
         d = await asyncio.to_thread(queries.session, db, request.path_params["sid"],
                                     _int(request, "turns", 12))
@@ -277,7 +284,33 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         d["resume_hint"] = adapter.resume_hint(d["agent_session_id"]) if adapter else None
         from . import guard
         d["limits"] = await asyncio.to_thread(guard.limit_groups, db, d["session_id"], data)   # its launch's own limits
+        d["tier_info"] = await asyncio.to_thread(tier_info, d["session_id"], d["agent"])
         return JSONResponse(d)
+
+    async def api_session_tier(request: Request):
+        """The owner switches a session's tier (#187): only here, signed in and same origin, since a tier spends the
+        owner's plan. Nightdesk never types /model or /effort (they save the owner's default); it ends and resumes the
+        session on the new flags once its turn is over."""
+        sid = request.path_params["sid"]
+        b = await body_of(request)
+        tier = str(b.get("tier") or "")
+
+        def do():
+            rows = db.query("SELECT agent FROM sessions WHERE session_id=?", (sid,))
+            if not rows or rows[0]["agent"] not in adapters:
+                raise control.Refused("There is no such session.")
+            from . import reviewq
+            if reviewq.owns(db, sid):
+                raise control.Refused("The review queue runs this review on its own tier (nd tiers, review roles).")
+            if db.query("SELECT 1 FROM job_runs WHERE session_id=? AND status='running'", (sid,)):
+                raise control.Refused("The night shift runs this task on its own tier (nd tiers, the night role).")
+            try:
+                out = tiers.switch(db, data, tmux, adapters[rows[0]["agent"]], settings, sid, tier, time.time())
+            except tiers.TierError as e:
+                raise control.Refused(str(e))
+            control.log_action(data, f"session {sid}: tier {tier} chosen by the owner on the page ({out['applied']})")
+            return out
+        return await act(do)
 
     async def api_session_lift_limits(request: Request):
         """The owner lifts the limits a session was started with (owner, item 620): only here, signed in and same
@@ -491,6 +524,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                 mark_managed([d["session"]])
                 from . import guard           # the Interact window's "Lift its starting limits" reads this
                 d["session"]["limits"] = guard.limit_groups(db, sid, data)
+                d["session"]["tier_info"] = tier_info(sid, d["session"]["agent"])
                 d["shown"] = shown.for_session(db, sid)
                 d["shared"] = shown.docs_for_session(db, sid)
                 d["media"] = shown.media_for_session(db, sid)
@@ -1165,6 +1199,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/sessions/{sid}/workspace", api_session_workspace, methods=["POST"]),
         Route("/api/sessions/{sid}/standing", api_session_standing, methods=["POST"]),
         Route("/api/sessions/{sid}/lift-limits", api_session_lift_limits, methods=["POST"]),
+        Route("/api/sessions/{sid}/tier", api_session_tier, methods=["POST"]),
         Route("/api/heatmap", api_heatmap),
         Route("/api/tokens", api_tokens),
         Route("/api/options", api_options),

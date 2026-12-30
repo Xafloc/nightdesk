@@ -810,6 +810,11 @@ def _updates():
     return updates
 
 
+def _tiers():
+    from . import tiers
+    return tiers
+
+
 def _asks():
     from . import asks
     return asks
@@ -885,6 +890,7 @@ def tick(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
                      ("failover", lambda: _failover().notice(db, now)),
                      ("asks", lambda: _asks().scan(db, now)),
                      ("updates", lambda: _updates().tick(db, data, tmux, adapters, settings_, now)),
+                     ("tiers", lambda: _tiers().apply_pending(db, data, tmux, adapters, settings_, now)),
                      ("logins", lambda: _logins().tick(db, data, tmux, adapters, settings_, now)),
                      ("autopilot", lambda: autopilot(db, tmux, adapters, now)),
                      ("waiting", lambda: watch_waiting(db, now, tmux, adapters)),

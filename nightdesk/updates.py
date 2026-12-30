@@ -109,8 +109,9 @@ def stale(db: DB, adapter) -> list[dict]:
     return out
 
 
-def why_not(db: DB, tmux: tmuxctl.Tmux, adapter, sid: str, now: float) -> str | None:
-    """Why this session must not be moved right now, or None if it is safe."""
+def why_not(db: DB, tmux: tmuxctl.Tmux, adapter, sid: str, now: float, idle_for: float = IDLE_FOR) -> str | None:
+    """Why this session must not be moved right now, or None if it is safe. `idle_for`: how long it must have been
+    idle (an owner's own tier switch waits only for the turn to end)."""
     s = db.query("SELECT status, activity, activity_at FROM sessions WHERE session_id=?", (sid,))
     if not s or s[0]["status"] != "live":
         return "not running"
@@ -121,7 +122,7 @@ def why_not(db: DB, tmux: tmuxctl.Tmux, adapter, sid: str, now: float) -> str | 
         idle = now - datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp() if at else None
     except ValueError:
         idle = None
-    if idle is None or idle < IDLE_FOR:
+    if idle_for and (idle is None or idle < idle_for):
         return "in use recently"
     if db.query("SELECT 1 FROM prompts WHERE session_id=?", (sid,)):
         return "a question is on its screen"

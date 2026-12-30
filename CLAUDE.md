@@ -105,7 +105,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/with_prompt.py` | a launch's first prompt, read from `<data>/launches/<token>.prompt.txt` and exec'd in place: never on tmux's command line (capped near 16 KB). Stdlib, run with `-I`. |
 | `nightdesk/claude_token.py`, `with_token.py` | the owner's long-lived Claude token (`<config>/claude-token`, 600): read inside each new session's own process, never passed on a command line. |
 | `nightdesk/grok_runner.py`, `adapters/grok.py` | a Grok Build session: the runner in its pane, and the adapter that reads its files. |
-| `nightdesk/tiers.py` | model tiers (light, normal, hard, premium: a model and effort per provider) and the tier each role uses, from config.toml's `[tiers]` and `[roles]`; a session's own in kv `tier_<sid>` (its card; /clear carries it); a tier applies at a start only (#187). |
+| `nightdesk/tiers.py` | model tiers (light, normal, hard, premium: a model and effort per provider) and the tier each role uses, from config.toml's `[tiers]` and `[roles]`; a session's own in kv `tier_<sid>` (its card; /clear carries it); a tier applies at a start and on the start after a switch from the page, never on another resume (#187). |
 | `nightdesk/worktrees.py`, `handoff.py`, `budget.py` | a second agent's own worktree, its handoff report (from git, tests Nightdesk ran), its weekly budget. |
 | `nightdesk/upkeep.py`, `templates/upkeep.json` | weekly upkeep: routines the owner ticks on a project's card (`upkeep` table, page only), armed as night tasks on the chosen day, reported as a Done line or a branch for the chief to hand on. Plan: `docs/UPKEEP.md`. |
 | `nightdesk/checks.py` | verify runs and reviews recorded on a commit (`checks` table): `nd verify`, `nd reviewed`, `nd checks PR` for the chief. Plan: `docs/UPKEEP.md`. |
@@ -270,6 +270,25 @@ Restart the real server only through systemd. Never kill by matching a name or c
   (`tiers.use`, read by quick chat and the brief through `in_force`, as by launches): a change needs a restart.
   `tiers.problems` names a Claude line Claude Code would refuse (`nd tiers`, New session); quick chat and the brief
   never pass an unlisted model to `claude -p` (`role_opts(adapter=)` keeps their own).
+- A live session's tier is switched only from the page (`api_session_tier`, refused while the review queue or the
+  night shift owns it) by end + resume, never by typing `/model` or `/effort`: in Claude Code 2.1 both save the choice
+  as the owner's default for every new session. `tiers.switch` moves it at once when `tiers._why_wait` is None
+  (inside Nightdesk, a saved transcript to resume, `updates.why_not` with a 50 s settle past `loops.FINISH_GRACE`, a
+  fresh idle reading from `adapter.live()`, an empty input box), else it waits
+  (`tier_pending_<sid>`, moved by /clear to the new id) for `tiers.apply_pending` (clock, `PER_TICK`, each refusal its own). It
+  asks `control.resume_blockers` before ending, keeps the long-lived token if the process ran on it, and says a failed
+  move in `tier_failed_<sid>` (the Tier button), an end refused after it stopped the chat too. The last check, the claim and the end run under mail's `_DELIVERING` lock,
+  so no mail is typed into a chat about to be ended. `control.resume` claims the start with one conditional UPDATE
+  (status not live or starting), so a Resume click and a tier move never start one conversation twice.
+  `standing.restore` runs once at startup and does not claim: a status left at starting by a pane that died must
+  not stop the next restore. A move claims the
+  pending mark first (`_claim`), so the page and the clock never both move one chat. A switch's model and effort go
+  with the next start only, whichever it is (`tiers.switch_opts`: its own move, the owner's Resume, a restore); that
+  start calls `tiers.started` with the flags it read, which ends the wait and the failure note only if no newer
+  switch came in meanwhile (when the pane opens: a start that then dies is #159). The move restores the wait before
+  resuming, so a switch picked during its end wins. A live status other than exactly idle (or none: an unreadable status file) holds the move; any exception while moving is caught, said and never retried. A failed move keeps the wait, so a Resume
+  still takes the new tier, and its note stops the clock retrying. Default stores an explicit `default` record: no flag, so the chat
+  keeps the model it is on.
 - Live checks that need a real agent use a scratch data folder, a scratch tmux socket, the
   small model and `remote_control = false`.
 
