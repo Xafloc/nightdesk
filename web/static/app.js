@@ -2391,8 +2391,7 @@ function modelsAdmin(body) {
     const relabel = () => defChips.forEach(([role, c]) => { const x = dfltOf(role); c.textContent = "Default" + (x.label ? " · " + x.label : ""); c.title = x.title || ""; });
     const tierOpts = [["default", "Default"]].concat(tiersL.map((t) => [t, t[0].toUpperCase() + t.slice(1)]));
     body.appendChild(el("div", "cmeta", "Default adds no flag, so each agent starts on its own choice: "
-      + Object.keys(d.defaults || {}).map((a) => a + ", " + (dfl(a).label || "unknown")).join("; ") + ". "
-      + Object.keys(d.defaults || {}).map((a) => dfl(a).title || "").join(" ")));
+      + Object.keys(d.defaults || {}).map((a) => a + " " + (dfl(a).label || "unknown")).join(", ") + ". Hover a Default chip for where it comes from."));
     f.roles.forEach((r) => { st.roles[r.role] = r.tier;
       const box = chipsOf(tierOpts, r.tier, (v) => { st.roles[r.role] = v; }); defChips.push([r.role, box.firstChild]);
       const rw = row(r.words, box);

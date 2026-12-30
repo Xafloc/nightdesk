@@ -865,13 +865,19 @@ class DefaultShownTest(unittest.TestCase):
         self.json = json
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, True)
+        from unittest import mock
+        env = mock.patch.dict(os.environ)                   # a machine that exports ANTHROPIC_MODEL changes nothing
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("ANTHROPIC_MODEL", None)
 
-    def claude(self, settings=None, catalogue=("claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-6")):
+    def claude(self, settings=None, catalogue=("claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-6"), side=()):
         from nightdesk.adapters import claude
         d = self.tmp / "dotclaude"
         (d / "cache" / "model-catalog").mkdir(parents=True, exist_ok=True)
         (d / "cache" / "model-catalog" / "x-cc.json").write_text(self.json.dumps(
-            {"catalog": {"config": {"models": [{"id": m, "section": "main"} for m in catalogue]}}}))
+            {"catalog": {"config": {"models": [{"id": m, "section": "main"} for m in catalogue]
+                                    + [{"id": m, "section": "more"} for m in side]}}}))
         (d / "settings.json").unlink(missing_ok=True)
         if settings is not None:
             (d / "settings.json").write_text(self.json.dumps(settings))
@@ -945,6 +951,21 @@ class DefaultShownTest(unittest.TestCase):
         self.assertEqual(out["label"], "Sonnet 5.6")
         self.assertIn("ANTHROPIC_MODEL", out["title"])
 
+    def test_the_newest_main_model_names_an_alias_and_env_in_settings_is_said_not_guessed(self):
+        a = self.claude({"model": "opus"}, catalogue=("claude-opus-5", "claude-opus-5-5", "claude-opus-4-8", "claude-opus-5-6"),
+                        side=("claude-opus-9-9",))
+        out = tiers.default_shown(None, "claude", a)
+        self.assertEqual(out["label"], "Opus 5.6")                             # by version, main models only
+        self.assertIn("today Opus 5.6", out["title"])
+        self.assertIn("A project's .claude settings or an env override can change this.", out["title"])
+        out = tiers.default_shown(None, "claude", self.claude({"model": "claude-opus-5-5"}))
+        self.assertNotIn("today", out["title"])                                # a full id needs no "today"
+        for env in ({"ANTHROPIC_MODEL": "x"}, {"ANTHROPIC_DEFAULT_OPUS_MODEL": "y"}):
+            out = tiers.default_shown(None, "claude", self.claude({"model": "opus", "env": env}))
+            self.assertEqual(out["label"], "set by env in settings.json")
+        out = tiers.default_shown(None, "claude", self.claude({"model": "opus", "env": {"OTHER": "1"}}))
+        self.assertEqual(out["label"], "Opus 5.6")
+
     def test_each_role_shows_what_it_really_runs_on_default(self):
         from nightdesk import news, quick
         a = self.claude({"model": "opus"}, catalogue=("claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"))
@@ -958,6 +979,7 @@ class DefaultShownTest(unittest.TestCase):
     def test_the_page_shows_it_beside_each_default_chip(self):
         js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()
         self.assertIn('c.textContent = d.label ? "Default · " + d.label : "Default"', js)       # New session
+        self.assertIn('.join(", ") + ". Hover a Default chip for where it comes from."', js)
         self.assertIn('const dfltOf = (role) => (d.role_defaults || {})[role] || dfl(role === "review2" ? st.review2 : st.provider);', js)
         self.assertIn('(v) => { st.provider = v; relabel(); }', js)                           # redrawn on the agent chip
         self.assertIn('if (v === "default" && x.label) b.textContent = "Default · " + x.label;', js)   # a project's card
