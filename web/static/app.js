@@ -2403,7 +2403,8 @@ function modelsAdmin(body) {
       ks.slice(0, -1).forEach((k) => { node = node[k] = node[k] || {}; }); if (!(ks[ks.length - 1] in node)) node[ks[ks.length - 1]] = v; });
       return out; };
     const acts = el("div", "picker");
-    acts.appendChild(btn("Save", "tiny primary", async () => { try { await post("/api/models", { settings: withKept(settings()) }); toast("Saved. Sessions started from now on use it."); modelsAdmin(body); } catch (e) { toast(e.message, true); } }));
+    if (d.save_refused) body.appendChild(el("div", "cmeta pwarn", d.save_refused));   // config.toml first: a Save could drop a saved value
+    if (!d.save_refused) acts.appendChild(btn("Save", "tiny primary", async () => { try { await post("/api/models", { settings: withKept(settings()) }); toast("Saved. Sessions started from now on use it."); modelsAdmin(body); } catch (e) { toast(e.message, true); } }));
     if (Object.keys(d.saved || {}).length) acts.appendChild(btn("Use config.toml's", "tiny", async () => { try { await post("/api/models", { reset: true }); toast("Back to config.toml's settings."); modelsAdmin(body); } catch (e) { toast(e.message, true); } }));
     body.appendChild(acts);
   }).catch((e) => body.appendChild(el("div", "empty", e.message)));

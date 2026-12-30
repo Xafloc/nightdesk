@@ -704,13 +704,15 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         a tier spends the owner's plan. What is saved lies over config.toml and applies at once."""
         if request.method == "POST":
             b = await body_of(request)
-            return await act(tiers.save_settings, db, data, {} if b.get("reset") else b.get("settings"), settings.tiers)
+            return await act(tiers.save_settings, db, data, {} if b.get("reset") else b.get("settings"), settings.tiers,
+                             settings.tiers_error)
         def read():
             cfg, unused = tiers.overlay(settings.tiers, tiers.page_settings(db))
             err = tiers.unused_words(unused)
             claude = adapters.get("claude")
             return {"in_force": tiers.describe(cfg), "base": tiers.describe(settings.tiers),
-                    "saved": tiers.page_settings(db), "unused": unused, "error": " ".join(x for x in (settings.tiers_error, err) if x) or None,
+                    "saved": tiers.page_settings(db), "unused": unused,
+                    "save_refused": tiers.CONFIG_FIRST if settings.tiers_error else None, "error": " ".join(x for x in (settings.tiers_error, err) if x) or None,
                     "problems": tiers.problems(cfg, claude) if claude else [], "agents": list(adapters),
                     "tiers": list(tiers.TIERS), "roles": [{"role": r, "words": tiers.ROLE_WORDS[r]} for r in tiers.ROLES],
                     "claude_models": [m["id"] for m in claude.models()] + list(tiers.CLAUDE_ALIASES) if claude else [],

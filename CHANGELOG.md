@@ -13,7 +13,8 @@
   picked stay on Default (no flag), as they were saved.
   A saved setting that stops working (its agent's table taken out of config.toml) is left out on its own, said
   in Admin, Models and on each session it would have applied to, and kept until you drop it. Up next and timed cards
-  say the tier they start on.
+  say the tier they start on. While config.toml's tier settings cannot be read, Admin, Models says so and offers
+  no Save, so nothing saved before is dropped.
 - **Grok's usage card** (your YES on item 698) shows Grok's own tokens and cost over the last 5 hours and 7 days,
   added up from what each turn reported. There is no percent bar: Grok reports no plan limit, and the card says so
   (see grok.com). A turn that reported no figure is counted as unknown, never as zero.

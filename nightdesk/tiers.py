@@ -308,7 +308,11 @@ def effective(db, base: dict) -> tuple[dict, str | None]:
     return cfg, unused_words(bad)
 
 
-def save_settings(db, data, over, base: dict | None = None) -> dict:
+CONFIG_FIRST = ("config.toml's tier settings cannot be read, so Nightdesk is on its built-in ones: fix config.toml "
+                "and restart Nightdesk first. A Save now would leave out what you saved before.")
+
+
+def save_settings(db, data, over, base: dict | None = None, base_error: str | None = None) -> dict:
     """The owner's Models settings from Admin (page only). `over` is in config.toml's shape; {} goes back to it.
     Checked over what it will lie on before it is kept; a setting already saved and already unusable, sent back
     unchanged, is kept as it is (the form keeps it until the owner drops it), never a reason to refuse the rest."""
@@ -316,6 +320,8 @@ def save_settings(db, data, over, base: dict | None = None) -> dict:
     import json as _json
     if not isinstance(over, dict):
         raise Refused("The settings are a table of tiers, roles and reviews.")
+    if base_error and over:      # the form saves only what differs from the base: on the built-in one, a saved
+        raise Refused(CONFIG_FIRST)   # value equal to a default would be dropped. "Use config.toml's" ({}) still works.
     base = base or load({})
     stale = {(tuple(b["path"].split(".")), _json.dumps(b["value"])) for b in overlay(base, page_settings(db))[1]}
     fresh = [lv for lv in _leaves(over) if (lv[0], _json.dumps(lv[1])) not in stale]

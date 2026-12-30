@@ -728,6 +728,18 @@ class PageSettingsTest(TempCase):
                          " VALUES ('t', 'launch', 'manual', 'premium', 'owner', 't')")
         self.assertEqual(clock.overview(self.db)["routines"][0]["tier"], "premium")
 
+    def test_a_save_is_refused_while_config_toml_cannot_be_read(self):
+        from nightdesk.control import Refused
+        base = tiers.load({})
+        tiers.save_settings(self.db, self.data, {"roles": {"night": "normal"}}, base)
+        with self.assertRaisesRegex(Refused, "fix config.toml"):                     # the defaults are the base now
+            tiers.save_settings(self.db, self.data, {"roles": {"chief": "hard"}}, base, "config.toml: bad line.")
+        self.assertEqual(tiers.page_settings(self.db), {"roles": {"night": "normal"}})   # nothing dropped
+        tiers.save_settings(self.db, self.data, {}, base, "config.toml: bad line.")   # Use config.toml's still works
+        self.assertEqual(tiers.page_settings(self.db), {})
+        js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()
+        self.assertIn('if (!d.save_refused) acts.appendChild(btn("Save"', js)
+
     def test_admin_settings_lie_over_config_toml_and_go_back_to_it(self):
         base = tiers.load({"tiers": {"claude": {"normal": "sonnet high"}}})
         self.assertEqual(tiers.effective(self.db, base), (base, None))                # nothing saved: config.toml
