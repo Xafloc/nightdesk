@@ -323,8 +323,8 @@ or /effort (a restart may return effort to Claude Code's default). Grok keeps no
 recorded one (`tiers.resume_opts`). The tier, model and effort are recorded per session for its card. A line Nightdesk cannot use keeps the defaults and says why.
 The owner switches a session's tier on the page only (Interact, Tier; `/api/sessions/{sid}/tier`). Claude Code's
 `/model X` and `/effort X` also save X as the owner's default for new sessions, so they are never typed: the session is
-ended and resumed, passing the new tier's model and effort that once, nothing would be cut off (idle 20 s, nothing typed in its box, no question,
-mail or background command) and only if it can be resumed; until then the switch waits (kv `tier_pending_<sid>`) and
+ended and resumed, passing the new tier's model and effort that once, when nothing would be cut off (idle 50 s, a saved conversation, nothing typed in its
+box, no question, mail or background command) and only if it can be resumed; until then the switch waits (kv `tier_pending_<sid>`) and
 the clock moves it (`tiers.apply_pending`); a move claims the waiting mark, so only one mover acts. A failed move,
 or an end refused after it stopped the chat, is said on the Tier button and not retried; the switch's flags go with
 the next start whichever it is (the owner's Resume, a restore), once, and that start clears the note. Default keeps the

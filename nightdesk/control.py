@@ -311,14 +311,15 @@ def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
         from . import guard
         rules = guard.resume_rules(db, sid, adapter.name, getattr(adapter, "typed", True) is not False, s["cwd"])
         from . import tiers
-        opts = {**tiers.resume_opts(db, sid, adapter.name), **tiers.switch_opts(db, sid),
+        waiting = tiers.switch_opts(db, sid)
+        opts = {**tiers.resume_opts(db, sid, adapter.name), **waiting,
                 **{k: v for k, v in (("model", model), ("effort", effort)) if v}}
         argv = adapter.resume_argv(s["agent_session_id"], name=name, remote_control=remote_of(db, sid, settings),
                                    **rules, **opts)
         tmux.new_session(tname, s["cwd"],
                          claude_token.wrap(argv, force=with_token) if adapter.name == "claude" else argv,
                          env={"NIGHTDESK_LAUNCH_TOKEN": token, "NIGHTDESK_SESSION_NAME": name, **_session_env(db)})
-        tiers.started(db, sid)          # a waiting switch is done
+        tiers.started(db, sid, waiting)  # a waiting switch is done
     except Exception as e:
         with db as conn:
             ledger.set_ended(conn, sid, "lost", "could not start", ledger.now_iso())

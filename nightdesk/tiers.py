@@ -20,6 +20,7 @@ effort named beside it replaces only that half. A session's tier, model and effo
 from __future__ import annotations
 
 import json
+import os
 
 TIERS = ("light", "normal", "hard", "premium")
 DEFAULT = "default"                     # no tier: no --model or --effort flag at all
@@ -239,13 +240,16 @@ def current() -> dict | None:
 # `tier_pending_<sid>`), and the clock moves it after its current turn. A move that fails says why on the page
 # (kv `tier_failed_<sid>`).
 
-SETTLE = 20                             # seconds idle first: a turn just sent may not be in the database yet
+SETTLE = 50                             # seconds idle first: past loops.FINISH_GRACE, so an open loop closes as
+                                        # finished before the move, never as "stopped" during it
 PER_TICK = 2                            # moves per clock tick, as updates.move_stale
 
 
 def switch(db, data, tmux, adapter, settings, sid: str, tier: str, now: float) -> dict:
     """The owner picks a tier for a session. Returns {"tier", "applied": "now" | "after this turn" | "next start" |
     "kept", "why"}."""
+    if tier not in TIERS + (DEFAULT,):
+        raise TierError(f"A tier is light, normal, hard, premium or default, not {tier!r}.")
     rows = db.query("SELECT status FROM sessions WHERE session_id=?", (sid,))
     if not rows:
         raise TierError("There is no such session.")
@@ -301,6 +305,14 @@ def _why_wait(db, tmux, adapter, sid: str, now: float) -> str | None:
     """updates.why_not with a short settle instead of ten minutes, plus what an owner at the keyboard would lose: a
     draft in the input box, or a turn Claude Code already runs that the database has not seen yet."""
     from . import control, tmuxctl, updates
+    try:                                     # outside Nightdesk first: then nothing here can move it, busy or not
+        control.prove(db, tmux, adapter, sid)
+    except control.Refused:
+        return "not running inside Nightdesk"
+    s = db.query("SELECT transcript_path FROM sessions WHERE session_id=?", (sid,))
+    path = s[0]["transcript_path"] if s else None
+    if getattr(adapter, "typed", True) is not False and not (path and os.path.isfile(path)):
+        return "it has no saved conversation yet, so it could not be resumed"   # an empty chat, or just after /clear
     why = updates.why_not(db, tmux, adapter, sid, now, idle_for=SETTLE)
     if why or getattr(adapter, "typed", True) is False:
         return why
@@ -336,7 +348,7 @@ def _move_if_safe(db, data, tmux, adapter, settings, sid: str, now: float) -> st
         return "it is already being moved"
     try:
         control.end(db, data, tmux, adapter, sid)
-    except control.Refused as e:         # end may have stopped it before refusing: say so, never a silent stop
+    except Exception as e:               # end may have stopped it before refusing (or tmux timed out): say so
         why = (f"Ending it for its new tier did not finish: {e} If it has stopped, resume it from its card; it starts "
                "on the new tier.")
         _pending(db, sid, True)          # so that resume takes the new tier
@@ -344,7 +356,7 @@ def _move_if_safe(db, data, tmux, adapter, settings, sid: str, now: float) -> st
         raise control.Refused(why)
     try:
         control.resume(db, data, tmux, adapter, settings, sid, with_token=token, **flags)   # the new tier, once
-    except control.Refused as e:
+    except Exception as e:
         why = f"It was ended for its new tier but did not start again: {e} Resume it from its card."
         _pending(db, sid, True)
         _failed(db, sid, why)
@@ -362,9 +374,11 @@ def switch_opts(db, sid: str) -> dict:
     return {k: d[k] for k in ("model", "effort") if d.get(k)}
 
 
-def started(db, sid: str) -> None:
-    """A resume or a restore started: a switch waiting for it is done (its flags went with it, switch_opts), and an
-    old failure note goes."""
+def started(db, sid: str, used: dict) -> None:
+    """A resume or a restore started with `used`, the switch_opts it read: that switch is done and an old failure
+    note goes. A switch picked while it was starting (other flags now) keeps waiting for the next start."""
+    if switch_opts(db, sid) != used:
+        return
     with db as conn:
         conn.execute("DELETE FROM kv WHERE key IN (?, ?)", (f"tier_pending_{sid}", f"tier_failed_{sid}"))
 
@@ -373,7 +387,6 @@ def apply_pending(db, data, tmux, adapters: dict, settings, now: float, limit: i
     """Clock: each running session waiting for its new tier is moved once its turn is over, `limit` a tick. One that
     has stopped keeps its wait: its next start takes the new tier. A move that is refused is said on the page; the
     others go on."""
-    from .control import Refused
     did = []
     for r in db.query("SELECT substr(k.key, 14) AS sid, s.status, s.agent FROM kv k JOIN sessions s"
                       " ON s.session_id = substr(k.key, 14) WHERE k.key LIKE 'tier_pending_%'"
@@ -388,7 +401,7 @@ def apply_pending(db, data, tmux, adapters: dict, settings, now: float, limit: i
         try:
             if _move_if_safe(db, data, tmux, adapter, settings, r["sid"], now) is None:
                 did.append(r["sid"][:8])
-        except Refused as e:                # the wait stays for its next start; the note stops the retries
+        except Exception as e:              # the wait stays for its next start; the note stops the retries
             text = str(e)
             _failed(db, r["sid"], text if text.startswith(("It was ended", "Ending it")) else
                     f"Its new tier was not applied: {text} It starts on the new tier when it is next resumed.")

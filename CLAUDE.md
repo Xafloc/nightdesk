@@ -269,13 +269,15 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - A live session's tier is switched only from the page (`api_session_tier`, refused while the review queue or the
   night shift owns it) by end + resume, never by typing `/model` or `/effort`: in Claude Code 2.1 both save the choice
   as the owner's default for every new session. `tiers.switch` moves it at once when `tiers._why_wait` is None
-  (`updates.why_not` with a 20 s settle, a fresh idle reading from `adapter.live()`, an empty input box), else it waits
+  (inside Nightdesk, a saved transcript to resume, `updates.why_not` with a 50 s settle past `loops.FINISH_GRACE`, a
+  fresh idle reading from `adapter.live()`, an empty input box), else it waits
   (`tier_pending_<sid>`, carried by /clear) for `tiers.apply_pending` (clock, `PER_TICK`, each refusal its own). It
   asks `control.resume_blockers` before ending, keeps the long-lived token if the process ran on it, and says a failed
   move in `tier_failed_<sid>` (the Tier button), an end refused after it stopped the chat too. A move claims the
   pending mark first (`_claim`), so the page and the clock never both move one chat. A switch's model and effort go
   with the next start only, whichever it is (`tiers.switch_opts`: its own move, the owner's Resume, a restore); that
-  start calls `tiers.started`, which ends the wait and the failure note. A failed move keeps the wait, so a Resume
+  start calls `tiers.started` with the flags it read, which ends the wait and the failure note only if no newer
+  switch came in meanwhile; any exception while moving is caught, said and never retried. A failed move keeps the wait, so a Resume
   still takes the new tier, and its note stops the clock retrying. Default stores an explicit `default` record: no flag, so the chat
   keeps the model it is on.
 - Live checks that need a real agent use a scratch data folder, a scratch tmux socket, the
