@@ -622,6 +622,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
   answers (`grok_runner.refuse`, `--confine`); Claude Code: `--disallowedTools`. What this cannot stop is listed in
   docs/SECOND-AGENT.md; keep that list honest when adding a rule. Never add a blocking hook for it.
 - No Claude token on another agent: `claude_token.wrap` is applied only when `adapter.name == "claude"`.
+- `budget.totals` (owner item 698): a second agent's usage card is its own per-turn figures from `agent_spend` (`tokens` =
+  input + output + cache writes, `cache_read` beside, from Grok's `--output-format json` usage; NULL is unknown), over
+  5 hours and 7 days. No percent: Grok reports no plan limit, and the card says so.
 - `budget.py`: how the owner pays, set only from Admin, Agents (`/api/agents/second`). `plan` (default; owner: "it
   just spends until I get blocked, kind of like claude"): `check` holds nothing; the plan's own limit stops it.
   `cap` (pay per use): a weekly dollar ceiling; none set means it does not run, and a turn with no reported cost is
