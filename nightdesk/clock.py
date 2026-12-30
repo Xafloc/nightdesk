@@ -270,9 +270,17 @@ def _end_run(db: DB, rid: int, status: str, result: str | None) -> None:
 
 
 def fire(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Settings, job, now=None) -> int:
-    """Run one job now. Returns the run id. Never raises: a failure is recorded as the run's result."""
+    """Run one job now. Returns the run id. A failure is recorded as the run's result, except a night task's refused
+    start: that is raised (Refused) and writes no run, since the task stays queued with its reason (#187)."""
     now = time.time() if now is None else now
     kind = job["kind"]
+    if kind == "night":
+        try:
+            return _start_night(db, data, tmux, adapters, settings_, job, now)
+        except Refused:
+            raise
+        except Exception as e:   # a job must never take the clock down
+            return _start_run(db, job["id"], "failed", f"{type(e).__name__}: {e}", now=now)
     try:
         if job["system"] == "news":
             from . import news
@@ -290,8 +298,6 @@ def fire(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
             return _start_run(db, job["id"], "ok", f"Started session {out['session_id'][:8]}", out["session_id"], now)
         if kind == "command":
             return _fire_command(db, data, job, now)
-        if kind == "night":
-            return _start_night(db, data, tmux, adapters, settings_, job, now)
     except Refused as e:
         return _start_run(db, job["id"], "failed", str(e), now=now)
     except Exception as e:   # a job must never take the clock down
@@ -577,6 +583,8 @@ def night_shift(db: DB, data, tmux, adapters, settings_, now=None) -> str | None
     queued = db.query("SELECT * FROM jobs WHERE kind='night' AND enabled=1"   # the owner's own tasks before upkeep
                       " ORDER BY (COALESCE(system, '') LIKE 'upkeep:%'), id")
     notes = [n for n in (untrusted_note(adapters["claude"], j["target"]) for j in queued) if n]
+    notes += [f"{j['name']}: {why} It tries again after the others." for j in queued
+              if (why := get(db, f"night_refused:{j['id']}"))]          # kept on every tick, not only the one it failed
     ready = [j for j in queued if not untrusted_note(adapters["claude"], j["target"])
              and float(get(db, f"night_retry_at:{j['id']}") or 0) <= now]     # a refused start waits its turn
     ready.sort(key=lambda j: bool(get(db, f"night_refused:{j['id']}")))      # and goes behind the others
