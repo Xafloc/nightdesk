@@ -30,7 +30,7 @@ def _run(cwd: str, *argv: str, timeout: int = 60) -> str:
 def pr_info(repo: str, pr: int) -> dict:
     """The PR's title, head and base, read with gh (the owner's login), then fetched so git has the commits."""
     d = json.loads(_run(repo, "gh", "pr", "view", str(pr), "--json",
-                        "number,title,url,headRefOid,baseRefName,author,commits,mergeCommit"))
+                        "number,title,url,headRefOid,headRefName,baseRefName,author,commits,mergeCommit"))
     _run(repo, "git", "fetch", "--quiet", "origin", f"pull/{pr}/head", d["baseRefName"], timeout=180)
     d["base_sha"] = _run(repo, "git", "merge-base", f"origin/{d['baseRefName']}", d["headRefOid"])
     own = [c.get("oid") for c in (d.pop("commits", None) or []) if isinstance(c, dict) and c.get("oid")]

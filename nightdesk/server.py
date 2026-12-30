@@ -50,7 +50,7 @@ OPEN_PATHS = ("/", "/api/state", "/api/login", "/manifest.webmanifest", "/sw.js"
 def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Settings | None = None,
                background: bool = True) -> Starlette:
     settings = settings or Settings()
-    tiers.use(settings.tiers)           # quick chat and the brief use the tiers this server loaded, as launches do
+    tiers.use(settings.tiers, settings.tiers_error)   # quick chat and the brief use this server's tiers, as launches do
     limiter = auth.Limiter()
     login_lock = asyncio.Lock()
     tmux = tmuxctl.Tmux(settings.tmux_socket)

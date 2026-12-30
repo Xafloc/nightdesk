@@ -353,7 +353,7 @@ def cmd_tiers(args):
         print(f"{p}: " + ", ".join(f"{t} = {table[t]}" for t in tiers.TIERS if t in table))
     print("Roles:")
     for r in d["roles"]:
-        print(f"  {r['words']}: " + (f"{r['provider']} (fixed for now) " if r["provider"] else "") + r["tier"])
+        print(f"  {r['words']}: " + (f"{r['provider']} " if r["provider"] else "") + r["tier"])
 
 
 @_refusal
@@ -1024,7 +1024,7 @@ def main(argv=None):
 
     s = sub.add_parser("reviewers", help="the reviewer desks and their queue; on/off calls them in or out (owner or chief)")
     s.add_argument("action", nargs="?", choices=["show", "on", "off"], default="show")
-    s.add_argument("--kind", action="append", choices=["code-review", "grok"])
+    s.add_argument("--kind", action="append", choices=["code-review", "grok", "claude"])
     s.set_defaults(fn=cmd_reviewers)
 
     s = sub.add_parser("verify", help="record a verify run on this folder's commit: pass or fail, and what it saw")

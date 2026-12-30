@@ -7,9 +7,13 @@
   (see grok.com). A turn that reported no figure is counted as unknown, never as zero.
 - A Grok turn's report that cannot be mailed (the hourly mail limit) is kept and sent on a later tick to whoever
   missed it; after about 70 minutes it is given up with one line on your board naming the session, never lost silently.
+- **Who gives the second review** (#187, your YES on items 647 and 692): `[roles] review2` names the agent (Grok by
+  default, or Claude Code), and `[reviews] other_than_author = true` picks one other than the agent that built the
+  pull request. `nd checks` reads these instead of always asking for Grok. The review queue's table was rebuilt to
+  allow a Claude Code second review, every row kept.
 - The night shift's note no longer says a task could not start after it has started, or after you removed it; it
   is read as it stands. A weekly upkeep task armed again shows under Lined up, not with last week's result (and
-  with no Remove: Nightdesk keeps those; untick it on the project's card). A start that crashes shows its error and
+  with no Remove, since Nightdesk keeps those). A start that crashes shows its error and
   waits ten minutes, as a refused one does.
 
 ## 0.1.103
