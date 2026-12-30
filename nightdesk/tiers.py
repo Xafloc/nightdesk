@@ -186,18 +186,27 @@ def role_opts(role: str, provider: str = "claude") -> tuple[str | None, str | No
 
 # ---- what a session was started with ---------------------------------------------------------------------------
 
-def record(db, sid: str, tier: str | None, model: str | None, effort: str | None) -> None:
+def record(db, sid: str, tier: str | None, model: str | None, effort: str | None, dropped: str | None = None) -> None:
     """Kept so a resume or a restore starts the session with the same model and effort. Nothing to keep is no row.
-    `seen` is the model the transcript last showed at this moment: a different one later means the owner changed it
-    in the session (/model), and that one is kept instead."""
+    `seen`: the full model id the transcript shows, now or (for a new session) from its first turn (importer.py); a
+    different one later means the owner changed it in the session (/model), and that one is kept instead.
+    `dropped`: what was left out and why, for the card (a role's effort Claude Code's levels could not confirm)."""
     with db as conn:
-        if tier or model or effort:
+        if tier or model or effort or dropped:
             seen = conn.execute("SELECT model FROM sessions WHERE session_id=?", (sid,)).fetchone()
             conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)",
                          (f"tier_{sid}", json.dumps({"tier": tier, "model": model, "effort": effort,
-                                                     "seen": seen[0] if seen else None})))
+                                                     "seen": seen[0] if seen else None, "dropped": dropped})))
         else:
             conn.execute("DELETE FROM kv WHERE key=?", (f"tier_{sid}",))
+
+
+def saw(conn, sid: str, model: str) -> None:
+    """The importer read a turn's model: a tier record learns the first full model id the session ran on, so a resume
+    can tell a model the owner picked later with /model from the one it started with (resume_opts)."""
+    if model and not str(model).startswith("<"):
+        conn.execute("UPDATE kv SET value=json_set(value, '$.seen', ?) WHERE key=? AND json_valid(value)"
+                     " AND json_extract(value, '$.seen') IS NULL", (model, f"tier_{sid}"))
 
 
 def of(db, sid: str) -> dict | None:
@@ -231,17 +240,9 @@ def resume_opts(db, sid: str, cfg: dict | None = None, agent: str = "claude") ->
     out = {k: d[k] for k in ("model", "effort") if d.get(k)}
     now = db.query("SELECT model FROM sessions WHERE session_id=?", (sid,))
     now = now[0]["model"] if now else None
-    if now and not str(now).startswith("<") and now != d.get("seen") and not same_model(d.get("model"), now):
-        out["model"] = now                  # changed in the session since the record (/model): the owner's later choice
+    if now and not str(now).startswith("<") and d.get("seen") and now != d["seen"]:
+        out["model"] = now                  # changed in the session since its first turn (/model): the owner's choice
     return out
-
-
-def same_model(named: str | None, seen: str) -> bool:
-    """Whether the model a transcript shows is the one named: equal, or a Claude Code alias of it ("sonnet" for
-    claude-sonnet-5-6). No name means the agent's default, which any model can be."""
-    if not named:
-        return True
-    return named == seen or (named in CLAUDE_ALIASES and f"-{named}-" in f"-{seen}-")
 
 
 def current() -> dict | None:

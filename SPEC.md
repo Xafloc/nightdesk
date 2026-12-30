@@ -318,8 +318,8 @@ session is started on a tier (New session, `nd launch --tier`), or on its role's
 sessions, workers, night tasks, quick chat, the morning brief, the first and second reviewer; the second reviewer is
 Grok until the review settings are built); "default" adds no flag, everywhere on the page. A model or effort the owner named always wins over a role; beside a
 named tier it replaces only that half (`tiers.launch_opts`). The tier, model and effort are recorded per session and
-passed again on resume, restore and /clear, except a model the transcript shows was picked in the session since
-(`tiers.resume_opts`); a chief desk with no record gets the chief role's tier. The card shows the tier. A line Nightdesk cannot use keeps the defaults and says why.
+passed again on resume, restore and /clear, except a model the transcript shows was picked in the session since its
+first turn (`tiers.saw` keeps that first full model id; `tiers.resume_opts`); a chief desk with no record gets the chief role's tier. The card shows the tier. A line Nightdesk cannot use keeps the defaults and says why.
 
 ## 9. The chief and the whiteboard
 

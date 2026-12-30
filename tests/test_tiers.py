@@ -119,20 +119,23 @@ class LaunchByTierTest(TempCase):
     def test_a_tier_starts_its_model_and_resume_keeps_it(self):
         res = self.launch(tier="normal")
         self.assertEqual((self.a.last["model"], self.a.last["effort"]), ("sonnet", "high"))   # an alias Claude takes
-        self.assertEqual({k: v for k, v in tiers.of(self.db, res["session_id"]).items() if k != "seen"},
+        self.assertEqual({k: v for k, v in tiers.of(self.db, res["session_id"]).items() if k not in ("seen", "dropped")},
                          {"tier": "normal", "model": "sonnet", "effort": "high"})
         row = next(r for r in queries.sessions(self.db)["sessions"] if r["session_id"] == res["session_id"]) \
             if isinstance(queries.sessions(self.db), dict) else queries.sessions(self.db)[0]
         self.assertEqual(row["tier"], "normal")                                   # shown on its card
         with self.db as conn:                                                     # its turns show the same model
             conn.execute("UPDATE sessions SET model='claude-sonnet-5-6' WHERE session_id=?", (res["session_id"],))
+            tiers.saw(conn, res["session_id"], "claude-sonnet-5-6")
         self.ended(res["session_id"])
         control.resume(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"])
         self.assertEqual((self.a.last_resume["model"], self.a.last_resume["effort"]), ("sonnet", "high"))
 
     def test_a_model_picked_in_the_session_survives_resume(self):
         res = self.launch(tier="normal")
-        with self.db as conn:                                                     # the owner ran /model opus
+        with self.db as conn:                                                     # its first turn, then /model opus
+            tiers.saw(conn, res["session_id"], "claude-sonnet-5-6")
+            tiers.saw(conn, res["session_id"], "claude-opus-5-6")                 # only the first is kept
             conn.execute("UPDATE sessions SET model='claude-opus-5-6' WHERE session_id=?", (res["session_id"],))
         self.ended(res["session_id"])
         control.resume(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"])
@@ -210,8 +213,10 @@ class LaunchByTierTest(TempCase):
 
     def test_a_roles_effort_is_dropped_when_claude_codes_levels_cannot_be_read(self):
         self.a.efforts = lambda: []                                               # `claude --help` failed
-        self.launch(name="night", role="night")
+        res = self.launch(name="night", role="night")
         self.assertEqual((self.a.last["model"], self.a.last["effort"]), ("sonnet", None))
+        row = next(r for r in queries.sessions(self.db)["sessions"] if r["session_id"] == res["session_id"])
+        self.assertIn("effort high left out", row["tier_note"])                   # said on the card
         with self.assertRaises(control.Refused):                                  # the owner's own effort: refused
             self.launch(name="mine", effort="high")
 
