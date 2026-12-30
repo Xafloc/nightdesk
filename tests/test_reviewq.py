@@ -1,6 +1,7 @@
 """The review queue and its two desk slots: one card per reviewer, a fresh read-only session per review, ended and
 cleaned up once it has recorded."""
 import os
+import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
@@ -32,7 +33,7 @@ class ReviewQueueTest(ChecksBase):
     def test_only_the_owner_or_the_chief_calls_the_desks_in(self):
         with self.assertRaisesRegex(Refused, "Only the owner, or the chief"):
             reviewq.set_slots(self.db, self.data, True, self.builder)
-        self.assertEqual(reviewq.set_slots(self.db, self.data, True, "owner"), ["code-review", "grok"])
+        self.assertEqual(reviewq.set_slots(self.db, self.data, True, "owner"), ["code-review", "grok", "claude"])
         self.assertTrue(reviewq.slot_on(self.db, "code-review"))
 
     def test_a_queued_review_waits_until_the_desk_is_called_in(self):
@@ -289,3 +290,35 @@ class ReviewQueueTest(ChecksBase):
         self.assertTrue(os.path.isdir(it["worktree"]))
         self.assertEqual(self.ended, [])
         self.assertIn("its agent is not loaded", self.db.query("SELECT note FROM review_queue WHERE pr=7")[0]["note"])
+
+
+class QueueRebuildTest(unittest.TestCase):
+    def test_an_old_queue_is_rebuilt_for_claude_with_every_row_and_id(self):
+        """#187, owner item 692: SQLite cannot change a CHECK, so the table is copied; every row and id kept."""
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from nightdesk.db import DB, SCHEMA
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "old.sqlite"
+            old = sqlite3.connect(path)
+            start = SCHEMA.index("CREATE TABLE IF NOT EXISTS review_queue(")
+            table = SCHEMA[start:SCHEMA.index(");", start) + 2].replace(",'claude'", "")
+            self.assertIn("('code-review','grok')", table)
+            old.execute(table)
+            for i, (kind, state) in enumerate([("code-review", "done"), ("grok", "running"), ("grok", "queued")], 5):
+                old.execute("INSERT INTO review_queue(id, pr, repo, head, kind, caller, state, created_at, level, callers)"
+                            " VALUES (?, 7, '/r', 'abc', ?, 'owner', ?, 't', 'high', '[\"x\"]')", (i, kind, state))
+            old.commit()
+            old.close()
+            db = DB(path)
+            rows = [tuple(r) for r in db.query("SELECT id, kind, state, level, callers FROM review_queue ORDER BY id")]
+            self.assertEqual(rows, [(5, "code-review", "done", "high", '["x"]'), (6, "grok", "running", "high", '["x"]'),
+                                    (7, "grok", "queued", "high", '["x"]')])
+            with db as conn:
+                conn.execute("INSERT INTO review_queue(pr, repo, head, kind, caller, state, created_at)"
+                             " VALUES (8, '/r', 'def', 'claude', 'owner', 'queued', 't')")
+            self.assertFalse(db.query("SELECT 1 FROM sqlite_master WHERE name='review_queue_old'"))
+            db.close()
+            again = DB(path)                                                # a second start changes nothing
+            self.assertEqual(again.query("SELECT COUNT(*) n FROM review_queue")[0]["n"], 4)

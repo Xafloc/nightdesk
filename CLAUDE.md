@@ -27,7 +27,7 @@ Who approves a merge (DEC-003): the owner, or the chief under the owner's agreed
 item 80, `nd rules`): CI green, Nightdesk only, and not sign-in, cookies, security headers, board
 press rights, the host screen, or a database change that rebuilds or deletes data.
 - Before asking for the go on any PR (upkeep design, owner item 562): `nd checks PR --start` starts a code review
-  (and a Grok review above 400 changed lines) on its head; answer every finding, then mail the chief.
+  (and a second review above 400 changed lines, Grok unless `[roles] review2` says otherwise) on its head; answer every finding, then mail the chief.
 - Eligible: mail the chief, not the board: `nd mail send --to Chief "Nightdesk PR #N ready: <what it
   does>. CI green. Approve under the merge rule?"`. On its yes, merge, tag, restart, and post
   `nd board done "Nightdesk 0.1.x deployed: <what> (approved by the chief under the merge rule)"`.
@@ -110,7 +110,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/upkeep.py`, `templates/upkeep.json` | weekly upkeep: routines the owner ticks on a project's card (`upkeep` table, page only), armed as night tasks on the chosen day, reported as a Done line or a branch for the chief to hand on. Plan: `docs/UPKEEP.md`. |
 | `nightdesk/checks.py` | verify runs and reviews recorded on a commit (`checks` table): `nd verify`, `nd reviewed`, `nd checks PR` for the chief. Plan: `docs/UPKEEP.md`. |
 | `nightdesk/weekly.py`, `cleanup.py` | Sunday chores: the survey of worktrees Nightdesk made, removed only on the owner's YES (`nd worktrees prune --item N`). Plan: `docs/UPKEEP.md`. |
-| `nightdesk/reviewq.py` | the review queue and its two desk slots, Reviewer (Claude's /code-review) and Grok Reviewer: one card per slot, one fresh read-only session per review, ended and its worktree removed once it has recorded. |
+| `nightdesk/reviewq.py` | the review queue and its desk slots, Reviewer (Claude's /code-review), Grok Reviewer and Second Reviewer (a plain Claude Code review when the settings make it the second reviewer; the table's CHECK was rebuilt for it, owner item 692): one card per slot, one fresh read-only session per review, ended and its worktree removed once it has recorded. |
 | `nightdesk/allow.py` | which agents may work in a project: Claude Code always, others only by the owner's choice on the project's card (`projects.agents`). Plan: `docs/SECOND-AGENT.md`. |
 | `nightdesk/leaks.py` | key-shaped text (Anthropic, OpenAI, GitHub, AWS, Slack, Google, Stripe, private keys): refused by the board, mail and quick chat. |
 | `nightdesk/prefs.py` | the owner's theme choice, saved on the server (`/api/look`) so every tab and device starts with it. |
@@ -259,7 +259,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
   a named tier replaces only that half; Claude Code's own aliases (haiku, sonnet, opus) are accepted. Claude Code's
   model and effort lists are required (unreadable refuses, as before tiers); an agent that lists none by design (Grok)
   takes what config.toml names, and no effort flag. A `role` gives the tier when nothing is named; "default" adds no
-  flag; no role names a provider (the second reviewer is Grok until the review settings). A night task whose start is
+  flag; only review2 names a provider: the second reviewer (`tiers.review_provider`, Grok by default), and
+  `[reviews] other_than_author` makes it another agent than the PR's builder (`checks.second_reviewer`: an `agent/<x>/`
+  branch, else the project's primary). A night task whose start is
   refused is never disabled: it waits `NIGHT_RETRY_AFTER` behind the others, shows its reason under Lined up
   (`night_refused:<id>`, cleared by `forget_refusals`) and in `night_note` (`clock._start_night`); a role's
   effort is dropped, not refused, when Claude Code's levels cannot be read (a failed read is not cached), and the card
@@ -661,7 +663,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   by its role (`board.chief_session`), never by the name "Chief". Rows are keyed by the main repository (`checks.repo_of`, a worktree's
   common git folder) and never edited. `nd review PR --code-review` is Claude Code running /code-review medium,
   read-only, whoever built the PR; never with --fix or --comment. `nd checks PR` counts only records on the PR's
-  current head, and says when it is over `GROK_REVIEW_LINES` (400, owner item 562) without a Grok review.
+  current head, and says when it is over `GROK_REVIEW_LINES` (400, owner item 562) without the second review
+  (`checks.second_reviewer`, from the settings).
   `--start` (`checks.start_missing`) starts only what the current head lacks (a /code-review counts, a plain Claude
   review does not) and nothing already running on that head; a refused start is reported, never hides the other, and
   `review._unused_worktree` reuses the worktree it left; `--project NAME`

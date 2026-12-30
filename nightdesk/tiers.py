@@ -49,8 +49,8 @@ ROLES = {
 ROLE_WORDS = {"chief": "the chief (when its desk is made)", "project": "nd launch from a terminal", "worker": "workers", "night": "night tasks",
               "quick": "quick chat", "news": "the morning brief", "review1": "the first reviewer",
               "review2": "the second reviewer"}
-PROVIDER_ROLES: tuple[str, ...] = ()   # roles that name which agent does them: none until the review settings (D)
-SECOND_REVIEWER = "grok"                # fixed until then (checks.py, reviewq.py)
+PROVIDER_ROLES: tuple[str, ...] = ("review2",)   # the only role that names which agent does it (#187 phase D)
+SECOND_REVIEWER = "grok"                # the second reviewer when review2 names no provider
 
 # Claude Code's own model aliases: accepted by `--model` though its catalogue lists full ids only.
 CLAUDE_ALIASES = ("haiku", "sonnet", "opus", "fable")
@@ -81,7 +81,7 @@ def parse_role(role: str, text, providers) -> tuple[str | None, str]:
         provider, tier = words
     elif len(words) == 2:
         raise TierError(f"[roles] {role} names a tier only ({text!r}): it runs on whichever agent does that work, "
-                        "with that agent's tier. The second reviewer is Grok until the review settings are built.")
+                        "with that agent's tier. Only review2 also names a provider (the second reviewer).")
     else:
         raise TierError(f"[roles] {role} is a tier, not {text!r}.")
     if provider is not None and provider not in providers:
@@ -122,7 +122,13 @@ def load(data: dict) -> dict:
             raise TierError(f"There is no role called {role!r}; the roles are {', '.join(ROLES)}.")
         parse_role(role, text, tables)
         roles[role] = text.lower()
-    return {"provider": provider, "tables": tables, "roles": roles}
+    reviews = data.get("reviews", {})
+    if not isinstance(reviews, dict):
+        raise TierError("[reviews] should be a section: other_than_author = true or false.")
+    other = reviews.get("other_than_author", False)
+    if not isinstance(other, bool):
+        raise TierError(f"[reviews] other_than_author is true or false, not {other!r}.")
+    return {"provider": provider, "tables": tables, "roles": roles, "other_than_author": other}
 
 
 def resolve(cfg: dict, provider: str, tier: str | None) -> tuple[str | None, str | None]:
@@ -142,8 +148,8 @@ def role_tier(cfg: dict, role: str) -> str:
 
 
 def review_provider(cfg: dict) -> str:
-    """Which agent the second reviewer is: Grok, until the review settings are built (#187 phase D)."""
-    return SECOND_REVIEWER
+    """Which agent the second reviewer is: review2's provider, else Grok."""
+    return parse_role("review2", cfg["roles"].get("review2", ROLES["review2"]), cfg["tables"])[0] or SECOND_REVIEWER
 
 
 def launch_opts(cfg: dict, agent: str, *, tier: str | None, model: str | None, effort: str | None,
@@ -169,7 +175,7 @@ def launch_opts(cfg: dict, agent: str, *, tier: str | None, model: str | None, e
 
 def describe(cfg: dict) -> dict:
     """What the page and `nd tiers` show."""
-    return {"provider": cfg["provider"],
+    return {"provider": cfg["provider"], "other_than_author": cfg.get("other_than_author", False),
             "tables": {p: {t: " ".join(x for x in line if x) for t, line in table.items()}
                        for p, table in cfg["tables"].items()},
             "roles": [{"role": r, "words": ROLE_WORDS[r], "tier": role_tier(cfg, r),

@@ -334,7 +334,7 @@ CREATE TABLE IF NOT EXISTS review_queue(
   repo       TEXT NOT NULL,
   cwd        TEXT,
   head       TEXT NOT NULL,
-  kind       TEXT NOT NULL CHECK(kind IN ('code-review','grok')),
+  kind       TEXT NOT NULL CHECK(kind IN ('code-review','grok','claude')),   -- claude: a second review by Claude Code
   caller     TEXT NOT NULL,
   state      TEXT NOT NULL CHECK(state IN ('queued','running','done','failed','cancelled')),
   session_id TEXT,
@@ -561,6 +561,29 @@ class DB:
                                   " SELECT id, item_id, action, text, until, ts FROM presses_old")
                 self.conn.execute("DROP TABLE presses_old")
                 self.conn.execute("CREATE INDEX IF NOT EXISTS presses_item ON presses(item_id)")
+                self.conn.execute("COMMIT")
+            except Exception:
+                self.conn.execute("ROLLBACK")
+                raise
+        # The review queue gained 'claude' (a second review by Claude Code, #187, owner item 692). As for presses:
+        # copied into a new table, every row and id kept, in one transaction; the columns both share are copied.
+        qsql = self.conn.execute("SELECT sql FROM sqlite_master WHERE name='review_queue'").fetchone()
+        if qsql and "'claude'" not in qsql[0]:
+            if self.conn.in_transaction:
+                self.conn.commit()
+            self.conn.execute("BEGIN")
+            try:
+                old = [r[1] for r in self.conn.execute("PRAGMA table_info(review_queue)")]
+                self.conn.execute("ALTER TABLE review_queue RENAME TO review_queue_old")
+                start = SCHEMA.index("CREATE TABLE IF NOT EXISTS review_queue(")
+                self.conn.execute(SCHEMA[start:SCHEMA.index(");", start) + 2])
+                new = {r[1] for r in self.conn.execute("PRAGMA table_info(review_queue)")}
+                both = ", ".join(c for c in old if c in new)
+                self.conn.execute(f"INSERT INTO review_queue({both}) SELECT {both} FROM review_queue_old")
+                if (self.conn.execute("SELECT COUNT(*) FROM review_queue").fetchone()[0]
+                        != self.conn.execute("SELECT COUNT(*) FROM review_queue_old").fetchone()[0]):
+                    raise RuntimeError("review_queue rebuild: row counts differ; nothing was changed")
+                self.conn.execute("DROP TABLE review_queue_old")
                 self.conn.execute("COMMIT")
             except Exception:
                 self.conn.execute("ROLLBACK")

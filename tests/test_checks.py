@@ -608,6 +608,31 @@ class StartMissingTest(ChecksBase):
         self.assertTrue(any("size is unknown, so a Grok review is needed too" in x for x in said), said)
         self.assertEqual(sorted(r["kind"] for r in self.db.query("SELECT kind FROM review_queue")), ["code-review", "grok"])
 
+    def test_the_second_review_follows_the_settings(self):
+        from nightdesk import allow, tiers
+        allow.save(self.db, self.data, str(self.repo.resolve()), ["grok"])
+        kept = tiers._IN_FORCE
+        try:
+            tiers.use(tiers.load({"roles": {"review2": "claude normal"}}))      # [roles] review2 names Claude Code
+            with mock.patch.object(checks, "size", lambda *a: 900):
+                said = checks.start_missing(self.db, self.data, self.tmux, {"claude": Recorder(), "grok": self.a},
+                                            self.settings, str(self.repo), 7, self.builder)
+            self.assertTrue(any("a Claude Code review is needed too" in x for x in said), said)
+            self.assertEqual(sorted(r["kind"] for r in self.db.query("SELECT kind FROM review_queue")),
+                             ["claude", "code-review"])
+            with self.db as conn:
+                conn.execute("DELETE FROM review_queue")
+            tiers.use(tiers.load({"reviews": {"other_than_author": True}}))   # Grok by default, but Grok built it
+            self.info["headRefName"] = "agent/grok/feature"
+            with mock.patch.object(checks, "size", lambda *a: 900):
+                s = checks.status(self.db, str(self.repo), 7)
+            self.assertEqual(s["second_agent"], "claude")
+            self.info["headRefName"] = "feature"                                  # the primary (Claude Code) built it
+            with mock.patch.object(checks, "size", lambda *a: 900):
+                self.assertEqual(checks.status(self.db, str(self.repo), 7)["second_agent"], "grok")
+        finally:
+            tiers._IN_FORCE = kept
+
     def test_an_unknown_base_goes_to_the_owner_and_queues_nothing(self):
         self.info["base_sha"] = None
         said = checks.start_missing(self.db, self.data, self.tmux, {"claude": Recorder()}, self.settings,
@@ -621,5 +646,5 @@ class StartMissingTest(ChecksBase):
         t = (REPO / "templates" / "agents" / "chief.md").read_text()
         self.assertIn("Before you approve a merge or release under a rule, run `ND checks PR --project NAME`", t)
         self.assertIn("run `ND press verify N` and act only if it shows that press", t)
-        self.assertIn("or a Grok review it says is needed, is missing", t)
+        self.assertIn("or a second review it says is needed, is missing", t)
         self.assertIn("A verify run that FAILED on the head is a NO", t)

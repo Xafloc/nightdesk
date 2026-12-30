@@ -321,7 +321,7 @@ approval rules themselves, so it needs the owner's YES on the board, not the chi
 
 1. A passing verify run and a code review on the PR head will gate the chief's release approvals. The chief proposes
    the rule text on the board once phases C and D are built; until the owner agrees it, the rules are unchanged.
-2. The extra Grok review runs above 400 changed lines.
+2. The second review runs above 400 changed lines: Grok by default, or the agent `[roles] review2` names.
 3. No upkeep routine is ticked by default.
 4. The worktree survey and the block roundup run on Sunday night.
 5. Shortened blocked commands are kept for 30 days.

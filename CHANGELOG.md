@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Who gives the second review** (#187, your YES on items 647 and 692): `[roles] review2` names the agent (Grok by
+  default, or Claude Code), and `[reviews] other_than_author = true` picks one other than the agent that built the
+  pull request. `nd checks` reads these instead of always asking for Grok. The review queue's table was rebuilt to
+  allow a Claude Code second review, every row kept.
+
 ## 0.1.103
 
 - **Model tiers** (#187, your YES on item 647). Four tiers, Light, Normal, Hard and Premium, each a model and an effort

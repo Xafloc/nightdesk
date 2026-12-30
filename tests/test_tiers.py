@@ -37,6 +37,9 @@ class TableTest(unittest.TestCase):
         self.assertEqual(tiers.resolve(d, "claude", "normal"), ("opus", "high"))  # one line changed
         self.assertEqual(tiers.resolve(d, "claude", "light"), ("haiku", None))   # the rest kept
         self.assertEqual((d["provider"], tiers.role_tier(d, "night"), tiers.review_provider(d)), ("grok", "hard", "grok"))
+        d = tiers.load({"roles": {"review2": "claude hard"}, "reviews": {"other_than_author": True}})
+        self.assertEqual((tiers.review_provider(d), tiers.role_tier(d, "review2"), d["other_than_author"]),
+                         ("claude", "hard", True))
 
     def test_lines_it_cannot_use_say_why(self):
         for data, words in [({"tiers": {"claude": {"huge": "opus"}}}, "the tiers are"),
@@ -48,7 +51,8 @@ class TableTest(unittest.TestCase):
                             ({"roles": "normal"}, "should be a section"),
                             ({"roles": {"janitor": "light"}}, "no role called"),
                             ({"roles": {"night": "grok hard"}}, "names a tier only"),
-                            ({"roles": {"review2": "claude hard"}}, "Grok until the review settings"),
+                            ({"roles": {"review2": "gemini hard"}}, "no provider called"),
+                            ({"reviews": {"other_than_author": "yes"}}, "true or false"),
                             ({"roles": {"night": "extreme"}}, "A tier is")]:
             with self.assertRaises(tiers.TierError) as cm:
                 tiers.load(data)

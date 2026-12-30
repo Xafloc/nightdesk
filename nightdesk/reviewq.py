@@ -21,7 +21,9 @@ from .control import Refused
 from .db import DB
 
 SLOTS = {"code-review": {"agent": "claude", "name": "Reviewer"},
-         "grok": {"agent": "grok", "name": "Grok Reviewer"}}
+         "grok": {"agent": "grok", "name": "Grok Reviewer"},
+         "claude": {"agent": "claude", "name": "Second Reviewer"}}   # a plain Claude Code review, when the settings
+                                                                     # make Claude Code the second reviewer (#187)
 IDLE_GIVE_UP = 30 * 60
 RECORDED_GRACE = 10 * 60      # a recorded review whose turn does not end is finished anyway
 RETRIES = 3                   # a start refused (gh, git, the network) is tried again this many times
