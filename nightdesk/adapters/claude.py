@@ -360,9 +360,11 @@ class Adapter:
         return out
 
     def efforts(self) -> list[str]:
-        """Effort levels as `claude --help` lists them. Empty when they cannot be read; a failed read is not kept,
-        so the next call tries again (one bad read must not refuse every night task until a restart)."""
-        if not self._efforts:
+        """Effort levels as `claude --help` lists them. Empty when they cannot be read. A failed read is remembered
+        for a minute only: one bad read must not refuse every night task until a restart, and a hanging --help must
+        not hold every page load."""
+        if not self._efforts and time.time() - getattr(self, "_efforts_failed_at", 0) >= 60:
+            self._efforts_failed_at = time.time()
             try:
                 text = subprocess.run([self.executable() or "claude", "--help"], capture_output=True,
                                       text=True, timeout=20).stdout

@@ -205,7 +205,12 @@ def role_opts(role: str, provider: str = "claude", adapter=None) -> tuple[str | 
     except TierError:
         return None, None
     if adapter is not None and (model or effort):
-        bad = problems_of(adapter, model, effort)
+        listed, levels = _lists(adapter, effort)
+        if model and not listed and model not in CLAUDE_ALIASES:
+            return None, None                # nothing to check it against: only Claude Code's own aliases pass
+        if effort and not levels:
+            effort = None
+        bad = problems_of(adapter, model, effort, (listed, levels))
         if any(b.startswith("model") for b in bad):
             return None, None
         if bad:
@@ -213,16 +218,22 @@ def role_opts(role: str, provider: str = "claude", adapter=None) -> tuple[str | 
     return model, effort
 
 
-def problems_of(adapter, model: str | None, effort: str | None) -> list[str]:
-    """What Claude Code would refuse in one tier line: words, not raised."""
-    out = []
-    if getattr(adapter, "name", "claude") != "claude":
-        return out
+def _lists(adapter, effort) -> tuple[set, list]:
+    """Claude Code's models and (when an effort needs checking) its levels, each read once; empty when unreadable."""
     try:
         listed = {m["id"] for m in adapter.models()} if hasattr(adapter, "models") else set()
         levels = adapter.efforts() if effort and hasattr(adapter, "efforts") else []
-    except Exception:                       # unreadable lists: nothing to say, as at launch
+    except Exception:
         listed, levels = set(), []
+    return listed, levels
+
+
+def problems_of(adapter, model: str | None, effort: str | None, lists: tuple | None = None) -> list[str]:
+    """What Claude Code would refuse in one tier line: words, not raised. `lists`: models and levels read already."""
+    out = []
+    if getattr(adapter, "name", "claude") != "claude":
+        return out
+    listed, levels = lists if lists is not None else _lists(adapter, effort)
     if model and listed and model not in listed and model not in CLAUDE_ALIASES:
         out.append(f"model {model!r} is not one Claude Code lists")
     if effort and levels and effort not in levels:
@@ -233,8 +244,9 @@ def problems_of(adapter, model: str | None, effort: str | None) -> list[str]:
 def problems(cfg: dict, adapter) -> list[str]:
     """Each Claude tier line Claude Code would refuse, in words, for `nd tiers` and New session."""
     out = []
+    lists = _lists(adapter, True)           # read once for every line
     for tier, (model, effort) in cfg["tables"].get(adapter.name, {}).items():
-        for p in problems_of(adapter, model, effort):
+        for p in problems_of(adapter, model, effort, lists):
             out.append(f"[tiers.{adapter.name}] {tier}: {p}.")
     return out
 

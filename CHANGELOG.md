@@ -12,12 +12,12 @@
   `nd tiers` lists what is in force.
 - **Roles** pick a tier: night tasks start on Normal, quick chat and the morning brief on Light; the chief (when its
   desk is first made), `nd launch` from a terminal, workers and the reviewers stay on "default", which adds no flag,
-  as before. A model you chose yourself
-  always wins: the brief's model picked in Admin, a night task queued with its own model or effort. Default means no
-  flag everywhere on the page (Launch, Queue, Timer). A night task that cannot start tries again ten minutes later,
-  and is set aside with the reason after three tries; the rest of the night goes on meanwhile. The second reviewer is
-  Grok for now. A line Nightdesk cannot use keeps the defaults and says why, and a model or effort Claude Code does
-  not list is named in `nd tiers` and New session. Nightdesk reads the tiers when it starts: restart it after a change.
+  as before. A model you chose yourself always wins: the brief's model picked in Admin, a night task queued with its
+  own model or effort. Default means no flag everywhere on the page (Launch, Queue, Timer). A night task that cannot
+  start is never set aside: it stays under Lined up with the reason and Remove, and tries again ten minutes later,
+  behind the others; the night's note says why. The second reviewer is Grok for now. A line Nightdesk cannot use
+  keeps the defaults and says why, and a model or effort Claude Code does not list is named in `nd tiers` and New
+  session. Nightdesk reads the tiers when it starts: restart it after a change.
 
 ## 0.1.102
 

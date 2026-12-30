@@ -444,7 +444,8 @@ def overview(db: DB, now=None) -> dict:
                     "schedule": describe(j), "sched": j["sched"], "enabled": bool(j["enabled"]), "system": j["system"],
                     "night_ok": bool(j["night_ok"]), "next_due": j["next_due"], "health": state, "result": sentence,
                     "last_ran": last["started_at"] if last else None, "session_id": last["session_id"] if last else None,
-                    "created_by": mail.label(db, j["created_by"])})
+                    "created_by": mail.label(db, j["created_by"]),
+                    "refused": get(db, f"night_refused:{j['id']}") or None if j["kind"] == "night" else None})
     routines = [r for r in out if r["kind"] != "night"]
     bad = [r for r in routines if r["health"] in ("failed", "late")]
     return {"routines": routines, "night": [r for r in out if r["kind"] == "night"],
@@ -487,8 +488,7 @@ def untrusted_note(adapter, cwd: str) -> str | None:
     return None
 
 
-NIGHT_TRIES = 3                         # refused starts before a night task is set aside for the morning
-NIGHT_RETRY_AFTER = 600
+NIGHT_RETRY_AFTER = 600                 # a refused night task waits this long, behind the others; never set aside
 
 
 def _start_night(db, data, tmux, adapters, settings_, job, now) -> int:
@@ -501,25 +501,13 @@ def _start_night(db, data, tmux, adapters, settings_, job, now) -> int:
                              prompt=_night_prompt(job, push, branch), model=job["model"], effort=job["effort"],
                              disallowed=block, worker=True, role="night",
                              parent_session_id=job["created_by"] if job["created_by"] not in ("owner", "board") else None)
-    except control.Refused as e:          # this task waits and tries again; the rest of the queue goes on (#187)
-        tries = int(get(db, f"night_refused:{job['id']}") or 0) + 1
-        if tries < NIGHT_TRIES:          # often passing (tmux, a --help read): never use the queue up on one
-            put(db, f"night_refused:{job['id']}", str(tries))
-            put(db, f"night_retry_at:{job['id']}", str(now + NIGHT_RETRY_AFTER))
-            return _start_run(db, job["id"], "failed", f"It could not start: {e} It tries again in "
-                              f"{NIGHT_RETRY_AFTER // 60} minutes.", now=now)
-        with db as conn:
-            conn.execute("UPDATE jobs SET enabled=0 WHERE id=?", (job["id"],))
-            conn.execute("DELETE FROM kv WHERE key IN (?, ?)", (f"night_refused:{job['id']}", f"night_retry_at:{job['id']}"))
-        result = f"It could not start, {tries} times: {e}"
-        rid = _start_run(db, job["id"], "failed", result, now=now)
-        if (job["system"] or "").startswith("upkeep:"):   # its weekly report says so too
-            try:
-                from . import upkeep
-                upkeep.finished(db, job, rid, None, "failed", result)
-            except Exception:
-                pass
-        return rid
+    except control.Refused as e:          # never set aside: it waits behind the rest of the queue (#187)
+        why = f"It could not start: {e}"
+        put(db, f"night_refused:{job['id']}", why)          # shown under Lined up, with Remove
+        put(db, f"night_retry_at:{job['id']}", str(now + NIGHT_RETRY_AFTER))
+        put(db, "night_note", f"{job['name']}: {why} It tries again in {NIGHT_RETRY_AFTER // 60} minutes; the other "
+                              "tasks go first.")
+        raise control.Refused(why)
     with db as conn:
         conn.execute("DELETE FROM kv WHERE key IN (?, ?)", (f"night_refused:{job['id']}", f"night_retry_at:{job['id']}"))
         conn.execute("UPDATE jobs SET enabled=0 WHERE id=?", (job["id"],))   # a night task runs once (upkeep re-arms weekly)
@@ -591,6 +579,7 @@ def night_shift(db: DB, data, tmux, adapters, settings_, now=None) -> str | None
     notes = [n for n in (untrusted_note(adapters["claude"], j["target"]) for j in queued) if n]
     ready = [j for j in queued if not untrusted_note(adapters["claude"], j["target"])
              and float(get(db, f"night_retry_at:{j['id']}") or 0) <= now]     # a refused start waits its turn
+    ready.sort(key=lambda j: bool(get(db, f"night_refused:{j['id']}")))      # and goes behind the others
     if not ready:
         put(db, "night_note", " ".join(dict.fromkeys(notes)))
         return notes[0] if notes else None
@@ -599,7 +588,10 @@ def night_shift(db: DB, data, tmux, adapters, settings_, now=None) -> str | None
         put(db, "night_note", why)
         return why
     put(db, "night_note", " ".join(dict.fromkeys(notes)))
-    fire(db, data, tmux, adapters, settings_, ready[0], now)
+    try:
+        fire(db, data, tmux, adapters, settings_, ready[0], now)
+    except Refused as e:                    # it waits its turn again and said why (night_note); the queue goes on
+        return str(e)
     return ready[0]["name"]
 
 
