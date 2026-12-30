@@ -163,7 +163,8 @@ def next_due(job, after: float) -> float | None:
 def add_job(db: DB, *, name: str, kind: str, by: str, target: str | None = None, text: str | None = None,
             sched: str = "manual", at_time: str | None = None, days: str | None = None, every_min: int | None = None,
             once_at: float | None = None, night_ok: bool = False, model: str | None = None, effort: str | None = None,
-            system: str | None = None, settings_: Settings | None = None, now: float | None = None) -> int:
+            system: str | None = None, settings_: Settings | None = None, now: float | None = None,
+            tier: str | None = None) -> int:
     now = time.time() if now is None else now
     name = " ".join(str(name or "").split())[:80]
     if not name:
@@ -200,9 +201,9 @@ def add_job(db: DB, *, name: str, kind: str, by: str, target: str | None = None,
     with db as conn:
         cur = conn.execute(
             "INSERT INTO jobs(name, kind, target, text, model, effort, sched, at_time, days, every_min, once_at,"
-            " night_ok, next_due, system, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " night_ok, next_due, system, created_by, created_at, tier) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (name, kind, target, (text or "").strip() or None, model, effort, sched, at_time, days, every_min,
-             once_at, int(bool(night_ok)), next_due(row, now), system, by, ledger.now_iso()))
+             once_at, int(bool(night_ok)), next_due(row, now), system, by, ledger.now_iso(), tier))
         return cur.lastrowid
 
 
@@ -298,7 +299,8 @@ def fire(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
             if (note := untrusted_note(adapters["claude"], job["target"])) and night_on(db, now):
                 return _start_run(db, job["id"], "failed", note, now=now)
             out = control.launch(db, data, tmux, adapters["claude"], settings_, cwd=job["target"], name=job["name"],
-                                 prompt=job["text"], model=job["model"], effort=job["effort"])   # the page chose
+                                 prompt=job["text"], model=job["model"], effort=job["effort"], tier=job["tier"],
+                                 role="project")   # its picked tier, else the project's or the role's
             return _start_run(db, job["id"], "ok", f"Started session {out['session_id'][:8]}", out["session_id"], now)
         if kind == "command":
             return _fire_command(db, data, job, now)

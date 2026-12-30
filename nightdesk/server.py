@@ -379,6 +379,14 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                     "tiers_problems": tiers.problems(cfg, adapters["claude"]) if "claude" in adapters else []}
         return JSONResponse(await asyncio.to_thread(build))
 
+    def _tier_of(b: dict) -> str | None:
+        """The tier the page picked: a tier word or 'default' (no flag); nothing picked is None (the project's or the
+        role's applies at the start)."""
+        t = b.get("tier") or None
+        if t is not None and t not in tiers.TIERS + (tiers.DEFAULT,):
+            raise control.Refused(f"A tier is light, normal, hard, premium or default, not {t!r}.")
+        return t
+
     async def api_launch(request: Request):
         b = await body_of(request)
         adapter = adapters.get(str(b.get("agent") or next(iter(adapters), "")))
@@ -548,9 +556,10 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             cwd = control.check_folder(str(b.get("cwd") or ""), settings)
             with db as conn:
                 cur = conn.execute(
-                    "INSERT INTO plans(name, cwd, prompt, model, effort, agent_name, created_at) VALUES (?,?,?,?,?,?,?)",
+                    "INSERT INTO plans(name, cwd, prompt, model, effort, agent_name, created_at, tier)"
+                    " VALUES (?,?,?,?,?,?,?,?)",
                     (name, cwd, (str(b.get("prompt") or "").strip() or None), b.get("model") or None,
-                     b.get("effort") or None, b.get("agent_name") or None, ledger_now()))
+                     b.get("effort") or None, b.get("agent_name") or None, ledger_now(), _tier_of(b)))
             workspaces.file_new_folder(db, cwd, b.get("workspace_id"))
             return {"id": cur.lastrowid}
         return await act(add)
@@ -569,7 +578,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         def start():
             adapter = next(iter(adapters.values()))
             res = control.launch(db, data, tmux, adapter, settings, cwd=p["cwd"], name=p["name"], prompt=p["prompt"],
-                                 model=p["model"], effort=p["effort"], agent_name=p["agent_name"])   # chosen on the page
+                                 model=p["model"], effort=p["effort"], agent_name=p["agent_name"], tier=p["tier"],
+                                 role="project")   # its picked tier, else the project's or the role's
             with db as conn:
                 conn.execute("UPDATE plans SET started_session_id=? WHERE id=?", (res["session_id"], pid))
             return res
@@ -703,7 +713,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                     "problems": tiers.problems(cfg, claude) if claude else [], "agents": list(adapters),
                     "tiers": list(tiers.TIERS), "roles": [{"role": r, "words": tiers.ROLE_WORDS[r]} for r in tiers.ROLES],
                     "claude_models": [m["id"] for m in claude.models()] + list(tiers.CLAUDE_ALIASES) if claude else [],
-                    "claude_efforts": claude.efforts() if claude else []}
+                    "claude_efforts": claude.efforts() if claude else [],
+                    "news_picked": news.view(db).get("picked") and news.model(db)}
         return JSONResponse(await asyncio.to_thread(read))
 
     async def api_project_upkeep(request: Request):
@@ -932,7 +943,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                                 text=b.get("text"), sched=str(b.get("sched") or "manual"), at_time=b.get("at_time"),
                                 days=b.get("days"), every_min=b.get("every_min"), once_at=once_at,
                                 night_ok=bool(b.get("night_ok")), model=b.get("model") or None,
-                                effort=b.get("effort") or None, settings_=settings)
+                                effort=b.get("effort") or None, tier=_tier_of(b), settings_=settings)
             control.log_action(data, f"routine added id={jid} kind={b.get('kind')}")
             return {"id": jid}
         return await act(add)

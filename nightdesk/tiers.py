@@ -293,16 +293,20 @@ def save_project_tier(db, data, cwd: str, tier) -> dict:
     """The owner sets a project's tier for new sessions there (page only). None goes back to the roles' tiers."""
     from . import ledger
     from .control import Refused, log_action
+    from . import allow
     if tier is not None and tier not in TIERS + (DEFAULT,):
         raise Refused(f"A tier is light, normal, hard, premium or default, not {tier!r}.")
-    if not cwd or not (db.query("SELECT 1 FROM projects WHERE cwd=?", (cwd,))
-                       or db.query("SELECT 1 FROM sessions WHERE cwd=? LIMIT 1", (cwd,))):
+    # set on the project the folder belongs to, as launches read it: a tier-only row for a sub-folder would cut it off
+    # from its parent's allowed agents and primary agent (allow.project_of stops at the nearest row)
+    key = (allow.project_of(db, cwd) or cwd) if cwd else ""
+    if not key or not (db.query("SELECT 1 FROM projects WHERE cwd=?", (key,))
+                       or db.query("SELECT 1 FROM sessions WHERE cwd=? LIMIT 1", (key,))):
         raise Refused("Nightdesk does not know that project.")
     with db as conn:
         conn.execute("INSERT INTO projects(cwd, tier, created_at) VALUES (?,?,?)"
-                     " ON CONFLICT(cwd) DO UPDATE SET tier=excluded.tier", (cwd, tier, ledger.now_iso()))
-    log_action(data, f"project {cwd!r} tier set to {tier or 'its roles'}")
-    return {"cwd": cwd, "tier": tier}
+                     " ON CONFLICT(cwd) DO UPDATE SET tier=excluded.tier", (key, tier, ledger.now_iso()))
+    log_action(data, f"project {key!r} tier set to {tier or 'its roles'}")
+    return {"cwd": key, "tier": tier, "inherited": key != cwd}
 
 
 def role_opts(role: str, provider: str = "claude", adapter=None, db=None) -> tuple[str | None, str | None]:

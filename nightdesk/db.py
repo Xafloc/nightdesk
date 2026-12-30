@@ -169,7 +169,8 @@ CREATE TABLE IF NOT EXISTS plans(
   effort     TEXT,
   agent_name TEXT,
   created_at TEXT NOT NULL,
-  started_session_id TEXT              -- set when it was launched; the card then leaves the plan
+  started_session_id TEXT,             -- set when it was launched; the card then leaves the plan
+  tier       TEXT                      -- the tier picked (tiers.py); NULL: the project's or the role's at the start
 );
 
 -- Everything said to a session through Nightdesk, in order. The readable log.
@@ -325,7 +326,8 @@ CREATE TABLE IF NOT EXISTS jobs(
   next_due    REAL,
   system      TEXT UNIQUE,     -- set for jobs Nightdesk itself keeps (the morning report)
   created_by  TEXT NOT NULL,
-  created_at  TEXT NOT NULL
+  created_at  TEXT NOT NULL,
+  tier        TEXT              -- a timed start's tier picked in New session (tiers.py); NULL: the project's or role's
 );
 
 -- Reviews waiting for, or done by, the two reviewer desk slots (reviewq.py).
@@ -600,6 +602,10 @@ class DB:
             except Exception:
                 self.conn.execute("ROLLBACK")
                 raise
+        for table in ("plans", "jobs"):         # the tier picked for a queued or timed start (tiers.py, #187)
+            tcols = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}
+            if tcols and "tier" not in tcols:
+                self.conn.execute(f"ALTER TABLE {table} ADD COLUMN tier TEXT")
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(import_state)")}
         if "last_msg" not in cols:
             self.conn.execute("ALTER TABLE import_state ADD COLUMN last_msg TEXT")

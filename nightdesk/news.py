@@ -92,7 +92,10 @@ def update(db: DB, *, topics_=None, at_time=None, days=None, model_=None) -> dic
         if len(t) > MAX_TOPICS or any(len(x) > MAX_TOPIC for x in t):
             raise Refused(f"Up to {MAX_TOPICS} topics, each under {MAX_TOPIC} characters.")
         _put(db, "news_topics", json.dumps(t))
-    if model_ is not None:
+    if model_ == "tier":                    # back to the brief's tier in Admin, Models: the pick is dropped
+        with db as conn:
+            conn.execute("DELETE FROM kv WHERE key='news_model'")
+    elif model_ is not None:
         if model_ not in MODELS:
             raise Refused("The model is haiku, sonnet or opus.")
         _put(db, "news_model", model_)
@@ -113,7 +116,7 @@ def update(db: DB, *, topics_=None, at_time=None, days=None, model_=None) -> dic
 def view(db: DB) -> dict:
     j = job(db)
     last = db.query("SELECT * FROM job_runs WHERE job_id=? ORDER BY id DESC LIMIT 1", (j["id"],)) if j else []
-    return {"topics": topics(db), "model": model(db), "models": list(MODELS), "job_id": j["id"] if j else None,
+    return {"topics": topics(db), "model": model(db), "models": list(MODELS), "picked": _kv(db, "news_model", "") in MODELS, "job_id": j["id"] if j else None,
             "at_time": j["at_time"] if j else None, "days": (j["days"] or "") if j else "", "enabled": bool(j["enabled"]) if j else False,
             "last": {"status": last[0]["status"], "result": last[0]["result"], "at": last[0]["started_at"]} if last else None}
 

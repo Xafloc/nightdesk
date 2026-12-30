@@ -28,22 +28,23 @@ def second_reviewer(db: DB, repo: str, info: dict) -> tuple[str, str | None]:
     from . import allow, registry, tiers
     cfg, error = tiers.in_force_with_error(db)
     agent = tiers.review_provider(cfg)
-    if error:                               # never a silent fallback: say the settings were not used
-        return agent, f"{error.rstrip('.')}, so the default review settings are used ({WORDS.get(agent, agent)})"
+    # never a silent fallback: a settings error is said, and the author rule below still runs on what is in force
+    said = f"{error.rstrip('.')}; the second reviewer comes from the settings in force" if error else None
     if not cfg.get("other_than_author"):
-        return agent, None
+        return agent, said
     parts = str(info.get("headRefName") or "").split("/")
     named = parts[1] if len(parts) >= 3 and parts[0] == "agent" else None
     if parts and parts[0] == "night":       # a night task's branch: the night shift always runs Claude Code
         named = "claude"
     author = named if named in registry.known() else allow.primary(db, repo)   # agent/mail/... is no agent's
     if agent != author:
-        return agent, None
+        return agent, said
     others = [a for a in registry.adapters() if a != author and a in allow.allowed(db, repo) and a in SECOND_KIND]
     if not others:
-        return agent, (f"no agent other than {WORDS.get(author, author)}, which built it, is enabled and allowed in "
-                       "this project, so the second review is by the same agent")
-    return sorted(others, key=lambda a: a != "claude")[0], None
+        same = (f"no agent other than {WORDS.get(author, author)}, which built it, is enabled and allowed in "
+                "this project, so the second review is by the same agent")
+        return agent, "; ".join(x for x in (said, same) if x)
+    return sorted(others, key=lambda a: a != "claude")[0], said
 
 
 TEXT_MAX = 1000
@@ -366,6 +367,6 @@ def status_lines(s: dict) -> list[str]:
         who = WORDS.get(s.get("second_agent"), "Grok")
         out.append(f"Over {GROK_REVIEW_LINES} changed lines: a {who} review is needed too"
                    + (" (recorded)." if s.get("second_recorded") else ", and none is recorded."))
-    if s.get("second_note") and (s["grok_review_needed"] or "default review settings" in s["second_note"]):
+    if s.get("second_note") and (s["grok_review_needed"] or "settings in force" in s["second_note"]):
         out.append(f"Note: {s['second_note']}.")     # the same-agent note only where a second review is due
     return out

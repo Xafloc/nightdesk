@@ -66,6 +66,17 @@ class TableTest(unittest.TestCase):
             self.assertIn("default tiers are used", s.tiers_error)
             self.assertEqual(tiers.resolve(s.tiers, "claude", "light"), ("haiku", None))
 
+    def test_the_brief_goes_back_to_its_tier_from_admin(self):
+        from nightdesk import news
+        from nightdesk.db import DB
+        with tempfile.TemporaryDirectory() as d:
+            db = DB(Path(d) / "x.sqlite")
+            news.ensure_job(db)
+            news.update(db, model_="opus")
+            self.assertTrue(news.view(db)["picked"])
+            news.update(db, model_="tier")                                          # Its tier
+            self.assertFalse(news.view(db)["picked"])
+
     def test_a_misspelled_line_is_named_and_never_reaches_claude_p(self):
         from tests.test_control import FakeAdapter
         a = FakeAdapter()                                                          # lists model-a; low, medium, high
@@ -206,6 +217,33 @@ class LaunchByTierTest(TempCase):
         self.assertEqual(self.a.last["model"], "haiku")                             # the project's card wins
         self.launch(name="mine", role="project", tier="normal")
         self.assertEqual(self.a.last["model"], "sonnet")                            # a tier picked still wins
+
+    def test_a_timed_start_takes_its_picked_tier_else_the_projects(self):
+        from nightdesk import clock
+        with self.db as conn:
+            conn.execute("INSERT INTO projects(cwd, created_at) VALUES (?, 't')", (str(self.work),))
+        tiers.save_project_tier(self.db, self.data, str(self.work), "light")
+        picked = clock.add_job(self.db, name="t1", kind="launch", by="owner", target=str(self.work), tier="hard",
+                               settings_=self.settings)
+        auto = clock.add_job(self.db, name="t2", kind="launch", by="owner", target=str(self.work), settings_=self.settings)
+        clock.fire(self.db, self.data, self.tmux, {"claude": self.a}, self.settings,
+                   self.db.query("SELECT * FROM jobs WHERE id=?", (picked,))[0])
+        self.assertEqual(self.a.last["model"], "opus")                             # Hard, picked in New session
+        clock.fire(self.db, self.data, self.tmux, {"claude": self.a}, self.settings,
+                   self.db.query("SELECT * FROM jobs WHERE id=?", (auto,))[0])
+        self.assertEqual(self.a.last["model"], "haiku")                            # Auto: the project's card
+
+    def test_a_subfolders_card_sets_and_shows_its_projects_tier(self):
+        sub = self.work / "pkg"
+        sub.mkdir()
+        with self.db as conn:
+            conn.execute("INSERT INTO projects(cwd, agents, created_at) VALUES (?, '[\"grok\"]', 't')", (str(self.work),))
+        out = tiers.save_project_tier(self.db, self.data, str(sub), "hard")
+        self.assertEqual((out["cwd"], out["inherited"]), (str(self.work), True))   # set on the parent project
+        self.assertFalse(self.db.query("SELECT 1 FROM projects WHERE cwd=?", (str(sub),)))   # no tier-only row
+        self.assertEqual(tiers.project_tier(self.db, str(sub)), "hard")
+        from nightdesk import allow
+        self.assertIn("grok", allow.allowed(self.db, str(sub)))                     # the parent's agents still reach it
 
     def test_what_claude_code_does_not_list_is_refused_even_when_its_list_is_unreadable(self):
         self.settings.tiers = tiers.load({"tiers": {"claude": {"hard": "opus ludicrous"}}})

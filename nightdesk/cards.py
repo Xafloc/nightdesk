@@ -18,7 +18,7 @@ import os
 import re
 from pathlib import Path
 
-from . import allow, control, ledger, queries, releases, shown
+from . import allow, control, ledger, queries, releases, shown, tiers
 from .db import DB
 from .plugins import repo_root
 
@@ -257,7 +257,9 @@ def card(db: DB, name: str | None = None, *, cwd: str | None = None) -> dict:
             "files": shown.files_for_project(db, p["cwd"]),
             "agents": allow.allowed(db, p["cwd"]), "agent_choices": allow.choices(),
             "primary": allow.primary(db, p["cwd"]),
-            "tier": (db.query("SELECT tier FROM projects WHERE cwd=?", (p["cwd"],)) or [{"tier": None}])[0]["tier"],
+            # as launches read it: the nearest project at or above the folder (a sub-folder shares its parent's)
+            "tier": tiers.project_tier(db, p["cwd"]),
+            "tier_from": (lambda k: k if k and k != p["cwd"] else None)(allow.project_of(db, p["cwd"])),
             **_checks(db, p["cwd"], root)}
 
 
