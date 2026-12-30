@@ -186,7 +186,7 @@ def signin(db: DB, agent: str, sid: str, ok: bool, text: str) -> int | None:
     return item
 
 
-REPORT_GIVE_UP = 3600   # seconds a turn's report is retried before it is given up, and said so on the board
+REPORT_GIVE_UP = 70 * 60   # past the mail cap's hour, so a cap refusal always gets a retry after it rolls over
 
 
 def _like(text: str) -> str:
@@ -209,7 +209,7 @@ def _give_up(db: DB, agent: str, sid: str, name: str, missed: list) -> bool:
     try:
         from . import board
         board.add(db, "note", f"{names.get(sid, sid)} ({display}) finished a turn whose report could not be mailed to "
-                  f"{', '.join(names.get(to, to) for to, _ in missed)} for an hour, so it was given up. Read it with "
+                  f"{', '.join(names.get(to, to) for to, _ in missed)} for over an hour, so it was given up. Read it with "
                   f"`nd read {names.get(sid, sid)}`.", by="board", session_id=sid,
                   detail="; ".join(f"{names.get(to, to)}: {why}" for to, why in missed))
     except Exception:
