@@ -18,7 +18,7 @@ import os
 import re
 from pathlib import Path
 
-from . import allow, control, ledger, queries, releases, shown
+from . import allow, control, ledger, queries, releases, shown, tiers
 from .db import DB
 from .plugins import repo_root
 
@@ -257,6 +257,8 @@ def card(db: DB, name: str | None = None, *, cwd: str | None = None) -> dict:
             "files": shown.files_for_project(db, p["cwd"]),
             "agents": allow.allowed(db, p["cwd"]), "agent_choices": allow.choices(),
             "primary": allow.primary(db, p["cwd"]),
+            # as launches read it: its project's own tier, else the nearest one set above (tiers.tier_view)
+            **tiers.tier_view(db, p["cwd"]),
             **_checks(db, p["cwd"], root)}
 
 

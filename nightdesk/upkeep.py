@@ -92,9 +92,12 @@ def save(db: DB, data: Path, cwd: str, chosen_ids, day) -> dict:
         conn.execute("DELETE FROM upkeep WHERE cwd=?", (cwd,))
         for rid in want:
             conn.execute("INSERT INTO upkeep(cwd, routine, day, chosen_at) VALUES (?,?,?,?)", (cwd, rid, day, now))
+        from .clock import forget_refusals
         for rid in old - set(want):      # an unticked routine that is queued and not running is taken off the queue
             conn.execute("UPDATE jobs SET enabled=0 WHERE system=? AND id NOT IN"
                          " (SELECT job_id FROM job_runs WHERE status='running')", (system_key(cwd, rid),))
+            for (jid,) in conn.execute("SELECT id FROM jobs WHERE system=?", (system_key(cwd, rid),)).fetchall():
+                forget_refusals(conn, jid)   # nor does it keep saying it could not start
     control.log_action(data, f"upkeep for {cwd!r}: {', '.join(want) or 'none'} on {day}")
     return {"cwd": cwd, "routines": want, "day": day}
 

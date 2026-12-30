@@ -130,7 +130,8 @@ CREATE TABLE IF NOT EXISTS projects(
   suggested_by TEXT,
   suggested_at TEXT,
   agents       TEXT,             -- agents the owner allowed here besides Claude Code, a JSON list (allow.py)
-  primary_agent TEXT             -- the agent that works in the main checkout; NULL is Claude Code (guard.py)
+  primary_agent TEXT,            -- the agent that works in the main checkout; NULL is Claude Code (guard.py)
+  tier          TEXT             -- the owner's tier for new sessions there; NULL is the roles' (tiers.py)
 );
 
 CREATE TABLE IF NOT EXISTS token_days(
@@ -168,7 +169,8 @@ CREATE TABLE IF NOT EXISTS plans(
   effort     TEXT,
   agent_name TEXT,
   created_at TEXT NOT NULL,
-  started_session_id TEXT              -- set when it was launched; the card then leaves the plan
+  started_session_id TEXT,             -- set when it was launched; the card then leaves the plan
+  tier       TEXT                      -- the tier picked (tiers.py); NULL: the project's or the role's at the start
 );
 
 -- Everything said to a session through Nightdesk, in order. The readable log.
@@ -326,7 +328,8 @@ CREATE TABLE IF NOT EXISTS jobs(
   next_due    REAL,
   system      TEXT UNIQUE,     -- set for jobs Nightdesk itself keeps (the morning report)
   created_by  TEXT NOT NULL,
-  created_at  TEXT NOT NULL
+  created_at  TEXT NOT NULL,
+  tier        TEXT              -- a timed start's tier picked in New session (tiers.py); NULL: the project's or role's
 );
 
 -- Reviews waiting for, or done by, the two reviewer desk slots (reviewq.py).
@@ -524,6 +527,8 @@ class DB:
             self.conn.execute("ALTER TABLE projects ADD COLUMN agents TEXT")
         if "primary_agent" not in prcols:      # the agent that works in the main checkout (guard.py)
             self.conn.execute("ALTER TABLE projects ADD COLUMN primary_agent TEXT")
+        if "tier" not in prcols:               # the owner's tier for new sessions there (tiers.py, #187)
+            self.conn.execute("ALTER TABLE projects ADD COLUMN tier TEXT")
         pcols = {r[1] for r in self.conn.execute("PRAGMA table_info(prompts)")}
         if pcols and "form" not in pcols:
             self.conn.execute("ALTER TABLE prompts ADD COLUMN form TEXT")
@@ -603,6 +608,24 @@ class DB:
             except Exception:
                 self.conn.execute("ROLLBACK")
                 raise
+        for table in ("plans", "jobs"):         # the tier picked for a queued or timed start (tiers.py, #187)
+            tcols = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}
+            if tcols and "tier" not in tcols:
+                # saved before tiers with nothing picked meant "no flag": keep it, or NULL (Auto) would start them on
+                # a project's or role's tier set later. One transaction, so a crash never adds the column without it.
+                if self.conn.in_transaction:
+                    self.conn.commit()
+                self.conn.execute("BEGIN IMMEDIATE")    # the write lock first, then look again: another process may
+                try:                                     # have added it meanwhile
+                    if "tier" not in {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}:
+                        self.conn.execute(f"ALTER TABLE {table} ADD COLUMN tier TEXT")
+                        self.conn.execute(f"UPDATE {table} SET tier='default' WHERE COALESCE(model, '')=''"
+                                          " AND COALESCE(effort, '')=''"
+                                          + (" AND started_session_id IS NULL" if table == "plans" else " AND kind='launch'"))
+                    self.conn.execute("COMMIT")
+                except Exception:
+                    self.conn.execute("ROLLBACK")
+                    raise
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(import_state)")}
         if "last_msg" not in cols:
             self.conn.execute("ALTER TABLE import_state ADD COLUMN last_msg TEXT")

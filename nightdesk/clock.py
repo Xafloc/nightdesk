@@ -163,7 +163,8 @@ def next_due(job, after: float) -> float | None:
 def add_job(db: DB, *, name: str, kind: str, by: str, target: str | None = None, text: str | None = None,
             sched: str = "manual", at_time: str | None = None, days: str | None = None, every_min: int | None = None,
             once_at: float | None = None, night_ok: bool = False, model: str | None = None, effort: str | None = None,
-            system: str | None = None, settings_: Settings | None = None, now: float | None = None) -> int:
+            system: str | None = None, settings_: Settings | None = None, now: float | None = None,
+            tier: str | None = None) -> int:
     now = time.time() if now is None else now
     name = " ".join(str(name or "").split())[:80]
     if not name:
@@ -200,9 +201,9 @@ def add_job(db: DB, *, name: str, kind: str, by: str, target: str | None = None,
     with db as conn:
         cur = conn.execute(
             "INSERT INTO jobs(name, kind, target, text, model, effort, sched, at_time, days, every_min, once_at,"
-            " night_ok, next_due, system, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " night_ok, next_due, system, created_by, created_at, tier) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (name, kind, target, (text or "").strip() or None, model, effort, sched, at_time, days, every_min,
-             once_at, int(bool(night_ok)), next_due(row, now), system, by, ledger.now_iso()))
+             once_at, int(bool(night_ok)), next_due(row, now), system, by, ledger.now_iso(), tier))
         return cur.lastrowid
 
 
@@ -298,7 +299,8 @@ def fire(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
             if (note := untrusted_note(adapters["claude"], job["target"])) and night_on(db, now):
                 return _start_run(db, job["id"], "failed", note, now=now)
             out = control.launch(db, data, tmux, adapters["claude"], settings_, cwd=job["target"], name=job["name"],
-                                 prompt=job["text"], model=job["model"], effort=job["effort"])   # the page chose
+                                 prompt=job["text"], model=job["model"], effort=job["effort"], tier=job["tier"],
+                                 role="project")   # its picked tier, else the project's or the role's
             return _start_run(db, job["id"], "ok", f"Started session {out['session_id'][:8]}", out["session_id"], now)
         if kind == "command":
             return _fire_command(db, data, job, now)
@@ -409,8 +411,8 @@ def health(job, last, now=None) -> tuple[str, str]:
         # waiting, or an upkeep task armed again this week) is lined up, whatever an earlier run said
         if job["enabled"] and (last is None or last["status"] != "running"):
             return "queued", "Waiting for the night shift."
-        if last is None:
-            return "queued", "Waiting for the night shift."
+        if last is None:                    # off and never run: an upkeep routine unticked before its first night
+            return "paused", "Taken off the queue."
         return {"running": ("running", "Working on it now."), "ok": ("healthy", last["result"] or "Done."),
                 "failed": ("failed", last["result"] or "Failed.")}.get(last["status"], ("unknown", ""))
     if not job["enabled"]:
@@ -457,6 +459,7 @@ def overview(db: DB, now=None) -> dict:
         out.append({"id": j["id"], "name": j["name"], "kind": j["kind"], "target": j["target"], "text": j["text"],
                     "schedule": describe(j), "sched": j["sched"], "enabled": bool(j["enabled"]), "system": j["system"],
                     "night_ok": bool(j["night_ok"]), "next_due": j["next_due"], "health": state, "result": sentence,
+                    "tier": j["tier"], "model": j["model"], "effort": j["effort"],
                     "last_ran": last["started_at"] if last else None, "session_id": last["session_id"] if last else None,
                     "created_by": mail.label(db, j["created_by"]),
                     "refused": get(db, f"night_refused:{j['id']}") or None if j["kind"] == "night" else None})

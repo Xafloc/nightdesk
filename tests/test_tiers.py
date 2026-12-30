@@ -66,6 +66,17 @@ class TableTest(unittest.TestCase):
             self.assertIn("default tiers are used", s.tiers_error)
             self.assertEqual(tiers.resolve(s.tiers, "claude", "light"), ("haiku", None))
 
+    def test_the_brief_goes_back_to_its_tier_from_admin(self):
+        from nightdesk import news
+        from nightdesk.db import DB
+        with tempfile.TemporaryDirectory() as d:
+            db = DB(Path(d) / "x.sqlite")
+            news.ensure_job(db)
+            news.update(db, model_="opus")
+            self.assertTrue(news.view(db)["picked"])
+            news.update(db, model_="tier")                                          # Its tier
+            self.assertFalse(news.view(db)["picked"])
+
     def test_a_misspelled_line_is_named_and_never_reaches_claude_p(self):
         from tests.test_control import FakeAdapter
         a = FakeAdapter()                                                          # lists model-a; low, medium, high
@@ -194,6 +205,102 @@ class LaunchByTierTest(TempCase):
         self.assertIsNone(tiers.of(self.db, res["session_id"]))
         self.launch(name="plain2", tier="default", role="night")                  # the page's Default chip
         self.assertEqual((self.a.last["model"], self.a.last["effort"]), (None, None))
+
+    def test_a_launch_follows_the_page_settings_and_the_projects_tier_at_once(self):
+        tiers.save_settings(self.db, self.data, {"roles": {"night": "hard"}})         # no restart
+        self.launch(name="night", role="night")
+        self.assertEqual((self.a.last["model"], self.a.last["effort"]), ("opus", "high"))
+        with self.db as conn:
+            conn.execute("INSERT INTO projects(cwd, created_at) VALUES (?, 't')", (str(self.work),))
+        tiers.save_project_tier(self.db, self.data, str(self.work), "light")
+        self.launch(name="night2", role="night")
+        self.assertEqual(self.a.last["model"], "haiku")                             # the project's card wins
+        self.launch(name="mine", role="project", tier="normal")
+        self.assertEqual(self.a.last["model"], "sonnet")                            # a tier picked still wins
+
+    def test_a_saved_setting_that_stopped_working_is_left_out_alone_and_said_on_the_card(self):
+        self.settings.tiers = tiers.load({"tiers": {"foo": {"light": "foo-1"}}})
+        tiers.save_settings(self.db, self.data, {"tiers": {"provider": "foo"}, "roles": {"night": "hard"}},
+                            self.settings.tiers)
+        self.settings.tiers = tiers.load({})                       # [tiers.foo] taken out of config.toml
+        res = self.launch(name="night", role="night")
+        self.assertEqual((self.a.last["model"], self.a.last["effort"]), ("opus", "high"))   # the rest still applies
+        note = tiers.of(self.db, res["session_id"])["dropped"]
+        self.assertIn("tiers.provider = 'foo' is not used", note)
+
+    def test_a_timed_start_takes_its_picked_tier_else_the_projects(self):
+        from nightdesk import clock
+        with self.db as conn:
+            conn.execute("INSERT INTO projects(cwd, created_at) VALUES (?, 't')", (str(self.work),))
+        tiers.save_project_tier(self.db, self.data, str(self.work), "light")
+        picked = clock.add_job(self.db, name="t1", kind="launch", by="owner", target=str(self.work), tier="hard",
+                               settings_=self.settings)
+        auto = clock.add_job(self.db, name="t2", kind="launch", by="owner", target=str(self.work), settings_=self.settings)
+        clock.fire(self.db, self.data, self.tmux, {"claude": self.a}, self.settings,
+                   self.db.query("SELECT * FROM jobs WHERE id=?", (picked,))[0])
+        self.assertEqual(self.a.last["model"], "opus")                             # Hard, picked in New session
+        clock.fire(self.db, self.data, self.tmux, {"claude": self.a}, self.settings,
+                   self.db.query("SELECT * FROM jobs WHERE id=?", (auto,))[0])
+        self.assertEqual(self.a.last["model"], "haiku")                            # Auto: the project's card
+
+    def test_a_subfolders_card_sets_and_shows_its_projects_tier(self):
+        sub = self.work / "pkg"
+        sub.mkdir()
+        with self.db as conn:
+            conn.execute("INSERT INTO projects(cwd, agents, created_at) VALUES (?, '[\"grok\"]', 't')", (str(self.work),))
+        out = tiers.save_project_tier(self.db, self.data, str(sub), "hard")
+        self.assertEqual((out["cwd"], out["inherited"]), (str(self.work), True))   # set on the parent project
+        self.assertFalse(self.db.query("SELECT 1 FROM projects WHERE cwd=?", (str(sub),)))   # no tier-only row
+        self.assertEqual(tiers.project_tier(self.db, str(sub)), "hard")
+        from nightdesk import allow
+        self.assertIn("grok", allow.allowed(self.db, str(sub)))                     # the parent's agents still reach it
+
+    def test_a_subfolder_given_its_own_row_later_keeps_its_parents_tier(self):
+        sub = self.work / "pkg"
+        sub.mkdir()
+        with self.db as conn:
+            conn.execute("INSERT INTO projects(cwd, created_at) VALUES (?, 't')", (str(self.work),))
+        tiers.save_project_tier(self.db, self.data, str(self.work), "light")
+        with self.db as conn:                       # filed on its own, a note, its agents: a row with no tier
+            conn.execute("INSERT INTO projects(cwd, created_at) VALUES (?, 't')", (str(sub),))
+        self.assertEqual(tiers.project_tier(self.db, str(sub)), "light")
+        from nightdesk import cards
+        card = cards.card(self.db, cwd=str(sub))
+        self.assertEqual((card["tier"], card["tier_own"], card["tier_from"], card["tier_project"]),
+                         ("light", None, str(self.work), None))                 # the card says where it comes from
+
+    def test_a_project_inside_another_gets_its_own_tier_and_never_changes_its_siblings(self):
+        a, b = self.work / "a", self.work / "b"
+        a.mkdir()
+        b.mkdir()
+        with self.db as conn:
+            for p in (self.work, a, b):
+                conn.execute("INSERT INTO projects(cwd, created_at) VALUES (?, 't')", (str(p),))
+        tiers.save_project_tier(self.db, self.data, str(self.work), "light")
+        out = tiers.save_project_tier(self.db, self.data, str(a), "premium")
+        self.assertEqual((out["cwd"], out["saved"], out["tier"], out["tier_own"], out["tier_from"]),
+                         (str(a), "premium", "premium", "premium", None))
+        self.assertEqual([tiers.project_tier(self.db, str(p)) for p in (self.work, a, b)], ["light", "premium", "light"])
+        out = tiers.save_project_tier(self.db, self.data, str(a), None)        # Its roles: back to the one above
+        self.assertEqual((out["tier"], out["tier_own"], out["tier_from"]), ("light", None, str(self.work)))
+        tiers.save_project_tier(self.db, self.data, str(a), "hard")            # the next pick is its own again
+        self.assertEqual([tiers.project_tier(self.db, str(p)) for p in (self.work, a, b)], ["light", "hard", "light"])
+
+    def test_a_plain_subfolder_sets_its_projects_tier_and_says_so(self):
+        sub = self.work / "src"
+        sub.mkdir()
+        with self.db as conn:
+            conn.execute("INSERT INTO projects(cwd, created_at) VALUES (?, 't')", (str(self.work),))
+        out = tiers.save_project_tier(self.db, self.data, str(sub), "normal")
+        self.assertEqual((out["cwd"], out["inherited"], out["tier_project"], out["tier"]),
+                         (str(self.work), True, str(self.work), "normal"))
+        self.assertFalse(self.db.query("SELECT 1 FROM projects WHERE cwd=?", (str(sub),)))
+
+    def test_the_card_redraws_from_what_the_save_returns(self):
+        js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()
+        self.assertIn("Object.assign(c, { tier: r.tier, tier_own: r.tier_own, tier_project: r.tier_project, "
+                      "tier_from: r.tier_from });", js)
+        self.assertIn("a tier picked here applies to the whole project", js)
 
     def test_what_claude_code_does_not_list_is_refused_even_when_its_list_is_unreadable(self):
         self.settings.tiers = tiers.load({"tiers": {"claude": {"hard": "opus ludicrous"}}})
@@ -525,6 +632,18 @@ class LaunchByTierTest(TempCase):
         row = next(r for r in clock.overview(self.db)["night"] if r["id"] == jid)
         self.assertEqual((row["health"], row["result"]), ("healthy", "Done last week."))
 
+    def test_an_upkeep_task_unticked_before_its_first_night_leaves_the_lists(self):
+        from nightdesk import clock
+        jid = clock.add_job(self.db, name="upkeep", kind="night", by="owner", target=str(self.work), text="do it",
+                            settings_=self.settings)
+        clock.put(self.db, f"night_refused:{jid}", "It could not start: x")
+        with self.db as conn:
+            conn.execute("UPDATE jobs SET enabled=0 WHERE id=?", (jid,))       # what upkeep.save does on an untick
+            clock.forget_refusals(conn, jid)
+        row = next(r for r in clock.overview(self.db)["night"] if r["id"] == jid)
+        self.assertEqual(row["health"], "paused")                              # not Lined up, not Last nights
+        self.assertIsNone(clock.night_note_now(self.db))
+
     def test_a_new_night_task_never_inherits_a_removed_ones_refusals(self):
         from nightdesk import clock
         jid = clock.add_job(self.db, name="old", kind="night", by="owner", target=str(self.work), text="do it",
@@ -576,3 +695,163 @@ class GrokTiersTest(TempCase):
         tiers.record(self.db, "c-1", "hard", "opus", "high")
         self.assertEqual(tiers.resume_opts(self.db, "g-1", "grok"), {"model": "grok-4.7"})   # Grok keeps none
         self.assertEqual(tiers.resume_opts(self.db, "c-1", "claude"), {})                      # Claude keeps its own
+
+
+class PageSettingsTest(TempCase):
+    def test_one_unusable_setting_never_takes_the_others_with_it_and_a_save_keeps_it(self):
+        with_foo = tiers.load({"tiers": {"foo": {"light": "foo-1"}}})
+        tiers.save_settings(self.db, self.data, {"tiers": {"provider": "foo"}, "roles": {"night": "light"}}, with_foo)
+        base = tiers.load({})                                                         # the foo table is gone
+        cfg, err = tiers.effective(self.db, base)
+        self.assertEqual((cfg["provider"], tiers.role_tier(cfg, "night")), ("claude", "light"))
+        self.assertIn("tiers.provider = 'foo' is not used", err)
+        self.assertIn("The rest of your settings are", err)
+        _, bad = tiers.overlay(base, tiers.page_settings(self.db))
+        self.assertEqual([(b["path"], b["value"]) for b in bad], [("tiers.provider", "foo")])
+        # the form sends it back unchanged with another change: kept, never a reason to refuse the rest
+        tiers.save_settings(self.db, self.data, {"tiers": {"provider": "foo"}, "roles": {"night": "hard"}}, base)
+        self.assertEqual(tiers.page_settings(self.db), {"tiers": {"provider": "foo"}, "roles": {"night": "hard"}})
+        from nightdesk.control import Refused
+        with self.assertRaises(Refused):                                              # a new bad one still refused
+            tiers.save_settings(self.db, self.data, {"tiers": {"provider": "foo"}, "roles": {"night": "huge"}}, base)
+        tiers.save_settings(self.db, self.data, {"roles": {"night": "hard"}}, base)   # dropped by the owner
+        self.assertIsNone(tiers.effective(self.db, base)[1])
+
+    def test_the_form_keeps_an_unused_setting_and_cards_say_what_they_start_on(self):
+        js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()
+        self.assertIn('post("/api/models", { settings: withKept(settings()) })', js)
+        self.assertIn('"opens in " + p.project + " · " + startsOn(p)', js)
+        self.assertIn('+ " · " + startsOn(r)));', js)
+        from nightdesk import clock
+        with self.db as conn:
+            conn.execute("INSERT INTO jobs(name, kind, sched, tier, created_by, created_at)"
+                         " VALUES ('t', 'launch', 'manual', 'premium', 'owner', 't')")
+        self.assertEqual(clock.overview(self.db)["routines"][0]["tier"], "premium")
+
+    def test_a_save_is_refused_while_config_toml_cannot_be_read(self):
+        from nightdesk.control import Refused
+        base = tiers.load({})
+        tiers.save_settings(self.db, self.data, {"roles": {"night": "normal"}}, base)
+        with self.assertRaisesRegex(Refused, "fix config.toml"):                     # the defaults are the base now
+            tiers.save_settings(self.db, self.data, {"roles": {"chief": "hard"}}, base, "config.toml: bad line.")
+        self.assertEqual(tiers.page_settings(self.db), {"roles": {"night": "normal"}})   # nothing dropped
+        tiers.save_settings(self.db, self.data, {}, base, "config.toml: bad line.")   # Use config.toml's still works
+        self.assertEqual(tiers.page_settings(self.db), {})
+        js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()
+        self.assertIn('if (!d.save_refused) acts.appendChild(btn("Save"', js)
+        self.assertIn('if (!d.save_refused && Object.keys(d.saved || {}).length) acts.appendChild(btn("Use config.toml\'s"', js)
+
+    def test_the_page_and_the_help_describe_auto_as_launch_opts_resolves_it(self):
+        import subprocess
+        js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()
+        start = js.index("const tierWord")
+        fns = js[start:js.index("function planCard")]
+        out = subprocess.run(["node", "-e", "const shortModel = (m) => m;\n" + fns + "\nconsole.log(JSON.stringify(["
+                              "startsOn({tier: null, effort: 'low'}), startsOn({tier: 'default', model: 'sonnet'}),"
+                              "startsOn({tier: 'premium', model: 'sonnet'}), startsOn({tier: null}), startsOn({tier: 'default'})]))"],
+                             capture_output=True, text=True, timeout=20)
+        import json as _json
+        self.assertEqual(_json.loads(out.stdout), ["low only", "sonnet only", "Premium sonnet", "Auto", "Default"])
+        self.assertEqual(tiers.launch_opts(tiers.load({}), "claude", tier=None, model=None, effort="low", role="night"),
+                         (None, None, "low"))                              # what "low only" says
+        self.assertNotIn('trow.title = "A model or effort picked below replaces only that half of the tier";', js)
+        cli = (Path(__file__).resolve().parent.parent / "nightdesk/cli.py").read_text()
+        self.assertIn("with default or no --tier, --model or --effort is used on its own", cli)
+
+    def test_admin_settings_lie_over_config_toml_and_go_back_to_it(self):
+        base = tiers.load({"tiers": {"claude": {"normal": "sonnet high"}}})
+        self.assertEqual(tiers.effective(self.db, base), (base, None))                # nothing saved: config.toml
+        tiers.save_settings(self.db, self.data, {"tiers": {"claude": {"light": "sonnet low"}}, "roles": {"night": "hard"},
+                                                 "reviews": {"other_than_author": True}})
+        cfg, err = tiers.effective(self.db, base)
+        self.assertIsNone(err)
+        self.assertEqual(tiers.resolve(cfg, "claude", "light"), ("sonnet", "low"))   # the page's line
+        self.assertEqual(tiers.resolve(cfg, "claude", "normal"), ("sonnet", "high"))  # config.toml's kept
+        self.assertEqual((tiers.role_tier(cfg, "night"), cfg["other_than_author"]), ("hard", True))
+        from nightdesk.control import Refused
+        with self.assertRaises(Refused):                                              # checked whole, never kept
+            tiers.save_settings(self.db, self.data, {"roles": {"night": "huge"}})
+        self.assertEqual(tiers.role_tier(tiers.effective(self.db, base)[0], "night"), "hard")
+        withcodex = tiers.load({"tiers": {"codex": {"normal": "m1"}}})              # config.toml's own table
+        tiers.save_settings(self.db, self.data, {"tiers": {"provider": "codex"}}, withcodex)
+        self.assertEqual(tiers.effective(self.db, withcodex)[0]["provider"], "codex")
+        tiers.save_settings(self.db, self.data, {})                                    # Use config.toml's
+        self.assertEqual(tiers.effective(self.db, base), (base, None))
+
+    def test_cards_and_timed_starts_saved_before_tiers_keep_no_flag(self):
+        import sqlite3
+        from nightdesk.db import DB
+        path = self.tmp / "old.sqlite"
+        DB(path).conn.close()
+        c = sqlite3.connect(path)
+        for table in ("plans", "jobs"):
+            c.execute(f"ALTER TABLE {table} DROP COLUMN tier")            # as before #187
+        c.executemany("INSERT INTO plans(name, cwd, model, effort, created_at, started_session_id) VALUES (?,?,?,?,'t',?)",
+                      [("bare", "/w", None, None, None), ("opus", "/w", "opus", None, None), ("high", "/w", "", "high", None),
+                       ("started", "/w", None, None, "s1")])
+        c.executemany("INSERT INTO jobs(name, kind, sched, model, effort, created_by, created_at) VALUES (?,?,?,?,?,'owner','t')",
+                      [("bare", "launch", "daily", None, None), ("sonnet", "launch", "daily", "sonnet", None),
+                       ("night", "night", "night", None, None)])
+        c.commit()
+        c.close()
+        db = DB(path)
+        tier = lambda t: {r["name"]: r["tier"] for r in db.query(f"SELECT name, tier FROM {t}")}
+        self.assertEqual(tier("plans"), {"bare": "default", "opus": None, "high": None, "started": None})
+        self.assertEqual(tier("jobs"), {"bare": "default", "sonnet": None, "night": None})
+        DB(path)                                                          # run again: nothing changes
+        self.assertEqual(tier("plans")["bare"], "default")
+
+    def test_the_tier_migration_looks_again_under_the_lock(self):
+        import sqlite3
+        from unittest import mock
+        from nightdesk import db as dbmod
+        path = self.tmp / "race.sqlite"
+        dbmod.DB(path).conn.close()
+        other = sqlite3.connect(path)
+        other.execute("ALTER TABLE plans DROP COLUMN tier")
+        other.commit()
+
+        class Racing(sqlite3.Connection):       # another process adds it between the first look and the lock
+            raced = False
+
+            def execute(self, sql, *a):
+                if sql == "BEGIN IMMEDIATE" and not Racing.raced:
+                    Racing.raced = True
+                    other.execute("ALTER TABLE plans ADD COLUMN tier TEXT")
+                    other.commit()
+                return super().execute(sql, *a)
+        real = sqlite3.connect
+        with mock.patch.object(dbmod.sqlite3, "connect", lambda *a, **k: real(*a, factory=Racing, **k)):
+            dbmod.DB(path)                                                # no "duplicate column name"
+        other.close()
+        self.assertTrue(Racing.raced)
+
+    def test_a_save_keeps_the_effort_of_a_line_with_no_effort_choice(self):
+        from pathlib import Path
+        js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()
+        self.assertIn('[mi.value.trim(), es ? es.value : (e0 || "")]', js)
+
+    def test_only_the_page_writes_the_models_settings_or_a_projects_tier(self):
+        import re
+        from pathlib import Path
+        root = Path(__file__).resolve().parent.parent / "nightdesk"
+        for name in ("save_settings", "save_project_tier"):
+            callers = [p.name for p in root.rglob("*.py") if re.search(rf"tiers\.{name}\b", p.read_text())]
+            self.assertEqual(callers, ["server.py"], name)
+
+    def test_a_projects_tier_comes_before_the_roles_and_never_for_the_chief(self):
+        d = tiers.load({})
+        opts = lambda **kw: tiers.launch_opts(d, "claude", **{"tier": None, "model": None, "effort": None, **kw})
+        self.assertEqual(opts(role="night", project="hard"), ("hard", "opus", "high"))
+        self.assertEqual(opts(role="project", project="default"), (None, None, None))
+        self.assertEqual(opts(role="chief", project="hard"), (None, None, None))      # the chief: its own role
+        self.assertEqual(opts(role="project", project="hard", tier="light"), ("light", "haiku", None))   # named wins
+        from nightdesk.control import Refused
+        with self.assertRaises(Refused):
+            tiers.save_project_tier(self.db, self.data, str(self.tmp), "huge")
+        with self.db as conn:
+            conn.execute("INSERT INTO projects(cwd, created_at) VALUES (?, 't')", (str(self.tmp),))
+        tiers.save_project_tier(self.db, self.data, str(self.tmp), "hard")
+        self.assertEqual(tiers.project_tier(self.db, str(self.tmp)), "hard")
+        tiers.save_project_tier(self.db, self.data, str(self.tmp), None)
+        self.assertIsNone(tiers.project_tier(self.db, str(self.tmp)))

@@ -206,3 +206,28 @@ class TierSwitchTest(TempCase):
         r = self.client.post(f"/api/sessions/{sid}/tier", json={"tier": "light"}, headers=ORIGIN)
         self.assertEqual(r.status_code, 409)
         self.assertIn("review queue", r.json()["error"])
+
+
+class ModelsRouteTest(TempCase):
+    sign_in = ServerTest.sign_in
+
+    def setUp(self):
+        super().setUp()
+        from tests.test_control import FakeAdapter
+        self.app = create_app(self.db, data=self.data, config=self.config, adapters={"claude": FakeAdapter()},
+                              background=False)
+        self.client = TestClient(self.app, base_url="http://localhost")
+
+    def test_only_the_signed_in_page_sets_models_and_a_projects_tier(self):
+        body = {"settings": {"roles": {"night": "hard"}}}
+        self.assertNotEqual(self.client.post("/api/models", json=body, headers=ORIGIN).status_code, 200)
+        self.sign_in()
+        self.assertEqual(self.client.post("/api/models", json=body, headers=ORIGIN).status_code, 200)
+        d = self.client.get("/api/models").json()
+        self.assertEqual(next(r for r in d["in_force"]["roles"] if r["role"] == "night")["tier"], "hard")
+        self.assertEqual(self.client.post("/api/models", json={"settings": {"roles": {"night": "huge"}}},
+                                          headers=ORIGIN).status_code, 409)
+        with self.db as conn:
+            conn.execute("INSERT INTO projects(cwd, created_at) VALUES (?, 't')", (str(self.tmp),))
+        r = self.client.post("/api/projects/tier", json={"cwd": str(self.tmp), "tier": "light"}, headers=ORIGIN)
+        self.assertEqual(r.json()["tier"], "light")

@@ -38,7 +38,8 @@ TABLES = {
 # Who uses which tier, until config.toml says otherwise. "default" keeps what each did before tiers.
 ROLES = {
     "chief": DEFAULT,                   # when a chief desk is first made; a desk is only ever resumed after that
-    "project": DEFAULT,                 # `nd launch` from a terminal with nothing named (New session's Default: no flag)
+    "project": DEFAULT,                 # sessions the owner starts with nothing picked: New session on Auto, Queue,
+                                        # Timer, `nd launch` (Default, picked, adds no flag)
     "worker": DEFAULT,                  # one another session starts (nd launch from a session, a handoff)
     "night": "normal",                  # night tasks, unless the task names its own model or effort
     "quick": "light",                   # quick chat
@@ -46,7 +47,8 @@ ROLES = {
     "review1": DEFAULT,                 # the first reviewer (Claude Code's /code-review)
     "review2": DEFAULT,                 # the second reviewer, over 400 changed lines: Grok, for now
 }
-ROLE_WORDS = {"chief": "the chief (when its desk is made)", "project": "nd launch from a terminal", "worker": "workers", "night": "night tasks",
+ROLE_WORDS = {"chief": "the chief (when its desk is made)",
+              "project": "sessions you start (New session on Auto, Queue, Timer, nd launch)", "worker": "workers", "night": "night tasks",
               "quick": "quick chat", "news": "the morning brief", "review1": "the first reviewer",
               "review2": "the second reviewer"}
 PROVIDER_ROLES: tuple[str, ...] = ("review2",)   # the only role that names which agent does it (#187 phase D)
@@ -153,7 +155,7 @@ def review_provider(cfg: dict) -> str:
 
 
 def launch_opts(cfg: dict, agent: str, *, tier: str | None, model: str | None, effort: str | None,
-                role: str | None) -> tuple[str | None, str | None, str | None]:
+                role: str | None, project: str | None = None) -> tuple[str | None, str | None, str | None]:
     """(tier to record, model, effort) for a start. The owner's own words win: a model or effort named with no tier
     is used as is and a role adds nothing; with a tier named, either one replaces only its half. With nothing named,
     the role's tier. A model and effort that are exactly a tier's line are recorded as that tier."""
@@ -166,7 +168,8 @@ def launch_opts(cfg: dict, agent: str, *, tier: str | None, model: str | None, e
     if tier == DEFAULT:
         return None, None, None
     if role:
-        r = role_tier(cfg, role)
+        # the project's own tier, set on its card, comes before the role's (for its sessions, workers, night tasks)
+        r = project if project and role in PROJECT_ROLES else role_tier(cfg, role)
         if r != DEFAULT:
             m, e = resolve(cfg, agent, r)
             return r, m, e
@@ -198,23 +201,207 @@ def in_force() -> dict:
     return in_force_with_error()[0]
 
 
-def in_force_with_error() -> tuple[dict, str | None]:
-    """in_force, and why the defaults are used instead of config.toml, if they are (said where settings are used)."""
+def in_force_with_error(db=None) -> tuple[dict, str | None]:
+    """in_force, and why the defaults are used instead of config.toml, if they are (said where settings are used).
+    With `db`, the owner's settings from Admin, Models are laid over it (effective)."""
     if _IN_FORCE is not None:
-        return _IN_FORCE, _IN_FORCE_ERROR
+        base, error = _IN_FORCE, _IN_FORCE_ERROR
+    else:
+        try:
+            from . import config, paths
+            s = config.load(paths.config_dir())
+            base, error = s.tiers, s.tiers_error
+        except (Exception, SystemExit) as e:    # config.load exits on a host it refuses: never here
+            base, error = load({}), f"config.toml could not be read ({type(e).__name__}); the default tiers are used."
+    if db is None:
+        return base, error
+    cfg, admin_error = effective(db, base)
+    return cfg, " ".join(x for x in (error, admin_error) if x) or None
+
+
+# ---- the owner's settings from the page (Admin, Models; a project's card) ---------------------------------------
+# Laid over config.toml, which gives the starting values: a page change applies at once, with no restart. The page
+# is the only writer (server.api_models, server.api_project_tier): a tier spends the owner's plan, so no session sets
+# one. Stored in kv `model_settings` in config.toml's own shape ({"tiers": ..., "roles": ..., "reviews": ...}).
+
+SETTINGS_KEY = "model_settings"
+PROJECT_ROLES = ("project", "worker", "night")   # who a project's own tier applies to; never the chief or reviewers
+
+
+def to_raw(cfg: dict) -> dict:
+    """A loaded configuration back in config.toml's shape, so the owner's settings can be laid over it."""
+    tables = {p: {t: " ".join(x for x in line if x) for t, line in table.items()} for p, table in cfg["tables"].items()}
+    return {"tiers": {"provider": cfg["provider"], **tables}, "roles": dict(cfg["roles"]),
+            "reviews": {"other_than_author": bool(cfg.get("other_than_author", False))}}
+
+
+def _merge(base: dict, over: dict) -> dict:
+    out = {k: (dict(v) if isinstance(v, dict) else v) for k, v in base.items()}
+    for k, v in (over or {}).items():
+        out[k] = _merge(out.get(k, {}), v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def page_settings(db) -> dict:
+    import json as _json
+    rows = db.query("SELECT value FROM kv WHERE key=?", (SETTINGS_KEY,))
     try:
-        from . import config, paths
-        s = config.load(paths.config_dir())
-        return s.tiers, s.tiers_error
-    except (Exception, SystemExit) as e:    # config.load exits on a host it refuses: never here
-        return load({}), f"config.toml could not be read ({type(e).__name__}); the default tiers are used."
+        d = _json.loads(rows[0]["value"]) if rows else {}
+    except ValueError:
+        d = {}
+    return d if isinstance(d, dict) else {}
 
 
-def role_opts(role: str, provider: str = "claude", adapter=None) -> tuple[str | None, str | None]:
-    """The model and effort a role's tier names for a provider, in force now. (None, None) on default. With
-    `adapter`, a model or effort it does not list is left out (quick chat and the brief keep their own model then):
-    never passed to `claude -p` unchecked. Nothing is raised."""
-    cfg = in_force()
+def _leaves(over: dict, path: tuple = ()) -> list[tuple[tuple, object]]:
+    """Each setting the owner saved, as (path, value): ("tiers", "provider"), ("roles", "night"), ..."""
+    out = []
+    for k, v in (over or {}).items():
+        out.extend(_leaves(v, path + (k,)) if isinstance(v, dict) else [(path + (k,), v)])
+    return out
+
+
+def _tree(leaves) -> dict:
+    out: dict = {}
+    for path, v in leaves:
+        node = out
+        for k in path[:-1]:
+            node = node.setdefault(k, {})
+        node[path[-1]] = v
+    return out
+
+
+def overlay(base: dict, over: dict) -> tuple[dict, list[dict]]:
+    """config.toml's tiers (`base`) with the owner's settings laid over, each kept only if it can be used: one that
+    cannot (a provider whose table was taken out of config.toml, say) is left out alone, never the rest with it.
+    Returns the tiers and the settings left out ({"path", "value", "error"})."""
+    raw = to_raw(base)
+    try:
+        return load(_merge(raw, over)), []
+    except TierError:
+        pass
+    # tables before the provider that names one, the tiers before the roles that use them
+    order = lambda lv: (lv[0][0] != "tiers", lv[0][:2] == ("tiers", "provider"))
+    kept, bad = [], []
+    for leaf in sorted(_leaves(over), key=order):
+        try:
+            load(_merge(raw, _tree(kept + [leaf])))
+            kept.append(leaf)
+        except TierError as e:
+            bad.append({"path": ".".join(leaf[0]), "value": leaf[1], "error": str(e)})
+    return load(_merge(raw, _tree(kept))), bad
+
+
+def unused_words(bad: list[dict]) -> str | None:
+    if not bad:
+        return None
+    return ("Admin, Models: " + "; ".join(f"{b['path']} = {b['value']!r} is not used ({b['error'].rstrip('.')})"
+                                          for b in bad) + ". The rest of your settings are.")
+
+
+def effective(db, base: dict) -> tuple[dict, str | None]:
+    """config.toml's tiers (`base`) with the owner's page settings laid over (overlay). A setting that cannot be used
+    is left out on its own and said; it stays saved, so a later config.toml change can make it work again."""
+    over = page_settings(db)
+    if not over:
+        return base, None
+    cfg, bad = overlay(base, over)
+    return cfg, unused_words(bad)
+
+
+CONFIG_FIRST = ("config.toml's tier settings cannot be read, so Nightdesk is on its built-in ones: fix config.toml "
+                "and restart Nightdesk first. A Save now would leave out what you saved before.")
+
+
+def save_settings(db, data, over, base: dict | None = None, base_error: str | None = None) -> dict:
+    """The owner's Models settings from Admin (page only). `over` is in config.toml's shape; {} goes back to it.
+    Checked over what it will lie on before it is kept; a setting already saved and already unusable, sent back
+    unchanged, is kept as it is (the form keeps it until the owner drops it), never a reason to refuse the rest."""
+    from .control import Refused, log_action
+    import json as _json
+    if not isinstance(over, dict):
+        raise Refused("The settings are a table of tiers, roles and reviews.")
+    if base_error and over:      # the form saves only what differs from the base: on the built-in one, a saved
+        raise Refused(CONFIG_FIRST)   # value equal to a default would be dropped. "Use config.toml's" ({}) still works.
+    base = base or load({})
+    stale = {(tuple(b["path"].split(".")), _json.dumps(b["value"])) for b in overlay(base, page_settings(db))[1]}
+    fresh = [lv for lv in _leaves(over) if (lv[0], _json.dumps(lv[1])) not in stale]
+    try:
+        load(_merge(to_raw(base), _tree(fresh)))
+    except TierError as e:
+        raise Refused(str(e))
+    with db as conn:
+        if over:
+            conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (SETTINGS_KEY, _json.dumps(over)))
+        else:
+            conn.execute("DELETE FROM kv WHERE key=?", (SETTINGS_KEY,))
+    log_action(data, "models: the owner's settings " + ("saved" if over else "cleared: config.toml's are used"))
+    return {"saved": bool(over)}
+
+
+def tier_owner(db, cwd: str) -> str | None:
+    """The project folder whose card sets this folder's tier: its own project (`allow.project_of`), else the nearest
+    folder above it with a tier set. A sub-folder that later gets a row of its own (filed, a note, its agents) keeps
+    its parent's tier until a tier is set on it. None when no folder on the way up sets one."""
+    from . import allow
+    p = allow.project_of(db, cwd)
+    if not p:
+        return None
+    rows = {r["cwd"] for r in db.query("SELECT cwd FROM projects WHERE tier IS NOT NULL AND tier <> ''")}
+    while True:
+        if p in rows:
+            return p
+        parent = os.path.dirname(p)
+        if parent == p:
+            return None
+        p = parent
+
+
+def project_tier(db, cwd: str) -> str | None:
+    """The tier the owner set on this folder's project card, or the nearest one above it (None: its roles' tiers)."""
+    key = tier_owner(db, cwd)
+    rows = db.query("SELECT tier FROM projects WHERE cwd=?", (key,)) if key else []
+    return rows[0]["tier"] if rows and rows[0]["tier"] else None
+
+
+def save_project_tier(db, data, cwd: str, tier) -> dict:
+    """The owner sets a project's tier for new sessions there (page only). None goes back to the roles' tiers."""
+    from . import ledger
+    from .control import Refused, log_action
+    from . import allow
+    if tier is not None and tier not in TIERS + (DEFAULT,):
+        raise Refused(f"A tier is light, normal, hard, premium or default, not {tier!r}.")
+    # set on the project the folder belongs to (its own row, else the nearest above): a folder that is a project of
+    # its own gets its own tier and never changes its parent's or its siblings'. A tier-only row for a plain sub-folder
+    # would cut it off from its parent's allowed agents and primary agent (allow.project_of stops at the nearest row).
+    key = (allow.project_of(db, cwd) or cwd) if cwd else ""
+    if not key or not (db.query("SELECT 1 FROM projects WHERE cwd=?", (key,))
+                       or db.query("SELECT 1 FROM sessions WHERE cwd=? LIMIT 1", (key,))):
+        raise Refused("Nightdesk does not know that project.")
+    with db as conn:
+        conn.execute("INSERT INTO projects(cwd, tier, created_at) VALUES (?,?,?)"
+                     " ON CONFLICT(cwd) DO UPDATE SET tier=excluded.tier", (key, tier, ledger.now_iso()))
+    log_action(data, f"project {key!r} tier set to {tier or 'its roles'}")
+    return {"cwd": key, "saved": tier, "inherited": key != cwd, **tier_view(db, cwd)}   # the card redraws from it
+
+
+def tier_view(db, cwd: str) -> dict:
+    """What a project card shows about a folder's tier, as launches read it: `tier` in force (None: the roles'),
+    `tier_own` set on its project, `tier_project` (the project it is part of, when not itself) and `tier_from` (the
+    folder above whose tier it uses, when its project sets none)."""
+    from . import allow
+    own = allow.project_of(db, cwd)
+    owner = tier_owner(db, cwd)
+    row = db.query("SELECT tier FROM projects WHERE cwd=?", (own,)) if own else []
+    return {"tier": project_tier(db, cwd), "tier_own": (row[0]["tier"] or None) if row else None,
+            "tier_project": own if own and own != cwd else None,
+            "tier_from": owner if owner and owner != own else None}
+
+
+def role_opts(role: str, provider: str = "claude", adapter=None, db=None) -> tuple[str | None, str | None]:
+    """The model and effort a role's tier names for a provider, in force now (with `db`, the owner's page settings
+    too). (None, None) on default. With `adapter`, a model or effort it does not list is left out (quick chat and the
+    brief keep their own model then): never passed to `claude -p` unchecked. Nothing is raised."""
+    cfg = in_force_with_error(db)[0]
     try:
         model, effort = resolve(cfg, provider, role_tier(cfg, role))
     except TierError:
@@ -338,7 +525,7 @@ def switch(db, data, tmux, adapter, settings, sid: str, tier: str, now: float) -
         _failed(db, sid, None)
         return {"tier": tier, "applied": "kept", "why": "Default adds no flag: it keeps the model it is on, and "
                 "only a new session starts on the agent's own default"}
-    model, effort = resolve(settings.tiers, adapter.name, tier)
+    model, effort = resolve(effective(db, settings.tiers)[0], adapter.name, tier)
     if adapter.name == "claude" or adapter.models():
         listed = {m["id"] for m in adapter.models()}
         if model and model not in listed and not (adapter.name == "claude" and model in CLAUDE_ALIASES):

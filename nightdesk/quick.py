@@ -36,12 +36,12 @@ def transcript(messages: list) -> str:
     return text
 
 
-def ask(adapter, data: Path, messages: list, model: str | None = None) -> dict:
+def ask(adapter, data: Path, messages: list, model: str | None = None, db=None) -> dict:
     """`model`: quick chat's role tier (tiers.py, Light: haiku, with its effort) unless one is named."""
     effort = None
     if model is None:
         from . import tiers
-        model, effort = tiers.role_opts("quick", adapter=adapter)   # never an unlisted model to claude -p
+        model, effort = tiers.role_opts("quick", adapter=adapter, db=db)   # never an unlisted model to claude -p
         model = model or "haiku"
     text = transcript(messages)
     folder = data / "quick"          # an empty folder: no project instructions are picked up

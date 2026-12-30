@@ -105,7 +105,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/with_prompt.py` | a launch's first prompt, read from `<data>/launches/<token>.prompt.txt` and exec'd in place: never on tmux's command line (capped near 16 KB). Stdlib, run with `-I`. |
 | `nightdesk/claude_token.py`, `with_token.py` | the owner's long-lived Claude token (`<config>/claude-token`, 600): read inside each new session's own process, never passed on a command line. |
 | `nightdesk/grok_runner.py`, `adapters/grok.py` | a Grok Build session: the runner in its pane, and the adapter that reads its files. |
-| `nightdesk/tiers.py` | model tiers (light, normal, hard, premium: a model and effort per provider) and the tier each role uses, from config.toml's `[tiers]` and `[roles]`; a session's own in kv `tier_<sid>` (its card; /clear carries it); a tier applies at a start and on the start after a switch from the page, never on another resume (#187). |
+| `nightdesk/tiers.py` (Admin, Models; a project card's tier) | model tiers (light, normal, hard, premium: a model and effort per provider) and the tier each role uses, from config.toml's `[tiers]` and `[roles]`; a session's own in kv `tier_<sid>` (its card; /clear carries it); a tier applies at a start and on the start after a switch from the page, never on another resume (#187). |
 | `nightdesk/worktrees.py`, `handoff.py`, `budget.py` | a second agent's own worktree, its handoff report (from git, tests Nightdesk ran), its weekly budget. |
 | `nightdesk/upkeep.py`, `templates/upkeep.json` | weekly upkeep: routines the owner ticks on a project's card (`upkeep` table, page only), armed as night tasks on the chosen day, reported as a Done line or a branch for the chief to hand on. Plan: `docs/UPKEEP.md`. |
 | `nightdesk/checks.py` | verify runs and reviews recorded on a commit (`checks` table): `nd verify`, `nd reviewed`, `nd checks PR` for the chief. Plan: `docs/UPKEEP.md`. |
@@ -270,7 +270,16 @@ Restart the real server only through systemd. Never kill by matching a name or c
   its card. `control.resume` and `standing.restore` pass no model or effort to Claude Code (`tiers.resume_opts`): it
   keeps the saved model and the owner's own /model or /effort; guessing those from the transcript found a new hole in
   every review. Grok keeps no saved model, so its resume passes the recorded one. The server's copy is in force
-  (`tiers.use`, read by quick chat and the brief through `in_force`, as by launches): a change needs a restart.
+  (`tiers.use`, read by quick chat and the brief through `in_force`, as by launches), and the owner's page settings
+  lie over it (`tiers.effective`, kv `model_settings`: Admin, Models; `projects.tier`: a project's card, for
+  `PROJECT_ROLES` only; `tiers.tier_owner`: the nearest folder at or above with a tier set, read only; a save writes
+  the folder's own project (`allow.project_of`), never a parent's, and returns `tier_view` for the card to redraw; plans and launch jobs saved before the column with no model or effort were set to `default`). A saved setting that cannot be used (a provider whose table left config.toml) is left out on its own
+  (`tiers.overlay`: each kept only if the result still loads), said on the card of each start (`dropped`) and beside
+  it in Admin, Models, and kept by a Save until the owner drops it. While config.toml's tiers cannot be read (`tiers_error`), a Save is
+  refused (`CONFIG_FIRST`): the form sends only what differs from the base, so a saved value equal to a default would
+  be dropped. `tiers.save_settings` and `tiers.save_project_tier` have one caller each, the page's
+  routes (a test checks): a tier spends the owner's plan. A page change applies at once; a config.toml edit needs a
+  restart.
   `tiers.problems` names a Claude line Claude Code would refuse (`nd tiers`, New session); quick chat and the brief
   never pass an unlisted model to `claude -p` (`role_opts(adapter=)` keeps their own).
 - A live session's tier is switched only from the page (`api_session_tier`, refused while the review queue or the

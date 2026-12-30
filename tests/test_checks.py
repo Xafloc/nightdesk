@@ -641,8 +641,13 @@ class StartMissingTest(ChecksBase):
             tiers.use(tiers.load({}), "config.toml: [reviews] other_than_author is true or false, not 'true'.")
             with mock.patch.object(checks, "size", lambda *a: 900):
                 s = checks.status(self.db, str(self.repo), 7)                     # a bad line: said, not silent
-            self.assertIn("default review settings are used", s["second_note"])
-            self.assertTrue(any("default review settings" in x for x in checks.status_lines(s)))
+            self.assertIn("the second reviewer comes from the settings in force", s["second_note"])
+            self.assertTrue(any("settings in force" in x for x in checks.status_lines(s)))
+            tiers.save_settings(self.db, self.data, {"reviews": {"other_than_author": True}})   # set in Admin
+            self.info["headRefName"] = "agent/grok/feature"                       # Grok built it
+            with mock.patch.object(checks, "size", lambda *a: 900):
+                self.assertEqual(checks.status(self.db, str(self.repo), 7)["second_agent"], "claude")  # rule kept
+            tiers.save_settings(self.db, self.data, {})
             tiers.use(tiers.load({"reviews": {"other_than_author": True}}))
             self.info["headRefName"] = "feature"                                  # the primary (Claude Code) built it
             with mock.patch.object(checks, "size", lambda *a: 900):
