@@ -263,8 +263,11 @@ Restart the real server only through systemd. Never kill by matching a name or c
   (`tiers.record`) and passed again by `control.resume` and `standing.restore` (`tiers.resume_opts`).
 - A live session's tier is switched only from the page (`api_session_tier`, refused while the review queue or the
   night shift owns it) by end + resume, never by typing `/model` or `/effort`: in Claude Code 2.1 both save the choice
-  as the owner's default for every new session. `tiers.switch` moves it at once when `updates.why_not(idle_for=0)` is
-  None, else it waits (`tier_pending_<sid>`) for `tiers.apply_pending` (clock).
+  as the owner's default for every new session. `tiers.switch` moves it at once when `tiers._why_wait` is None
+  (`updates.why_not` with a 20 s settle, a fresh idle reading from `adapter.live()`, an empty input box), else it waits
+  (`tier_pending_<sid>`, carried by /clear) for `tiers.apply_pending` (clock, `PER_TICK`, each refusal its own). It
+  asks `control.resume_blockers` before ending, keeps the long-lived token if the process ran on it, and says a failed
+  move in `tier_failed_<sid>` (the Tier button). Default only clears the record: a resumed chat keeps its model.
 - Live checks that need a real agent use a scratch data folder, a scratch tmux socket, the
   small model and `remote_control = false`.
 

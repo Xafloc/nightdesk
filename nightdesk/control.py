@@ -254,25 +254,11 @@ def remote_of(db: DB, sid: str, settings: Settings) -> bool:
     return settings.remote_control
 
 
-def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, sid: str,
-           with_token: bool = False) -> dict:
-    """Start the conversation again. `with_token`: on the long-lived token even while the stored
-    login is usable (the /login fallback, `logins.py`)."""
-    rows = db.query("SELECT * FROM sessions WHERE session_id=?", (sid,))
-    if not rows:
-        raise Refused("There is no such session.")
-    s = rows[0]
+def resume_blockers(db: DB, adapter, s) -> None:
+    """What would refuse a resume whether or not the session runs now: the agent not allowed there, its folder gone,
+    a copy Claude Code cannot resume, a second agent's budget. Raises Refused. A tier switch asks before it ends."""
     from . import allow
     allow.check(db, s["cwd"] or "", adapter.name)
-    if s["status"] in ("live", "starting"):
-        raise Refused("That session is already running. Nightdesk never opens a second copy of one conversation.")
-    if s["agent_session_id"] in adapter.live():
-        raise Refused("Claude Code says that conversation is already running somewhere on this machine.")
-    held = starting_panes(db, tmux, adapter, s["agent_session_id"])
-    if held:
-        raise Refused(f"Nightdesk already started this conversation (tmux session {held[0].session}) and it has not "
-                      "finished starting. Claude Code may be asking a question there: open its terminal to answer it, "
-                      "or end it.")
     if not s["cwd"] or not os.path.isdir(s["cwd"]):
         raise Refused(f"The session's folder is gone: {s['cwd'] or 'unknown'}.")
     problem = getattr(adapter, "resume_problem", None)
@@ -282,6 +268,26 @@ def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
     if getattr(adapter, "typed", True) is False:
         from . import budget, registry
         budget.check(db, adapter.name, registry.known().get(adapter.name, {}).get("display", adapter.name))
+
+
+def resume(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, sid: str,
+           with_token: bool = False) -> dict:
+    """Start the conversation again. `with_token`: on the long-lived token even while the stored
+    login is usable (the /login fallback, `logins.py`)."""
+    rows = db.query("SELECT * FROM sessions WHERE session_id=?", (sid,))
+    if not rows:
+        raise Refused("There is no such session.")
+    s = rows[0]
+    resume_blockers(db, adapter, s)
+    if s["status"] in ("live", "starting"):
+        raise Refused("That session is already running. Nightdesk never opens a second copy of one conversation.")
+    if s["agent_session_id"] in adapter.live():
+        raise Refused("Claude Code says that conversation is already running somewhere on this machine.")
+    held = starting_panes(db, tmux, adapter, s["agent_session_id"])
+    if held:
+        raise Refused(f"Nightdesk already started this conversation (tmux session {held[0].session}) and it has not "
+                      "finished starting. Claude Code may be asking a question there: open its terminal to answer it, "
+                      "or end it.")
     name = s["name"] if s["name_source"] == "user" and s["name"] else os.path.basename(s["cwd"].rstrip("/")) or "session"
     try:
         name = _clean_name(name)

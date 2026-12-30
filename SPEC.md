@@ -322,8 +322,9 @@ passed again on resume, restore and /clear, except a model the transcript shows 
 (`tiers.resume_opts`); a chief desk with no record gets the chief role's tier. The card shows the tier. A line Nightdesk cannot use keeps the defaults and says why.
 The owner switches a session's tier on the page only (Interact, Tier; `/api/sessions/{sid}/tier`). Claude Code's
 `/model X` and `/effort X` also save X as the owner's default for new sessions, so they are never typed: the session is
-ended and resumed with the new flags once `updates.why_not` (with no idle wait) finds nothing to cut off; until then
-the switch waits (kv `tier_pending_<sid>`) and the clock moves it (`tiers.apply_pending`).
+ended and resumed with the new flags once nothing would be cut off (idle 20 s, nothing typed in its box, no question,
+mail or background command) and only if it can be resumed; until then the switch waits (kv `tier_pending_<sid>`) and
+the clock moves it (`tiers.apply_pending`). A failed move is said on the Tier button. Default keeps the current model.
 
 ## 9. The chief and the whiteboard
 

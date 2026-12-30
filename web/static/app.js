@@ -740,11 +740,13 @@ async function interact(sid) {
         try { const r = await post("/api/sessions/" + sid + "/tier", { tier: t });
           toast(r.applied === "now" ? "Moved to " + t + ": ended and resumed on the same conversation."
             : r.applied === "after this turn" ? "It moves to " + t + " once its turn is over (" + r.why + ")."
+            : r.applied === "kept" ? r.why + "."
             : "It starts on " + t + " next time it is resumed."); box.remove(); refresh(true); }
         catch (e) { toast(e.message, true); } });
         b.title = t === "default" ? "No model or effort flag" : (ti.table && ti.table[t]) || ""; box.appendChild(b); });
       left.appendChild(box); });
-    tierBtn.title = "The model and effort tier: " + (ti.model ? [ti.model, ti.effort].filter(Boolean).join(" ") : "the agent's own default")
+    if (ti.failed) { tierBtn.classList.add("needs"); }
+    tierBtn.title = (ti.failed ? ti.failed + " " : "") + "The model and effort tier: " + (ti.model ? [ti.model, ti.effort].filter(Boolean).join(" ") : "the agent's own default")
       + ". Switching ends and resumes it on the same conversation once its turn is over.";
     left.appendChild(tierBtn);
     const pl = btn("Plugins", "", () => pluginsWindow(sess)); pl.title = "Claude Code plugins for this session: suggested, installed, and the marketplaces' catalogs"; left.appendChild(pl);

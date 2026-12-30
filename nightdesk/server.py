@@ -270,6 +270,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         """A session's tier for the Interact window: what it runs on, whether a switch waits, and its agent's table."""
         return {**(tiers.of(db, sid) or {}),
                 "pending": bool(db.query("SELECT 1 FROM kv WHERE key=?", (f"tier_pending_{sid}",))),
+                "failed": next((r[0] for r in db.query("SELECT value FROM kv WHERE key=?", (f"tier_failed_{sid}",))), None),
                 "table": tiers.describe(settings.tiers)["tables"].get(agent, {})}
 
     async def api_session(request: Request):
