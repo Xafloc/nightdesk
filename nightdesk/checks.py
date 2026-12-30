@@ -34,6 +34,8 @@ def second_reviewer(db: DB, repo: str, info: dict) -> tuple[str, str | None]:
         return agent, None
     parts = str(info.get("headRefName") or "").split("/")
     named = parts[1] if len(parts) >= 3 and parts[0] == "agent" else None
+    if parts and parts[0] == "night":       # a night task's branch: the night shift always runs Claude Code
+        named = "claude"
     author = named if named in registry.known() else allow.primary(db, repo)   # agent/mail/... is no agent's
     if agent != author:
         return agent, None
@@ -349,12 +351,13 @@ def status_lines(s: dict) -> list[str]:
         what = "Code review (/code-review)" if r.get("code_review") else "Review"
         out.append(f"{what} by {r['agent'] or '?'} at {r['at'][:16]}: {r['findings']} finding(s). {r['text']}")
     if s.get("range_unknown"):
-        out.append("Size unknown (its base cannot be read here): a Grok review is not possible, and neither is a code "
+        out.append(f"Size unknown (its base cannot be read here): a {WORDS.get(s.get('second_agent'), 'Grok')} review "
+                   "is not possible, and neither is a code "
                    "review, which needs the PR's range. Rule 7 lets the chief approve without a review that cannot happen,"
                    " saying so in the Done line.")
     elif s["lines"] is None:
         out.append(f"Size unknown, so a {WORDS.get(s.get('second_agent'), 'Grok')} review is needed too (rule 7 reads an "
-                   "unknown size as over the line).")
+                   "unknown size as over the line)" + (" (recorded)." if s.get("second_recorded") else ", and none is recorded."))
     for q in s.get("queued", []):
         what = {"code-review": "Code review", "grok": "Grok review", "claude": "Claude Code second review"}
         out.append(f"{what.get(q['kind'], q['kind'])} {q['state']} for the head commit"
@@ -363,6 +366,6 @@ def status_lines(s: dict) -> list[str]:
         who = WORDS.get(s.get("second_agent"), "Grok")
         out.append(f"Over {GROK_REVIEW_LINES} changed lines: a {who} review is needed too"
                    + (" (recorded)." if s.get("second_recorded") else ", and none is recorded."))
-    if s.get("second_note"):
-        out.append(f"Note: {s['second_note']}.")
+    if s.get("second_note") and (s["grok_review_needed"] or "default review settings" in s["second_note"]):
+        out.append(f"Note: {s['second_note']}.")     # the same-agent note only where a second review is due
     return out

@@ -353,7 +353,7 @@ def cmd_tiers(args):
         print(f"{p}: " + ", ".join(f"{t} = {table[t]}" for t in tiers.TIERS if t in table))
     print("Roles:")
     for r in d["roles"]:
-        print(f"  {r['words']}: " + (f"{r['provider']} (fixed for now) " if r["provider"] else "") + r["tier"])
+        print(f"  {r['words']}: " + (f"{r['provider']} " if r["provider"] else "") + r["tier"])
 
 
 @_refusal
