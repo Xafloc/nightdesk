@@ -458,6 +458,23 @@ class LaunchByTierTest(TempCase):
         clock._start_night(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, second, now)
         self.assertEqual(self.a.last["model"], "sonnet")                          # the others go on
 
+    def test_through_the_night_shift_a_refused_task_stays_lined_up_with_its_note(self):
+        from unittest import mock
+        from nightdesk import clock
+        self.settings.tiers = tiers.load({"tiers": {"claude": {"normal": "sonnet ludicrous"}}})
+        jid = clock.add_job(self.db, name="first", kind="night", by="owner", target=str(self.work), text="do it",
+                            settings_=self.settings)
+        now = time.time()
+        with mock.patch.object(clock, "night_on", lambda db, now: True), \
+                mock.patch.object(clock, "_budget_ok", lambda db, now: (True, "")):
+            out = clock.night_shift(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, now)
+            self.assertIn("could not start", out)
+            self.assertFalse(self.db.query("SELECT 1 FROM job_runs WHERE job_id=?", (jid,)))   # no "failed" run
+            row = next(r for r in clock.overview(self.db, now)["night"] if r["id"] == jid)
+            self.assertEqual(row["health"], "queued")                              # still under Lined up
+            clock.night_shift(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, now + 30)
+            self.assertIn("first", clock.get(self.db, "night_note"))               # the next tick keeps the reason
+
     def test_a_new_night_task_never_inherits_a_removed_ones_refusals(self):
         from nightdesk import clock
         jid = clock.add_job(self.db, name="old", kind="night", by="owner", target=str(self.work), text="do it",
