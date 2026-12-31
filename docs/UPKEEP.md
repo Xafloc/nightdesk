@@ -129,8 +129,10 @@ any project whose card names Claude Code; Claude Code's own work is reviewed by 
 
 **The gate.**
 - The chief's template adds one condition (worded for rule 9 since owner item 765): before approving, it runs
-  `ND checks PR`; the review rule 9 names (by an agent other than the author, or the project's choice) must be on the
-  PR's head, with every finding fixed or answered, and a sensitive change's second review too.
+  `ND checks PR --project NAME`, which must show the review rule 9 names (by an agent other than the author, or the
+  project's choice) recorded on the PR's head, and a sensitive change's second review too. `nd checks` shows each
+  review and its finding count, not whether the findings were answered: the session that built the PR answers every
+  finding before it asks for the go.
 - The session that opened the PR answers the findings. The chief checks the sha, the same way as the verify run in
   section 1.
 - Rules 1, 3 and 6 themselves change only by the owner's word on the board.
@@ -311,7 +313,7 @@ What to do instead:
 | A | Card: verify, PRODUCT, DESIGN and SECURITY presence, and the threat-model flag (sections 1 and 4, read only) | small |
 | B | Upkeep choices on the card, and weekly night jobs (section 2), with `verify-draft` and `security-doc` among them | medium |
 | C | `nd verify`, `nd reviewed`, `nd checks` (the `checks` table), and Claude's /code-review mode in `review.start`, mailed to the session and the chief (sections 1 and 3) | medium |
-| D | The chief's template conditions (verify run plus review on the head sha; Grok review over the threshold), after the owner agrees the rule text on the board | small |
+| D | The chief's template conditions (verify run plus review on the head sha; a Grok review over the threshold, replaced by rule 9 in 0.1.108), after the owner agrees the rule text on the board | small |
 | E | Worktree survey and prune-on-YES (section 5); the allow-rule roundup was dropped (item 577) | medium |
 | F | Only if the owner asks (decision 7): a one-project trial of a Claude Code Project with local threads. | owner |
 

@@ -515,6 +515,21 @@ class LaunchByTierTest(TempCase):
         self.assertEqual(tiers.follows_mark(self.db, sid), tiers.FOLLOWS)  # it is the role's desk: the next save moves it
         self.assertEqual(self._save({"chief": "hard"}), ["Chief: starts on it next time."])
 
+    def test_a_refused_desk_move_is_tried_again_at_the_next_save(self):
+        sid = self._desk("Chief", "chief")
+        tiers.set_follows(self.db, sid, tiers.FOLLOWS)
+        from unittest import mock
+        real = tiers.switch
+        with mock.patch.object(tiers, "switch", side_effect=tiers.TierError("tmux did not answer.")):
+            said = self._save({"chief": "hard"})
+        self.assertEqual(said, ["Chief was not moved: tmux did not answer. The next Models save tries again."])
+        self.assertEqual(tiers.switch_opts(self.db, sid), {})
+        self.assertIs(tiers.switch, real)
+        said = self._save({"chief": "hard", "night": "light"})           # an unrelated save: the chief is retried
+        self.assertEqual(said, ["Chief: starts on it next time."])
+        self.assertEqual(tiers.switch_opts(self.db, sid), {"model": "opus", "effort": "high"})
+        self.assertEqual(self._save({"chief": "hard", "night": "hard"}), [])   # done: not moved again
+
     def test_a_tier_picked_by_hand_stays_whatever_the_role_does_default_too(self):
         sid = self._desk("Chief", "chief")
         tiers.set_follows(self.db, sid, tiers.BY_HAND)                     # the owner pressed Default on its card

@@ -933,13 +933,18 @@ def move_desks(db, data, tmux, adapters: dict, settings, before: dict, now: floa
                 out.append(f"{row['name']} runs on {adapter.name}, so a {custom_of(choice)['provider']} model "
                            "cannot apply to it: it keeps the model it is on.")
             continue
-        if same:
+        retry = bool(db.query("SELECT 1 FROM kv WHERE key=?", (f"desk_retry_{sid}",)))
+        if same and not retry:              # nothing new for it, and no refused move still owed
             continue
         try:
             r = switch(db, data, tmux, adapter, settings, sid, choice, now, move=False)
-        except Exception as e:              # the save stands; the desk says why on its card
-            out.append(f"{row['name']} was not moved: {e}")
+        except Exception as e:              # the save stands; the desk says why on its card, and the next save tries again
+            with db as conn:
+                conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, '1')", (f"desk_retry_{sid}",))
+            out.append(f"{row['name']} was not moved: {e} The next Models save tries again.")
             continue
+        with db as conn:
+            conn.execute("DELETE FROM kv WHERE key=?", (f"desk_retry_{sid}",))
         out.append(f"{row['name']}: " + {"now": "moved now (same conversation).",
                                          "after this turn": "moves once its turn is over.",
                                          "next start": "starts on it next time.",

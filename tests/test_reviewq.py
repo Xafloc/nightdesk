@@ -133,7 +133,25 @@ class ReviewQueueTest(ChecksBase):
             self.assertTrue(self.db.query("SELECT 1 FROM messages WHERE to_session_id=? AND text LIKE '%was stopped%'", (to,)))
         self.assertEqual(reviewq.requeue_command({"pr": 7, "kind": "grok"}), "nd review 7 --by grok")
         self.assertEqual(reviewq.requeue_command({"pr": 7, "kind": "code-review"}), "nd review 7 --code-review")
-        self.assertEqual(reviewq.requeue_command({"pr": 7, "kind": "claude"}), "nd checks 7 --start")
+        self.assertEqual(reviewq.requeue_command({"pr": 7, "kind": "claude"}), "nd checks 7 --start --sensitive")
+
+    def test_a_stopped_reviews_callers_join_a_review_of_the_new_head_already_queued(self):
+        with self.db as conn:
+            other, _ = ledger.ensure_session(conn, "claude", "c-other3", status_if_new="live", name="Other", name_source="user")
+        it = self._running()
+        reviewq.enqueue(self.db, str(self.repo), 7, "code-review", other)  # joined the review that gets stopped
+        commit(self.repo, "r.txt", "r\n", "pushed")
+        self.info["headRefOid"] = head(self.repo)
+        reviewq.enqueue(self.db, str(self.repo), 7, "code-review", self.builder)   # the new head, queued by the builder
+        with mock.patch("nightdesk.review.head_now", lambda repo, pr: self.info["headRefOid"]):
+            did = self.tick(datetime.now(timezone.utc).timestamp() + 400)
+        self.assertIn("#7 code-review: its callers joined the new head's review", did)
+        new = self.db.query("SELECT * FROM review_queue WHERE pr=7 AND head=?", (self.info["headRefOid"],))
+        self.assertEqual(len(new), 1)                                     # no second review of the new head
+        self.assertEqual(reviewq._callers(dict(new[0])), [self.builder, other])
+        told = lambda to: self.db.query("SELECT 1 FROM messages WHERE to_session_id=? AND text LIKE '%already queued%'", (to,))
+        self.assertTrue(told(other))                                      # told it will reach them
+        self.assertFalse(told(self.builder))                              # who queued it knows
 
     def test_a_newer_row_naming_an_older_head_never_stops_the_live_review(self):
         it = self._running()                                              # #208's review: a false cancel

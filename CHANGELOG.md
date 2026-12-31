@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **A stopped review keeps everyone who asked.** When a review of the new commit is already queued, the stopped
+  review's callers join it and are told; the Second Reviewer's recovery command now carries `--sensitive`.
+- **A desk whose move to its role's new model was refused is tried again** at the next Models save.
+
 ## 0.1.109
 
 - **Faster reviews** (your YES on item 770): a review of a commit the PR has since replaced is stopped, at once when
