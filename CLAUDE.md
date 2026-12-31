@@ -106,6 +106,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/claude_token.py`, `with_token.py` | the owner's long-lived Claude token (`<config>/claude-token`, 600): read inside each new session's own process, never passed on a command line. |
 | `nightdesk/grok_runner.py`, `adapters/grok.py` | a Grok Build session: the runner in its pane, and the adapter that reads its files. |
 | `nightdesk/tiers.py` (Admin, Models; a project card's tier) | model tiers (light, normal, hard, premium: a model and effort per provider) and the tier each role uses, from config.toml's `[tiers]` and `[roles]`; a session's own in kv `tier_<sid>` (its card; /clear carries it); a tier applies at a start and on the start after a switch from the page, never on another resume (#187). |
+| `nightdesk/claude_default.py` | Claude Code's own default model, the top-level `model` line in its settings.json, set from Admin, Models (owner item 725): only that value changes (every other byte kept), only a model its catalogue lists or one of its aliases (`choices`), backed up first to `<data>/backups/claude-settings.*.json` (created 600 with `O_EXCL` under a name no other backup has, the folder 700; only the one Undo points to is kept, `_prune`, and it goes once Undo's record does, `_forget`: old copies may hold rotated keys), written atomically (a link followed), Undo puts the backup back if the file is unchanged, else only the old model value exactly as written, and only while the model is still the one set here (a later /model is the owner's: refused). A file error is refused in words. The page is its only writer. |
 | `nightdesk/worktrees.py`, `handoff.py`, `budget.py` | a second agent's own worktree, its handoff report (from git, tests Nightdesk ran), its weekly budget. |
 | `nightdesk/upkeep.py`, `templates/upkeep.json` | weekly upkeep: routines the owner ticks on a project's card (`upkeep` table, page only), armed as night tasks on the chosen day, reported as a Done line or a branch for the chief to hand on. Plan: `docs/UPKEEP.md`. |
 | `nightdesk/checks.py` | verify runs and reviews recorded on a commit (`checks` table): `nd verify`, `nd reviewed`, `nd checks PR` for the chief. Plan: `docs/UPKEEP.md`. |
@@ -282,6 +283,15 @@ Restart the real server only through systemd. Never kill by matching a name or c
   restart.
   `tiers.problems` names a Claude line Claude Code would refuse (`nd tiers`, New session); quick chat and the brief
   never pass an unlisted model to `claude -p` (`role_opts(adapter=)` keeps their own).
+- What Default (no flag) starts an agent on is `tiers.default_shown` (owner item 715), shown beside each Default chip:
+  `adapter.default_choice()` reads only `model` and `effortLevel`: for Claude Code `ANTHROPIC_MODEL`, else the folder's
+  `.claude/settings.local.json` and `.claude/settings.json` (the project card), else the user's settings.json (an alias
+  named by the newest main model of that family, by version; an `env` block naming or remapping the model is said as
+  "set by env in settings.json", never guessed; managed settings are not read, and the title says the source and
+  what can override it);
+  Grok's `settings_cache.json` `default_model` and `models_cache.json` (never `auth.json`). `tiers.role_defaults`: quick
+  chat and the brief show their own no-tier model (`quick.NO_TIER_MODEL`, `news.NO_TIER_MODEL`), the chief and the first
+  reviewer Claude Code's. Unreadable or failing is said as unknown, never guessed, never an error.
 - A live session's tier is switched only from the page (`api_session_tier`, refused while the review queue or the
   night shift owns it) by end + resume, never by typing `/model` or `/effort`: in Claude Code 2.1 both save the choice
   as the owner's default for every new session. `tiers.switch` moves it at once when `tiers._why_wait` is None

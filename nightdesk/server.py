@@ -20,7 +20,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from . import auth, control, importer, inbox, liveness, mail, prefs, queries, readings, registry, standing, term, tmuxctl, uploads
-from . import agents, allow, board, budget, cards, clock, floor, looks, news, releases, updates, notify, plugins, prompts, quick, registers, screen, shown, monitor, tiers, upkeep, workspaces
+from . import agents, allow, board, budget, cards, clock, floor, looks, news, releases, updates, notify, plugins, prompts, quick, registers, screen, shown, monitor, tiers, upkeep, workspaces, claude_default
 from .channels import ntfy as ntfy_channel, webpush
 from .adapters import grok as grok_adapter
 from .config import Settings
@@ -372,7 +372,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             return {"agents": [{"name": name, "models": a.models(), "efforts": a.efforts(),
                                 "named_agents": a.named_agents(), "display": known.get(name, {}).get("display", name),
                                 "vendor": known.get(name, {}).get("vendor"), "second": getattr(a, "typed", True) is False,
-                                "installed": bool(a.executable()) if hasattr(a, "executable") else None}
+                                "installed": bool(a.executable()) if hasattr(a, "executable") else None,
+                                "default": tiers.default_shown(db, name, a)}     # what Default (no flag) starts on
                                for name, a in adapters.items()],
                     "roots": list(settings.launch_roots), "folders": queries.folders(db, ws_param(request)),
                     "tiers": tiers.describe(cfg), "tiers_error": " ".join(x for x in (settings.tiers_error, cfg_error) if x) or None,
@@ -683,7 +684,12 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
     async def api_project_card(request: Request):
         cwd = request.query_params.get("cwd", "") if request.method == "GET" else None
         if request.method == "GET":
-            return await act(lambda: {"card": cards.card(db, cwd=cwd)})
+            def read():
+                c = cards.card(db, cwd=cwd)
+                a = adapters.get(c.get("primary") or "claude")       # what Default starts this project's agent on
+                c["tier_default"] = tiers.default_shown(db, c.get("primary") or "claude", a, cwd=c["cwd"]) if a else None
+                return {"card": c}
+            return await act(read)
         b = await body_of(request)
         return await act(cards.save_note, db, data, str(b.get("cwd") or ""), b.get("note"))
 
@@ -712,6 +718,9 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             claude = adapters.get("claude")
             return {"in_force": tiers.describe(cfg), "base": tiers.describe(settings.tiers),
                     "saved": tiers.page_settings(db), "unused": unused,
+                    "defaults": {n: tiers.default_shown(db, n, a) for n, a in adapters.items()},
+                    "claude_default": claude_default.view(db, claude) if claude else None,
+                    "role_defaults": tiers.role_defaults(db, adapters),
                     "save_refused": tiers.CONFIG_FIRST if settings.tiers_error else None, "error": " ".join(x for x in (settings.tiers_error, err) if x) or None,
                     "problems": tiers.problems(cfg, claude) if claude else [], "agents": list(adapters),
                     "tiers": list(tiers.TIERS), "roles": [{"role": r, "words": tiers.ROLE_WORDS[r]} for r in tiers.ROLES],
@@ -719,6 +728,17 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                     "claude_efforts": claude.efforts() if claude else [],
                     "news_picked": news.view(db).get("picked") and news.model(db)}
         return JSONResponse(await asyncio.to_thread(read))
+
+    async def api_claude_default(request: Request):
+        """Claude Code's own default model, the `model` line in its settings.json (claude_default.py, owner item
+        725). The page is the only writer: it changes the owner's own Claude Code settings."""
+        claude = adapters.get("claude")
+        if not claude:
+            return JSONResponse({"error": "Claude Code is not set up here."}, 409)
+        b = await body_of(request)
+        if b.get("undo") is True:
+            return await act(claude_default.undo, db, data, claude)
+        return await act(claude_default.set_model, db, data, claude, b.get("model"))
 
     async def api_project_upkeep(request: Request):
         """The owner's weekly upkeep for one project (upkeep.py). The page is its only writer."""
@@ -1220,6 +1240,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/projects/upkeep", api_project_upkeep, methods=["POST"]),
         Route("/api/projects/tier", api_project_tier, methods=["POST"]),
         Route("/api/models", api_models, methods=["GET", "POST"]),
+        Route("/api/models/claude-default", api_claude_default, methods=["POST"]),
         Route("/api/agents/second", api_second_agents, methods=["GET", "POST"]),
         Route("/api/workspaces", api_workspaces, methods=["GET", "POST"]),
         Route("/api/messages", api_messages),
