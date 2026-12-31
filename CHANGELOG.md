@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Default says what it is** (your YES on item 715): beside each Default chip (New session, Admin, Models, a
+  project's card), the model and effort the agent starts on with no flag, read from its own settings: Claude Code's
+  model (ANTHROPIC_MODEL, else on a project's card that project's own settings, else your user setting; an alias such
+  as "opus" named as the newest in Claude Code's list; an env entry in settings.json that sets the model is said
+  as such) and its effort if set, else Claude Code's own; Grok's own
+  default as its server sends it (Grok 4.7, high). Quick chat and the brief show the model they really use with no
+  tier (Haiku, Sonnet), and the chief and the first reviewer Claude Code's. Anything that cannot be read says so.
+
 ## 0.1.104
 
 - **Models in Admin** (your YES, #187): the tier tables, the tier each kind of work uses, the default agent for New

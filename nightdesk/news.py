@@ -23,6 +23,7 @@ BY = "news"
 DEFAULT_TOPICS = ["AI coding agents: new tools, releases and how people use them",
                   "Anthropic and Claude: model releases, product and policy news"]
 MODELS = ("haiku", "sonnet", "opus")
+NO_TIER_MODEL = "sonnet"     # what the brief runs on when nothing is picked and its role tier is Default
 MAX_TOPICS, MAX_TOPIC = 8, 160
 TIMEOUT = 10 * 60
 _running: set[int] = set()          # run ids with a live thread in this process
@@ -58,7 +59,7 @@ def model_and_effort(db: DB, adapter=None) -> tuple[str, str | None]:
         return m, None                      # picked in Admin: the owner's choice, never a role's
     from . import tiers
     r_model, r_effort = tiers.role_opts("news", adapter=adapter, db=db)   # an unlisted model falls back to sonnet
-    return (r_model, r_effort) if r_model else ("sonnet", None)
+    return (r_model, r_effort) if r_model else (NO_TIER_MODEL, None)
 
 
 def job(db: DB):

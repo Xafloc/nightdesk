@@ -21,6 +21,7 @@ page; any other resume keeps what the conversation was on.
 from __future__ import annotations
 
 import json
+import re
 import os
 
 TIERS = ("light", "normal", "hard", "premium")
@@ -183,6 +184,78 @@ def describe(cfg: dict) -> dict:
                        for p, table in cfg["tables"].items()},
             "roles": [{"role": r, "words": ROLE_WORDS[r], "tier": role_tier(cfg, r),
                        "provider": review_provider(cfg) if r == "review2" else None} for r in ROLES]}
+
+
+def _pretty(model: str) -> str:
+    """claude-opus-5-6 -> Opus 5.6; anything else as it is."""
+    m = re.fullmatch(r"claude-([a-z]+)-(\d+)-(\d+)(?:-\d{8})?", model or "")
+    return f"{m.group(1).capitalize()} {m.group(2)}.{m.group(3)}" if m else model
+
+
+def alias_name(adapter, model: str) -> str:
+    """A Claude Code alias (opus, sonnet, haiku, fable) named as the newest of its family among Claude Code's main
+    models, by version (claude-opus-5-6 over claude-opus-5-5 over claude-opus-5); a full id made readable."""
+    if model in CLAUDE_ALIASES:
+        def version(mid):
+            m = re.fullmatch(rf"claude-{model}-(\d+)(?:-(\d+))?(?:-\d{{8}})?", mid)
+            return (int(m.group(1)), int(m.group(2) or 0)) if m else None
+        listed = [(version(m["id"]), m["id"]) for m in (adapter.models() or []) if m.get("main") and version(m["id"])]
+        return _pretty(max(listed)[1]) if listed else model.capitalize()
+    return _pretty(model)
+
+
+def default_shown(db, agent: str, adapter, cwd: str | None = None) -> dict:
+    """What "Default" (no flag) starts this agent on, for the page: {"label", "title"}. Read from the agent's own
+    settings, never guessed: for Claude Code, ANTHROPIC_MODEL, else the folder's own settings when `cwd` is known,
+    else the user's settings.json (the title says which); Grok's server-sent default. Anything that cannot be read,
+    or that fails, is said as unknown: a page never fails over it."""
+    try:
+        return _default_shown(agent, adapter, cwd)
+    except Exception as e:          # an odd file must never stop New session or Admin from opening
+        return {"label": "unknown", "title": f"Its default could not be read ({type(e).__name__})."}
+
+
+def _default_shown(agent: str, adapter, cwd: str | None) -> dict:
+    fn = getattr(adapter, "default_choice", None)
+    c = (fn(cwd=cwd) if agent == "claude" else fn()) if fn else {}
+    c = c or {}
+    model, effort = c.get("model"), c.get("effort")
+    if agent == "claude":
+        later = "" if cwd else " A project's .claude settings or an env override can change this."
+        if c.get("env_model"):          # an env block in settings.json names the model: said, never guessed
+            return {"label": "set by env in settings.json",
+                    "title": f"An env entry in {c['env_model']} sets the model, so Claude Code's own default is "
+                             "whatever it names." + later}
+        name = alias_name(adapter, model) if model else None
+        where = c.get("source") or "your user setting"
+        title = ((f"From {where}: {model!r}" + (f", today {name}" if model in CLAUDE_ALIASES else "") + ". ") if model
+                 else "No model is set (your user setting or this project's): your plan's default model. ")
+        title += f"Effort: {effort} (settings)." if effort else "Effort: Claude Code's own for that model (it does not say which)."
+        return {"label": " ".join(x for x in (name or "plan's model", effort) if x), "title": title + later}
+    if not model:
+        return {"label": "unknown", "title": "Its default model could not be read."}
+    name = c.get("name") or model
+    return {"label": " ".join(x for x in (name, effort) if x),
+            "title": f"Its own default: {name}" + (f" at {effort} reasoning" if effort else "") + ", as its server sent it."}
+
+
+def role_defaults(db, adapters: dict) -> dict:
+    """Default for each role, as that role really runs with no tier: quick chat and the brief name their own model
+    (quick.NO_TIER_MODEL, news.NO_TIER_MODEL), the chief and the first reviewer are always Claude Code; the others
+    (sessions, workers, night tasks, the second reviewer) follow their agent, which the page picks."""
+    from . import news, quick
+    claude = adapters.get("claude")
+    out = {}
+    if claude:
+        cd = default_shown(db, "claude", claude)
+        out.update({"chief": cd, "review1": cd})
+        for role, m, why in (("quick", quick.NO_TIER_MODEL, "Quick chat"), ("news", news.NO_TIER_MODEL, "The brief")):
+            try:
+                n = alias_name(claude, m)
+            except Exception:
+                n = m
+            out[role] = {"label": n, "title": f"{why} runs with no settings of yours, so with no tier it uses {m!r} ({n})."}
+    return out
 
 
 _IN_FORCE: dict | None = None             # the tiers the server loaded at start (use), so every path agrees

@@ -181,6 +181,29 @@ class Adapter:
     def efforts(self) -> list[str]:
         return []
 
+    def default_choice(self) -> dict:
+        """What Grok starts on with no --model flag: the default model its server sent (settings_cache.json's
+        `default_model`) and that model's default reasoning effort and name (models_cache.json). Never the sign-in
+        files. None for anything that cannot be read."""
+        out = {"model": None, "effort": None, "name": None}
+        try:
+            with open(self.config_dir / "settings_cache.json") as f:
+                payload = json.loads(json.load(f)["payload"])
+            m = payload["settings"]["default_model"] if isinstance(payload, dict) and isinstance(payload.get("settings"), dict) else None
+            out["model"] = m if isinstance(m, str) and m else None
+        except (OSError, ValueError, KeyError, TypeError):
+            return out
+        try:
+            with open(self.config_dir / "models_cache.json") as f:
+                info = json.load(f)["models"][out["model"]]["info"]
+            if not isinstance(info, dict):
+                return out
+            out["effort"] = info.get("reasoning_effort") if isinstance(info.get("reasoning_effort"), str) else None
+            out["name"] = info.get("name") if isinstance(info.get("name"), str) else None
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        return out
+
     def named_agents(self) -> list[str]:
         return []
 

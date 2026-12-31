@@ -359,6 +359,38 @@ class Adapter:
                             "main": m.get("section") == "main"})
         return out
 
+    def default_choice(self, cwd: str | None = None) -> dict:
+        """What Claude Code starts on with no --model or --effort flag, as far as Nightdesk can read it: the
+        ANTHROPIC_MODEL in the environment sessions inherit, else the folder's own .claude/settings.local.json and
+        .claude/settings.json (when a folder is known), else the user's settings.json. Only `model` and `effortLevel`
+        are read. `source` says which one; managed settings are not read."""
+        def read(path):
+            try:
+                with open(path) as f:
+                    d = json.load(f)
+            except (OSError, ValueError):
+                return {}
+            return d if isinstance(d, dict) else {}
+        pick = lambda d, k: d.get(k) if isinstance(d.get(k), str) and d.get(k).strip() else None
+        chain = []
+        if cwd:
+            chain += [(read(Path(cwd) / ".claude" / "settings.local.json"), "this project's settings.local.json"),
+                      (read(Path(cwd) / ".claude" / "settings.json"), "this project's settings.json")]
+        chain.append((read(self.config_dir / "settings.json"), "your user setting"))
+        model = source = effort = env_model = None
+        for d, where in chain:
+            if model is None and pick(d, "model"):
+                model, source = pick(d, "model"), where
+            effort = effort or pick(d, "effortLevel")
+            block = d.get("env") if isinstance(d.get("env"), dict) else {}
+            if env_model is None and any(k == "ANTHROPIC_MODEL" or (k.startswith("ANTHROPIC_DEFAULT_") and k.endswith("_MODEL"))
+                                         for k in block):
+                env_model = where        # its env block names or remaps the model: outranks `model`
+        env = os.environ.get("ANTHROPIC_MODEL", "").strip()
+        if env:
+            model, source = env, "ANTHROPIC_MODEL in Nightdesk's environment"
+        return {"model": model, "effort": effort, "source": source, "env_model": None if env else env_model}
+
     def efforts(self) -> list[str]:
         """Effort levels as `claude --help` lists them. Empty when they cannot be read. A failed read is remembered
         for a minute only: one bad read must not refuse every night task until a restart, and a hanging --help must
