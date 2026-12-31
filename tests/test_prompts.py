@@ -1,4 +1,5 @@
 """Questions a session waits on: read from its screen, shown on the page, answered by key."""
+import json
 import os
 import shutil
 import sys
@@ -418,6 +419,92 @@ class FormTest(unittest.TestCase):
                     [{"choices": ["Apple"], "other": "x"}, {"choices": ["Red"]}]):         # own text on multi: terminal
             with self.assertRaises(control.Refused, msg=bad):
                 prompts.check_answers(form, bad)
+
+
+class _FormPane:
+    """Claude Code 2.1.358's three-question form as tmux shows it: ← → change tab only while the cursor is on an
+    option; on "Type something else" (a text field) they do nothing and the footer changes. ↑ ↓ move the cursor, a
+    digit picks and moves on, and Submit answers' row is 1."""
+    HEADS = ("Alpha", "Beta", "Gamma")
+
+    def __init__(self, cursor=4):
+        self.tab, self.cur, self.picked, self.sent = 0, cursor, {}, []
+        self.pane_id = "%1"
+
+    def screen(self):
+        row = "  Ask  " + "   ".join(h + (" ✔" if h in self.picked else "") for h in self.HEADS) + "   Submit"
+        if self.tab == len(self.HEADS):
+            body = [f"  {h}:  {self.picked.get(h, '')}" for h in self.HEADS] + ["  ❯ 1. Submit answers", "    2. Cancel"]
+            foot = "  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel"
+        else:
+            h = self.HEADS[self.tab]
+            body = [f"  Pick {h}: Red, Green, or Blue?"]
+            for n, label in enumerate(("Red", "Green", "Blue", "Type something else"), 1):
+                body += [f"  {'❯' if n == self.cur else ' '} {n}. {label}"] + ([f"       Choose {label} for {h}"] if n < 4 else [])
+            foot = ("  ↑/↓ to navigate · enter to submit · ctrl+g to edit in Vim · esc to cancel" if self.cur == 4
+                    else "  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel")
+        return "\n".join(["─" * 76, row, ""] + body + ["", foot, ""])
+
+    def capture(self, pane_id, lines=60):
+        return self.screen()
+
+    def send_key(self, pane_id, key):
+        self.sent.append(key)
+        on_q = self.tab < len(self.HEADS)
+        if key in ("Left", "Right") and not (on_q and self.cur == 4):
+            self.tab = max(0, min(len(self.HEADS), self.tab + (1 if key == "Right" else -1)))
+            self.cur = 1
+        elif key == "Up" and on_q:
+            self.cur = max(1, self.cur - 1)
+        elif key == "Down" and on_q:
+            self.cur = min(4, self.cur + 1)
+        elif key.isdigit() and on_q and int(key) <= 3:
+            self.picked[self.HEADS[self.tab]] = ("Red", "Green", "Blue")[int(key) - 1]
+            self.tab, self.cur = self.tab + 1, 1
+        elif key == "1" and not on_q:
+            self.submitted = dict(self.picked)
+
+
+class FormTextFieldTest(TempCase):
+    """The owner's form showed one question three times and would not submit: the cursor sat on "Type something
+    else", where ← and → never change tab (owner's board, via the chief)."""
+    def setUp(self):
+        super().setUp()
+        with self.db as conn:
+            self.sid, _ = ledger.ensure_session(conn, "claude", "asid-f", name="Form", name_source="user",
+                                                status_if_new="live")
+        self.pane = _FormPane(cursor=4)
+        for p in (mock.patch.object(control, "prove", lambda db, tmux, adapter, sid: ({}, self.pane)),
+                  mock.patch.object(prompts.time, "sleep", lambda s: None)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def seen(self):
+        p = prompts.extract(self.pane.screen())
+        with self.db as conn:
+            conn.execute("INSERT OR REPLACE INTO prompts(session_id, text, options, hash, first_seen) VALUES (?,?,?,?,?)",
+                         (self.sid, p["text"], json.dumps(p["options"]), p["hash"], 0))
+        return p["hash"]
+
+    def test_each_question_is_read_once_and_the_form_submits_from_the_text_field(self):
+        self.assertTrue(prompts.in_text_field(self.pane.screen()))
+        out = prompts.scan(self.db, self.pane, object(), self.sid, self.seen())
+        self.assertEqual([q["question"] for q in out["form"]],
+                         ["Pick Alpha: Red, Green, or Blue?", "Pick Beta: Red, Green, or Blue?",
+                          "Pick Gamma: Red, Green, or Blue?"])
+        self.assertEqual(self.pane.sent[0], "Up")                          # out of the text field before any ←
+        self.pane.cur = 4                                                  # the owner leaves it there again
+        prompts.answer(self.db, self.pane, object(), self.sid, [{"choices": ["Green"]}, {"choices": ["Red"]},
+                                                                  {"choices": ["Blue"]}],
+                       prompts.extract(self.pane.screen())["hash"])       # the page reads the screen again
+        self.assertEqual(self.pane.submitted, {"Alpha": "Green", "Beta": "Red", "Gamma": "Blue"})
+        self.assertNotIn("Escape", self.pane.sent)                         # Esc would cancel the whole question
+
+    def test_tabs_that_do_not_move_are_refused_not_shown_as_repeats(self):
+        self.pane.send_key = lambda pane_id, key: self.pane.sent.append(key)   # a screen that ignores every key
+        with self.assertRaises(control.Refused) as e:
+            prompts.scan(self.db, self.pane, object(), self.sid, self.seen())
+        self.assertIn("did not move", str(e.exception))
 
 
 class TrustPressTest(TempCase):

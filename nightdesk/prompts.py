@@ -295,10 +295,32 @@ def press(db: DB, tmux: tmuxctl.Tmux, adapter, sid: str, key: str, seen: str) ->
 # single-select a digit picks the option and moves on by itself; the digit after the last option
 # opens a text field ("Type something else"), Enter confirms it. The Submit tab lists each
 # answer as "Header:  a, b". Esc cancels the whole question, so it is never sent here.
+# While the cursor is on "Type something else" (Claude Code 2.1.358), that line is a text field: ← and → move inside
+# it and never change tab, and the footer reads "enter to submit · ctrl+g to edit in Vim" instead of "←/→ to
+# switch". ↑ leaves it (anything typed there stays), so every tab move first steps out of it (`_tab`). A form whose
+# tabs read the same question twice was not moved: it is refused, never shown as one question several times.
 
 STEP_WAIT = 0.6
 TABS = re.compile(r"^\s*Ask\s{2,}(.+?)\s{2,}Submit\s*$")
 CHECKED = re.compile(r"^\s*(?:[❯›>]\s*)?(\d{1,2})\.\s+\[(.)\]\s+(.*?)\s*$")
+
+
+TEXT_FIELD = re.compile(r"ctrl\+g to edit|enter to submit", re.I)
+
+
+def in_text_field(screen: str) -> bool:
+    """The cursor is on a question's own-answer line, where ← and → do not change tab."""
+    foot = [l for l in _body(screen) if FOOTER.search(l) or TEXT_FIELD.search(l)]
+    return bool(foot) and bool(TEXT_FIELD.search(foot[-1]))
+
+
+def _tab(tmux, pane, key: str, wait: float) -> None:
+    """← or → to another tab, stepping out of an own-answer text field first (↑, at most twice)."""
+    for _ in range(2):
+        if not in_text_field(_screen(tmux, pane)):
+            break
+        tmux.send_key(pane.pane_id, "Up"); time.sleep(0.25)
+    tmux.send_key(pane.pane_id, key); time.sleep(wait)
 
 
 def tab_row(text: str) -> str | None:
@@ -354,17 +376,20 @@ def scan(db: DB, tmux: tmuxctl.Tmux, adapter, sid: str, seen: str) -> dict:
     if not hs:
         raise control.Refused("That is not a multiple-choice question.")
     for _ in range(len(hs) + 1):                       # to the first tab
-        tmux.send_key(pane.pane_id, "Left"); time.sleep(0.25)
+        _tab(tmux, pane, "Left", 0.25)
     time.sleep(STEP_WAIT)
     form = []
     for h in hs:
         q = read_question((extract(_screen(tmux, pane)) or {}).get("text", ""))
         if q is None:
             raise control.Refused(f"Could not read the question “{h}”. Answer it in the terminal.")
+        if form and (q["question"], q["options"]) == (form[-1]["question"], form[-1]["options"]):
+            raise control.Refused("Its tabs did not move, so its questions could not be read one by one. "
+                                  "Answer it in the terminal.")
         form.append({"header": h, **q})
-        tmux.send_key(pane.pane_id, "Right"); time.sleep(STEP_WAIT)
+        _tab(tmux, pane, "Right", STEP_WAIT)
     for _ in range(len(hs) + 1):                       # back to the first tab
-        tmux.send_key(pane.pane_id, "Left"); time.sleep(0.25)
+        _tab(tmux, pane, "Left", 0.25)
     time.sleep(STEP_WAIT)
     now = extract(_screen(tmux, pane))
     if now is None:
@@ -452,7 +477,7 @@ def answer(db: DB, tmux: tmuxctl.Tmux, adapter, sid: str, answers, seen: str) ->
     for _ in range(len(form) + 1):                      # back to the first question
         if _on_question(screen, form[0]):
             break
-        tmux.send_key(pane.pane_id, "Left"); time.sleep(STEP_WAIT); screen = _screen(tmux, pane)
+        _tab(tmux, pane, "Left", STEP_WAIT); screen = _screen(tmux, pane)
     if not _on_question(screen, form[0]):
         raise control.Refused("Could not find its first question on screen. " + stop)
     for i, (q, a) in enumerate(zip(form, answers)):
@@ -466,7 +491,7 @@ def answer(db: DB, tmux: tmuxctl.Tmux, adapter, sid: str, answers, seen: str) ->
                     raise control.Refused(f"Could not read the boxes for “{q['header']}”. " + stop)
                 if ticked != (label in a["choices"]):
                     tmux.send_key(pane.pane_id, str(n)); time.sleep(STEP_WAIT); screen = _screen(tmux, pane)
-            tmux.send_key(pane.pane_id, "Right")
+            _tab(tmux, pane, "Right", 0)
         elif a["other"]:
             tmux.send_key(pane.pane_id, str(len(labels) + 1)); time.sleep(STEP_WAIT)
             tmux.type_text(pane.pane_id, a["other"]); time.sleep(0.3)
@@ -477,7 +502,7 @@ def answer(db: DB, tmux: tmuxctl.Tmux, adapter, sid: str, answers, seen: str) ->
     for _ in range(3):                                   # a single-select that was already answered stays put
         if _on_submit(screen):
             break
-        tmux.send_key(pane.pane_id, "Right"); time.sleep(STEP_WAIT); screen = _screen(tmux, pane)
+        _tab(tmux, pane, "Right", STEP_WAIT); screen = _screen(tmux, pane)
     if not _on_submit(screen):
         raise control.Refused("Could not reach its Submit step. " + stop)
     want, got = _expected_summary(form, answers), _summary(screen)

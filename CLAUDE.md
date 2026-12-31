@@ -227,7 +227,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
   change no answer and do not wrap). `prompts.answer` then ticks boxes with digits (multi-select
   toggles and stays; single-select picks and moves on), types free text only for single-select,
   and presses "Submit answers" only when the Submit tab's summary equals the answers. Never Esc:
-  it cancels the whole question. Observed in Claude Code 2.1; re-check when it changes.
+  it cancels the whole question. Observed in Claude Code 2.1; re-check when it changes. On "Type something else" the line is a text
+  field (2.1.358): ← and → do nothing there, so every tab move steps out with ↑ first (`prompts._tab`,
+  `in_text_field`), and a scan whose tabs read the same question twice is refused, never shown as repeats.
 - Auto mode's "Blocked ... ctrl+x o to allow once and retry" is not a numbered dialog and leaves
   the session idle. `prompts.extract_blocked` finds it (idle sessions are read too); its one
   answer, "allow", sends Ctrl+X then o, and only to a screen that shows that block.
@@ -290,7 +292,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   desk are roles (`DESK_ROLES`): desks are only ever resumed, so a Models save that changes what either starts on
   (its choice, or the tier it names redefined: compared by `resolve`) marks the desk through `tiers.switch(...,
   move=False)` (`move_desks`); the clock's `apply_pending` moves it once its turn is over, never the request, and a
-  failure after the save is said in its reply. Default keeps the model it is on. A project's
+  failure after the save is said in its reply. Default keeps the model it is on. Only a desk still on its role's
+  previous choice moves (`tiers.of` against what that choice resolved to): one moved with its own Tier button keeps it, said. A project's
   change applies to new starts only.
 - What Default (no flag) starts an agent on is `tiers.default_shown` (owner item 715), shown beside each Default chip:
   `adapter.default_choice()` reads only `model` and `effortLevel`: for Claude Code `ANTHROPIC_MODEL`, else the folder's

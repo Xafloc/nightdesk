@@ -8,7 +8,14 @@
   when saved. `config.toml` takes the same form, `agent:model effort` (`chief = "claude:opus max"`).
 - **The support desk has its own row** in Admin, Models, beside the chief's. Saving a new choice for either moves
   the running desk to it once its turn is over (ended and resumed on the same conversation, as its Tier button does);
-  Default keeps the model it is on. A project's change still applies to new sessions only.
+  Default keeps the model it is on, and a desk you moved with its own Tier button keeps that. A project's change
+  still applies to new sessions only.
+
+## 0.1.106
+
+- **A multiple-choice question answered from the board no longer repeats or sticks.** When the session's cursor was
+  on "Type something else", the board showed the first question once per tab and would not submit. It now steps out
+  of that field before changing tab, and a form it cannot read one question at a time says so instead.
 
 ## 0.1.105
 
