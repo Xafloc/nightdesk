@@ -54,7 +54,7 @@ class ClaudeDefaultTest(TempCase):
         self.assertEqual(claude_default.view(self.db, self.a)["model"], "claude-opus-5-5")
 
     def test_only_a_model_claude_code_lists(self):
-        for bad in ("claude-opus-9", "opus", "", None, 5):
+        for bad in ("claude-opus-9", "opus-ish", "", None, 5):
             with self.assertRaises(Refused):
                 claude_default.set_model(self.db, self.data, self.a, bad)
         self.assertEqual(self.settings.read_text(), ORIGINAL)
@@ -117,9 +117,10 @@ class ClaudeDefaultTest(TempCase):
                 two = claude_default.set_model(self.db, self.data, self.a, "claude-sonnet-5-6")["backup"]
         finally:
             os.umask(old)
-        self.assertNotEqual(one, two)
-        self.assertEqual(Path(one).read_text(), ORIGINAL)                       # the original is never overwritten
-        self.assertEqual([os.stat(p).st_mode & 0o777 for p in (one, two)], [0o600, 0o600])
+        self.assertNotEqual(one, two)                                           # never the same name
+        self.assertFalse(Path(one).exists())                                    # only the one Undo points to is kept:
+        self.assertIn('"claude-opus-5-5"', Path(two).read_text())               # old copies may hold rotated keys
+        self.assertEqual(os.stat(two).st_mode & 0o777, 0o600)
         self.assertEqual(os.stat(folder).st_mode & 0o777, 0o700)
 
     def test_a_file_the_system_refuses_is_said_in_words(self):
@@ -140,3 +141,12 @@ class ClaudeDefaultTest(TempCase):
         js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()
         self.assertIn('"Claude Code\'s own default model, from " + cd.path', js)
         self.assertIn("unless a project's own settings or ANTHROPIC_MODEL name another", js)
+
+    def test_an_alias_can_be_set_so_the_default_follows_new_models(self):
+        claude_default.set_model(self.db, self.data, self.a, "claude-opus-5-5")
+        claude_default.set_model(self.db, self.data, self.a, "opus")
+        self.assertEqual(json.loads(self.settings.read_text())["model"], "opus")
+        self.assertEqual(claude_default.view(self.db, self.a)["choices"][:3], ["haiku", "sonnet", "opus"])
+        self.assertEqual(len(list((self.data / "backups").glob("claude-settings.*.json"))), 1)
+        js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()
+        self.assertIn("Set and Undo reload this form: save other changes here first.", js)

@@ -5,7 +5,7 @@ that line from the page. It is Claude Code's file, and the change reaches every 
 Nightdesk or not, so this module is careful:
 
 - only the top-level "model" value is touched; every other byte of the file stays as it was;
-- only a model id Claude Code's own catalogue lists is accepted;
+- only a model id Claude Code's own catalogue lists, or one of its aliases, is accepted;
 - the file is backed up first (`<data>/backups/claude-settings.<time>.json`, 600), then written atomically
   (a temp file beside it, fsync, rename), with the same mode; a link is followed and its target written;
 - undo puts the backup back as it was if the file is unchanged since the write, else puts back only the old model
@@ -196,8 +196,24 @@ def view(db: DB, adapter) -> dict | None:
         model, error = None, f"Claude Code's settings.json cannot be read ({type(e).__name__}), so it cannot be changed here."
     undo = db.query("SELECT value FROM kv WHERE key=?", (UNDO_KEY,))
     return {"model": model if isinstance(model, str) else None, "error": error,
-            "choices": [m["id"] for m in adapter.models()], "path": str(path),
+            "choices": choices(adapter), "path": str(path),
             "can_undo": bool(undo)}
+
+
+def choices(adapter) -> list[str]:
+    """What Set accepts: Claude Code's own aliases (they follow its newest models) and the ids its catalogue lists."""
+    from .tiers import CLAUDE_ALIASES
+    return list(CLAUDE_ALIASES) + [m["id"] for m in adapter.models()]
+
+
+def _prune(keep: Path) -> None:
+    """Only the backup Undo points to is kept: older copies may hold keys the owner has since rotated."""
+    for old in keep.parent.glob("claude-settings.*.json"):
+        if old != keep and old.is_file() and not old.is_symlink():
+            try:
+                old.unlink()
+            except OSError:
+                pass
 
 
 def _backup(data: Path, raw: bytes) -> Path:
@@ -236,8 +252,8 @@ def _in_words(fn):
 def set_model(db: DB, data: Path, adapter, model) -> dict:
     """The owner picks Claude Code's default model (page only). Only a model Claude Code lists; only that line."""
     from .control import log_action
-    if not isinstance(model, str) or model not in {m["id"] for m in adapter.models()}:
-        _refuse("Pick a model Claude Code lists.")
+    if not isinstance(model, str) or model not in set(choices(adapter)):
+        _refuse("Pick a model Claude Code lists, or one of its aliases (opus, sonnet, haiku).")
     path = settings_path(adapter)
     if not path.exists():
         _refuse("Claude Code has no settings.json yet. Start Claude Code once, then set it here.")
@@ -258,6 +274,7 @@ def set_model(db: DB, data: Path, adapter, model) -> dict:
         conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (UNDO_KEY, json.dumps(
             {"backup": str(backup), "wrote": _sha(new), "model": model,
              "old_raw": text[span[0]:span[1]] if span else None})))   # the old value exactly as written, any type
+    _prune(backup)
     log_action(data, f"claude default model: {old_model!r} -> {model!r} in {real} (backup {backup})")
     return {"model": model, "changed": True, "backup": str(backup)}
 

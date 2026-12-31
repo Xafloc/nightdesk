@@ -2394,7 +2394,7 @@ function modelsAdmin(body) {
         if (cd.can_undo) r.appendChild(btn("Undo", "tiny", async () => { try { const x = await post("/api/models/claude-default", { undo: true }); toast("Undone: " + x.how + "."); modelsAdmin(body); } catch (e) { toast(e.message, true); } })); }
       const cr = row("Claude Code's own default", r, "Default adds no flag, so Claude Code starts on this");
       body.insertBefore(cr, body.querySelector(".wsrow"));
-      body.insertBefore(el("div", "cmeta", "Claude Code's own default model, from " + cd.path + ": Default uses it, unless a project's own settings or ANTHROPIC_MODEL name another. Changing it here changes Claude Code's default outside Nightdesk too. Only that line is changed; the file is backed up first, and Undo puts it back while the model is still the one set here."), cr); }
+      body.insertBefore(el("div", "cmeta", "Claude Code's own default model, from " + cd.path + ": Default uses it, unless a project's own settings or ANTHROPIC_MODEL name another. Changing it here changes Claude Code's default outside Nightdesk too. Only that line is changed; the file is backed up first, and Undo puts it back while the model is still the one set here. Set and Undo reload this form: save other changes here first."), cr); }
     const dfl = (a) => ((d.defaults || {})[a] || {});   // what Default starts each agent on (tiers.default_shown)
     // Default as each role really runs it (tiers.role_defaults): quick chat and the brief their own model, the chief
     // and the first reviewer Claude Code's; sessions, workers and night tasks the agent New session starts on, and the
