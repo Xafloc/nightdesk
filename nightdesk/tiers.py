@@ -46,13 +46,14 @@ ROLES = {
     "night": "normal",                  # night tasks, unless the task names its own model or effort
     "quick": "light",                   # quick chat
     "news": "light",                    # the morning brief, unless its model was picked in Admin
-    "review1": DEFAULT,                 # the first reviewer (Claude Code's /code-review)
-    "review2": DEFAULT,                 # the second reviewer, over 400 changed lines: Grok, for now
+    "review1": DEFAULT,                 # a review by Claude Code's /code-review (the Reviewer desk)
+    "review2": DEFAULT,                 # a review by Grok, or Claude Code's plain second review (rule 9: who reviews
+                                        # is checks.reviewers; a provider named here is no longer used)
 }
 ROLE_WORDS = {"chief": "the chief's desk", "support": "the support desk",
               "project": "sessions you start (New session on Auto, Queue, Timer, nd launch)", "worker": "workers", "night": "night tasks",
-              "quick": "quick chat", "news": "the morning brief", "review1": "the first reviewer",
-              "review2": "the second reviewer"}
+              "quick": "quick chat", "news": "the morning brief", "review1": "a review by Claude Code (/code-review)",
+              "review2": "a review by Grok, or Claude Code's second review"}
 DESK_ROLES = ("chief", "support")       # standing desks: a changed choice moves the running desk (move_desks)
 PROVIDER_ROLES: tuple[str, ...] = ("review2",)   # the only role that names which agent does it (#187 phase D)
 SECOND_REVIEWER = "grok"                # the second reviewer when review2 names no provider
@@ -190,7 +191,8 @@ def role_tier(cfg: dict, role: str) -> str:
 
 
 def review_provider(cfg: dict) -> str:
-    """Which agent the second reviewer is: review2's provider (or its own model's agent), else Grok."""
+    """The agent review2 names (its provider, or its own model's agent), else Grok. Shown in Admin only: since rule 9
+    (owner item 765) who reviews is checks.reviewers, per project, and this no longer picks a reviewer."""
     return parse_role("review2", cfg["roles"].get("review2", ROLES["review2"]), cfg["tables"])[0] or SECOND_REVIEWER
 
 

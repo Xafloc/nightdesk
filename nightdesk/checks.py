@@ -4,8 +4,9 @@ A verify skill is instructions for an agent, not a command, so Nightdesk never r
 records what happened with `nd verify pass|fail "WHAT IT SAW"`, against the commit its folder is on; a folder with
 uncommitted changes is refused, since the run would not prove any commit. A review session records its result with
 `nd reviewed PR --findings N "SUMMARY"`, against its worktree's head. `nd checks PR` shows the chief what was
-recorded on the PR's head commit, and the PR's size against `GROK_REVIEW_LINES` (owner, item 562: a Grok review too
-above 400 changed lines). Records are facts about who said what on which commit; they are never edited.
+recorded on the PR's head commit, against rule 9 (owner item 765): one review by an agent other than the one that
+wrote it (the project's choice, `allow.reviewer`), and a second only for changes to sign-in, security, permissions
+or data migrations, whatever the size. Records are facts about who said what on which commit; they are never edited.
 """
 from __future__ import annotations
 
@@ -16,35 +17,54 @@ from . import control, ledger
 from .control import Refused
 from .db import DB
 
-GROK_REVIEW_LINES = 400                 # over this, a second review too (rule 7), by the agent the settings name
-SECOND_KIND = {"grok": "grok", "claude": "claude"}      # the reviewer desk that runs a second review by each agent
+SENSITIVE = "sign-in, security, permissions or data migrations"     # what needs a second review (rule 9b)
+REVIEW_KIND = {"claude": "code-review", "grok": "grok"}  # each agent's review: its desk's kind (reviewq.SLOTS)
 WORDS = {"grok": "Grok", "claude": "Claude Code"}
 
 
-def second_reviewer(db: DB, repo: str, info: dict) -> tuple[str, str | None]:
-    """Who gives the second review (rule 7) and, when the settings could not be met, why. [roles] review2 names the
-    agent (Grok by default). With [reviews] other_than_author, an agent other than the one that built the PR: its
-    branch (agent/<agent>/...) names a guest, else the project's primary agent built it."""
-    from . import allow, registry, tiers
-    cfg, error = tiers.in_force_with_error(db)
-    agent = tiers.review_provider(cfg)
-    # never a silent fallback: a settings error is said, and the author rule below still runs on what is in force
-    said = f"{error.rstrip('.')}; the second reviewer comes from the settings in force" if error else None
-    if not cfg.get("other_than_author"):
-        return agent, said
+def author_of(db: DB, repo: str, info: dict) -> str:
+    """The agent that wrote the PR: a guest always works on its own `agent/<agent>/...` branch (control.launch), the
+    night shift always runs Claude Code, and anything else is the project's primary agent's."""
+    from . import allow, registry
     parts = str(info.get("headRefName") or "").split("/")
     named = parts[1] if len(parts) >= 3 and parts[0] == "agent" else None
-    if parts and parts[0] == "night":       # a night task's branch: the night shift always runs Claude Code
+    if parts and parts[0] == "night":
         named = "claude"
-    author = named if named in registry.known() else allow.primary(db, repo)   # agent/mail/... is no agent's
-    if agent != author:
-        return agent, said
-    others = [a for a in registry.adapters() if a != author and a in allow.allowed(db, repo) and a in SECOND_KIND]
-    if not others:
-        same = (f"no agent other than {WORDS.get(author, author)}, which built it, is enabled and allowed in "
-                "this project, so the second review is by the same agent")
-        return agent, "; ".join(x for x in (said, same) if x)
-    return sorted(others, key=lambda a: a != "claude")[0], said
+    return named if named in registry.known() else allow.primary(db, repo)   # agent/mail/... is no agent's
+
+
+def reviewers(db: DB, repo: str, info: dict) -> dict:
+    """Rule 9: who reviews. `first`: the project's choice (`allow.reviewer`), else an agent other than the author that
+    is enabled and allowed here (Claude Code first), else the author's own, said. `second` (sensitive changes only): a
+    third agent where one exists, else Claude Code. `note`: anything the approval must say."""
+    from . import allow, registry
+    author = author_of(db, repo, info)
+    usable = [a for a in registry.adapters() if a in allow.allowed(db, repo) and a in REVIEW_KIND]
+    chosen, notes = allow.reviewer(db, repo), []
+    if chosen:
+        first = chosen
+        if chosen not in usable:
+            notes.append(f"the project's reviewer, {WORDS.get(chosen, chosen)}, is not enabled or not allowed here")
+        elif chosen == author:
+            notes.append(f"the project's reviewer is {WORDS.get(chosen, chosen)}, which wrote it")
+    else:
+        others = sorted((a for a in usable if a != author), key=lambda a: a != "claude")
+        first = others[0] if others else author
+        if not others:
+            notes.append(f"no agent other than {WORDS.get(author, author)}, which wrote it, is enabled and allowed in "
+                         "this project, so its review is by the same agent: say so in the approval")
+    third = [a for a in usable if a not in (author, first)]
+    second = third[0] if third else "claude"
+    return {"author": author, "first": first, "first_kind": REVIEW_KIND.get(first, first), "second": second,
+            # Claude Code twice: the first is its /code-review, the second the Second Reviewer's plain review
+            "second_kind": ("claude" if first == "claude" else "code-review") if second == "claude" else REVIEW_KIND.get(second, second),
+            "note": "; ".join(notes) or None}
+
+
+def kind_of(r: dict) -> str:
+    """A recorded review's kind, as queued: a /code-review, else the agent's own review (Grok, or Claude Code's plain
+    review by the Second Reviewer)."""
+    return "code-review" if r.get("code_review") else (r.get("agent") or "?")
 
 
 TEXT_MAX = 1000
@@ -270,46 +290,43 @@ def verify_skills_at(repo: str, sha: str) -> list[str] | None:
     return sorted(found, key=lambda p: (p.count("/"), p))
 
 
-def start_missing(db: DB, data, tmux, adapters: dict, settings, cwd: str, pr: int, caller: str) -> list[str]:
-    """`nd checks PR --start`: queue the reviews the PR's current head still lacks for the reviewer desks
-    (reviewq.py): a code review when none is recorded, and a Grok review too above GROK_REVIEW_LINES (or when the size
-    is unknown), where the project allows Grok. Returns one sentence per review."""
+def start_missing(db: DB, data, tmux, adapters: dict, settings, cwd: str, pr: int, caller: str,
+                  sensitive: bool = False) -> list[str]:
+    """`nd checks PR --start [--sensitive]`: queue the reviews rule 9 needs and the PR's current head lacks, for the
+    reviewer desks (reviewq.py): the review by an agent other than the author, and with `sensitive` (the change touches
+    sign-in, security, permissions or data migrations) a second one. Returns one sentence per review."""
     from . import allow, reviewq
-    s = status(db, cwd, pr)
+    s = status(db, cwd, pr, sensitive=sensitive)
     repo = project_repo(cwd) or repo_of(cwd)
     if s.get("range_unknown"):
         return ["Size unknown (its base cannot be read here): no review can be queued, since a review needs the PR's "
                 "range. Say so when you ask for the go."]
-    said = []
+    said = [f"Note: {s['note']}."] if s.get("note") else []
 
-    def queue(kind: str) -> None:
+    def queue(kind: str, agent: str, what: str) -> None:
+        who = WORDS.get(agent, agent)
+        if agent not in adapters or agent not in allow.allowed(db, repo):
+            said.append(f"{what} by {who}: {who} is not enabled or not allowed in this project, so none is queued. "
+                        "Say so when you ask for the go.")
+            return
         try:                                     # one refusal never hides the other
             it = reviewq.enqueue(db, cwd, pr, kind, caller)
             said.append(("" if it["new"] else "Already queued. ") + reviewq.waiting_line(db, it))
         except Refused as e:
             said.append(f"Not queued: {e}")
-    if any(r["code_review"] for r in s["reviews"]):
-        said.append("A code review is already recorded on the head commit.")
+    if s["first_recorded"]:
+        said.append(f"The review by {WORDS.get(s['first'], s['first'])} is already recorded on the head commit.")
     else:
-        queue("code-review")
-    if s["grok_review_needed"]:
-        agent, who = s["second_agent"], WORDS.get(s["second_agent"], s["second_agent"])
-        why = (f"The PR's size is unknown, so a {who} review is needed too" if s["lines"] is None
-               else f"Over {GROK_REVIEW_LINES} changed lines, so a {who} review is needed too")
-        if s.get("second_note"):
-            said.append(f"Note: {s['second_note']}.")
+        queue(s["first_kind"], s["first"], "The review")
+    if sensitive:
         if s["second_recorded"]:
-            said.append(why + ", and one is already recorded on the head commit.")
-        elif agent not in adapters or agent not in allow.allowed(db, repo) or agent not in SECOND_KIND:
-            said.append(why + f", but {who} is not enabled or not allowed in this project: say so when you ask for "
-                        "the go.")
+            said.append(f"The second review ({SENSITIVE}) is already recorded on the head commit.")
         else:
-            said.append(why + ".")
-            queue(SECOND_KIND[agent])
+            queue(s["second_kind"], s["second"], f"A second review ({SENSITIVE})")
     return said
 
-def status(db: DB, cwd: str, pr: int) -> dict:
-    """What is recorded on the PR's head commit, for the chief (`nd checks PR`)."""
+def status(db: DB, cwd: str, pr: int, sensitive: bool = False) -> dict:
+    """What is recorded on the PR's head commit against rule 9, for the chief (`nd checks PR [--sensitive]`)."""
     from . import cards, review
     repo = repo_of(cwd)
     if not repo:
@@ -323,16 +340,14 @@ def status(db: DB, cwd: str, pr: int) -> dict:
     skills = verify_skills_at(repo, head)
     from . import reviewq
     queued = [q for q in reviewq.items(db) if q["pr"] == int(pr) and q["head"] == head]
-    second, second_note = second_reviewer(db, project_repo(cwd) or repo, info)   # the project's allow-list and primary
+    who = reviewers(db, project_repo(cwd) or repo, info)       # the project's allow-list, primary and reviewer
     reviews = [{**c, "code_review": bool((review.of(db, c["session_id"]) or {}).get("code_review"))}
                for c in got if c["kind"] == "review"]
-    return {"second_agent": second, "second_note": second_note,
-            # a second review is one by that agent that is not the /code-review (which counts as the first)
-            "second_recorded": any(r["agent"] == second and not r["code_review"] for r in reviews),"pr": pr, "title": info["title"], "head": head, "queued": queued, "lines": lines, "verify_skills": skills,
-            "verify": [c for c in got if c["kind"] == "verify"],
-            "reviews": reviews,
-            "range_unknown": not info.get("base_sha"),
-            "grok_review_needed": (lines is None and bool(info.get("base_sha"))) or (lines is not None and lines > GROK_REVIEW_LINES)}
+    kinds = {kind_of(r) for r in reviews}
+    return {**who, "first_recorded": who["first_kind"] in kinds, "second_recorded": who["second_kind"] in kinds,
+            "sensitive": sensitive, "pr": pr, "title": info["title"], "head": head, "queued": queued, "lines": lines,
+            "verify_skills": skills, "verify": [c for c in got if c["kind"] == "verify"], "reviews": reviews,
+            "range_unknown": not info.get("base_sha")}
 
 
 def status_lines(s: dict) -> list[str]:
@@ -351,22 +366,22 @@ def status_lines(s: dict) -> list[str]:
     for r in s["reviews"]:
         what = "Code review (/code-review)" if r.get("code_review") else "Review"
         out.append(f"{what} by {r['agent'] or '?'} at {r['at'][:16]}: {r['findings']} finding(s). {r['text']}")
+    first, second = WORDS.get(s["first"], s["first"]), WORDS.get(s["second"], s["second"])
     if s.get("range_unknown"):
-        out.append(f"Size unknown (its base cannot be read here): a {WORDS.get(s.get('second_agent'), 'Grok')} review "
-                   "is not possible, and neither is a code "
-                   "review, which needs the PR's range. Rule 7 lets the chief approve without a review that cannot happen,"
-                   " saying so in the Done line.")
-    elif s["lines"] is None:
-        out.append(f"Size unknown, so a {WORDS.get(s.get('second_agent'), 'Grok')} review is needed too (rule 7 reads an "
-                   "unknown size as over the line)" + (" (recorded)." if s.get("second_recorded") else ", and none is recorded."))
+        out.append("Size unknown (its base cannot be read here): no review is possible, since a review needs the PR's "
+                   "range. Say so when you ask for the go.")
+    out.append(f"Rule 9: written by {WORDS.get(s['author'], s['author'])}; the review is by {first}"
+               + (" (recorded)." if s["first_recorded"] else ", and none is recorded."))
+    if s["sensitive"]:
+        out.append(f"A second review ({SENSITIVE}) is by {second}"
+                   + (" (recorded)." if s["second_recorded"] else ", and none is recorded."))
+    else:
+        out.append(f"A second review is needed only if it changes {SENSITIVE}, whatever its size: if it does, "
+                   "run nd checks PR --sensitive (--start to queue it).")
     for q in s.get("queued", []):
         what = {"code-review": "Code review", "grok": "Grok review", "claude": "Claude Code second review"}
         out.append(f"{what.get(q['kind'], q['kind'])} {q['state']} for the head commit"
                    + (f" since {q['started_at'][:16]}" if q["started_at"] else "") + ".")
-    if s["grok_review_needed"] and s["lines"] is not None:
-        who = WORDS.get(s.get("second_agent"), "Grok")
-        out.append(f"Over {GROK_REVIEW_LINES} changed lines: a {who} review is needed too"
-                   + (" (recorded)." if s.get("second_recorded") else ", and none is recorded."))
-    if s.get("second_note") and (s["grok_review_needed"] or "settings in force" in s["second_note"]):
-        out.append(f"Note: {s['second_note']}.")     # the same-agent note only where a second review is due
+    if s.get("note"):
+        out.append(f"Note: {s['note']}.")
     return out

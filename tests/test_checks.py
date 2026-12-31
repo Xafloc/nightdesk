@@ -90,14 +90,16 @@ class ChecksTest(ChecksBase):
         wt = worktrees.create(self.db, str(self.repo), "claude", "side")
         self.assertEqual(checks.repo_of(wt["path"]), str(self.repo.resolve()))
 
-    def test_status_shows_what_is_on_the_head_and_asks_for_grok_when_large(self):
+    def test_status_shows_what_is_on_the_head_against_rule_9_whatever_the_size(self):
         s = checks.status(self.db, str(self.repo), 7)
-        self.assertEqual(s["lines"], 450)
-        self.assertTrue(s["grok_review_needed"])
+        self.assertEqual(s["lines"], 450)                                 # size no longer asks for a second review
         text = "\n".join(checks.status_lines(s))
         self.assertIn("Verify: the project has no verify skill.", text)
         self.assertIn("Review: nothing recorded", text)
-        self.assertIn("a Grok review is needed too, and none is recorded", text)
+        self.assertIn("Rule 9: written by Claude Code; the review is by Claude Code, and none is recorded.", text)
+        self.assertIn("say so in the approval", text)                     # only Claude Code is allowed here
+        self.assertIn("A second review is needed only if it changes sign-in", text)
+        self.assertNotIn("Grok review is needed", text)
         _, out = self.code_review()
         checks.record_review(self.db, self.data, out["session_id"], out["worktree"], 7, 0, "No findings.")
         commit(self.repo, "c.txt", "c\n", "later")                     # a record on an older commit does not count
@@ -298,7 +300,7 @@ class ReviewFindingsTest(ChecksBase):
         s = checks.status(self.db, str(self.repo), 7)
         self.assertIsNone(s["lines"])
         text = "\n".join(checks.status_lines(s))
-        self.assertIn("Size unknown (its base cannot be read here): a Grok review is not possible", text)
+        self.assertIn("Size unknown (its base cannot be read here): no review is possible", text)
         self.assertNotIn("Over 400", text)
         with self.assertRaisesRegex(Refused, "range is empty or unknown"):
             self.code_review()
@@ -574,14 +576,15 @@ ORIGINAL_PR_INFO = review.pr_info
 
 class StartMissingTest(ChecksBase):
     """`nd checks --start` queues for the reviewer desks (reviewq.py); it never starts a session itself."""
-    def test_start_queues_a_code_review_once_and_says_when_grok_cannot_review(self):
+    def test_start_queues_one_review_once_whatever_the_size(self):
         said = checks.start_missing(self.db, self.data, self.tmux, {"claude": Recorder()}, self.settings,
                                     str(self.repo), 7, self.builder)
-        self.assertIn("Queued for the Reviewer desk, which is not called in yet", said[0])
-        self.assertIn("Grok is not enabled or not allowed", said[1])           # 450 lines, no Grok here
+        self.assertIn("say so in the approval", said[0])                  # Claude Code wrote it; no other agent here
+        self.assertIn("Queued for the Reviewer desk, which is not called in yet", said[1])
+        self.assertEqual(len(said), 2)                                    # 450 lines: no second review by size
         again = checks.start_missing(self.db, self.data, self.tmux, {"claude": Recorder()}, self.settings,
                                      str(self.repo), 7, self.builder)
-        self.assertTrue(again[0].startswith("Already queued."), again)
+        self.assertTrue(again[1].startswith("Already queued."), again)
         self.assertEqual(self.tmux.started, [])
         self.assertEqual(len(self.db.query("SELECT * FROM review_queue")), 1)
 
@@ -592,68 +595,57 @@ class StartMissingTest(ChecksBase):
         checks.start_missing(self.db, self.data, self.tmux, {"claude": Recorder()}, self.settings, str(self.repo), 7, self.builder)
         self.assertEqual(len(self.db.query("SELECT * FROM review_queue")), 2)
 
-    def test_a_recorded_code_review_on_the_head_is_enough(self):
+    def test_a_recorded_review_by_the_right_agent_on_the_head_is_enough(self):
         _, out = self.code_review()
         checks.record_review(self.db, self.data, out["session_id"], out["worktree"], 7, 0, "No findings.")
         said = checks.start_missing(self.db, self.data, self.tmux, {"claude": Recorder()}, self.settings,
                                     str(self.repo), 7, self.builder)
-        self.assertEqual(said[0], "A code review is already recorded on the head commit.")
+        self.assertEqual(said[1], "The review by Claude Code is already recorded on the head commit.")
 
-    def test_an_unknown_size_with_a_known_base_queues_grok(self):
+    def test_the_reviewer_is_not_the_author_unless_the_project_says_so(self):
+        from nightdesk import allow
+        cwd = str(self.repo.resolve())
+        allow.save(self.db, self.data, cwd, ["grok"])
+        both = {"claude": Recorder(), "grok": self.a}
+        s = checks.status(self.db, str(self.repo), 7)                     # Claude Code (the primary) wrote it
+        self.assertEqual((s["author"], s["first"], s["first_kind"], s["note"]), ("claude", "grok", "grok", None))
+        said = checks.start_missing(self.db, self.data, self.tmux, both, self.settings, str(self.repo), 7, self.builder)
+        self.assertEqual([r["kind"] for r in self.db.query("SELECT kind FROM review_queue")], ["grok"])
+        self.info["headRefName"] = "agent/grok/feature"                   # Grok wrote it: Claude Code's /code-review
+        s = checks.status(self.db, str(self.repo), 7)
+        self.assertEqual((s["author"], s["first"], s["first_kind"]), ("grok", "claude", "code-review"))
+        self.info["headRefName"] = "night/2027-01-01-tidy"                # the night shift runs Claude Code
+        self.assertEqual(checks.status(self.db, str(self.repo), 7)["first"], "grok")
+        allow.set_reviewer(self.db, self.data, cwd, "claude")             # the owner's choice on the card wins
+        s = checks.status(self.db, str(self.repo), 7)
+        self.assertEqual(s["first"], "claude")
+        self.assertIn("which wrote it", s["note"])
+        allow.set_reviewer(self.db, self.data, cwd, None)
+        self.assertIsNone(allow.reviewer(self.db, cwd))
+        with self.assertRaises(Refused):
+            allow.set_reviewer(self.db, self.data, cwd, "nobody")
+        import re
+        src = Path(checks.__file__).resolve().parent                      # the page is its only writer
+        callers = sorted(f.name for f in src.rglob("*.py") if f.name != "allow.py"
+                         and re.search(r"\ballow\.set_reviewer\b", f.read_text()))
+        self.assertEqual(callers, ["server.py"])
+
+    def test_a_second_review_only_when_the_change_is_sensitive(self):
         from nightdesk import allow
         allow.save(self.db, self.data, str(self.repo.resolve()), ["grok"])
-        with mock.patch.object(checks, "size", lambda *a: None):          # the diff could not be counted
-            said = checks.start_missing(self.db, self.data, self.tmux, {"claude": Recorder(), "grok": self.a},
-                                        self.settings, str(self.repo), 7, self.builder)
-        self.assertTrue(any("size is unknown, so a Grok review is needed too" in x for x in said), said)
-        self.assertEqual(sorted(r["kind"] for r in self.db.query("SELECT kind FROM review_queue")), ["code-review", "grok"])
-
-    def test_the_second_review_follows_the_settings(self):
-        from nightdesk import allow, tiers
-        allow.save(self.db, self.data, str(self.repo.resolve()), ["grok"])
-        kept = tiers._IN_FORCE
-        try:
-            tiers.use(tiers.load({"roles": {"review2": "claude normal"}}))      # [roles] review2 names Claude Code
-            with mock.patch.object(checks, "size", lambda *a: 900):
-                said = checks.start_missing(self.db, self.data, self.tmux, {"claude": Recorder(), "grok": self.a},
-                                            self.settings, str(self.repo), 7, self.builder)
-            self.assertTrue(any("a Claude Code review is needed too" in x for x in said), said)
-            self.assertEqual(sorted(r["kind"] for r in self.db.query("SELECT kind FROM review_queue")),
-                             ["claude", "code-review"])
-            with self.db as conn:
-                conn.execute("DELETE FROM review_queue")
-            tiers.use(tiers.load({"reviews": {"other_than_author": True}}))   # Grok by default, but Grok built it
-            self.info["headRefName"] = "agent/grok/feature"
-            with mock.patch.object(checks, "size", lambda *a: 900):
-                s = checks.status(self.db, str(self.repo), 7)
-            self.assertEqual(s["second_agent"], "claude")
-            from nightdesk import allow as _allow
-            _allow.set_primary(self.db, self.data, str(self.repo.resolve()), "grok")   # Grok works in the checkout
-            self.info["headRefName"] = "night/2027-01-01-tidy"                    # but the night shift runs Claude
-            tiers.use(tiers.load({"roles": {"review2": "claude normal"}, "reviews": {"other_than_author": True}}))
-            with mock.patch.object(checks, "size", lambda *a: 900):
-                self.assertEqual(checks.status(self.db, str(self.repo), 7)["second_agent"], "grok")
-            _allow.set_primary(self.db, self.data, str(self.repo.resolve()), "claude")
-            tiers.use(tiers.load({"reviews": {"other_than_author": True}}))
-            self.info["headRefName"] = "agent/mail/retry-fix"                     # no agent called mail: the primary
-            with mock.patch.object(checks, "size", lambda *a: 900):
-                self.assertEqual(checks.status(self.db, str(self.repo), 7)["second_agent"], "grok")
-            tiers.use(tiers.load({}), "config.toml: [reviews] other_than_author is true or false, not 'true'.")
-            with mock.patch.object(checks, "size", lambda *a: 900):
-                s = checks.status(self.db, str(self.repo), 7)                     # a bad line: said, not silent
-            self.assertIn("the second reviewer comes from the settings in force", s["second_note"])
-            self.assertTrue(any("settings in force" in x for x in checks.status_lines(s)))
-            tiers.save_settings(self.db, self.data, {"reviews": {"other_than_author": True}})   # set in Admin
-            self.info["headRefName"] = "agent/grok/feature"                       # Grok built it
-            with mock.patch.object(checks, "size", lambda *a: 900):
-                self.assertEqual(checks.status(self.db, str(self.repo), 7)["second_agent"], "claude")  # rule kept
-            tiers.save_settings(self.db, self.data, {})
-            tiers.use(tiers.load({"reviews": {"other_than_author": True}}))
-            self.info["headRefName"] = "feature"                                  # the primary (Claude Code) built it
-            with mock.patch.object(checks, "size", lambda *a: 900):
-                self.assertEqual(checks.status(self.db, str(self.repo), 7)["second_agent"], "grok")
-        finally:
-            tiers._IN_FORCE = kept
+        both = {"claude": Recorder(), "grok": self.a}
+        checks.start_missing(self.db, self.data, self.tmux, both, self.settings, str(self.repo), 7, self.builder)
+        self.assertEqual(len(self.db.query("SELECT * FROM review_queue")), 1)   # not sensitive: one review
+        said = checks.start_missing(self.db, self.data, self.tmux, both, self.settings, str(self.repo), 7, self.builder,
+                                    sensitive=True)
+        self.assertEqual(sorted(r["kind"] for r in self.db.query("SELECT kind FROM review_queue")),
+                         ["code-review", "grok"])                          # Claude wrote, Grok reviews, no third: Claude
+        s = checks.status(self.db, str(self.repo), 7, sensitive=True)
+        self.assertEqual((s["second"], s["second_kind"]), ("claude", "code-review"))
+        self.assertTrue(any("A second review (sign-in" in x for x in checks.status_lines(s)))
+        self.info["headRefName"] = "agent/grok/x"                          # Grok wrote, Claude's /code-review first:
+        s = checks.status(self.db, str(self.repo), 7, sensitive=True)      # the second is the Second Reviewer's
+        self.assertEqual((s["first_kind"], s["second_kind"]), ("code-review", "claude"))
 
     def test_an_unknown_base_goes_to_the_owner_and_queues_nothing(self):
         self.info["base_sha"] = None
@@ -668,5 +660,6 @@ class StartMissingTest(ChecksBase):
         t = (REPO / "templates" / "agents" / "chief.md").read_text()
         self.assertIn("Before you approve a merge or release under a rule, run `ND checks PR --project NAME`", t)
         self.assertIn("run `ND press verify N` and act only if it shows that press", t)
-        self.assertIn("or a second review it says is needed, is missing", t)
+        self.assertIn("second review a sensitive change needs, is missing", t)
+        self.assertIn("say so in your approval", t)
         self.assertIn("A verify run that FAILED on the head is a NO", t)

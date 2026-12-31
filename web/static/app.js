@@ -1145,8 +1145,23 @@ function projectAgents(body, c) {
       prow.appendChild(c); }); };
   const c_cwd = c.cwd;
   drawPrimary(c.primary || "claude", c.agents || []);
+  // Who reviews its pull requests (rule 9, owner item 765; allow.reviewer): by default an agent other than the one
+  // that wrote it. nd checks says when the choice cannot be met (not allowed, or the author itself).
+  body.appendChild(el("div", "label flabel", "Who reviews its pull requests"));
+  body.appendChild(el("div", "cmeta", "By default an agent other than the one that wrote the change: Claude Code's work is reviewed by Grok, and Grok's by Claude Code. Only an agent allowed here can review."));
+  const rrow = el("div", "picker"); body.appendChild(rrow);
+  const drawReviewer = (cur, allowedNow) => { rrow.textContent = "";
+    [{ id: null, display: "Not the author" }, { id: "claude", display: "Claude Code" }].concat(choices).forEach((a) => {
+      const b = el("button", "pchip", a.display); b.setAttribute("aria-pressed", String((cur || null) === a.id));
+      const ok = !a.id || a.id === "claude" || allowedNow.includes(a.id);
+      b.disabled = !ok; if (!ok) b.title = "Allow " + a.display + " above first.";
+      b.addEventListener("click", async () => { try { const r = await post("/api/projects/agents", { cwd: c_cwd, reviewer: a.id });
+        drawReviewer(r.reviewer, r.agents || []); toast(a.id ? a.display + " reviews " + c.project + "'s pull requests." : c.project + "'s pull requests are reviewed by an agent other than the author."); }
+        catch (e) { if (e.message !== "signed out") toast(e.message, true); } });
+      rrow.appendChild(b); }); };
+  drawReviewer(c.reviewer, c.agents || []);
   body.addEventListener("change", () => setTimeout(async () => { try { const r = (await api("/api/projects/card?cwd=" + encodeURIComponent(c_cwd))).card;
-    drawPrimary(r.primary || "claude", r.agents || []); } catch (_) {} }, 400));
+    drawPrimary(r.primary || "claude", r.agents || []); drawReviewer(r.reviewer, r.agents || []); } catch (_) {} }, 400));
 }
 // Second agents (docs/SECOND-AGENT.md): install state, how the owner pays (plan or a weekly cap), this week's turns, settings.
 async function secondAgentsAdmin(body) {
@@ -2447,10 +2462,9 @@ function modelsAdmin(body) {
       const rw = row(r.words, box);
       if (r.role === "news" && d.news_picked) rw.appendChild(el("span", "cmeta pwarn", "The brief uses " + d.news_picked + ", picked under Morning brief: choose Its tier there for this to apply.")); });
     const rv = f.roles.find((r) => r.role === "review2"); st.review2 = (rv && rv.provider) || "grok"; relabel();
-    row("The second reviewer is", chipsOf(agentsL.filter((a) => a === "claude" || a === "grok").map((a) => [a, a]), st.review2, (v) => { st.review2 = v; relabel(); }),
-      "Over 400 changed lines, nd checks asks for a second review by this agent");
-    const ot = el("input"); ot.type = "checkbox"; ot.checked = st.other; ot.addEventListener("change", () => { st.other = ot.checked; });
-    row("Never the agent that built the pull request", ot, "With this on, the second reviewer is another agent than the one that built the pull request, when one is allowed in the project");
+    // who reviews is rule 9's (owner item 765), set per project on its card: the old second-reviewer settings are
+    // left as saved, unshown and unused
+    body.appendChild(el("div", "cmeta", "Who reviews a pull request is set on each project's card: by default an agent other than the one that wrote it (rule 9). A second review is only for changes to sign-in, security, permissions or data migrations. The two review rows above set the model those reviews run on."));
     // only what differs from config.toml is saved, so a later config.toml edit still shows through the rest
     const b = d.base; const baseRole = Object.fromEntries(b.roles.map((r) => [r.role, r.role === "review2" && !r.custom ? (r.provider || "grok") + " " + r.tier : r.tier]));
     // the second reviewer's own model names its agent itself: the provider chips apply to a tier only

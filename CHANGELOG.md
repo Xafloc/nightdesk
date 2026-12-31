@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Reviews follow rule 9** (your YES on item 765): a pull request gets one review, by an agent other than the one
+  that wrote it (Claude Code's work by Grok, Grok's by Claude Code), whatever its size. A project's card can name who
+  reviews instead. A second review is only for changes to sign-in, security, permissions or data migrations
+  (`nd checks PR --sensitive`). `nd checks` reports against this, and says when only the author's own agent could
+  review. The second-reviewer settings in Admin, Models are gone.
 - **A model of its own, beside the tiers** (owner: "select the model and the tier"): every role in Admin, Models and
   every project's card offers Model… next to Default and the tiers: an agent, one of its models and an effort level.
   It applies to that agent only; the others keep their own. A model or effort the agent does not list is refused

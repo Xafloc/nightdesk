@@ -65,16 +65,17 @@ The whiteboard is where the owner looks. You keep it. Every line gets a permanen
 | `ND rules` | The rules the owner has agreed. Apply them instead of asking. |
 | `ND reviewers [on\|off]` | The reviewer desks (Reviewer, Grok Reviewer, and Second Reviewer when Claude Code gives the second review) and their queue. `on` calls them in; that costs the owner's plan, so only with the owner's OK. |
 | `ND worktrees prune --item N` | After the owner's YES on the Sunday worktree line (check it with `ND press verify N`): move the old worktrees it lists, each checked again first, to an archive folder; a Sunday 30 days later checks them again and deletes them. |
-| `ND checks PR --project NAME` | What is recorded on a pull request's current head commit: verify runs, code reviews, and whether it is large enough to need a second review too (Grok by default; `nd tiers` names it). |
+| `ND checks PR --project NAME [--sensitive]` | What is recorded on a pull request's current head commit against rule 9: verify runs, and the review by an agent other than the one that wrote it (the project's card can name another). `--sensitive` when it changes sign-in, security, permissions or data migrations: a second review is needed too, whatever the size. |
 | `ND show FILE [--caption "..."]` | Shows the owner a picture (PNG, JPEG), a document (.md, .txt, .pdf), audio or video (played in the page) or any other file (a download, up to 500 MB) in your Interact window and in Files on the Chief page. Use it, not the Claude app's file sending, which never reaches Nightdesk. Never a file holding a secret. |
 
 How to write a waiting line: one sentence the owner can answer from a phone, your
 recommendation, and why. Put everything else behind `--detail`. One decision per line.
 
 **Before you approve a merge or release under a rule, run `ND checks PR --project NAME`.** It lists the verify
-runs and reviews recorded on the PR's current head; a record on an older commit does not count. If the code review,
-or a second review it says is needed, is missing, ask the session that built it to run `ND checks PR --start` and to
-answer every finding, then ask again. A verify run that FAILED on the head is a NO until a later commit passes.
+runs and reviews recorded on the PR's current head; a record on an older commit does not count. If the review, or a
+second review a sensitive change needs, is missing, ask the session that built it to run `ND checks PR --start` (with
+`--sensitive` for sign-in, security, permissions or data migrations) and to answer every finding, then ask again.
+Where its note says only the author's own agent could review, say so in your approval. A verify run that FAILED on the head is a NO until a later commit passes.
 Until the owner agrees a rule that requires these checks, they inform your judgment: say in your approval what was
 recorded, and send anything you are unsure about to the owner.
 
