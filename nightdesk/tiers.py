@@ -1,10 +1,11 @@
 """Model tiers and roles (#187, owner item 647).
 
 A tier is a plain word (light, normal, hard, premium) that each provider maps to a model and an effort level, one line
-each in config.toml. A role (the chief, project sessions, workers, night tasks, quick chat and the morning brief, the
-two reviewers) names a tier, which each agent reads from its own table. "default" adds no flag: the agent's own choice,
-as before tiers existed. Only the second reviewer's role also names a provider: which agent gives the second review
-(Grok by default).
+each in config.toml. A role (the chief's and support desks, project sessions, workers, night tasks, quick chat and the
+morning brief, Claude Code's /code-review and the other review) names a tier, which each agent reads from its own
+table, or a model of its own (`agent:model effort`). "default" adds no flag: the agent's own choice, as before tiers
+existed. review2 may still name a provider, read so old configs load; since rule 9 (owner item 765) who reviews is
+`checks.reviewers`, per project, and that provider picks no one.
 
     [tiers]
     provider = "claude"             # the agent New session starts with
@@ -319,8 +320,8 @@ def _default_shown(agent: str, adapter, cwd: str | None) -> dict:
 
 def role_defaults(db, adapters: dict) -> dict:
     """Default for each role, as that role really runs with no tier: quick chat and the brief name their own model
-    (quick.NO_TIER_MODEL, news.NO_TIER_MODEL), the chief and the first reviewer are always Claude Code; the others
-    (sessions, workers, night tasks, the second reviewer) follow their agent, which the page picks."""
+    (quick.NO_TIER_MODEL, news.NO_TIER_MODEL), the desks, night tasks and the /code-review are always Claude Code; the
+    others (sessions, workers, review2) follow their agent, which the page picks."""
     from . import news, quick
     claude = adapters.get("claude")
     out = {}

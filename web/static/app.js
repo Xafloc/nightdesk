@@ -1337,7 +1337,7 @@ function fold(title, right, open, build) {
 async function loadAdmin() {
   const r = await api("/api/tokens?weeks=12" + wsAmp()); const main = $("content"); main.textContent = "";
   main.appendChild(fold("Look", "theme · motion · seasonal touches", false, (b) => lookAdmin(b)));
-  main.appendChild(fold("Models", "tiers · who uses which · the second reviewer", false, (b) => modelsAdmin(b)));
+  main.appendChild(fold("Models", "tiers · who uses which · Claude Code's default", false, (b) => modelsAdmin(b)));
   main.appendChild(fold("Morning brief", "news on your topics · weekdays", false, (b) => newsAdmin(b)));
   main.appendChild(fold("Notifications", "phone and browser · quiet hours · other channels", false, (b) => notifyAdmin(b)));
   main.appendChild(fold("Clock", "night hours · budget · autopilot · checkpoints", false, (b) => clockAdmin(b)));
@@ -2471,7 +2471,7 @@ function modelsAdmin(body) {
     const rv = f.roles.find((r) => r.role === "review2"); st.review2 = (rv && rv.provider) || "grok";
     // the agent a role's picker opens on: Claude Code for the desks, night tasks (the night shift runs Claude Code),
     // quick chat, the brief and the /code-review; New session's agent for sessions and workers (redrawn when it
-    // changes, while nothing is typed). The second reviewer's offers only its own agent
+    // changes, while nothing is typed). review2's offers either agent, opening on its saved one
     const CLAUDE_ROLES = ["chief", "support", "night", "quick", "news", "review1"];
     let redrawReview2 = () => {};
     f.roles.forEach((r) => { st.roles[r.role] = r.tier;

@@ -724,7 +724,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   removes the review worktree (no --force; only `__pycache__` is cleared first; the review/... branch is deleted only
   while it still points at the reviewed head) once a review is recorded on that head; it ends and marks failed one that
   ends, sits idle `IDLE_GIVE_UP` after replying, or runs past `MAX_RUN`, and mails the chief. A slot runs only once
-  called in (`nd reviewers on`, the owner or the chief: it costs the plan). An unknown PR size counts as over the line.
+  called in (`nd reviewers on`, the owner or the chief: it costs the plan). Size asks for nothing (rule 9); a PR whose base
+  cannot be read queues no review at all, since a review needs its range, and `nd checks` says so.
 
 ## Move rules
 

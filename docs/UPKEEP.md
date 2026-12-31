@@ -116,7 +116,8 @@ Code's `/code-review medium` for Grok's, unless the project's card names the rev
 - **Managed Code Review.** It is Team/Enterprise only, billed separately, and not available under HIPAA or zero data
   retention.
 
-So the review runs here: `review.start` gains a `claude` mode.
+So the review runs here: `review.start` gains a `claude` mode. (Since rule 9 this is the review for Grok's work, or
+any project whose card names Claude Code; Claude Code's own work is reviewed by Grok through the same path.)
 1. It makes a worktree at the PR head (`worktrees.create(..., prefix="review")`).
 2. It starts a visible, read-only review session there (`nd review PR --code-review`, with `READ_ONLY_DISALLOWED`) that
    runs /code-review medium. That is the same as `nd review` today, so it shows on the board and can be ended. A
@@ -127,8 +128,9 @@ So the review runs here: `review.start` gains a `claude` mode.
    as with `nd review` today.
 
 **The gate.**
-- The chief's template adds one condition: "a code review ran on the PR's head commit, and every finding is fixed or
-  answered in the PR".
+- The chief's template adds one condition (worded for rule 9 since owner item 765): before approving, it runs
+  `ND checks PR`; the review rule 9 names (by an agent other than the author, or the project's choice) must be on the
+  PR's head, with every finding fixed or answered, and a sensitive change's second review too.
 - The session that opened the PR answers the findings. The chief checks the sha, the same way as the verify run in
   section 1.
 - Rules 1, 3 and 6 themselves change only by the owner's word on the board.
