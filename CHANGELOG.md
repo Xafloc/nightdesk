@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.110
 
 - **A stopped review keeps everyone who asked.** When a review of the new commit is already queued, the stopped
   review's callers join it and are told; the Second Reviewer's recovery command now carries `--sensitive`.
