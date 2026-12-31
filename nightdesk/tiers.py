@@ -324,7 +324,7 @@ def role_defaults(db, adapters: dict) -> dict:
     out = {}
     if claude:
         cd = default_shown(db, "claude", claude)
-        out.update({"chief": cd, "review1": cd})
+        out.update({"chief": cd, "support": cd, "review1": cd})   # desks always Claude Code, whatever New session is
         for role, m, why in (("quick", quick.NO_TIER_MODEL, "Quick chat"), ("news", news.NO_TIER_MODEL, "The brief")):
             try:
                 n = alias_name(claude, m)
@@ -524,12 +524,13 @@ def save_project_tier(db, data, cwd: str, tier, adapters: dict | None = None) ->
     from .control import Refused, log_action
     from . import allow
     if tier is not None and not is_tier(tier):
+        given = tier
         try:
             tier = check_custom(adapters, tier)
         except TierError as e:
             raise Refused(str(e))
         if tier is None:
-            raise Refused(f"A tier is light, normal, hard, premium or default, or a model of its own, not {tier!r}.")
+            raise Refused(f"A tier is light, normal, hard, premium or default, or a model of its own, not {given!r}.")
     # set on the project the folder belongs to (its own row, else the nearest above): a folder that is a project of
     # its own gets its own tier and never changes its parent's or its siblings'. A tier-only row for a plain sub-folder
     # would cut it off from its parent's allowed agents and primary agent (allow.project_of stops at the nearest row).
@@ -878,15 +879,20 @@ def move_desks(db, data, tmux, adapters: dict, settings, before: dict, now: floa
                 out.append(f"{row['name']} runs on {adapter.name}, so a {custom_of(choice)['provider']} model "
                            "cannot apply to it: it keeps the model it is on.")
             continue
+        sid = agents.ledger_id(adapter, row["agent_session_id"])
         try:                                # what it would start on, before and after: a redefined tier counts
-            same = resolve(before, adapter.name, role_tier(before, role)) == resolve(after, adapter.name, choice)
+            was = resolve(before, adapter.name, role_tier(before, role))
+            same = was == resolve(after, adapter.name, choice)
         except TierError:
-            same = role_tier(before, role) == choice
+            was, same = None, role_tier(before, role) == choice
         if same:
             continue
+        rec = of(db, sid) or {}             # a desk moved with its own Tier button keeps that: only one still on the
+        if was is not None and (rec.get("model"), rec.get("effort")) != was:   # role's previous choice moves
+            out.append(f"{row['name']} keeps the model picked with its own Tier button.")
+            continue
         try:
-            r = switch(db, data, tmux, adapter, settings, agents.ledger_id(adapter, row["agent_session_id"]), choice, now,
-                       move=False)
+            r = switch(db, data, tmux, adapter, settings, sid, choice, now, move=False)
         except Exception as e:              # the save stands; the desk says why on its card
             out.append(f"{row['name']} was not moved: {e}")
             continue

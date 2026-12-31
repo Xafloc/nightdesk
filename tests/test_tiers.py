@@ -430,10 +430,10 @@ class LaunchByTierTest(TempCase):
 
     def test_a_redefined_tier_moves_its_desk_and_a_save_never_ends_a_running_one(self):
         from nightdesk import standing
-        res = self.launch(name="Chief", role="chief")
+        tiers.save_settings(self.db, self.data, {"roles": {"chief": "hard"}}, self.settings.tiers)
+        res = self.launch(name="Chief", role="chief")                     # made on its role's tier
         asid = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (res["session_id"],))[0][0]
         standing.add(self.db, "claude", asid, "Chief", str(self.work), role="chief")
-        tiers.save_settings(self.db, self.data, {"roles": {"chief": "hard"}}, self.settings.tiers)
         pane = self.come_alive(res)
         before = tiers.effective(self.db, self.settings.tiers)[0]
         tiers.save_settings(self.db, self.data, {"roles": {"chief": "hard"}, "tiers": {"claude": {"hard": "model-a high"}}},
@@ -447,6 +447,31 @@ class LaunchByTierTest(TempCase):
         tiers.save_settings(self.db, self.data, {"roles": {"chief": "hard", "night": "light"},
                                                  "tiers": {"claude": {"hard": "model-a high"}}}, self.settings.tiers)
         self.assertEqual(tiers.move_desks(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, before, 0), [])
+
+    def test_a_desk_moved_with_its_own_tier_button_keeps_it_when_its_roles_tier_is_redefined(self):
+        from nightdesk import standing
+        tiers.save_settings(self.db, self.data, {"roles": {"chief": "hard"}}, self.settings.tiers)
+        res = self.launch(name="Chief", role="chief")
+        asid = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (res["session_id"],))[0][0]
+        standing.add(self.db, "claude", asid, "Chief", str(self.work), role="chief")
+        self.ended(res["session_id"])
+        tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"], "light", 0)   # by hand
+        before = tiers.effective(self.db, self.settings.tiers)[0]
+        tiers.save_settings(self.db, self.data, {"roles": {"chief": "hard"}, "tiers": {"claude": {"hard": "model-a high"}}},
+                            self.settings.tiers)
+        said = tiers.move_desks(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, before, 0)
+        self.assertEqual(said, ["Chief keeps the model picked with its own Tier button."])
+        self.assertEqual(tiers.switch_opts(self.db, res["session_id"]), {"model": "haiku"})   # still the Light it was given
+
+    def test_a_refused_project_model_names_what_was_given_and_support_defaults_to_claude_code(self):
+        with self.db as conn:
+            conn.execute("INSERT INTO projects(cwd, created_at) VALUES (?, 't')", (str(self.work),))
+        with self.assertRaises(control.Refused) as e:
+            tiers.save_project_tier(self.db, self.data, str(self.work), "huge", adapters={"claude": self.a})
+        self.assertIn("'huge'", str(e.exception))
+        self.assertNotIn("None", str(e.exception))
+        out = tiers.role_defaults(self.db, {"claude": self.a})
+        self.assertEqual(out["support"], out["chief"])
 
     def test_switching_a_stopped_chat_takes_effect_at_its_next_start(self):
         res = self.launch(tier="light")
