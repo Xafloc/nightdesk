@@ -95,8 +95,8 @@ def enqueue(db: DB, cwd: str, pr: int, kind: str, caller: str, level: str = "med
 
 def requeue_command(it: dict) -> str:
     """The command that queues this desk's review again: the Second Reviewer through nd checks, the others by desk."""
-    if it["kind"] == "claude":
-        return f"nd checks {it['pr']} --start"
+    if it["kind"] == "claude":                   # only a sensitive change's second review runs at that desk
+        return f"nd checks {it['pr']} --start --sensitive"
     return f"nd review {it['pr']}" + (" --by grok" if it["kind"] == "grok" else " --code-review")
 
 
@@ -283,15 +283,28 @@ def _moved_on(db: DB, r: dict, now: float) -> str | None:
 
 
 def _requeue_moved(db: DB, r: dict, head: str) -> list[str]:
-    """A review stopped because its PR moved on: when nothing of its kind is queued or running for the new head, queue
-    one for the same caller, and tell that caller in one line (the chief's call on #208). Never raises."""
-    if db.query("SELECT 1 FROM review_queue WHERE repo=? AND pr=? AND kind=? AND head=? AND state IN ('queued','running')",
-                (r["repo"], r["pr"], r["kind"], head)):
-        return []
+    """A review stopped because its PR moved on: its callers move to a review of the new head, queued for them when
+    none of its kind is queued or running yet (the chief's call on #208), and each is told in one line. Never raises."""
     import json
     from . import mail
-    cwd = r["cwd"] if r["cwd"] and os.path.isdir(r["cwd"]) else r["repo"]
     callers = _callers(r)                    # everyone who asked: each is told, and each gets the new record
+    have = db.query("SELECT * FROM review_queue WHERE repo=? AND pr=? AND kind=? AND head=? AND state IN ('queued','running')"
+                    " ORDER BY id LIMIT 1", (r["repo"], r["pr"], r["kind"], head))
+    if have:                                 # someone queued the new head already: its callers join that one
+        it = dict(have[0])
+        with db as conn:
+            conn.execute("UPDATE review_queue SET callers=? WHERE id=?",
+                         (json.dumps(list(dict.fromkeys(_callers(it) + callers))), it["id"]))
+        text = (f"#{r['pr']} moved on to {head[:9]}, so its {SLOTS[r['kind']]['name']} review of {r['head'][:9]} was "
+                "stopped; the review of the new head already queued will reach you too.")
+        for to in callers:
+            if to and to != "owner" and to not in _callers(it):
+                try:
+                    mail.send(db, to, text, sender="board", kind="clock")
+                except Refused:
+                    pass
+        return [f"#{r['pr']} {r['kind']}: its callers joined the new head's review"]
+    cwd = r["cwd"] if r["cwd"] and os.path.isdir(r["cwd"]) else r["repo"]
     try:
         it = enqueue(db, cwd, r["pr"], r["kind"], r["caller"], r.get("level") or "medium")
         with db as conn:
