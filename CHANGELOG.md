@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.106
 
 - **A multiple-choice question answered from the board no longer repeats or sticks.** When the session's cursor was
   on "Type something else", the board showed the first question once per tab and would not submit. It now steps out
