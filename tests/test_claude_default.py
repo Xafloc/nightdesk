@@ -150,3 +150,26 @@ class ClaudeDefaultTest(TempCase):
         self.assertEqual(len(list((self.data / "backups").glob("claude-settings.*.json"))), 1)
         js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()
         self.assertIn("Set and Undo reload this form: save other changes here first.", js)
+
+    def test_a_backup_goes_when_nothing_points_to_it(self):
+        from unittest import mock
+        backups = lambda: list((self.data / "backups").glob("claude-settings.*.json"))
+        claude_default.set_model(self.db, self.data, self.a, "claude-opus-5-5")
+        claude_default.undo(self.db, self.data, self.a)
+        self.assertEqual(backups(), [])                                         # undone: no copy left
+        claude_default.set_model(self.db, self.data, self.a, "claude-opus-5-5")
+        self.settings.write_text(self.settings.read_text().replace('"claude-opus-5-5"', '"claude-sonnet-5-6"', 1))
+        with self.assertRaisesRegex(Refused, "its backup is removed"):
+            claude_default.undo(self.db, self.data, self.a)
+        self.assertEqual(backups(), [])                                         # refused, record dropped: copy gone
+        real_write = claude_default._write
+        def racing(real, data, expect):                                         # Claude Code wrote it meanwhile
+            real.write_text(real.read_text() + " ")
+            return real_write(real, data, expect)
+        with mock.patch.object(claude_default, "_write", racing), self.assertRaises(Refused):
+            claude_default.set_model(self.db, self.data, self.a, "claude-opus-5-6")
+        self.assertEqual(backups(), [])                                         # nothing changed: no orphan copy
+
+    def test_the_refusal_names_every_alias(self):
+        with self.assertRaisesRegex(Refused, "haiku, sonnet, opus, fable"):
+            claude_default.set_model(self.db, self.data, self.a, "nope")

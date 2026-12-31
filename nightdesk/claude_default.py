@@ -206,6 +206,16 @@ def choices(adapter) -> list[str]:
     return list(CLAUDE_ALIASES) + [m["id"] for m in adapter.models()]
 
 
+def _forget(backup) -> None:
+    """A backup no Undo points to any more is removed: it may hold keys the owner has since rotated."""
+    try:
+        p = Path(backup)
+        if p.name.startswith("claude-settings.") and p.is_file() and not p.is_symlink():
+            p.unlink()
+    except OSError:
+        pass
+
+
 def _prune(keep: Path) -> None:
     """Only the backup Undo points to is kept: older copies may hold keys the owner has since rotated."""
     for old in keep.parent.glob("claude-settings.*.json"):
@@ -253,7 +263,8 @@ def set_model(db: DB, data: Path, adapter, model) -> dict:
     """The owner picks Claude Code's default model (page only). Only a model Claude Code lists; only that line."""
     from .control import log_action
     if not isinstance(model, str) or model not in set(choices(adapter)):
-        _refuse("Pick a model Claude Code lists, or one of its aliases (opus, sonnet, haiku).")
+        from .tiers import CLAUDE_ALIASES
+        _refuse(f"Pick a model Claude Code lists, or one of its aliases ({', '.join(CLAUDE_ALIASES)}).")
     path = settings_path(adapter)
     if not path.exists():
         _refuse("Claude Code has no settings.json yet. Start Claude Code once, then set it here.")
@@ -269,7 +280,11 @@ def set_model(db: DB, data: Path, adapter, model) -> dict:
     if new == before:
         return {"model": model, "changed": False}
     backup = _backup(data, before)
-    _write(real, new, before)
+    try:
+        _write(real, new, before)
+    except BaseException:
+        _forget(backup)                 # nothing was changed, so this copy has no use: it may hold keys
+        raise
     with db as conn:
         conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (UNDO_KEY, json.dumps(
             {"backup": str(backup), "wrote": _sha(new), "model": model,
@@ -303,8 +318,9 @@ def undo(db: DB, data: Path, adapter) -> dict:
         if current != rec.get("model"):
             with db as conn:            # nothing of ours left to undo: the model there now is someone else's choice
                 conn.execute("DELETE FROM kv WHERE key=?", (UNDO_KEY,))
+            _forget(rec["backup"])
             _refuse(f"The model in settings.json is now {current!r}, not the {rec.get('model')!r} set here, so Undo "
-                    f"leaves it alone. The file before the change is kept at {rec['backup']}.")
+                    "leaves it alone, and its backup is removed.")
         try:
             raw = rec.get("old_raw")
             new = (with_model(text, None, raw=raw) if raw is not None else with_model(text, None)).encode("utf-8")
@@ -315,6 +331,7 @@ def undo(db: DB, data: Path, adapter) -> dict:
         how = "the model line put back (the file changed since, so the rest was kept)"
     with db as conn:
         conn.execute("DELETE FROM kv WHERE key=?", (UNDO_KEY,))
+    _forget(rec["backup"])
     log_action(data, f"claude default model: undone, {how}")
     back = json.loads(rec["old_raw"]) if rec.get("old_raw") else None
     return {"model": back if isinstance(back, str) else None, "how": how}
