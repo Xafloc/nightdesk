@@ -61,6 +61,7 @@ LIST_COLUMNS = """s.session_id, s.agent, s.agent_session_id, s.name, s.name_sour
   (SELECT st2.role FROM standing st2 WHERE st2.agent_session_id = s.agent_session_id) AS role,
   (SELECT json_extract(t.value, '$.tier') FROM kv t WHERE t.key = 'tier_' || s.session_id) AS tier,
   (SELECT json_extract(t.value, '$.dropped') FROM kv t WHERE t.key = 'tier_' || s.session_id) AS tier_note,
+  (SELECT json_extract(t.value, '$.model') FROM kv t WHERE t.key = 'tier_' || s.session_id) AS tier_model,
   """ + SESSION_WS + " AS workspace_id"
 
 # What the Sessions table may be sorted by. Anything else falls back to the default.

@@ -293,8 +293,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
   (its choice, or the tier it names redefined: compared by `resolve`) marks the desk through `tiers.switch(...,
   move=False)` (`move_desks`); the clock's `apply_pending` moves it once its turn is over, never the request, and a
   failure after the save is said in its reply. Default keeps the model it is on. Only a desk still on its role's
-  previous choice moves, judged by the tier name it recorded (`tiers.on_role`; a role's own model is recorded with no
-  name), never by model and effort: one moved with its own Tier button keeps it, said. A card reads the agents' model
+  previous choice moves: a desk is marked (kv `desk_follows_<sid>`, carried by /clear) "role" when made by its role
+  (`agents.call`) or handled by a Models save, and "hand" by the page's Tier button (Default too), which it then
+  keeps, said. A desk with no mark yet is judged once by the tier name it recorded (`tiers.on_role`: no record is
+  Default, never a role's model it never ran on), never by model and effort. A card reads the agents' model
   lists only when its Model… opens (`/api/models/agents`: Claude Code's levels come from `claude --help`). A project's
   change applies to new starts only.
 - What Default (no flag) starts an agent on is `tiers.default_shown` (owner item 715), shown beside each Default chip:

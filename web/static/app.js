@@ -591,7 +591,8 @@ function sessionCard(s) {
   const top = el("div", "ctop"); top.appendChild(el("span", "tag", "#" + s.agent));
   if (state.ws === null && s.workspace_id) top.appendChild(wsTag(s.workspace_id));
   if (s.standing) top.appendChild(el("span", "tag solid", s.role || "desk"));
-  if (s.tier || s.tier_note) { const t = el("span", "tag white", (s.tier || "tier") + (s.tier_note ? " *" : ""));
+  // a model of its own is recorded with no tier name: "custom", as its Interact window says
+  if (s.tier || s.tier_note || s.tier_model) { const t = el("span", "tag white", (s.tier || (s.tier_model ? "custom" : "tier")) + (s.tier_note ? " *" : ""));
     t.title = "Model tier (nd tiers)" + (s.tier_note ? ": " + s.tier_note : ""); top.appendChild(t); }
   if (s.parent_session_id) { const w = el("span", "tag white", "worker of " + (s.parent_name || "a session")); w.title = "Started by another session"; top.appendChild(w); }
   if (s.managed === false) { const o = el("span", "tag white", "outside"); o.title = "Running in a terminal outside Nightdesk. You can read it here; to reply, end it or open its terminal, move it in."; top.appendChild(o); }
@@ -2409,7 +2410,8 @@ function modelsAdmin(body) {
         box.appendChild(c); }); return box; };
     const st = { provider: f.provider, tables: {}, roles: {}, review2: "", other: !!f.other_than_author };
     const agentsL = [...new Set(Object.keys(f.tables).concat(d.agents || []))];   // each agent with a tier table
-    row("New session starts on", chipsOf(agentsL.map((a) => [a, a]), f.provider, (v) => { st.provider = v; relabel(); }));
+    let onProvider = [];      // the pickers that open on New session's agent, redrawn when it changes
+    row("New session starts on", chipsOf(agentsL.map((a) => [a, a]), f.provider, (v) => { st.provider = v; relabel(); onProvider.forEach((f) => f()); }));
     body.appendChild(el("div", "label flabel", "What each tier means"));
     const dl = el("datalist"); dl.id = "claudemodels"; (d.claude_models || []).forEach((m) => { const o = el("option"); o.value = m; dl.appendChild(o); }); body.appendChild(dl);
     Object.entries(f.tables).forEach(([prov, table]) => {
@@ -2452,9 +2454,10 @@ function modelsAdmin(body) {
       + Object.keys(d.defaults || {}).map((a) => a + " " + (dfl(a).label || "unknown")).join(", ") + ". Hover a Default chip for where it comes from."));
     const am = d.agent_models || {};
     const rv = f.roles.find((r) => r.role === "review2"); st.review2 = (rv && rv.provider) || "grok";
-    // the agent a role's picker opens on: Claude Code for the desks, quick chat, the brief and the /code-review, the
-    // New session agent for sessions, workers and night tasks. The second reviewer's offers only its own agent
-    const CLAUDE_ROLES = ["chief", "support", "quick", "news", "review1"];
+    // the agent a role's picker opens on: Claude Code for the desks, night tasks (the night shift runs Claude Code),
+    // quick chat, the brief and the /code-review; New session's agent for sessions and workers (redrawn when it
+    // changes, while nothing is typed). The second reviewer's offers only its own agent
+    const CLAUDE_ROLES = ["chief", "support", "night", "quick", "news", "review1"];
     let redrawReview2 = () => {};
     f.roles.forEach((r) => { st.roles[r.role] = r.tier;
       // or a model of the role's own (tiers.parse_custom): "Model…" opens the picker, and what it holds is saved
@@ -2463,9 +2466,11 @@ function modelsAdmin(body) {
       const box = chipsOf(tierOpts.concat([["custom", "Model…"]]), r.custom ? "custom" : r.tier, (v) => {
         custom = v === "custom"; mp.hidden = !custom; st.roles[r.role] = custom ? mp.choice() : v; });
       defChips.push([r.role, box.firstChild]); box.appendChild(mp);
-      if (r.role === "review2") redrawReview2 = () => {    // a new reviewer agent: a picker of its models only
-        const next = modelPick(am, null, (v) => { st.roles.review2 = v; }, pick()); next.hidden = !custom;
-        mp.replaceWith(next); mp = next; if (custom) st.roles.review2 = mp.choice(); };
+      const redraw = () => {                               // a picker for the agent it now opens on
+        const next = modelPick(am, null, (v) => { st.roles[r.role] = v; }, pick()); next.hidden = !custom;
+        mp.replaceWith(next); mp = next; if (custom) st.roles[r.role] = mp.choice(); };
+      if (r.role === "review2") redrawReview2 = redraw;  // a new reviewer agent: a picker of its models only
+      else if (!CLAUDE_ROLES.includes(r.role)) onProvider.push(() => { if (!mp.choice()) redraw(); });
       const rw = row(r.words, box);
       if (r.role === "news" && d.news_picked) rw.appendChild(el("span", "cmeta pwarn", "The brief uses " + d.news_picked + ", picked under Morning brief: choose Its tier there for this to apply.")); });
     relabel();
