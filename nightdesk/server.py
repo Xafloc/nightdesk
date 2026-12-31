@@ -308,6 +308,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                 out = tiers.switch(db, data, tmux, adapters[rows[0]["agent"]], settings, sid, tier, time.time())
             except tiers.TierError as e:
                 raise control.Refused(str(e))
+            tiers.set_follows(db, sid, tiers.BY_HAND)   # a desk picked by hand no longer follows its role's choice
             control.log_action(data, f"session {sid}: tier {tier} chosen by the owner on the page ({out['applied']})")
             return out
         return await act(do)

@@ -329,7 +329,9 @@ box, no question, mail or background command) and only if it can be resumed; unt
 the clock moves it (`tiers.apply_pending`); a move claims the waiting mark, so only one mover acts. A failed move,
 or an end refused after it stopped the chat, is said on the Tier button and not retried; the switch's flags go with
 the next start whichever it is (the owner's Resume, a restore), once, and that start clears the note. Default keeps the
-current model (an explicit record).
+current model (an explicit record). The chief's and support desks are roles too, and a Models save moves a desk that follows its
+role (marked "role" when made by its role or handled by a save; "hand" once the owner uses its Tier button, Default
+included, which it then keeps; the mark follows the desk through /clear).
 
 ## 9. The chief and the whiteboard
 

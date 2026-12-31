@@ -7,6 +7,12 @@
   reviews instead. A second review is only for changes to sign-in, security, permissions or data migrations
   (`nd checks PR --sensitive`). `nd checks` reports against this, and says when only the author's own agent could
   review. The second-reviewer settings in Admin, Models are gone.
+- **The chief's and support desks follow their role reliably.** A desk you set with its own Tier button (Default
+  too) keeps that; any other desk follows its role through every Models save, including a change to a tier with the
+  same model, or to a model for another agent. A desk on Default is no longer restarted for a model it never ran on.
+- **A session on a model of its own says "custom" on its card**, as its Interact window does.
+- **The Model… pickers open on the agent that runs the work:** Claude Code for night tasks, New session's agent for
+  sessions and workers (they follow it when it changes, unless a model is typed).
 
 ## 0.1.107
 
