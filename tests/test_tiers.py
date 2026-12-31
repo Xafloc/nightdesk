@@ -496,6 +496,22 @@ class LaunchByTierTest(TempCase):
         self.assertEqual(self._save({"chief": "light"}), ["Chief: starts on it next time."])
         self.assertEqual(tiers.switch_opts(self.db, sid), {"model": "haiku"})
 
+    def test_an_unmarked_desk_off_its_role_is_judged_once_and_never_taken_later(self):
+        sid = self._desk("Chief", "chief")                                # made before marks: none
+        tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, sid, "light", 0)   # set to Light by hand
+        said = self._save({"chief": "hard"})                              # Default -> Hard: it was not on Default
+        self.assertEqual(said, ["Chief keeps the model it is on: it was not on its role's previous choice."])
+        self.assertEqual(tiers.follows_mark(self.db, sid), tiers.BY_HAND)  # judged once, kept
+        self.assertEqual(self._save({"chief": "light"}), ["Chief keeps the tier picked with its own Tier button."])
+        self.assertEqual(self._save({"chief": "hard"}), ["Chief keeps the tier picked with its own Tier button."])
+        self.assertEqual(tiers.switch_opts(self.db, sid), {"model": "haiku"})   # still the Light it was given
+
+    def test_a_refused_move_leaves_the_mark_as_it_was(self):
+        sid = self._desk("Chief", "chief")                                # no mark, as before marks were kept
+        said = self._save({"chief": "premium"})                           # max: an effort the agent does not list
+        self.assertIn("was not moved", said[0])
+        self.assertIsNone(tiers.follows_mark(self.db, sid))
+
     def test_a_tier_picked_by_hand_stays_whatever_the_role_does_default_too(self):
         sid = self._desk("Chief", "chief")
         tiers.set_follows(self.db, sid, tiers.BY_HAND)                     # the owner pressed Default on its card

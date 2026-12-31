@@ -874,7 +874,8 @@ def on_role(rec: dict | None, prev: str) -> bool:
 
 # Whether a desk follows its role (kv `desk_follows_<sid>`): "role" once Nightdesk made or moved it on its role's
 # choice, "hand" once the owner picked its tier with its own Tier button (Default too). A desk with no mark (made before
-# marks were kept) is judged once by the tier name it recorded (on_role), then marked.
+# marks were kept) is judged once by the tier name it recorded (on_role) and marked either way: "role" once it is
+# moved or has nothing to move, "hand" when it was not on its role's choice. A refused move leaves its mark as it was.
 FOLLOWS, BY_HAND = "role", "hand"
 
 
@@ -914,24 +915,26 @@ def move_desks(db, data, tmux, adapters: dict, settings, before: dict, now: floa
             same = resolve(before, adapter.name, prev) == resolve(after, adapter.name, choice)
         except TierError:
             same = prev == choice
+        mark = follows_mark(db, sid)
         if not follows_role(db, sid, prev):  # a desk given its tier with its own Tier button keeps that
+            if not mark:                     # judged once: a desk not on its role's choice counts as picked by hand
+                set_follows(db, sid, BY_HAND)
             if not same:
-                out.append(f"{row['name']} keeps the tier picked with its own Tier button." if follows_mark(db, sid)
+                out.append(f"{row['name']} keeps the tier picked with its own Tier button." if mark
                            else f"{row['name']} keeps the model it is on: it was not on its role's previous choice.")
             continue
-        set_follows(db, sid, FOLLOWS)        # it follows its role from here on, whatever this save does to it
-        if not fits(choice, adapter.name):
-            if prev != choice:
+        if not fits(choice, adapter.name) or same:   # nothing to move: it follows its role from here on
+            set_follows(db, sid, FOLLOWS)
+            if not fits(choice, adapter.name) and prev != choice:
                 out.append(f"{row['name']} runs on {adapter.name}, so a {custom_of(choice)['provider']} model "
                            "cannot apply to it: it keeps the model it is on.")
             continue
-        if same:
-            continue
         try:
             r = switch(db, data, tmux, adapter, settings, sid, choice, now, move=False)
-        except Exception as e:              # the save stands; the desk says why on its card
+        except Exception as e:              # the save stands; the desk says why on its card, its mark unchanged
             out.append(f"{row['name']} was not moved: {e}")
             continue
+        set_follows(db, sid, FOLLOWS)       # marked to move on its role's choice: it follows its role
         out.append(f"{row['name']}: " + {"now": "moved now (same conversation).",
                                          "after this turn": "moves once its turn is over.",
                                          "next start": "starts on it next time.",
