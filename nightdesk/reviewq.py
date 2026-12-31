@@ -251,17 +251,17 @@ def _since(iso: str | None, now: float) -> float | None:
 
 
 def _moved_on(db: DB, r: dict, now: float) -> str | None:
-    """The newer head a running review's PR has moved to, or None (owner item 770: a review of a replaced head does
-    not count, so it stops rather than spend 10-15 minutes). A review queued for another head of the PR says so at
-    once; otherwise GitHub is asked every HEAD_CHECK. A failed read is no answer, never a move."""
-    newer = db.query("SELECT head FROM review_queue WHERE repo=? AND pr=? AND head<>? AND id>? AND state IN"
-                     " ('queued','running','done') ORDER BY id DESC LIMIT 1", (r["repo"], r["pr"], r["head"], r["id"]))
-    if newer:
-        return newer[0]["head"]
+    """The head a running review's PR has moved to, or None (owner item 770: a review of a replaced head does not
+    count, so it stops rather than spend 10-15 minutes). GitHub decides (`review.head_now`), every HEAD_CHECK. A
+    review queued for another head of the PR only asks it at once: a queue row's head can be older than the live one
+    (a waiting row is moved to the live head only when it starts), so it is never proof (#208's review). A failed
+    read is no answer, never a move."""
     key = f"reviewq_head_check_{r['id']}"
+    newer = db.query("SELECT 1 FROM review_queue WHERE repo=? AND pr=? AND head<>? AND id>? AND state='queued'",
+                     (r["repo"], r["pr"], r["head"], r["id"]))
     last = db.query("SELECT value FROM kv WHERE key=?", (key,))
     try:
-        if last and now - float(last[0]["value"]) < HEAD_CHECK:
+        if not newer and last and now - float(last[0]["value"]) < HEAD_CHECK:
             return None
     except ValueError:
         pass
@@ -270,6 +270,29 @@ def _moved_on(db: DB, r: dict, now: float) -> str | None:
     from . import review
     head = review.head_now(r["repo"], r["pr"])
     return head if head and head != r["head"] else None
+
+
+def _requeue_moved(db: DB, r: dict, head: str) -> list[str]:
+    """A review stopped because its PR moved on: when nothing of its kind is queued or running for the new head, queue
+    one for the same caller, and tell that caller in one line (the chief's call on #208). Never raises."""
+    if db.query("SELECT 1 FROM review_queue WHERE repo=? AND pr=? AND kind=? AND head=? AND state IN ('queued','running')",
+                (r["repo"], r["pr"], r["kind"], head)):
+        return []
+    from . import mail
+    cwd = r["cwd"] if r["cwd"] and os.path.isdir(r["cwd"]) else r["repo"]
+    try:
+        it = enqueue(db, cwd, r["pr"], r["kind"], r["caller"], r.get("level") or "medium")
+        text = (f"#{r['pr']} moved on to {it['head'][:9]}, so its {SLOTS[r['kind']]['name']} review of {r['head'][:9]} "
+                "was stopped and one of the new head is queued in its place.")
+    except Refused as e:
+        text = (f"#{r['pr']} moved on to {head[:9]}, so its {SLOTS[r['kind']]['name']} review of {r['head'][:9]} was "
+                f"stopped, and the new head could not be queued ({e}): queue it with nd checks {r['pr']} --start.")
+    if r["caller"] and r["caller"] != "owner":
+        try:
+            mail.send(db, r["caller"], text, sender="board", kind="clock")
+        except Refused:
+            pass
+    return [f"#{r['pr']} {r['kind']}: " + ("requeued for its new head" if "is queued" in text else "not requeued")]
 
 
 def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = None) -> list[str]:
@@ -298,6 +321,7 @@ def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = N
                 _finish(db, data, tmux, adapters, r, "cancelled",
                         f"The PR moved on to {moved[:9]}, so a review of {r['head'][:9]} would not count.")
                 did.append(f"#{r['pr']} {kind}: cancelled (its head moved on)")
+                did.extend(_requeue_moved(db, r, moved))
             elif _asks_trust(db, r["session_id"]):
                 # nobody answers a trust question for an unattended review (it hung a session before, 0.1.63)
                 _finish(db, data, tmux, adapters, r, "failed",

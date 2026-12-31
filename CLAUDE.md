@@ -726,9 +726,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
   removes the review worktree (no --force; only `__pycache__` is cleared first; the review/... branch is deleted only
   while it still points at the reviewed head) once a review is recorded on that head; it ends and marks failed one that
   ends, sits idle `IDLE_GIVE_UP` after replying, or runs past `MAX_RUN`, and mails the chief. A running review whose PR
-  has moved on is ended and cancelled (`reviewq._moved_on`, owner item 770): at once when a review of another head of
-  that PR is queued, else when GitHub says so (`review.head_now`, at most every `HEAD_CHECK`; a failed read is no
-  move). A review's brief (`review.prompt_for`) keeps it to the diff and the direct callers of what it changes, and
+  has moved on is ended and cancelled (`reviewq._moved_on`, owner item 770). GitHub decides (`review.head_now`, at
+  most every `HEAD_CHECK`; a failed read is no move); a review queued for another head only makes it ask at once,
+  since a queue row's head can be older than the live one. When nothing of its kind is queued for the new head, one is
+  queued for the same caller, who is told in one line (`_requeue_moved`). A review's brief (`review.prompt_for`) keeps it to the diff and the direct callers of what it changes, and
   leaves the full suite to CI: at most the tests for the files it touches. A slot runs only once
   called in (`nd reviewers on`, the owner or the chief: it costs the plan). Size asks for nothing (rule 9); a PR whose base
   cannot be read queues no review at all, since a review needs its range, and `nd checks` says so.

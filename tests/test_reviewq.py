@@ -78,13 +78,14 @@ class ReviewQueueTest(ChecksBase):
         self.tick()
         return dict(self.db.query("SELECT * FROM review_queue WHERE pr=7")[0])
 
-    def test_a_review_of_a_replaced_head_stops_when_a_newer_one_is_queued(self):
+    def test_a_review_of_a_replaced_head_stops_at_once_when_a_newer_one_is_queued(self):
         it = self._running()                                              # owner item 770: stale runs cost 12-15 min
         commit(self.repo, "n.txt", "n\n", "a newer head")
         self.info["headRefOid"] = head(self.repo)
         reviewq.enqueue(self.db, str(self.repo), 7, "code-review", self.builder)   # its new head, queued
-        with mock.patch("nightdesk.review.head_now", side_effect=AssertionError("no GitHub call needed")):
-            did = self.tick()
+        reviewq._moved_on(self.db, it, 0)                                 # (a check just made: no 2-minute wait now)
+        with mock.patch("nightdesk.review.head_now", lambda repo, pr: self.info["headRefOid"]):   # GitHub decides
+            did = self.tick(1)
         self.assertIn("#7 code-review: cancelled (its head moved on)", did)
         self.assertEqual(self.ended, [it["session_id"]])
         new = dict(self.db.query("SELECT * FROM review_queue WHERE pr=7 AND id<>?", (it["id"],))[0])
@@ -95,6 +96,20 @@ class ReviewQueueTest(ChecksBase):
         self.assertEqual(row["state"], "cancelled")
         self.assertIn("would not count", row["note"])
         self.assertIn("#7 code-review: started", did)                     # the new head's review starts in its place
+        self.assertNotIn("#7 code-review: requeued for its new head", did)   # one was queued already
+
+    def test_a_newer_row_naming_an_older_head_never_stops_the_live_review(self):
+        it = self._running()                                              # #208's review: a false cancel
+        live = it["head"]                                                 # the review runs on the live head, and
+        with self.db as conn:                                             # later rows name an intermediate head:
+            for state in ("done", "queued"):                              # one finished, one waiting to be retargeted
+                conn.execute("INSERT INTO review_queue(pr, repo, cwd, head, kind, caller, state, created_at)"
+                             " VALUES (7, ?, ?, ?, 'grok', ?, ?, 't')", (it["repo"], it["cwd"], "e" * 40, self.builder, state))
+        with mock.patch("nightdesk.review.head_now", lambda repo, pr: live):
+            did = self.tick()
+        self.assertFalse([d for d in did if "code-review: cancelled" in d])
+        self.assertEqual(self.db.query("SELECT state FROM review_queue WHERE id=?", (it["id"],))[0]["state"], "running")
+        self.assertEqual(self.ended, [])
 
     def test_a_push_with_nothing_queued_is_seen_on_github_at_most_every_two_minutes(self):
         it = self._running()
@@ -106,9 +121,16 @@ class ReviewQueueTest(ChecksBase):
         self.assertEqual(asked, [7])
         with mock.patch("nightdesk.review.head_now", lambda repo, pr: None):   # gh cannot say: no answer, not a move
             self.assertEqual(self.tick(now + 200), [])
-        with mock.patch("nightdesk.review.head_now", lambda repo, pr: "f" * 40):
-            self.assertEqual(self.tick(now + 400), ["#7 code-review: cancelled (its head moved on)"])
-        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'reviewq_head_check_%'"))   # tidied
+        commit(self.repo, "p.txt", "p\n", "pushed, nothing queued")
+        self.info["headRefOid"] = head(self.repo)
+        with mock.patch("nightdesk.review.head_now", lambda repo, pr: self.info["headRefOid"]):
+            did = self.tick(now + 400)
+        self.assertEqual(did[:2], ["#7 code-review: cancelled (its head moved on)", "#7 code-review: requeued for its new head"])
+        q = self.db.query("SELECT head, caller FROM review_queue WHERE pr=7 AND id<>?", (it["id"],))
+        self.assertEqual([(r["head"], r["caller"]) for r in q], [(self.info["headRefOid"], self.builder)])   # same caller
+        told = self.db.query("SELECT text FROM messages WHERE text LIKE '%was stopped and one of the new head is queued%'")
+        self.assertEqual(len(told), 1)                                    # the caller, in one line
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key=?", (f"reviewq_head_check_{it['id']}",)))   # tidied
 
     def test_a_reviewer_that_replies_and_sits_idle_is_ended_and_the_chief_told(self):
         reviewq.set_slots(self.db, self.data, True, "owner", ["code-review"])
