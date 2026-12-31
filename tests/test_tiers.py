@@ -149,6 +149,28 @@ class TableTest(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("tmux"), "tmux is not installed")
+class OwnModelTableTest(unittest.TestCase):
+    def test_an_own_model_is_written_agent_colon_model_and_fits_only_its_agent(self):
+        self.assertEqual(tiers.parse_custom("claude:sonnet HIGH"), ("claude", "sonnet", "high"))
+        self.assertEqual(tiers.parse_custom("Grok:grok-4.7"), ("grok", "grok-4.7", None))
+        self.assertIsNone(tiers.parse_custom("hard"))
+        for bad in ("claude:", ":opus", "claude:opus high extra"):
+            with self.assertRaises(tiers.TierError):
+                tiers.parse_custom(bad)
+        cfg = tiers.load({"roles": {"chief": "claude:opus max", "review2": "claude:sonnet"}})
+        self.assertEqual(tiers.role_tier(cfg, "chief"), "claude:opus max")
+        self.assertEqual(tiers.resolve(cfg, "claude", "claude:opus max"), ("opus", "max"))
+        self.assertEqual(tiers.resolve(cfg, "grok", "claude:opus max"), (None, None))
+        self.assertEqual(tiers.review_provider(cfg), "claude")                    # its model names its agent
+        roles = {r["role"]: r for r in tiers.describe(cfg)["roles"]}
+        self.assertEqual(roles["chief"]["custom"], {"provider": "claude", "model": "opus", "effort": "max"})
+        self.assertIsNone(roles["night"]["custom"])
+        self.assertIn("support", roles)
+        with self.assertRaises(tiers.TierError):
+            tiers.load({"roles": {"chief": "nobody:opus"}})
+        self.assertTrue(tiers.fits("normal", "grok") and tiers.fits("grok:x", "grok") and not tiers.fits("grok:x", "claude"))
+
+
 class LaunchByTierTest(TempCase):
     def setUp(self):
         super().setUp()
@@ -321,6 +343,79 @@ class LaunchByTierTest(TempCase):
             t.write_text("{}\n")
             conn.execute("UPDATE sessions SET transcript_path=? WHERE session_id=?", (str(t), res["session_id"]))
         return pane
+
+    # ---- a model of the owner's own instead of a tier (owner: "select the model and the tier") ----
+
+    def test_a_role_or_project_can_name_its_own_model_for_its_own_agent(self):
+        with self.assertRaises(control.Refused):                                  # Grok is not set up here
+            tiers.save_settings(self.db, self.data, {"roles": {"night": "grok:grok-x"}}, adapters={"claude": self.a})
+        tiers.save_settings(self.db, self.data, {"roles": {"support": "claude:model-a high", "night": "grok:grok-x"}})
+        res = self.launch(name="desk", role="support")
+        self.assertEqual((self.a.last["model"], self.a.last["effort"]), ("model-a", "high"))
+        self.assertEqual(tiers.of(self.db, res["session_id"])["tier"], None)      # its card says custom, with the model
+        self.launch(name="night", role="night")                                   # Grok's model: Claude adds no flag
+        self.assertEqual((self.a.last["model"], self.a.last["effort"]), (None, None))
+        with self.db as conn:
+            conn.execute("INSERT INTO projects(cwd, created_at) VALUES (?, 't')", (str(self.work),))
+        tiers.save_project_tier(self.db, self.data, str(self.work), "claude:model-a low", adapters={"claude": self.a})
+        self.launch(name="p", role="project")
+        self.assertEqual((self.a.last["model"], self.a.last["effort"]), ("model-a", "low"))
+        self.launch(name="p2", role="project", tier="normal")                     # a tier picked at the start wins
+        self.assertEqual(self.a.last["model"], "sonnet")
+        tiers.save_project_tier(self.db, self.data, str(self.work), "grok:grok-x")   # not for Claude: its role's tier
+        self.launch(name="w", role="night")
+        self.assertEqual((self.a.last["model"], self.a.last["effort"]), (None, None))   # night is grok's own model
+        tiers.save_settings(self.db, self.data, {"roles": {"night": "hard"}}, adapters={"claude": self.a})
+        self.launch(name="w2", role="night")
+        self.assertEqual(self.a.last["model"], "opus")
+
+    def test_an_own_model_its_agent_does_not_list_is_refused_when_saved(self):
+        with self.db as conn:
+            conn.execute("INSERT INTO projects(cwd, created_at) VALUES (?, 't')", (str(self.work),))
+        for bad in ("claude:model-z", "claude:model-a huge", "nobody:model-a", "claude:", "claude:a b c"):
+            with self.assertRaises(control.Refused, msg=bad):
+                tiers.save_project_tier(self.db, self.data, str(self.work), bad, adapters={"claude": self.a})
+            with self.assertRaises(control.Refused, msg=bad):
+                tiers.save_settings(self.db, self.data, {"roles": {"chief": bad}}, adapters={"claude": self.a})
+        self.assertEqual(tiers.page_settings(self.db), {})
+        tiers.save_project_tier(self.db, self.data, str(self.work), "Claude:opus", adapters={"claude": self.a})
+        self.assertEqual(tiers.tier_view(self.db, str(self.work))["tier_own"], "claude:opus")   # written one way
+
+    def test_a_session_switches_to_an_own_model_of_its_agent_only(self):
+        res = self.launch(tier="light")
+        self.ended(res["session_id"])
+        with self.assertRaises(tiers.TierError):
+            tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"], "grok:grok-x", 0)
+        with self.assertRaises(tiers.TierError):
+            tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"], "claude:model-z", 0)
+        out = tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"], "claude:model-a high", 0)
+        self.assertEqual(out["applied"], "next start")
+        control.resume(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"])
+        self.assertEqual((self.a.last_resume["model"], self.a.last_resume["effort"]), ("model-a", "high"))
+
+    def test_a_saved_choice_moves_the_desk_of_that_role_and_no_other(self):
+        from nightdesk import standing
+        res = self.launch(name="Support", role="support")
+        chief = self.launch(name="Chief", role="chief")
+        asid = lambda r: self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?",
+                                       (r["session_id"],))[0][0]
+        standing.add(self.db, "claude", asid(res), "Support", str(self.work), role="support")
+        standing.add(self.db, "claude", asid(chief), "Chief", str(self.work), role="chief")
+        self.ended(res["session_id"])
+        self.ended(chief["session_id"])
+        before = tiers.effective(self.db, self.settings.tiers)[0]
+        tiers.save_settings(self.db, self.data, {"roles": {"support": "claude:model-a high"}}, self.settings.tiers,
+                            adapters={"claude": self.a})
+        said = tiers.move_desks(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, before, 0)
+        self.assertEqual(said, ["Support: starts on it next time."])              # the chief's did not change
+        control.resume(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"])
+        self.assertEqual((self.a.last_resume["model"], self.a.last_resume["effort"]), ("model-a", "high"))
+        before = tiers.effective(self.db, self.settings.tiers)[0]
+        tiers.save_settings(self.db, self.data, {"roles": {"support": "claude:model-a high", "chief": "grok:grok-x"}},
+                            self.settings.tiers)
+        said = tiers.move_desks(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, before, 0)
+        self.assertEqual(len(said), 1)
+        self.assertIn("cannot apply to it", said[0])                              # said, never raised
 
     def test_switching_a_stopped_chat_takes_effect_at_its_next_start(self):
         res = self.launch(tier="light")

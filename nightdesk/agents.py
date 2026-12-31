@@ -15,7 +15,7 @@ import re
 import sys
 from pathlib import Path
 
-from . import control, ledger, standing, tmuxctl
+from . import control, ledger, standing, tiers, tmuxctl
 from .config import Settings
 from .db import DB
 from .paths import REPO, data_dir
@@ -175,7 +175,7 @@ def call(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, ro
     if any(r["name"].lower() == name.lower() for r in standing.rows(db)):
         name = f"{name} desk"
     out = control.launch(db, data, tmux, adapter, settings, cwd=str(folder), name=name, prompt=GREETING,
-                         agent_name=role, check_root=False, role="chief" if role == "chief" else None)
+                         agent_name=role, check_root=False, role=role if role in tiers.ROLES else None)
     standing.add(db, adapter.name, out["agent_session_id"], name, str(folder), role=role)   # the setting is checked
     # wherever a desk's Remote Control is decided (control.remote_of, standing.remote_allowed), so its column stays on
     control.log_action(data, f"desk created role={role} session={out['agent_session_id']}")

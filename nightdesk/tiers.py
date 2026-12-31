@@ -38,7 +38,8 @@ TABLES = {
 
 # Who uses which tier, until config.toml says otherwise. "default" keeps what each did before tiers.
 ROLES = {
-    "chief": DEFAULT,                   # when a chief desk is first made; a desk is only ever resumed after that
+    "chief": DEFAULT,                   # the chief's desk: when it is made, and moved to a new choice saved in Admin
+    "support": DEFAULT,                 # the support desk, the same way
     "project": DEFAULT,                 # sessions the owner starts with nothing picked: New session on Auto, Queue,
                                         # Timer, `nd launch` (Default, picked, adds no flag)
     "worker": DEFAULT,                  # one another session starts (nd launch from a session, a handoff)
@@ -48,10 +49,11 @@ ROLES = {
     "review1": DEFAULT,                 # the first reviewer (Claude Code's /code-review)
     "review2": DEFAULT,                 # the second reviewer, over 400 changed lines: Grok, for now
 }
-ROLE_WORDS = {"chief": "the chief (when its desk is made)",
+ROLE_WORDS = {"chief": "the chief's desk", "support": "the support desk",
               "project": "sessions you start (New session on Auto, Queue, Timer, nd launch)", "worker": "workers", "night": "night tasks",
               "quick": "quick chat", "news": "the morning brief", "review1": "the first reviewer",
               "review2": "the second reviewer"}
+DESK_ROLES = ("chief", "support")       # standing desks: a changed choice moves the running desk (move_desks)
 PROVIDER_ROLES: tuple[str, ...] = ("review2",)   # the only role that names which agent does it (#187 phase D)
 SECOND_REVIEWER = "grok"                # the second reviewer when review2 names no provider
 
@@ -73,10 +75,44 @@ def parse_line(text) -> tuple[str, str | None]:
     return words[0], (words[1] if len(words) == 2 else None)
 
 
+def parse_custom(text, providers=None) -> tuple[str, str, str | None] | None:
+    """A model of the owner's own instead of a tier: 'claude:sonnet high' -> ('claude', 'sonnet', 'high'),
+    'grok:grok-4.7' -> ('grok', 'grok-4.7', None). None when the text is not one (a tier, or default)."""
+    words = text.split() if isinstance(text, str) else []
+    if not words or ":" not in words[0]:
+        return None
+    provider, _, model = words[0].partition(":")
+    provider = provider.lower()
+    if not provider or not model or len(words) > 2:
+        raise TierError(f"A model of your own is written agent:model, then an effort level if any: {text!r}.")
+    if providers is not None and provider not in providers:
+        raise TierError(f"There is no provider called {provider!r}.")
+    return provider, model, (words[1].lower() if len(words) == 2 else None)
+
+
+def custom_text(provider: str, model: str, effort: str | None = None) -> str:
+    return f"{provider}:{model}" + (f" {effort}" if effort else "")
+
+
+def is_tier(choice) -> bool:
+    """A tier or default, as opposed to a model of the owner's own (parse_custom)."""
+    return choice in TIERS + (DEFAULT,)
+
+
+def fits(choice: str | None, agent: str) -> bool:
+    """Whether a choice can apply to this agent: any tier does (each agent has its table); a model only its own."""
+    c = parse_custom(choice) if choice else None
+    return c is None or c[0] == agent
+
+
 def parse_role(role: str, text, providers) -> tuple[str | None, str]:
-    """'normal' -> (None, 'normal'); for the second reviewer, 'grok hard' -> ('grok', 'hard')."""
+    """'normal' -> (None, 'normal'); for the second reviewer, 'grok hard' -> ('grok', 'hard'). A model of the owner's
+    own, 'claude:opus high', is (provider, the choice as written): any role may name one."""
     if not isinstance(text, str):
         raise TierError(f"[roles] {role} is text, a tier: {text!r}.")
+    custom = parse_custom(text, providers)
+    if custom:
+        return custom[0], custom_text(*custom)
     words = text.lower().split()
     if len(words) == 1:
         provider, tier = None, words[0]
@@ -123,8 +159,8 @@ def load(data: dict) -> dict:
     for role, text in given.items():
         if role not in ROLES:
             raise TierError(f"There is no role called {role!r}; the roles are {', '.join(ROLES)}.")
-        parse_role(role, text, tables)
-        roles[role] = text.lower()
+        _, choice = parse_role(role, text, tables)
+        roles[role] = choice if parse_custom(text) else text.lower()
     reviews = data.get("reviews", {})
     if not isinstance(reviews, dict):
         raise TierError("[reviews] should be a section: other_than_author = true or false.")
@@ -138,6 +174,9 @@ def resolve(cfg: dict, provider: str, tier: str | None) -> tuple[str | None, str
     """The model and effort a tier means for a provider; (None, None) for default or no tier."""
     if not tier or tier == DEFAULT:
         return None, None
+    custom = parse_custom(tier, cfg["tables"])
+    if custom:                          # a model of the owner's own: only for its own agent (fits)
+        return (custom[1], custom[2]) if custom[0] == provider else (None, None)
     if tier not in TIERS:
         raise TierError(f"A tier is light, normal, hard, premium or default, not {tier!r}.")
     line = cfg["tables"].get(provider, {}).get(tier)
@@ -151,7 +190,7 @@ def role_tier(cfg: dict, role: str) -> str:
 
 
 def review_provider(cfg: dict) -> str:
-    """Which agent the second reviewer is: review2's provider, else Grok."""
+    """Which agent the second reviewer is: review2's provider (or its own model's agent), else Grok."""
     return parse_role("review2", cfg["roles"].get("review2", ROLES["review2"]), cfg["tables"])[0] or SECOND_REVIEWER
 
 
@@ -170,10 +209,11 @@ def launch_opts(cfg: dict, agent: str, *, tier: str | None, model: str | None, e
         return None, None, None
     if role:
         # the project's own tier, set on its card, comes before the role's (for its sessions, workers, night tasks)
-        r = project if project and role in PROJECT_ROLES else role_tier(cfg, role)
-        if r != DEFAULT:
+        # (a model of the project's own, for another agent than this one, leaves this one on its role's)
+        r = project if project and role in PROJECT_ROLES and fits(project, agent) else role_tier(cfg, role)
+        if r != DEFAULT and fits(r, agent):     # a role's own model for another agent: no flag for this one
             m, e = resolve(cfg, agent, r)
-            return r, m, e
+            return (r if is_tier(r) else None), m, e
     return None, None, None
 
 
@@ -182,8 +222,44 @@ def describe(cfg: dict) -> dict:
     return {"provider": cfg["provider"], "other_than_author": cfg.get("other_than_author", False),
             "tables": {p: {t: " ".join(x for x in line if x) for t, line in table.items()}
                        for p, table in cfg["tables"].items()},
-            "roles": [{"role": r, "words": ROLE_WORDS[r], "tier": role_tier(cfg, r),
+            "roles": [{"role": r, "words": ROLE_WORDS[r], "tier": role_tier(cfg, r), "custom": custom_of(role_tier(cfg, r)),
                        "provider": review_provider(cfg) if r == "review2" else None} for r in ROLES]}
+
+
+def custom_of(choice) -> dict | None:
+    """A model of the owner's own, for the page: {"provider", "model", "effort"}; None for a tier."""
+    try:
+        c = parse_custom(choice)
+    except TierError:
+        return None
+    return {"provider": c[0], "model": c[1], "effort": c[2]} if c else None
+
+
+def check_custom(adapters: dict, choice) -> str | None:
+    """A model of the owner's own checked against what its agent lists, as a start would: the choice written the one
+    way (custom_text), or None for a tier. Raises TierError in words."""
+    c = parse_custom(choice, None if adapters is None else adapters)
+    if not c:
+        return None
+    provider, model, effort = c
+    adapter = (adapters or {}).get(provider)
+    if adapters is not None and adapter is None:
+        raise TierError(f"{provider} is not set up here.")
+    if adapter is not None:
+        bad = problems_of(adapter, model, effort)
+        if adapter.name != "claude":
+            listed = {m["id"] for m in (adapter.models() or [])}
+            if listed and model not in listed:
+                bad.append(f"model {model!r} is not one {provider} lists")
+            if effort and effort not in (adapter.efforts() or []):
+                bad.append(f"{provider} takes no effort level here" if not adapter.efforts()
+                           else f"effort {effort!r} is not one of {provider}'s levels")
+        elif not _lists(adapter, None)[0] and model not in CLAUDE_ALIASES:
+            bad.append("Claude Code's model list cannot be read, so only its aliases (" + ", ".join(CLAUDE_ALIASES)
+                       + ") can be checked")
+        if bad:
+            raise TierError("; ".join(bad).capitalize() + ".")
+    return custom_text(provider, model, effort)
 
 
 def _pretty(model: str) -> str:
@@ -385,7 +461,8 @@ CONFIG_FIRST = ("config.toml's tier settings cannot be read, so Nightdesk is on 
                 "and restart Nightdesk first. A Save now would leave out what you saved before.")
 
 
-def save_settings(db, data, over, base: dict | None = None, base_error: str | None = None) -> dict:
+def save_settings(db, data, over, base: dict | None = None, base_error: str | None = None,
+                  adapters: dict | None = None) -> dict:
     """The owner's Models settings from Admin (page only). `over` is in config.toml's shape; {} goes back to it.
     Checked over what it will lie on before it is kept; a setting already saved and already unusable, sent back
     unchanged, is kept as it is (the form keeps it until the owner drops it), never a reason to refuse the rest."""
@@ -400,6 +477,9 @@ def save_settings(db, data, over, base: dict | None = None, base_error: str | No
     fresh = [lv for lv in _leaves(over) if (lv[0], _json.dumps(lv[1])) not in stale]
     try:
         load(_merge(to_raw(base), _tree(fresh)))
+        for path, value in fresh:           # a role's own model: one its agent lists, as a start would check
+            if path[0] == "roles":
+                check_custom(adapters, value)
     except TierError as e:
         raise Refused(str(e))
     with db as conn:
@@ -436,13 +516,19 @@ def project_tier(db, cwd: str) -> str | None:
     return rows[0]["tier"] if rows and rows[0]["tier"] else None
 
 
-def save_project_tier(db, data, cwd: str, tier) -> dict:
-    """The owner sets a project's tier for new sessions there (page only). None goes back to the roles' tiers."""
+def save_project_tier(db, data, cwd: str, tier, adapters: dict | None = None) -> dict:
+    """The owner sets a project's tier, or a model of its own (`agent:model effort`, parse_custom), for new sessions
+    there (page only). None goes back to the roles' tiers."""
     from . import ledger
     from .control import Refused, log_action
     from . import allow
-    if tier is not None and tier not in TIERS + (DEFAULT,):
-        raise Refused(f"A tier is light, normal, hard, premium or default, not {tier!r}.")
+    if tier is not None and not is_tier(tier):
+        try:
+            tier = check_custom(adapters, tier)
+        except TierError as e:
+            raise Refused(str(e))
+        if tier is None:
+            raise Refused(f"A tier is light, normal, hard, premium or default, or a model of its own, not {tier!r}.")
     # set on the project the folder belongs to (its own row, else the nearest above): a folder that is a project of
     # its own gets its own tier and never changes its parent's or its siblings'. A tier-only row for a plain sub-folder
     # would cut it off from its parent's allowed agents and primary agent (allow.project_of stops at the nearest row).
@@ -523,6 +609,11 @@ def problems(cfg: dict, adapter) -> list[str]:
     for tier, (model, effort) in cfg["tables"].get(adapter.name, {}).items():
         for p in problems_of(adapter, model, effort, lists):
             out.append(f"[tiers.{adapter.name}] {tier}: {p}.")
+    for role, text in cfg["roles"].items():          # a role's own model
+        c = custom_of(text)
+        if c and c["provider"] == adapter.name:
+            for p in problems_of(adapter, c["model"], c["effort"], lists):
+                out.append(f"[roles] {role}: {p}.")
     return out
 
 
@@ -579,9 +670,13 @@ PER_TICK = 2                            # moves per clock tick, as updates.move_
 
 def switch(db, data, tmux, adapter, settings, sid: str, tier: str, now: float) -> dict:
     """The owner picks a tier for a session. Returns {"tier", "applied": "now" | "after this turn" | "next start" |
-    "kept", "why"}."""
-    if tier not in TIERS + (DEFAULT,):
+    "kept", "why"}. `tier` may be a model of the owner's own (`agent:model effort`), for this session's agent only."""
+    custom = None if is_tier(tier) else parse_custom(tier)
+    if not is_tier(tier) and not custom:
         raise TierError(f"A tier is light, normal, hard, premium or default, not {tier!r}.")
+    if custom and custom[0] != adapter.name:
+        raise TierError(f"{custom[1]} is a {custom[0]} model, and this session runs on {adapter.name}.")
+    what = f"The {tier} tier names" if not custom else "You picked"
     rows = db.query("SELECT status FROM sessions WHERE session_id=?", (sid,))
     if not rows:
         raise TierError("There is no such session.")
@@ -602,15 +697,15 @@ def switch(db, data, tmux, adapter, settings, sid: str, tier: str, now: float) -
     if adapter.name == "claude" or adapter.models():
         listed = {m["id"] for m in adapter.models()}
         if model and model not in listed and not (adapter.name == "claude" and model in CLAUDE_ALIASES):
-            raise TierError(f"The {tier} tier names {model!r}, which this agent does not list.")
+            raise TierError(f"{what} {model!r}, which this agent does not list.")
     if effort and effort not in adapter.efforts():
         if adapter.name == "claude" or adapter.efforts():
-            raise TierError(f"The {tier} tier names the effort {effort!r}, which this agent does not list.")
+            raise TierError(f"{what} the effort {effort!r}, which this agent does not list.")
         effort = None
     rec = of(db, sid) or {}
     waiting = bool(db.query("SELECT 1 FROM kv WHERE key=?", (f"tier_pending_{sid}",)))
     applied = rec.get("applied") if waiting and "applied" in rec else rec.get("model")   # what it runs on now
-    record(db, sid, tier, model, effort)
+    record(db, sid, None if custom else tier, model, effort)   # a model of its own reads as custom on its card
     with db as conn:                        # kept aside while the switch waits, so Default can go back to it
         conn.execute("UPDATE kv SET value=json_set(value, '$.applied', ?) WHERE key=?", (applied, f"tier_{sid}"))
     _failed(db, sid, None)
@@ -757,3 +852,35 @@ def apply_pending(db, data, tmux, adapters: dict, settings, now: float, limit: i
         conn.execute("DELETE FROM kv WHERE key LIKE 'tier_pending_%' AND substr(key, 14) NOT IN"
                      " (SELECT session_id FROM sessions)")
     return did
+
+
+def move_desks(db, data, tmux, adapters: dict, settings, before: dict, now: float) -> list[str]:
+    """After Admin, Models is saved: each standing desk (DESK_ROLES) whose role's choice changed is switched to it, as
+    its own Tier button would (switch: ended and resumed on the same conversation once its turn is over). Desks are
+    only ever resumed, so without this a new choice would never reach them. Returns one sentence per desk; a desk
+    that cannot take it (a model for another agent) is said, never raised."""
+    from . import agents, standing
+    after = effective(db, settings.tiers)[0]
+    out = []
+    for row in standing.rows(db):
+        role = row["role"]
+        if role not in DESK_ROLES or role_tier(before, role) == role_tier(after, role):
+            continue
+        adapter = adapters.get(row["agent"])
+        if adapter is None:
+            continue
+        choice = role_tier(after, role)
+        if not fits(choice, adapter.name):
+            out.append(f"{row['name']} runs on {adapter.name}, so a {custom_of(choice)['provider']} model "
+                       "cannot apply to it: it keeps the model it is on.")
+            continue
+        try:
+            r = switch(db, data, tmux, adapter, settings, agents.ledger_id(adapter, row["agent_session_id"]), choice, now)
+        except Exception as e:              # the save stands; the desk says why on its card
+            out.append(f"{row['name']} was not moved: {e}")
+            continue
+        out.append(f"{row['name']}: " + {"now": "moved now (same conversation).",
+                                         "after this turn": f"moves once its turn is over ({r['why']}).",
+                                         "next start": "starts on it next time.",
+                                         "kept": "Default adds no flag, so it keeps the model it is on."}[r["applied"]])
+    return out

@@ -283,6 +283,13 @@ Restart the real server only through systemd. Never kill by matching a name or c
   restart.
   `tiers.problems` names a Claude line Claude Code would refuse (`nd tiers`, New session); quick chat and the brief
   never pass an unlisted model to `claude -p` (`role_opts(adapter=)` keeps their own).
+- A role (`[roles]`, Admin, Models) or a project's card may name a model of its own instead of a tier,
+  `agent:model effort` (`tiers.parse_custom`, owner: "select the model and the tier"): it applies only to that agent
+  (`tiers.fits`; others keep their role's tier, or no flag), is checked against what that agent lists when saved
+  (`check_custom`, with the server's adapters), and a session's card shows it as custom. The chief and the support
+  desk are roles (`DESK_ROLES`): desks are only ever resumed, so a saved change to either moves the running desk
+  through `tiers.switch` (`move_desks`, called by the Models save; Default keeps the model it is on). A project's
+  change applies to new starts only.
 - What Default (no flag) starts an agent on is `tiers.default_shown` (owner item 715), shown beside each Default chip:
   `adapter.default_choice()` reads only `model` and `effortLevel`: for Claude Code `ANTHROPIC_MODEL`, else the folder's
   `.claude/settings.local.json` and `.claude/settings.json` (the project card), else the user's settings.json (an alias
