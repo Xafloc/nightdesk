@@ -460,8 +460,17 @@ class LaunchByTierTest(TempCase):
         tiers.save_settings(self.db, self.data, {"roles": {"chief": "hard"}, "tiers": {"claude": {"hard": "model-a high"}}},
                             self.settings.tiers)
         said = tiers.move_desks(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, before, 0)
-        self.assertEqual(said, ["Chief keeps the model picked with its own Tier button."])
+        self.assertEqual(said, ["Chief keeps the tier picked with its own Tier button."])
         self.assertEqual(tiers.switch_opts(self.db, res["session_id"]), {"model": "haiku"})   # still the Light it was given
+
+    def test_a_desk_is_on_its_role_by_the_tier_name_it_recorded_not_by_model_and_effort(self):
+        on = tiers.on_role
+        self.assertTrue(on({"tier": "hard", "model": "opus", "effort": None, "dropped": "x"}, "hard"))   # effort dropped
+        self.assertFalse(on({"tier": "hard", "model": "opus", "effort": "high"}, "claude:opus high"))   # same line, picked
+        self.assertTrue(on({"tier": None, "model": "opus", "effort": "high"}, "claude:opus high"))      # the role's model
+        self.assertTrue(on(None, "default") and on({"tier": "default", "model": None}, "default"))
+        self.assertFalse(on({"tier": "light", "model": "haiku"}, "default"))
+        self.assertFalse(on({"tier": "light", "model": "haiku"}, "hard"))
 
     def test_a_refused_project_model_names_what_was_given_and_support_defaults_to_claude_code(self):
         with self.db as conn:
@@ -867,6 +876,12 @@ class PageSettingsTest(TempCase):
             tiers.save_settings(self.db, self.data, {"tiers": {"provider": "foo"}, "roles": {"night": "huge"}}, base)
         tiers.save_settings(self.db, self.data, {"roles": {"night": "hard"}}, base)   # dropped by the owner
         self.assertIsNone(tiers.effective(self.db, base)[1])
+
+    def test_the_model_picker_opens_on_the_agent_that_runs_it(self):
+        js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()
+        self.assertIn('r.role === "review2" ? { start: st.review2 }', js)    # rule 9: no reviewer chips; either agent's model
+        self.assertIn('{ start: c.primary || "claude" }', js)         # a project's card: its primary agent
+        self.assertIn('if (opts.only && cur && cur.provider !== opts.only) cur = null;', js)
 
     def test_the_form_keeps_an_unused_setting_and_cards_say_what_they_start_on(self):
         js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()

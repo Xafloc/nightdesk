@@ -1048,14 +1048,20 @@ function projectUpkeep(body, c) {
 // so a sibling never changes); the page is its only writer, and redraws from what the save says is now in force.
 const baseName = (p) => String(p || "").replace(/\/+$/, "").replace(/^.*\//, "");
 // A model of the owner's own instead of a tier (tiers.parse_custom): "agent:model effort". `am` is each agent's
-// models and effort levels (agent_models); `cur` the saved one ({provider, model, effort}) or null. box.choice()
-// gives the text to save, "" while no model is typed.
+// models and effort levels (agent_models); `cur` the saved one ({provider, model, effort}) or null. `opts.start`: the
+// agent it opens on when nothing is saved (a project's primary, a role's agent); `opts.only`: the one agent it offers
+// (the second reviewer's: its chips choose the agent, the picker only its model). box.choice() gives the text to
+// save, "" while no model is typed.
 const ownOf = (v) => { const m = /^([^:\s]+):(\S+)(?:\s+(\S+))?$/.exec(v || ""); return m ? { provider: m[1], model: m[2], effort: m[3] || null } : null; };
 const ownWords = (v) => { const m = /^([^:\s]+):(\S+)(?:\s+(\S+))?$/.exec(v || ""); return m ? m[2] + (m[3] ? " " + m[3] : "") + " (" + m[1] + ")" : v; };
-function modelPick(am, cur, onchange) {
-  const box = el("span", "picker mpick"); const names = Object.keys(am || {});
+function modelPick(am, cur, onchange, opts) {
+  opts = opts || {}; const box = el("span", "picker mpick");
+  const names = opts.only ? [opts.only] : Object.keys(am || {});
+  if (opts.only && cur && cur.provider !== opts.only) cur = null;      // another agent's model is not this one's
   const ag = el("select", "finput short"); names.forEach((n) => { const o = el("option", "", n); o.value = n; ag.appendChild(o); });
-  ag.value = (cur && cur.provider) || names[0] || ""; ag.title = "Which agent this model is for: other agents keep their own";
+  ag.value = (cur && cur.provider) || (names.includes(opts.start) ? opts.start : names[0]) || "";
+  ag.disabled = !!opts.only;
+  ag.title = opts.only ? "The second reviewer's agent: change it with its own chips" : "Which agent this model is for: other agents keep their own";
   const mi = el("input", "finput short"); mi.placeholder = "model"; mi.spellcheck = false; mi.value = (cur && cur.model) || "";
   mi.style.width = "17em"; mi.style.maxWidth = "100%";   // a whole model id shows
   const dl = el("datalist"); dl.id = "mp" + Math.random().toString(36).slice(2); mi.setAttribute("list", dl.id);
@@ -1076,6 +1082,7 @@ function projectTier(body, c) {
   const TIERL = [["", "Its roles"], ["default", "Default"], ["light", "Light"], ["normal", "Normal"], ["hard", "Hard"], ["premium", "Premium"]];
 
   const label = (v) => (TIERL.find(([x]) => x === (v || "")) || [, ownWords(v)])[1];
+  let agentModels = null;              // read once, when Model… first opens
   const save = async (v) => {
     try { const r = await post("/api/projects/tier", { cwd: c.cwd, tier: v || null });
       Object.assign(c, { tier: r.tier, tier_own: r.tier_own, tier_project: r.tier_project, tier_from: r.tier_from });
@@ -1099,14 +1106,20 @@ function projectTier(body, c) {
       if (v === "default" && x.title) b.title += ". " + x.title;
       b.addEventListener("click", () => save(v));
       row.appendChild(b); });
-    // a model of its own: picked, then Use (a half-typed model is never saved)
-    const mp = modelPick(c.agent_models || {}, ownOf(c.tier_own), null);
-    const use = btn("Use", "tiny", () => { const v = mp.choice(); if (!v) return toast("Type or pick a model first.", true); save(v); });
-    const pk = el("span", "picker"); pk.append(mp, use); pk.hidden = !own;
+    // a model of its own: picked, then Use (a half-typed model is never saved). The agents' model and effort lists
+    // are read only when it opens (Claude Code's effort levels come from `claude --help`): the card opens at once
+    const pk = el("span", "picker"); pk.hidden = true;
+    const open = async () => {
+      if (!agentModels) { try { agentModels = await api("/api/models/agents"); } catch (e) { if (e.message !== "signed out") toast(e.message, true); return; } }
+      if (!pk.firstChild) {
+        const mp = modelPick(agentModels, ownOf(c.tier_own), null, { start: c.primary || "claude" });   // its sessions' agent
+        pk.append(mp, btn("Use", "tiny", () => { const v = mp.choice(); if (!v) return toast("Type or pick a model first.", true); save(v); })); }
+      pk.hidden = false; };
     const mb = el("button", "pchip", own ? "Model · " + label(c.tier_own) : "Model…"); mb.setAttribute("aria-pressed", String(own));
     mb.title = "A model and effort of this project's own, instead of a tier";
-    mb.addEventListener("click", () => { pk.hidden = !pk.hidden; });
+    mb.addEventListener("click", () => { if (pk.hidden) open(); else pk.hidden = true; });
     row.appendChild(mb); box.appendChild(row); box.appendChild(pk);
+    if (own) open();
   };
   draw();
 }
@@ -2453,15 +2466,25 @@ function modelsAdmin(body) {
     body.appendChild(el("div", "cmeta", "Default adds no flag, so each agent starts on its own choice: "
       + Object.keys(d.defaults || {}).map((a) => a + " " + (dfl(a).label || "unknown")).join(", ") + ". Hover a Default chip for where it comes from."));
     const am = d.agent_models || {};
+    const rv = f.roles.find((r) => r.role === "review2"); st.review2 = (rv && rv.provider) || "grok";
+    // the agent a role's picker opens on: Claude Code for the desks, quick chat, the brief and the /code-review, the
+    // New session agent for sessions, workers and night tasks. The second reviewer's offers only its own agent
+    const CLAUDE_ROLES = ["chief", "support", "quick", "news", "review1"];
+    let redrawReview2 = () => {};
     f.roles.forEach((r) => { st.roles[r.role] = r.tier;
       // or a model of the role's own (tiers.parse_custom): "Model…" opens the picker, and what it holds is saved
-      const mp = modelPick(am, r.custom, (v) => { st.roles[r.role] = v; }); mp.hidden = !r.custom;
+      // review2's model applies to Grok's reviews and Claude Code's second review (rule 9): either agent's, from its own
+      const pick = () => r.role === "review2" ? { start: st.review2 } : { start: CLAUDE_ROLES.includes(r.role) ? "claude" : st.provider };
+      let custom = !!r.custom, mp = modelPick(am, r.custom, (v) => { st.roles[r.role] = v; }, pick()); mp.hidden = !custom;
       const box = chipsOf(tierOpts.concat([["custom", "Model…"]]), r.custom ? "custom" : r.tier, (v) => {
-        mp.hidden = v !== "custom"; st.roles[r.role] = v === "custom" ? mp.choice() : v; });
+        custom = v === "custom"; mp.hidden = !custom; st.roles[r.role] = custom ? mp.choice() : v; });
       defChips.push([r.role, box.firstChild]); box.appendChild(mp);
+      if (r.role === "review2") redrawReview2 = () => {    // a new reviewer agent: a picker of its models only
+        const next = modelPick(am, null, (v) => { st.roles.review2 = v; }, pick()); next.hidden = !custom;
+        mp.replaceWith(next); mp = next; if (custom) st.roles.review2 = mp.choice(); };
       const rw = row(r.words, box);
       if (r.role === "news" && d.news_picked) rw.appendChild(el("span", "cmeta pwarn", "The brief uses " + d.news_picked + ", picked under Morning brief: choose Its tier there for this to apply.")); });
-    const rv = f.roles.find((r) => r.role === "review2"); st.review2 = (rv && rv.provider) || "grok"; relabel();
+    relabel();
     // who reviews is rule 9's (owner item 765), set per project on its card: the old second-reviewer settings are
     // left as saved, unshown and unused
     body.appendChild(el("div", "cmeta", "Who reviews a pull request is set on each project's card: by default an agent other than the one that wrote it (rule 9). A second review is only for changes to sign-in, security, permissions or data migrations. The two review rows above set the model those reviews run on."));

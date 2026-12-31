@@ -7,6 +7,9 @@
   reviews instead. A second review is only for changes to sign-in, security, permissions or data migrations
   (`nd checks PR --sensitive`). `nd checks` reports against this, and says when only the author's own agent could
   review. The second-reviewer settings in Admin, Models are gone.
+
+## 0.1.107
+
 - **A model of its own, beside the tiers** (owner: "select the model and the tier"): every role in Admin, Models and
   every project's card offers Model… next to Default and the tiers: an agent, one of its models and an effort level.
   It applies to that agent only; the others keep their own. A model or effort the agent does not list is refused
