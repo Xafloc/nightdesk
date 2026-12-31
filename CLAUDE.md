@@ -227,7 +227,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
   change no answer and do not wrap). `prompts.answer` then ticks boxes with digits (multi-select
   toggles and stays; single-select picks and moves on), types free text only for single-select,
   and presses "Submit answers" only when the Submit tab's summary equals the answers. Never Esc:
-  it cancels the whole question. Observed in Claude Code 2.1; re-check when it changes.
+  it cancels the whole question. Observed in Claude Code 2.1; re-check when it changes. On "Type something else" the line is a text
+  field (2.1.358): ← and → do nothing there, so every tab move steps out with ↑ first (`prompts._tab`,
+  `in_text_field`), and a scan whose tabs read the same question twice is refused, never shown as repeats.
 - Auto mode's "Blocked ... ctrl+x o to allow once and retry" is not a numbered dialog and leaves
   the session idle. `prompts.extract_blocked` finds it (idle sessions are read too); its one
   answer, "allow", sends Ctrl+X then o, and only to a screen that shows that block.
