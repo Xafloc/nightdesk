@@ -298,7 +298,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   (`agents.call`) or handled by a Models save, and "hand" by the page's Tier button (Default too), which it then
   keeps, said. A desk with no mark yet is judged once by the tier name it recorded (`tiers.on_role`: no record is
   Default, never a role's model it never ran on), never by model and effort, and marked either way ("kept" when off
-  its role: it keeps its model, said without claiming a Tier-button pick). A card reads the agents' model
+  its role: it keeps its model, said without claiming a Tier-button pick). A refused move is said and owed
+  (kv `desk_retry_<sid>`): the next Models save tries it again, whatever it changes. A card reads the agents' model
   lists only when its Model… opens (`/api/models/agents`: Claude Code's levels come from `claude --help`). A project's
   change applies to new starts only.
 - What Default (no flag) starts an agent on is `tiers.default_shown` (owner item 715), shown beside each Default chip:
@@ -728,8 +729,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
   ends, sits idle `IDLE_GIVE_UP` after replying, or runs past `MAX_RUN`, and mails the chief. A running review whose PR
   has moved on is ended and cancelled (`reviewq._moved_on`, owner item 770). GitHub decides (`review.head_now`, at
   most every `HEAD_CHECK`; a failed read is no move); a review queued for another head only makes it ask at once,
-  since a queue row's head can be older than the live one. When nothing of its kind is queued for the new head, one is
-  queued for the same caller, who is told in one line (`_requeue_moved`). A review's brief (`review.prompt_for`) keeps it to the diff and the direct callers of what it changes, and
+  since a queue row's head can be older than the live one. Its callers move to a review of the new head: the one
+  already queued (they join its callers), else one queued for them; each is told in one line (`_requeue_moved`). A
+  desk's recovery command is `requeue_command` (the Second Reviewer's carries `--sensitive`). A review's brief (`review.prompt_for`) keeps it to the diff and the direct callers of what it changes, and
   leaves the full suite to CI: at most the tests for the files it touches. A slot runs only once
   called in (`nd reviewers on`, the owner or the chief: it costs the plan). Size asks for nothing (rule 9); a PR whose base
   cannot be read queues no review at all, since a review needs its range, and `nd checks` says so.
