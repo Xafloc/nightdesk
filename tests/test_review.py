@@ -1,6 +1,7 @@
 """Cross-model review (docs/SECOND-AGENT.md, phase 2): the other agent reviews a PR, read-only, in its own worktree,
 and the review is mailed to the builder and the chief, never posted to GitHub."""
 import json
+import unittest
 from unittest import mock
 
 from nightdesk import allow, budget, control, handoff, ledger, review, standing
@@ -109,3 +110,28 @@ class StartTest(LaunchBase):
 def git_out(cwd, *a):
     import subprocess
     return subprocess.run(["git", "-C", str(cwd), *a], capture_output=True, text=True).stdout.strip()
+
+
+
+class ReviewBriefTest(unittest.TestCase):
+    """Owner item 770: a review reads the diff and its direct callers, runs no full suite, and Grok's runs no hooks."""
+    PR = {"number": 7, "title": "t", "url": "u", "base_sha": "a" * 40, "headRefOid": "b" * 40}
+
+    def test_the_brief_keeps_to_the_diff_and_its_callers_and_leaves_the_suite_to_ci(self):
+        from nightdesk import review
+        p = review.prompt_for(self.PR, "grok", None, "/x/nd")
+        self.assertIn("direct callers of each function it changes; do not tour the rest", p)
+        self.assertIn("Do not run the project's full test suite: its CI runs it", p)
+        self.assertIn("/x/nd report --tests", p)                          # touched tests, still recorded
+        self.assertIn("skip any session-close or tracker routine", p)
+        self.assertNotIn("full test suite", review.prompt_for(self.PR, "claude", None, "/x/nd", code_review=True))
+
+    def test_a_read_only_grok_run_turns_off_claude_codes_hooks_only(self):
+        import tempfile
+        from types import SimpleNamespace
+        from nightdesk import grok_runner
+        with tempfile.TemporaryDirectory() as d:
+            a = SimpleNamespace(data=d, session_id="0" * 8 + "-0000-4000-8000-" + "0" * 12, cwd=d, name="R", read_only=True)
+            self.assertEqual(grok_runner.Runner(a).env()["GROK_CLAUDE_HOOKS_ENABLED"], "false")
+            a.read_only = False
+            self.assertNotIn("GROK_CLAUDE_HOOKS_ENABLED", grok_runner.Runner(a).env())

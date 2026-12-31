@@ -29,6 +29,7 @@ RECORDED_GRACE = 10 * 60      # a recorded review whose turn does not end is fin
 RETRIES = 3                   # a start refused (gh, git, the network) is tried again this many times
 RETRY_AFTER = 10 * 60
 MAX_RUN = 2 * 3600
+HEAD_CHECK = 2 * 60           # how often a running review asks GitHub whether its PR's head has moved on (owner item 770)
 
 
 def slot_on(db: DB, kind: str) -> bool:
@@ -181,6 +182,7 @@ def _finish(db: DB, data, tmux, adapters, it: dict, state: str, note: str) -> No
         note = (note + " " + left[0].upper() + left[1:] + ".").strip()
     with db as conn:
         conn.execute("UPDATE review_queue SET state=?, note=?, ended_at=? WHERE id=?", (state, note or None, ledger.now_iso(), it["id"]))
+        conn.execute("DELETE FROM kv WHERE key=?", (f"reviewq_head_check_{it['id']}",))
     if unended and state == "done":
         chief = board.chief_session(db)
         if chief:
@@ -248,6 +250,28 @@ def _since(iso: str | None, now: float) -> float | None:
         return None
 
 
+def _moved_on(db: DB, r: dict, now: float) -> str | None:
+    """The newer head a running review's PR has moved to, or None (owner item 770: a review of a replaced head does
+    not count, so it stops rather than spend 10-15 minutes). A review queued for another head of the PR says so at
+    once; otherwise GitHub is asked every HEAD_CHECK. A failed read is no answer, never a move."""
+    newer = db.query("SELECT head FROM review_queue WHERE repo=? AND pr=? AND head<>? AND id>? AND state IN"
+                     " ('queued','running','done') ORDER BY id DESC LIMIT 1", (r["repo"], r["pr"], r["head"], r["id"]))
+    if newer:
+        return newer[0]["head"]
+    key = f"reviewq_head_check_{r['id']}"
+    last = db.query("SELECT value FROM kv WHERE key=?", (key,))
+    try:
+        if last and now - float(last[0]["value"]) < HEAD_CHECK:
+            return None
+    except ValueError:
+        pass
+    with db as conn:
+        conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (key, str(now)))
+    from . import review
+    head = review.head_now(r["repo"], r["pr"])
+    return head if head and head != r["head"] else None
+
+
 def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = None) -> list[str]:
     """Clock: settle each slot's running review, then start its next one. Returns what it did, one line each."""
     from . import review
@@ -270,6 +294,10 @@ def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = N
                 did.append(f"#{r['pr']} {kind}: done (ended after its record)")
             elif recorded:
                 busy = True                      # recorded, but its turn (and Grok's mailed report) is not over yet
+            elif (moved := _moved_on(db, r, now)):
+                _finish(db, data, tmux, adapters, r, "cancelled",
+                        f"The PR moved on to {moved[:9]}, so a review of {r['head'][:9]} would not count.")
+                did.append(f"#{r['pr']} {kind}: cancelled (its head moved on)")
             elif _asks_trust(db, r["session_id"]):
                 # nobody answers a trust question for an unattended review (it hung a session before, 0.1.63)
                 _finish(db, data, tmux, adapters, r, "failed",

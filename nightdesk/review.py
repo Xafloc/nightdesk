@@ -57,6 +57,15 @@ def pr_info(repo: str, pr: int) -> dict:
     return d
 
 
+def head_now(repo: str, pr: int) -> str | None:
+    """The PR's head commit as GitHub has it now, or None when gh cannot say. One light call (no fetch), for the
+    review queue's check that a running review is still on the current head."""
+    try:
+        return _run(repo, "gh", "pr", "view", str(pr), "--json", "headRefOid", "-q", ".headRefOid", timeout=20) or None
+    except Refused:
+        return None
+
+
 def _own_base(repo: str, own: list[str]) -> str | None:
     """Where a landed PR's own change starts, from its own commits (gh lists only those): the parent of its first
     commit, or a base commit it merged in later, whichever is newest. A branch that merged its base in and then
@@ -126,10 +135,15 @@ def prompt_for(pr: dict, reviewer: str, caller: tuple | None, nd: str, code_revi
             f"When you are done, mail your review with {_mail_to(caller, chief, nd)}.")
     return (f"[Nightdesk review] Review pull request #{pr['number']}: {pr['title']!r} ({pr['url']}), built by "
             f"{built}. You are in a read-only worktree at its head commit; the change is `git diff {rng}`.\n\n"
-            "Read the change and the code around it. Run the project's tests yourself"
-            + (f" through `{nd} report --tests \"COMMAND\"`" if reviewer != "claude" else "")
+            # owner item 770: Grok reviews took 14 minutes (median) against /code-review's 4, mostly on a full test run
+            # CI already makes and a tour of the codebase
+            "Read the change, and the direct callers of each function it changes; do not tour the rest of the "
+            "codebase. Do not run the project's full test suite: its CI runs it. If a test would settle a doubt, run "
+            "only the tests for the files this change touches"
+            + (f", through `{nd} report --tests \"COMMAND\"`" if reviewer != "claude" else "")
             + ". Report each problem with file:line, how serious it is, and why, and say what you checked and what you "
-            "did not. Do not edit files, commit, or post anything to GitHub. " + tail + record)
+            "did not. Do not edit files, commit, or post anything to GitHub, and skip any session-close or tracker "
+            "routine: this is a review. " + tail + record)
 
 
 def _unused_worktree(db: DB, repo: str, reviewer: str, pr: int, head: str) -> dict | None:

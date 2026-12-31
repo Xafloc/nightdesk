@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Faster reviews** (your YES on item 770): a review of a commit the PR has since replaced is stopped, at once when
+  the new commit's review is queued and otherwise within two minutes of the push. Grok's reviews read the change and
+  the direct callers of what it changes, leave the full test suite to CI (at most the tests for the files it touches),
+  and no longer run Claude Code's hooks (govkit's session-close and tracker prompts) in their review copy.
+
 ## 0.1.108
 
 - **Reviews follow rule 9** (your YES on item 765): a pull request gets one review, by an agent other than the one

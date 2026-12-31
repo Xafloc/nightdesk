@@ -7,7 +7,7 @@ from unittest import mock
 
 from nightdesk import checks, control, ledger, reviewq
 from nightdesk.control import Refused
-from tests.test_checks import ChecksBase, head
+from tests.test_checks import ChecksBase, commit, head
 from tests.test_review import Recorder
 
 
@@ -71,6 +71,44 @@ class ReviewQueueTest(ChecksBase):
         self.info["number"] = 9
         reviewq.enqueue(self.db, str(self.repo), 9, "code-review", self.builder)
         self.assertEqual(self.tick(), ["#9 code-review: started"])
+
+    def _running(self):
+        reviewq.set_slots(self.db, self.data, True, "owner", ["code-review"])
+        reviewq.enqueue(self.db, str(self.repo), 7, "code-review", self.builder)
+        self.tick()
+        return dict(self.db.query("SELECT * FROM review_queue WHERE pr=7")[0])
+
+    def test_a_review_of_a_replaced_head_stops_when_a_newer_one_is_queued(self):
+        it = self._running()                                              # owner item 770: stale runs cost 12-15 min
+        commit(self.repo, "n.txt", "n\n", "a newer head")
+        self.info["headRefOid"] = head(self.repo)
+        reviewq.enqueue(self.db, str(self.repo), 7, "code-review", self.builder)   # its new head, queued
+        with mock.patch("nightdesk.review.head_now", side_effect=AssertionError("no GitHub call needed")):
+            did = self.tick()
+        self.assertIn("#7 code-review: cancelled (its head moved on)", did)
+        self.assertEqual(self.ended, [it["session_id"]])
+        new = dict(self.db.query("SELECT * FROM review_queue WHERE pr=7 AND id<>?", (it["id"],))[0])
+        import subprocess                                                 # its worktree was removed; the new review's
+        at = subprocess.run(["git", "-C", new["worktree"], "rev-parse", "HEAD"], capture_output=True, text=True)
+        self.assertEqual(at.stdout.strip(), self.info["headRefOid"])      # (named by the PR) is on the new head
+        row = self.db.query("SELECT state, note FROM review_queue WHERE id=?", (it["id"],))[0]
+        self.assertEqual(row["state"], "cancelled")
+        self.assertIn("would not count", row["note"])
+        self.assertIn("#7 code-review: started", did)                     # the new head's review starts in its place
+
+    def test_a_push_with_nothing_queued_is_seen_on_github_at_most_every_two_minutes(self):
+        it = self._running()
+        now = datetime.now(timezone.utc).timestamp()
+        asked = []
+        with mock.patch("nightdesk.review.head_now", lambda repo, pr: asked.append(pr) or it["head"]):
+            self.assertEqual(self.tick(now), [])                          # still its head
+            self.assertEqual(self.tick(now + 30), [])                     # not asked again so soon
+        self.assertEqual(asked, [7])
+        with mock.patch("nightdesk.review.head_now", lambda repo, pr: None):   # gh cannot say: no answer, not a move
+            self.assertEqual(self.tick(now + 200), [])
+        with mock.patch("nightdesk.review.head_now", lambda repo, pr: "f" * 40):
+            self.assertEqual(self.tick(now + 400), ["#7 code-review: cancelled (its head moved on)"])
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'reviewq_head_check_%'"))   # tidied
 
     def test_a_reviewer_that_replies_and_sits_idle_is_ended_and_the_chief_told(self):
         reviewq.set_slots(self.db, self.data, True, "owner", ["code-review"])

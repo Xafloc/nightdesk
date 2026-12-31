@@ -693,7 +693,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
   checks); no CLI or mail path. `control.launch` and `control.resume` call `allow.check`. Nothing is excluded by
   name: never add a rule that refuses an agent for a kind of project; the owner decides, warned on the card.
 - Grok Build runs Claude Code's hooks by default. `nightdesk_hook.py` returns at once when `GROK_HOOK_EVENT` is set;
-  keep that line first in `main()` until a Grok adapter files those events itself.
+  keep that line first in `main()` until a Grok adapter files those events itself. A review's runner turns them off
+  (`GROK_CLAUDE_HOOKS_ENABLED=false` when read-only, owner item 770): govkit's session-close and tracker hooks only
+  cost a reviewer turns; Grok's own hooks in `~/.grok` still run.
 - Recorded checks (`checks.py`, docs/UPKEEP.md): Nightdesk never runs a verify skill (it is instructions for an
   agent). `nd verify pass|fail` records one against the commit the caller's folder is on and refuses uncommitted
   tracked changes, and refuses when git cannot say (a failed status is never clean); `nd reviewed PR` is accepted
@@ -723,7 +725,11 @@ Restart the real server only through systemd. Never kill by matching a name or c
   at a time as `review.start(..., name=<slot name>)`, so the board shows one card per reviewer. It ends the session and
   removes the review worktree (no --force; only `__pycache__` is cleared first; the review/... branch is deleted only
   while it still points at the reviewed head) once a review is recorded on that head; it ends and marks failed one that
-  ends, sits idle `IDLE_GIVE_UP` after replying, or runs past `MAX_RUN`, and mails the chief. A slot runs only once
+  ends, sits idle `IDLE_GIVE_UP` after replying, or runs past `MAX_RUN`, and mails the chief. A running review whose PR
+  has moved on is ended and cancelled (`reviewq._moved_on`, owner item 770): at once when a review of another head of
+  that PR is queued, else when GitHub says so (`review.head_now`, at most every `HEAD_CHECK`; a failed read is no
+  move). A review's brief (`review.prompt_for`) keeps it to the diff and the direct callers of what it changes, and
+  leaves the full suite to CI: at most the tests for the files it touches. A slot runs only once
   called in (`nd reviewers on`, the owner or the chief: it costs the plan). Size asks for nothing (rule 9); a PR whose base
   cannot be read queues no review at all, since a review needs its range, and `nd checks` says so.
 
