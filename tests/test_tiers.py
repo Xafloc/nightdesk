@@ -868,6 +868,12 @@ class PageSettingsTest(TempCase):
         tiers.save_settings(self.db, self.data, {"roles": {"night": "hard"}}, base)   # dropped by the owner
         self.assertIsNone(tiers.effective(self.db, base)[1])
 
+    def test_the_model_picker_opens_on_the_agent_that_runs_it(self):
+        js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()
+        self.assertIn('{ only: st.review2 }', js)                     # the second reviewer: its chips pick the agent
+        self.assertIn('{ start: c.primary || "claude" }', js)         # a project's card: its primary agent
+        self.assertIn('if (opts.only && cur && cur.provider !== opts.only) cur = null;', js)
+
     def test_the_form_keeps_an_unused_setting_and_cards_say_what_they_start_on(self):
         js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()
         self.assertIn('post("/api/models", { settings: withKept(settings()) })', js)

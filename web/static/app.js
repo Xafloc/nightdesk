@@ -1048,14 +1048,20 @@ function projectUpkeep(body, c) {
 // so a sibling never changes); the page is its only writer, and redraws from what the save says is now in force.
 const baseName = (p) => String(p || "").replace(/\/+$/, "").replace(/^.*\//, "");
 // A model of the owner's own instead of a tier (tiers.parse_custom): "agent:model effort". `am` is each agent's
-// models and effort levels (agent_models); `cur` the saved one ({provider, model, effort}) or null. box.choice()
-// gives the text to save, "" while no model is typed.
+// models and effort levels (agent_models); `cur` the saved one ({provider, model, effort}) or null. `opts.start`: the
+// agent it opens on when nothing is saved (a project's primary, a role's agent); `opts.only`: the one agent it offers
+// (the second reviewer's: its chips choose the agent, the picker only its model). box.choice() gives the text to
+// save, "" while no model is typed.
 const ownOf = (v) => { const m = /^([^:\s]+):(\S+)(?:\s+(\S+))?$/.exec(v || ""); return m ? { provider: m[1], model: m[2], effort: m[3] || null } : null; };
 const ownWords = (v) => { const m = /^([^:\s]+):(\S+)(?:\s+(\S+))?$/.exec(v || ""); return m ? m[2] + (m[3] ? " " + m[3] : "") + " (" + m[1] + ")" : v; };
-function modelPick(am, cur, onchange) {
-  const box = el("span", "picker mpick"); const names = Object.keys(am || {});
+function modelPick(am, cur, onchange, opts) {
+  opts = opts || {}; const box = el("span", "picker mpick");
+  const names = opts.only ? [opts.only] : Object.keys(am || {});
+  if (opts.only && cur && cur.provider !== opts.only) cur = null;      // another agent's model is not this one's
   const ag = el("select", "finput short"); names.forEach((n) => { const o = el("option", "", n); o.value = n; ag.appendChild(o); });
-  ag.value = (cur && cur.provider) || names[0] || ""; ag.title = "Which agent this model is for: other agents keep their own";
+  ag.value = (cur && cur.provider) || (names.includes(opts.start) ? opts.start : names[0]) || "";
+  ag.disabled = !!opts.only;
+  ag.title = opts.only ? "The second reviewer's agent: change it with its own chips" : "Which agent this model is for: other agents keep their own";
   const mi = el("input", "finput short"); mi.placeholder = "model"; mi.spellcheck = false; mi.value = (cur && cur.model) || "";
   mi.style.width = "17em"; mi.style.maxWidth = "100%";   // a whole model id shows
   const dl = el("datalist"); dl.id = "mp" + Math.random().toString(36).slice(2); mi.setAttribute("list", dl.id);
@@ -1100,7 +1106,7 @@ function projectTier(body, c) {
       b.addEventListener("click", () => save(v));
       row.appendChild(b); });
     // a model of its own: picked, then Use (a half-typed model is never saved)
-    const mp = modelPick(c.agent_models || {}, ownOf(c.tier_own), null);
+    const mp = modelPick(c.agent_models || {}, ownOf(c.tier_own), null, { start: c.primary || "claude" });   // its sessions' agent
     const use = btn("Use", "tiny", () => { const v = mp.choice(); if (!v) return toast("Type or pick a model first.", true); save(v); });
     const pk = el("span", "picker"); pk.append(mp, use); pk.hidden = !own;
     const mb = el("button", "pchip", own ? "Model · " + label(c.tier_own) : "Model…"); mb.setAttribute("aria-pressed", String(own));
@@ -2438,16 +2444,25 @@ function modelsAdmin(body) {
     body.appendChild(el("div", "cmeta", "Default adds no flag, so each agent starts on its own choice: "
       + Object.keys(d.defaults || {}).map((a) => a + " " + (dfl(a).label || "unknown")).join(", ") + ". Hover a Default chip for where it comes from."));
     const am = d.agent_models || {};
+    const rv = f.roles.find((r) => r.role === "review2"); st.review2 = (rv && rv.provider) || "grok";
+    // the agent a role's picker opens on: Claude Code for the desks, quick chat, the brief and the /code-review, the
+    // New session agent for sessions, workers and night tasks. The second reviewer's offers only its own agent
+    const CLAUDE_ROLES = ["chief", "support", "quick", "news", "review1"];
+    let redrawReview2 = () => {};
     f.roles.forEach((r) => { st.roles[r.role] = r.tier;
       // or a model of the role's own (tiers.parse_custom): "Model…" opens the picker, and what it holds is saved
-      const mp = modelPick(am, r.custom, (v) => { st.roles[r.role] = v; }); mp.hidden = !r.custom;
+      const pick = () => r.role === "review2" ? { only: st.review2 } : { start: CLAUDE_ROLES.includes(r.role) ? "claude" : st.provider };
+      let custom = !!r.custom, mp = modelPick(am, r.custom, (v) => { st.roles[r.role] = v; }, pick()); mp.hidden = !custom;
       const box = chipsOf(tierOpts.concat([["custom", "Model…"]]), r.custom ? "custom" : r.tier, (v) => {
-        mp.hidden = v !== "custom"; st.roles[r.role] = v === "custom" ? mp.choice() : v; });
+        custom = v === "custom"; mp.hidden = !custom; st.roles[r.role] = custom ? mp.choice() : v; });
       defChips.push([r.role, box.firstChild]); box.appendChild(mp);
+      if (r.role === "review2") redrawReview2 = () => {    // a new reviewer agent: a picker of its models only
+        const next = modelPick(am, null, (v) => { st.roles.review2 = v; }, pick()); next.hidden = !custom;
+        mp.replaceWith(next); mp = next; if (custom) st.roles.review2 = mp.choice(); };
       const rw = row(r.words, box);
       if (r.role === "news" && d.news_picked) rw.appendChild(el("span", "cmeta pwarn", "The brief uses " + d.news_picked + ", picked under Morning brief: choose Its tier there for this to apply.")); });
-    const rv = f.roles.find((r) => r.role === "review2"); st.review2 = (rv && rv.provider) || "grok"; relabel();
-    row("The second reviewer is", chipsOf(agentsL.filter((a) => a === "claude" || a === "grok").map((a) => [a, a]), st.review2, (v) => { st.review2 = v; relabel(); }),
+    relabel();
+    row("The second reviewer is", chipsOf(agentsL.filter((a) => a === "claude" || a === "grok").map((a) => [a, a]), st.review2, (v) => { st.review2 = v; relabel(); redrawReview2(); }),
       "Over 400 changed lines, nd checks asks for a second review by this agent");
     const ot = el("input"); ot.type = "checkbox"; ot.checked = st.other; ot.addEventListener("change", () => { st.other = ot.checked; });
     row("Never the agent that built the pull request", ot, "With this on, the second reviewer is another agent than the one that built the pull request, when one is allowed in the project");
