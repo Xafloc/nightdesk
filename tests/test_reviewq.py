@@ -83,7 +83,8 @@ class ReviewQueueTest(ChecksBase):
         commit(self.repo, "n.txt", "n\n", "a newer head")
         self.info["headRefOid"] = head(self.repo)
         reviewq.enqueue(self.db, str(self.repo), 7, "code-review", self.builder)   # its new head, queued
-        reviewq._moved_on(self.db, it, 0)                                 # (a check just made: no 2-minute wait now)
+        with self.db as conn:                                             # a check just made: no 2-minute wait now
+            conn.execute("INSERT INTO kv(key, value) VALUES (?, '0')", (f"reviewq_head_check_{it['id']}",))
         with mock.patch("nightdesk.review.head_now", lambda repo, pr: self.info["headRefOid"]):   # GitHub decides
             did = self.tick(1)
         self.assertIn("#7 code-review: cancelled (its head moved on)", did)
@@ -97,6 +98,42 @@ class ReviewQueueTest(ChecksBase):
         self.assertIn("would not count", row["note"])
         self.assertIn("#7 code-review: started", did)                     # the new head's review starts in its place
         self.assertNotIn("#7 code-review: requeued for its new head", did)   # one was queued already
+
+    def test_a_waiting_row_forces_one_github_read_then_the_two_minute_cap_holds(self):
+        it = self._running()                                              # #208's second review: never every tick
+        now = datetime.now(timezone.utc).timestamp()
+        asked = []
+
+        def queue_other():
+            with self.db as conn:
+                conn.execute("INSERT INTO review_queue(pr, repo, cwd, head, kind, caller, state, created_at)"
+                             " VALUES (7, ?, ?, ?, 'grok', ?, 'queued', 't')", (it["repo"], it["cwd"], "e" * 40, self.builder))
+        with mock.patch("nightdesk.review.head_now", lambda repo, pr: asked.append(pr) or it["head"]):
+            self.tick(now)                                                # the first, unforced read
+            queue_other()
+            self.tick(now + 30)                                           # a new row: one read at once
+            self.tick(now + 60)                                           # still waiting: the cap holds
+            self.tick(now + 90)
+            queue_other()
+            self.tick(now + 100)                                          # another new row: one more read
+        self.assertEqual(asked, [7, 7, 7])
+
+    def test_a_stopped_review_is_requeued_for_everyone_who_asked(self):
+        with self.db as conn:
+            other, _ = ledger.ensure_session(conn, "claude", "c-other2", status_if_new="live", name="Other", name_source="user")
+        it = self._running()
+        reviewq.enqueue(self.db, str(self.repo), 7, "code-review", other)  # a second caller of the same review
+        commit(self.repo, "q.txt", "q\n", "pushed")
+        self.info["headRefOid"] = head(self.repo)
+        with mock.patch("nightdesk.review.head_now", lambda repo, pr: self.info["headRefOid"]):
+            self.tick(datetime.now(timezone.utc).timestamp() + 400)
+        new = self.db.query("SELECT * FROM review_queue WHERE pr=7 AND id<>?", (it["id"],))[0]
+        self.assertEqual(reviewq._callers(dict(new)), [self.builder, other])
+        for to in (self.builder, other):
+            self.assertTrue(self.db.query("SELECT 1 FROM messages WHERE to_session_id=? AND text LIKE '%was stopped%'", (to,)))
+        self.assertEqual(reviewq.requeue_command({"pr": 7, "kind": "grok"}), "nd review 7 --by grok")
+        self.assertEqual(reviewq.requeue_command({"pr": 7, "kind": "code-review"}), "nd review 7 --code-review")
+        self.assertEqual(reviewq.requeue_command({"pr": 7, "kind": "claude"}), "nd checks 7 --start")
 
     def test_a_newer_row_naming_an_older_head_never_stops_the_live_review(self):
         it = self._running()                                              # #208's review: a false cancel

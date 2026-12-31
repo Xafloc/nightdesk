@@ -93,6 +93,13 @@ def enqueue(db: DB, cwd: str, pr: int, kind: str, caller: str, level: str = "med
     return {**dict(db.query("SELECT * FROM review_queue WHERE id=?", (cur.lastrowid,))[0]), "new": True}
 
 
+def requeue_command(it: dict) -> str:
+    """The command that queues this desk's review again: the Second Reviewer through nd checks, the others by desk."""
+    if it["kind"] == "claude":
+        return f"nd checks {it['pr']} --start"
+    return f"nd review {it['pr']}" + (" --by grok" if it["kind"] == "grok" else " --code-review")
+
+
 def _callers(it: dict) -> list[str]:
     import json
     try:
@@ -182,7 +189,7 @@ def _finish(db: DB, data, tmux, adapters, it: dict, state: str, note: str) -> No
         note = (note + " " + left[0].upper() + left[1:] + ".").strip()
     with db as conn:
         conn.execute("UPDATE review_queue SET state=?, note=?, ended_at=? WHERE id=?", (state, note or None, ledger.now_iso(), it["id"]))
-        conn.execute("DELETE FROM kv WHERE key=?", (f"reviewq_head_check_{it['id']}",))
+        conn.execute("DELETE FROM kv WHERE key IN (?, ?)", (f"reviewq_head_check_{it['id']}", f"reviewq_head_seen_{it['id']}"))
     if unended and state == "done":
         chief = board.chief_session(db)
         if chief:
@@ -195,9 +202,7 @@ def _finish(db: DB, data, tmux, adapters, it: dict, state: str, note: str) -> No
         _tell_callers(db, it)
     if state == "failed":
         text = (f"The {SLOTS[it['kind']]['name']} desk did not finish its review of #{it['pr']} at {it['head'][:9]}: "
-                + (f"{note} Queue it again with nd checks {it['pr']} --start if it is still needed." if it["kind"] == "claude"
-                   else f"{note} Queue it again with nd review {it['pr']}"
-                   + (" --by grok" if it["kind"] == "grok" else " --code-review") + " if it is still needed."))
+                + f"{note} Queue it again with {requeue_command(it)} if it is still needed.")
         for to in dict.fromkeys((board.chief_session(db), it["caller"] if it["caller"] != "owner" else None)):
             if to:
                 try:
@@ -256,17 +261,22 @@ def _moved_on(db: DB, r: dict, now: float) -> str | None:
     review queued for another head of the PR only asks it at once: a queue row's head can be older than the live one
     (a waiting row is moved to the live head only when it starts), so it is never proof (#208's review). A failed
     read is no answer, never a move."""
-    key = f"reviewq_head_check_{r['id']}"
-    newer = db.query("SELECT 1 FROM review_queue WHERE repo=? AND pr=? AND head<>? AND id>? AND state='queued'",
-                     (r["repo"], r["pr"], r["head"], r["id"]))
+    key, seen_key = f"reviewq_head_check_{r['id']}", f"reviewq_head_seen_{r['id']}"
+    # any kind counts: a row queued for another head says the PR may have moved, whichever desk it is for
+    newest = db.query("SELECT MAX(id) AS n FROM review_queue WHERE repo=? AND pr=? AND head<>? AND id>? AND"
+                      " state='queued'", (r["repo"], r["pr"], r["head"], r["id"]))[0]["n"]
+    seen = db.query("SELECT value FROM kv WHERE key=?", (seen_key,))
+    forced = bool(newest) and (not seen or int(seen[0]["value"] or 0) < newest)   # one read per new row, then the cap
     last = db.query("SELECT value FROM kv WHERE key=?", (key,))
     try:
-        if not newer and last and now - float(last[0]["value"]) < HEAD_CHECK:
+        if not forced and last and now - float(last[0]["value"]) < HEAD_CHECK:
             return None
     except ValueError:
         pass
     with db as conn:
         conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (key, str(now)))
+        if forced:
+            conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (seen_key, str(newest)))
     from . import review
     head = review.head_now(r["repo"], r["pr"])
     return head if head and head != r["head"] else None
@@ -278,20 +288,26 @@ def _requeue_moved(db: DB, r: dict, head: str) -> list[str]:
     if db.query("SELECT 1 FROM review_queue WHERE repo=? AND pr=? AND kind=? AND head=? AND state IN ('queued','running')",
                 (r["repo"], r["pr"], r["kind"], head)):
         return []
+    import json
     from . import mail
     cwd = r["cwd"] if r["cwd"] and os.path.isdir(r["cwd"]) else r["repo"]
+    callers = _callers(r)                    # everyone who asked: each is told, and each gets the new record
     try:
         it = enqueue(db, cwd, r["pr"], r["kind"], r["caller"], r.get("level") or "medium")
+        with db as conn:
+            conn.execute("UPDATE review_queue SET callers=? WHERE id=?",
+                         (json.dumps(list(dict.fromkeys(_callers(it) + callers))), it["id"]))
         text = (f"#{r['pr']} moved on to {it['head'][:9]}, so its {SLOTS[r['kind']]['name']} review of {r['head'][:9]} "
                 "was stopped and one of the new head is queued in its place.")
     except Refused as e:
         text = (f"#{r['pr']} moved on to {head[:9]}, so its {SLOTS[r['kind']]['name']} review of {r['head'][:9]} was "
-                f"stopped, and the new head could not be queued ({e}): queue it with nd checks {r['pr']} --start.")
-    if r["caller"] and r["caller"] != "owner":
-        try:
-            mail.send(db, r["caller"], text, sender="board", kind="clock")
-        except Refused:
-            pass
+                f"stopped, and the new head could not be queued ({e}): queue it with {requeue_command(r)}.")
+    for to in callers:
+        if to and to != "owner":
+            try:
+                mail.send(db, to, text, sender="board", kind="clock")
+            except Refused:
+                pass
     return [f"#{r['pr']} {r['kind']}: " + ("requeued for its new head" if "is queued" in text else "not requeued")]
 
 

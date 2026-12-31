@@ -130,7 +130,9 @@ class ReviewBriefTest(unittest.TestCase):
         import tempfile
         from types import SimpleNamespace
         from nightdesk import grok_runner
-        with tempfile.TemporaryDirectory() as d:
+        import os
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ):
+            os.environ.pop("GROK_CLAUDE_HOOKS_ENABLED", None)             # whatever the test process itself has
             a = SimpleNamespace(data=d, session_id="0" * 8 + "-0000-4000-8000-" + "0" * 12, cwd=d, name="R", read_only=True)
             self.assertEqual(grok_runner.Runner(a).env()["GROK_CLAUDE_HOOKS_ENABLED"], "false")
             a.read_only = False
