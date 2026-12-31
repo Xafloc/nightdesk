@@ -70,6 +70,14 @@ class MoveTest(TempCase):
         p = self.db.query("SELECT * FROM projects")
         self.assertEqual((len(p), p[0]["name"], p[0]["note"]), (1, "Tune Sync", "Makes sing-along videos."))
 
+    def test_a_merged_row_keeps_the_owners_reviewer_and_tier(self):
+        with self.db as conn:                       # Grok on #205: the reviewer was dropped by a two-row merge
+            conn.execute("UPDATE projects SET reviewer='grok', tier='hard' WHERE cwd=?", (str(self.old),))
+            conn.execute("INSERT INTO projects(cwd, name, created_at) VALUES (?, 'Tune Sync', ?)", (str(self.new), ledger.now_iso()))
+        moves.move(self.db, self.data, str(self.old), str(self.new))
+        p = self.db.query("SELECT * FROM projects")
+        self.assertEqual((len(p), p[0]["reviewer"], p[0]["tier"]), (1, "grok", "hard"))
+
     def test_two_different_notes_are_not_merged(self):
         with self.db as conn:
             conn.execute("INSERT INTO projects(cwd, created_at, note) VALUES (?, ?, 'Another note.')", (str(self.new), ledger.now_iso()))

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Reviews follow rule 9** (your YES on item 765): a pull request gets one review, by an agent other than the one
+  that wrote it (Claude Code's work by Grok, Grok's by Claude Code), whatever its size. A project's card can name who
+  reviews instead. A second review is only for changes to sign-in, security, permissions or data migrations
+  (`nd checks PR --sensitive`). `nd checks` reports against this, and says when only the author's own agent could
+  review. The second-reviewer settings in Admin, Models are gone.
 - **The chief's and support desks follow their role reliably.** A desk you set with its own Tier button (Default
   too) keeps that; any other desk follows its role through every Models save, including a change to a tier with the
   same model, or to a model for another agent. A desk on Default is no longer restarted for a model it never ran on.

@@ -1159,8 +1159,23 @@ function projectAgents(body, c) {
       prow.appendChild(c); }); };
   const c_cwd = c.cwd;
   drawPrimary(c.primary || "claude", c.agents || []);
+  // Who reviews its pull requests (rule 9, owner item 765; allow.reviewer): by default an agent other than the one
+  // that wrote it. nd checks says when the choice cannot be met (not allowed, or the author itself).
+  body.appendChild(el("div", "label flabel", "Who reviews its pull requests"));
+  body.appendChild(el("div", "cmeta", "By default an agent other than the one that wrote the change: Claude Code's work is reviewed by Grok, and Grok's by Claude Code. Only an agent allowed here can review."));
+  const rrow = el("div", "picker"); body.appendChild(rrow);
+  const drawReviewer = (cur, allowedNow) => { rrow.textContent = "";
+    [{ id: null, display: "Not the author" }, { id: "claude", display: "Claude Code" }].concat(choices).forEach((a) => {
+      const b = el("button", "pchip", a.display); b.setAttribute("aria-pressed", String((cur || null) === a.id));
+      const ok = !a.id || a.id === "claude" || allowedNow.includes(a.id);
+      b.disabled = !ok; if (!ok) b.title = "Allow " + a.display + " above first.";
+      b.addEventListener("click", async () => { try { const r = await post("/api/projects/agents", { cwd: c_cwd, reviewer: a.id });
+        drawReviewer(r.reviewer, r.agents || []); toast(a.id ? a.display + " reviews " + c.project + "'s pull requests." : c.project + "'s pull requests are reviewed by an agent other than the author."); }
+        catch (e) { if (e.message !== "signed out") toast(e.message, true); } });
+      rrow.appendChild(b); }); };
+  drawReviewer(c.reviewer, c.agents || []);
   body.addEventListener("change", () => setTimeout(async () => { try { const r = (await api("/api/projects/card?cwd=" + encodeURIComponent(c_cwd))).card;
-    drawPrimary(r.primary || "claude", r.agents || []); } catch (_) {} }, 400));
+    drawPrimary(r.primary || "claude", r.agents || []); drawReviewer(r.reviewer, r.agents || []); } catch (_) {} }, 400));
 }
 // Second agents (docs/SECOND-AGENT.md): install state, how the owner pays (plan or a weekly cap), this week's turns, settings.
 async function secondAgentsAdmin(body) {
@@ -2443,9 +2458,9 @@ function modelsAdmin(body) {
       body.insertBefore(cr, body.querySelector(".wsrow"));
       body.insertBefore(el("div", "cmeta", "Claude Code's own default model, from " + cd.path + ": Default uses it, unless a project's own settings or ANTHROPIC_MODEL name another. Changing it here changes Claude Code's default outside Nightdesk too. Only that line is changed; the file is backed up first, and Undo puts it back while the model is still the one set here. Set and Undo reload this form: save other changes here first."), cr); }
     const dfl = (a) => ((d.defaults || {})[a] || {});   // what Default starts each agent on (tiers.default_shown)
-    // Default as each role really runs it (tiers.role_defaults): quick chat and the brief their own model, the chief
-    // and the first reviewer Claude Code's; sessions, workers and night tasks the agent New session starts on, and the
-    // second reviewer its own agent. Redrawn when either agent chip changes.
+    // Default as each role really runs it (tiers.role_defaults): quick chat and the brief their own model, the desks,
+    // night tasks and the first reviewer Claude Code's; sessions and workers the agent New session starts on, and the
+    // second reviewer its saved agent. Redrawn when New session's agent changes.
     const dfltOf = (role) => (d.role_defaults || {})[role] || dfl(role === "review2" ? st.review2 : st.provider);
     const defChips = [];
     const relabel = () => defChips.forEach(([role, c]) => { const x = dfltOf(role); c.textContent = "Default" + (x.label ? " · " + x.label : ""); c.title = x.title || ""; });
@@ -2461,7 +2476,8 @@ function modelsAdmin(body) {
     let redrawReview2 = () => {};
     f.roles.forEach((r) => { st.roles[r.role] = r.tier;
       // or a model of the role's own (tiers.parse_custom): "Model…" opens the picker, and what it holds is saved
-      const pick = () => r.role === "review2" ? { only: st.review2 } : { start: CLAUDE_ROLES.includes(r.role) ? "claude" : st.provider };
+      // review2's model applies to Grok's reviews and Claude Code's second review (rule 9): either agent's, from its own
+      const pick = () => r.role === "review2" ? { start: st.review2 } : { start: CLAUDE_ROLES.includes(r.role) ? "claude" : st.provider };
       let custom = !!r.custom, mp = modelPick(am, r.custom, (v) => { st.roles[r.role] = v; }, pick()); mp.hidden = !custom;
       const box = chipsOf(tierOpts.concat([["custom", "Model…"]]), r.custom ? "custom" : r.tier, (v) => {
         custom = v === "custom"; mp.hidden = !custom; st.roles[r.role] = custom ? mp.choice() : v; });
@@ -2474,10 +2490,9 @@ function modelsAdmin(body) {
       const rw = row(r.words, box);
       if (r.role === "news" && d.news_picked) rw.appendChild(el("span", "cmeta pwarn", "The brief uses " + d.news_picked + ", picked under Morning brief: choose Its tier there for this to apply.")); });
     relabel();
-    row("The second reviewer is", chipsOf(agentsL.filter((a) => a === "claude" || a === "grok").map((a) => [a, a]), st.review2, (v) => { st.review2 = v; relabel(); redrawReview2(); }),
-      "Over 400 changed lines, nd checks asks for a second review by this agent");
-    const ot = el("input"); ot.type = "checkbox"; ot.checked = st.other; ot.addEventListener("change", () => { st.other = ot.checked; });
-    row("Never the agent that built the pull request", ot, "With this on, the second reviewer is another agent than the one that built the pull request, when one is allowed in the project");
+    // who reviews is rule 9's (owner item 765), set per project on its card: the old second-reviewer settings are
+    // left as saved, unshown and unused
+    body.appendChild(el("div", "cmeta", "Who reviews a pull request is set on each project's card: by default an agent other than the one that wrote it (rule 9). A second review is only for changes to sign-in, security, permissions or data migrations. The two review rows above set the model those reviews run on."));
     // only what differs from config.toml is saved, so a later config.toml edit still shows through the rest
     const b = d.base; const baseRole = Object.fromEntries(b.roles.map((r) => [r.role, r.role === "review2" && !r.custom ? (r.provider || "grok") + " " + r.tier : r.tier]));
     // the second reviewer's own model names its agent itself: the provider chips apply to a tier only

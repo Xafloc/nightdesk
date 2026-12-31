@@ -103,11 +103,13 @@ inside the night budget the owner already sets.
 
 ## 3. Automatic code review before the chief's go
 
-**What runs.** On every PR that the chief would approve under rules 1, 3 or 6, a local `/code-review medium` runs
-before the chief is asked.
+**What runs.** On every PR that the chief would approve under rules 1, 3 or 6, one review runs before the chief is
+asked (rule 9, owner item 765): by an agent other than the one that wrote it, Grok for Claude Code's work and Claude
+Code's `/code-review medium` for Grok's, unless the project's card names the reviewer (`projects.reviewer`).
 
 **Where it runs: in a session, not in CI.**
-- **Local `/code-review`.** It runs inside a Claude Code session on any plan and counts against the owner's plan usage.
+- **Local reviews.** Claude Code's `/code-review` and Grok's review each run in a read-only session of their own and
+  count against the owner's plan for that agent.
   `claude -p` runs it non-interactively and prints the findings.
 - **CI (claude-code-action).** It would need either API tokens plus Actions minutes, or the owner's long-lived token
   stored as a GitHub secret. That puts the token outside the machine, which our token rules forbid.
@@ -131,10 +133,10 @@ So the review runs here: `review.start` gains a `claude` mode.
   section 1.
 - Rules 1, 3 and 6 themselves change only by the owner's word on the board.
 
-**Cross-model for large changes.** When the diff is over a threshold (proposed: 400 changed lines, or any file under
-the rule 1 exclusions), `nd review PR --agent grok` also runs: Grok, read-only, in its own worktree. This is the review
-path already built in 0.1.80. The chief waits for both. They disagree in the open: both reports go to the session,
-which answers each finding.
+**A second review, for sensitive changes only.** Whatever the size, a change to sign-in, security, permissions or data
+migrations also gets a second review (`nd checks PR --start --sensitive`): by a third agent where one exists, else
+Claude Code. The chief waits for both. They disagree in the open: both reports go to the session, which answers each
+finding. (Until rule 9, a size threshold of 400 changed lines asked for a Grok review too; that is gone.)
 
 **Cost.**
 - A medium review of a typical Nightdesk PR is one background subagent's turn, of minutes, on the owner's plan.
@@ -321,7 +323,9 @@ approval rules themselves, so it needs the owner's YES on the board, not the chi
 
 1. A passing verify run and a code review on the PR head will gate the chief's release approvals. The chief proposes
    the rule text on the board once phases C and D are built; until the owner agrees it, the rules are unchanged.
-2. The second review runs above 400 changed lines: Grok by default, or the agent `[roles] review2` names.
+2. The second review runs above 400 changed lines: Grok by default, or the agent `[roles] review2` names. Replaced by
+   rule 9 (owner item 765): one review by an agent other than the author, set per project, and a second only for
+   sign-in, security, permissions or data migrations, whatever the size.
 3. No upkeep routine is ticked by default.
 4. The worktree survey and the block roundup run on Sunday night.
 5. Shortened blocked commands are kept for 30 days.

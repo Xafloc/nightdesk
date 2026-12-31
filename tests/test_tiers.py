@@ -544,6 +544,7 @@ class LaunchByTierTest(TempCase):
         self.assertNotIn("None", str(e.exception))
         out = tiers.role_defaults(self.db, {"claude": self.a})
         self.assertEqual(out["support"], out["chief"])
+        self.assertEqual(out["night"], out["chief"])                    # night tasks run on Claude Code
 
     def test_switching_a_stopped_chat_takes_effect_at_its_next_start(self):
         res = self.launch(tier="light")
@@ -942,7 +943,7 @@ class PageSettingsTest(TempCase):
 
     def test_the_model_picker_opens_on_the_agent_that_runs_it(self):
         js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()
-        self.assertIn('{ only: st.review2 }', js)                     # the second reviewer: its chips pick the agent
+        self.assertIn('r.role === "review2" ? { start: st.review2 }', js)    # rule 9: no reviewer chips; either agent's model
         self.assertIn('{ start: c.primary || "claude" }', js)         # a project's card: its primary agent
         self.assertIn('if (opts.only && cur && cur.provider !== opts.only) cur = null;', js)
         self.assertIn('const CLAUDE_ROLES = ["chief", "support", "night", "quick", "news", "review1"];', js)   # night: Claude
