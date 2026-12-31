@@ -20,7 +20,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from . import auth, control, importer, inbox, liveness, mail, prefs, queries, readings, registry, standing, term, tmuxctl, uploads
-from . import agents, allow, board, budget, cards, clock, floor, looks, news, releases, updates, notify, plugins, prompts, quick, registers, screen, shown, monitor, tiers, upkeep, workspaces
+from . import agents, allow, board, budget, cards, clock, floor, looks, news, releases, updates, notify, plugins, prompts, quick, registers, screen, shown, monitor, tiers, upkeep, workspaces, claude_default
 from .channels import ntfy as ntfy_channel, webpush
 from .adapters import grok as grok_adapter
 from .config import Settings
@@ -719,6 +719,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             return {"in_force": tiers.describe(cfg), "base": tiers.describe(settings.tiers),
                     "saved": tiers.page_settings(db), "unused": unused,
                     "defaults": {n: tiers.default_shown(db, n, a) for n, a in adapters.items()},
+                    "claude_default": claude_default.view(db, claude) if claude else None,
                     "role_defaults": tiers.role_defaults(db, adapters),
                     "save_refused": tiers.CONFIG_FIRST if settings.tiers_error else None, "error": " ".join(x for x in (settings.tiers_error, err) if x) or None,
                     "problems": tiers.problems(cfg, claude) if claude else [], "agents": list(adapters),
@@ -727,6 +728,17 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                     "claude_efforts": claude.efforts() if claude else [],
                     "news_picked": news.view(db).get("picked") and news.model(db)}
         return JSONResponse(await asyncio.to_thread(read))
+
+    async def api_claude_default(request: Request):
+        """Claude Code's own default model, the `model` line in its settings.json (claude_default.py, owner item
+        725). The page is the only writer: it changes the owner's own Claude Code settings."""
+        claude = adapters.get("claude")
+        if not claude:
+            return JSONResponse({"error": "Claude Code is not set up here."}, 409)
+        b = await body_of(request)
+        if b.get("undo") is True:
+            return await act(claude_default.undo, db, data, claude)
+        return await act(claude_default.set_model, db, data, claude, b.get("model"))
 
     async def api_project_upkeep(request: Request):
         """The owner's weekly upkeep for one project (upkeep.py). The page is its only writer."""
@@ -1228,6 +1240,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/projects/upkeep", api_project_upkeep, methods=["POST"]),
         Route("/api/projects/tier", api_project_tier, methods=["POST"]),
         Route("/api/models", api_models, methods=["GET", "POST"]),
+        Route("/api/models/claude-default", api_claude_default, methods=["POST"]),
         Route("/api/agents/second", api_second_agents, methods=["GET", "POST"]),
         Route("/api/workspaces", api_workspaces, methods=["GET", "POST"]),
         Route("/api/messages", api_messages),

@@ -9,6 +9,11 @@
   as such) and its effort if set, else Claude Code's own; Grok's own
   default as its server sends it (Grok 4.7, high). Quick chat and the brief show the model they really use with no
   tier (Haiku, Sonnet), and the chief and the first reviewer Claude Code's. Anything that cannot be read says so.
+- **Claude Code's own default model can be set in Admin, Models** (your YES on item 725). It changes the `model`
+  line in `~/.claude/settings.json`, so it is Claude Code's default outside Nightdesk too, and the page says so.
+  Only that line changes, only to a model Claude Code lists or one of its aliases (opus follows its newest Opus);
+  the file is backed up first (only the latest copy is kept), and Undo puts it back.
+  Running sessions keep their model until they restart.
 
 ## 0.1.104
 
