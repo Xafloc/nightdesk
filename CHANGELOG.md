@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.108
 
 - **Reviews follow rule 9** (your YES on item 765): a pull request gets one review, by an agent other than the one
   that wrote it (Claude Code's work by Grok, Grok's by Claude Code), whatever its size. A project's card can name who
