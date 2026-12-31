@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.105
 
 - **Default says what it is** (your YES on item 715): beside each Default chip (New session, Admin, Models, a
   project's card), the model and effort the agent starts on with no flag, read from its own settings: Claude Code's
