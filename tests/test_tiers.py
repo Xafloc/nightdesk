@@ -501,16 +501,19 @@ class LaunchByTierTest(TempCase):
         tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, sid, "light", 0)   # set to Light by hand
         said = self._save({"chief": "hard"})                              # Default -> Hard: it was not on Default
         self.assertEqual(said, ["Chief keeps the model it is on: it was not on its role's previous choice."])
-        self.assertEqual(tiers.follows_mark(self.db, sid), tiers.BY_HAND)  # judged once, kept
-        self.assertEqual(self._save({"chief": "light"}), ["Chief keeps the tier picked with its own Tier button."])
-        self.assertEqual(self._save({"chief": "hard"}), ["Chief keeps the tier picked with its own Tier button."])
+        self.assertEqual(tiers.follows_mark(self.db, sid), tiers.KEPT)     # judged once, remembered
+        self.assertEqual(self._save({"chief": "light"}),
+                         ["Chief keeps the model it is on: it was not on its role's previous choice."])
+        self.assertEqual(self._save({"chief": "hard"}),
+                         ["Chief keeps the model it is on: it was not on its role's previous choice."])
         self.assertEqual(tiers.switch_opts(self.db, sid), {"model": "haiku"})   # still the Light it was given
 
-    def test_a_refused_move_leaves_the_mark_as_it_was(self):
-        sid = self._desk("Chief", "chief")                                # no mark, as before marks were kept
+    def test_a_refused_move_still_follows_its_role(self):
+        sid = self._desk("Chief", "chief")                                # on Default, its role's choice
         said = self._save({"chief": "premium"})                           # max: an effort the agent does not list
-        self.assertIn("was not moved", said[0])
-        self.assertIsNone(tiers.follows_mark(self.db, sid))
+        self.assertIn("was not moved", said[0])                           # said on the save and its card
+        self.assertEqual(tiers.follows_mark(self.db, sid), tiers.FOLLOWS)  # it is the role's desk: the next save moves it
+        self.assertEqual(self._save({"chief": "hard"}), ["Chief: starts on it next time."])
 
     def test_a_tier_picked_by_hand_stays_whatever_the_role_does_default_too(self):
         sid = self._desk("Chief", "chief")
