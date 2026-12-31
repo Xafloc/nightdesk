@@ -6,7 +6,9 @@ import subprocess
 import unittest
 from pathlib import Path
 
-JS = (Path(__file__).resolve().parent.parent / "web" / "static" / "app.js").read_text()
+WEB = Path(__file__).resolve().parent.parent / "web" / "static"
+JS = (WEB / "app.js").read_text()
+CSS = (WEB / "app.css").read_text()
 
 HARNESS = r"""
 class WheelEvent { constructor(type, o) { Object.assign(this, o, { type }); } }
@@ -31,6 +33,11 @@ console.log(JSON.stringify([run("vt200", [300, 296, 280, 250, 270]), run("none",
 class TouchScroll(unittest.TestCase):
     def test_terminal_wires_it(self):
         self.assertIn("t.open(holder); fit.fit(); touchScroll(holder, t);", JS)
+
+    def test_the_browser_never_takes_the_drag(self):
+        # Under the slop nothing is prevented yet: without this, iOS can claim the gesture and cancel the touch.
+        rule = re.search(r"\.termbox \{[^}]*\}", CSS).group(0)
+        self.assertIn("touch-action: none", rule)
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_drag_becomes_wheel_only_with_mouse_events(self):
