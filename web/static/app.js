@@ -1047,34 +1047,79 @@ function projectUpkeep(body, c) {
 // when starting. "Its roles" goes back to Admin, Models. Saved at once on the folder's own project (never a parent's,
 // so a sibling never changes); the page is its only writer, and redraws from what the save says is now in force.
 const baseName = (p) => String(p || "").replace(/\/+$/, "").replace(/^.*\//, "");
+// A model of the owner's own instead of a tier (tiers.parse_custom): "agent:model effort". `am` is each agent's
+// models and effort levels (agent_models); `cur` the saved one ({provider, model, effort}) or null. `opts.start`: the
+// agent it opens on when nothing is saved (a project's primary, a role's agent); `opts.only`: the one agent it offers
+// (the second reviewer's: its chips choose the agent, the picker only its model). box.choice() gives the text to
+// save, "" while no model is typed.
+const ownOf = (v) => { const m = /^([^:\s]+):(\S+)(?:\s+(\S+))?$/.exec(v || ""); return m ? { provider: m[1], model: m[2], effort: m[3] || null } : null; };
+const ownWords = (v) => { const m = /^([^:\s]+):(\S+)(?:\s+(\S+))?$/.exec(v || ""); return m ? m[2] + (m[3] ? " " + m[3] : "") + " (" + m[1] + ")" : v; };
+function modelPick(am, cur, onchange, opts) {
+  opts = opts || {}; const box = el("span", "picker mpick");
+  const names = opts.only ? [opts.only] : Object.keys(am || {});
+  if (opts.only && cur && cur.provider !== opts.only) cur = null;      // another agent's model is not this one's
+  const ag = el("select", "finput short"); names.forEach((n) => { const o = el("option", "", n); o.value = n; ag.appendChild(o); });
+  ag.value = (cur && cur.provider) || (names.includes(opts.start) ? opts.start : names[0]) || "";
+  ag.disabled = !!opts.only;
+  ag.title = opts.only ? "The second reviewer's agent: change it with its own chips" : "Which agent this model is for: other agents keep their own";
+  const mi = el("input", "finput short"); mi.placeholder = "model"; mi.spellcheck = false; mi.value = (cur && cur.model) || "";
+  mi.style.width = "17em"; mi.style.maxWidth = "100%";   // a whole model id shows
+  const dl = el("datalist"); dl.id = "mp" + Math.random().toString(36).slice(2); mi.setAttribute("list", dl.id);
+  const es = el("select", "finput short"); let first = (cur && cur.effort) || "";
+  const fill = () => { const a = (am || {})[ag.value] || { models: [], efforts: [] };
+    dl.replaceChildren(...a.models.map((m) => { const o = el("option"); o.value = m; return o; }));
+    // the saved effort is always offered, so a redraw never drops it
+    es.replaceChildren(...[...new Set([""].concat(a.efforts, first ? [first] : []))].map((x) => { const o = el("option", "", x || "no effort"); o.value = x; return o; }));
+    es.value = first; first = ""; es.hidden = es.options.length < 2; };
+  fill();
+  box.choice = () => mi.value.trim() ? ag.value + ":" + mi.value.trim() + (es.value ? " " + es.value : "") : "";
+  const ch = () => onchange && onchange(box.choice());
+  ag.addEventListener("change", () => { fill(); ch(); }); mi.addEventListener("input", ch); es.addEventListener("change", ch);
+  box.append(ag, mi, dl, es); return box;
+}
 function projectTier(body, c) {
   const box = el("div"); body.appendChild(box);
   const TIERL = [["", "Its roles"], ["default", "Default"], ["light", "Light"], ["normal", "Normal"], ["hard", "Hard"], ["premium", "Premium"]];
 
-  const label = (v) => (TIERL.find(([x]) => x === (v || "")) || [, v])[1];
+  const label = (v) => (TIERL.find(([x]) => x === (v || "")) || [, ownWords(v)])[1];
+  let agentModels = null;              // read once, when Model… first opens
+  const save = async (v) => {
+    try { const r = await post("/api/projects/tier", { cwd: c.cwd, tier: v || null });
+      Object.assign(c, { tier: r.tier, tier_own: r.tier_own, tier_project: r.tier_project, tier_from: r.tier_from });
+      draw();
+      toast(r.tier_own ? "New sessions in " + baseName(r.cwd) + " start on " + label(r.tier_own) + "."
+        : r.tier_from ? baseName(r.cwd) + " has no tier of its own now: it uses " + baseName(r.tier_from) + "'s, " + label(r.tier) + "."
+        : baseName(r.cwd) + " follows the roles' tiers again."); }
+    catch (e) { if (e.message !== "signed out") toast(e.message, true); } };
   const draw = () => {
     box.replaceChildren();
-    box.appendChild(el("div", "label flabel", "Tier for new sessions here"));
-    box.appendChild(el("div", "cmeta", "Sessions, workers and night tasks started in this project use it, unless a tier, model or effort is picked when starting. A running chat keeps its own (its Tier button switches it)."));
+    box.appendChild(el("div", "label flabel", "Tier or model for new sessions here"));
+    box.appendChild(el("div", "cmeta", "Sessions, workers and night tasks started in this project use it, unless a tier, model or effort is picked when starting. A running chat keeps its own (its Tier button switches it). A model is for one agent: the project's other agents keep their roles' tiers."));
     if (c.tier_project) box.appendChild(el("div", "cmeta", "This folder is part of the " + baseName(c.tier_project) + " project: a tier picked here applies to the whole project."));
     if (c.tier_from) box.appendChild(el("div", "cmeta", "No tier is set on this project, so it uses " + baseName(c.tier_from) + "'s: " + label(c.tier) + ". Picking one here sets its own; " + baseName(c.tier_from) + " and the projects beside it do not change."));
-    const row = el("div", "picker"); const now = c.tier_own || "";
+    const row = el("div", "picker"); const own = !!(c.tier_own && c.tier_own.includes(":")); const now = own ? "custom" : (c.tier_own || "");
     TIERL.forEach(([v, t]) => {
       const b = el("button", "pchip", v === "" && c.tier_from ? "From " + baseName(c.tier_from) : t); b.setAttribute("aria-pressed", String(now === v));
       const x = c.tier_default || {};   // what Default starts this project's agent on, its own settings read (tiers.default_shown)
       if (v === "default" && x.label) b.textContent = "Default · " + x.label;
       b.title = v === "" ? (c.tier_from ? "Nothing set on this project: it uses " + baseName(c.tier_from) + "'s tier" : "The tier each role has in Admin, Models") : v === "default" ? "No model or effort flag: the agent's own choice" : "";
       if (v === "default" && x.title) b.title += ". " + x.title;
-      b.addEventListener("click", async () => {
-        try { const r = await post("/api/projects/tier", { cwd: c.cwd, tier: v || null });
-          Object.assign(c, { tier: r.tier, tier_own: r.tier_own, tier_project: r.tier_project, tier_from: r.tier_from });
-          draw();
-          toast(r.tier_own ? "New sessions in " + baseName(r.cwd) + " start on " + label(r.tier_own) + "."
-            : r.tier_from ? baseName(r.cwd) + " has no tier of its own now: it uses " + baseName(r.tier_from) + "'s, " + label(r.tier) + "."
-            : baseName(r.cwd) + " follows the roles' tiers again."); }
-        catch (e) { if (e.message !== "signed out") toast(e.message, true); } });
+      b.addEventListener("click", () => save(v));
       row.appendChild(b); });
-    box.appendChild(row);
+    // a model of its own: picked, then Use (a half-typed model is never saved). The agents' model and effort lists
+    // are read only when it opens (Claude Code's effort levels come from `claude --help`): the card opens at once
+    const pk = el("span", "picker"); pk.hidden = true;
+    const open = async () => {
+      if (!agentModels) { try { agentModels = await api("/api/models/agents"); } catch (e) { if (e.message !== "signed out") toast(e.message, true); return; } }
+      if (!pk.firstChild) {
+        const mp = modelPick(agentModels, ownOf(c.tier_own), null, { start: c.primary || "claude" });   // its sessions' agent
+        pk.append(mp, btn("Use", "tiny", () => { const v = mp.choice(); if (!v) return toast("Type or pick a model first.", true); save(v); })); }
+      pk.hidden = false; };
+    const mb = el("button", "pchip", own ? "Model · " + label(c.tier_own) : "Model…"); mb.setAttribute("aria-pressed", String(own));
+    mb.title = "A model and effort of this project's own, instead of a tier";
+    mb.addEventListener("click", () => { if (pk.hidden) open(); else pk.hidden = true; });
+    row.appendChild(mb); box.appendChild(row); box.appendChild(pk);
+    if (own) open();
   };
   draw();
 }
@@ -2352,7 +2397,7 @@ function lookAdmin(body) {
 // starting values; what is saved here lies over it and applies at once. The page is the only writer.
 function modelsAdmin(body) {
   body.textContent = "";
-  body.appendChild(el("p", "ftext", "A tier is a model and an effort level. Light, Normal, Hard and Premium mean what each agent's table says; each kind of work uses a tier (Default adds no flag: the agent's own choice). A tier picked when starting a session wins, and a project's card can set its own. Saved here, it applies to sessions started from now on; config.toml gives the starting values."));
+  body.appendChild(el("p", "ftext", "A tier is a model and an effort level. Light, Normal, Hard and Premium mean what each agent's table says; each kind of work uses a tier (Default adds no flag: the agent's own choice), or a model of its own (Model…: for that agent only; the others keep their own). A tier picked when starting a session wins, and a project's card can set its own. Saved here, it applies to sessions started from now on, and moves the chief's and the support desk to it once their turn is over; config.toml gives the starting values."));
   api("/api/models").then((d) => {
     const f = d.in_force; const tiersL = d.tiers;
     if (d.error) body.appendChild(el("div", "cmeta pwarn", d.error));
@@ -2405,22 +2450,38 @@ function modelsAdmin(body) {
     const tierOpts = [["default", "Default"]].concat(tiersL.map((t) => [t, t[0].toUpperCase() + t.slice(1)]));
     body.appendChild(el("div", "cmeta", "Default adds no flag, so each agent starts on its own choice: "
       + Object.keys(d.defaults || {}).map((a) => a + " " + (dfl(a).label || "unknown")).join(", ") + ". Hover a Default chip for where it comes from."));
+    const am = d.agent_models || {};
+    const rv = f.roles.find((r) => r.role === "review2"); st.review2 = (rv && rv.provider) || "grok";
+    // the agent a role's picker opens on: Claude Code for the desks, quick chat, the brief and the /code-review, the
+    // New session agent for sessions, workers and night tasks. The second reviewer's offers only its own agent
+    const CLAUDE_ROLES = ["chief", "support", "quick", "news", "review1"];
+    let redrawReview2 = () => {};
     f.roles.forEach((r) => { st.roles[r.role] = r.tier;
-      const box = chipsOf(tierOpts, r.tier, (v) => { st.roles[r.role] = v; }); defChips.push([r.role, box.firstChild]);
+      // or a model of the role's own (tiers.parse_custom): "Model…" opens the picker, and what it holds is saved
+      const pick = () => r.role === "review2" ? { only: st.review2 } : { start: CLAUDE_ROLES.includes(r.role) ? "claude" : st.provider };
+      let custom = !!r.custom, mp = modelPick(am, r.custom, (v) => { st.roles[r.role] = v; }, pick()); mp.hidden = !custom;
+      const box = chipsOf(tierOpts.concat([["custom", "Model…"]]), r.custom ? "custom" : r.tier, (v) => {
+        custom = v === "custom"; mp.hidden = !custom; st.roles[r.role] = custom ? mp.choice() : v; });
+      defChips.push([r.role, box.firstChild]); box.appendChild(mp);
+      if (r.role === "review2") redrawReview2 = () => {    // a new reviewer agent: a picker of its models only
+        const next = modelPick(am, null, (v) => { st.roles.review2 = v; }, pick()); next.hidden = !custom;
+        mp.replaceWith(next); mp = next; if (custom) st.roles.review2 = mp.choice(); };
       const rw = row(r.words, box);
       if (r.role === "news" && d.news_picked) rw.appendChild(el("span", "cmeta pwarn", "The brief uses " + d.news_picked + ", picked under Morning brief: choose Its tier there for this to apply.")); });
-    const rv = f.roles.find((r) => r.role === "review2"); st.review2 = (rv && rv.provider) || "grok"; relabel();
-    row("The second reviewer is", chipsOf(agentsL.filter((a) => a === "claude" || a === "grok").map((a) => [a, a]), st.review2, (v) => { st.review2 = v; relabel(); }),
+    relabel();
+    row("The second reviewer is", chipsOf(agentsL.filter((a) => a === "claude" || a === "grok").map((a) => [a, a]), st.review2, (v) => { st.review2 = v; relabel(); redrawReview2(); }),
       "Over 400 changed lines, nd checks asks for a second review by this agent");
     const ot = el("input"); ot.type = "checkbox"; ot.checked = st.other; ot.addEventListener("change", () => { st.other = ot.checked; });
     row("Never the agent that built the pull request", ot, "With this on, the second reviewer is another agent than the one that built the pull request, when one is allowed in the project");
     // only what differs from config.toml is saved, so a later config.toml edit still shows through the rest
-    const b = d.base; const baseRole = Object.fromEntries(b.roles.map((r) => [r.role, r.role === "review2" ? (r.provider || "grok") + " " + r.tier : r.tier]));
+    const b = d.base; const baseRole = Object.fromEntries(b.roles.map((r) => [r.role, r.role === "review2" && !r.custom ? (r.provider || "grok") + " " + r.tier : r.tier]));
+    // the second reviewer's own model names its agent itself: the provider chips apply to a tier only
+    const r2 = () => (st.roles.review2 || "").includes(":") ? st.roles.review2 : st.review2 + " " + st.roles.review2;
     const settings = () => { const tiersO = {}, roles = {}, out = {};
       if (st.provider !== b.provider) tiersO.provider = st.provider;
       Object.entries(st.tables).forEach(([p, t]) => Object.entries(t).forEach(([k, fn]) => { const v = fn();
         if (v !== null && v !== ((b.tables[p] || {})[k] || "")) (tiersO[p] = tiersO[p] || {})[k] = v; }));
-      Object.entries(Object.assign({}, st.roles, { review2: st.review2 + " " + st.roles.review2 })).forEach(([r, v]) => { if (v !== baseRole[r]) roles[r] = v; });
+      Object.entries(Object.assign({}, st.roles, { review2: r2() })).forEach(([r, v]) => { if (v !== baseRole[r]) roles[r] = v; });
       if (Object.keys(tiersO).length) out.tiers = tiersO;
       if (Object.keys(roles).length) out.roles = roles;
       if (st.other !== !!b.other_than_author) out.reviews = { other_than_author: st.other };
@@ -2439,7 +2500,11 @@ function modelsAdmin(body) {
       return out; };
     const acts = el("div", "picker");
     if (d.save_refused) body.appendChild(el("div", "cmeta pwarn", d.save_refused));   // config.toml first: a Save could drop a saved value
-    if (!d.save_refused) acts.appendChild(btn("Save", "tiny primary", async () => { try { await post("/api/models", { settings: withKept(settings()) }); toast("Saved. Sessions started from now on use it."); modelsAdmin(body); } catch (e) { toast(e.message, true); } }));
+    if (!d.save_refused) acts.appendChild(btn("Save", "tiny primary", async () => {
+      const blank = f.roles.find((r) => st.roles[r.role] === "");
+      if (blank) return toast("Type or pick a model for " + blank.words + ", or pick a tier.", true);
+      try { const x = await post("/api/models", { settings: withKept(settings()) });
+        toast(["Saved. Sessions started from now on use it."].concat(x.desks || []).join(" ")); modelsAdmin(body); } catch (e) { toast(e.message, true); } }));
     if (!d.save_refused && Object.keys(d.saved || {}).length) acts.appendChild(btn("Use config.toml's", "tiny", async () => { try { await post("/api/models", { reset: true }); toast("Back to config.toml's settings."); modelsAdmin(body); } catch (e) { toast(e.message, true); } }));
     body.appendChild(acts);
   }).catch((e) => body.appendChild(el("div", "empty", e.message)));
