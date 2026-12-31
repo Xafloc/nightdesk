@@ -48,7 +48,7 @@ remote_control = true
 # Model tiers and roles (`nd tiers` shows them). These are the starting values: Admin, Models sets them on the page,
 # at once, and a project's card can set its own tier. An edit here needs a restart. A tier is a model, then an effort level if any; change
 # one line to move a tier. A role is a tier, read from the table of whichever agent does that work; "default" adds no
-# flag (the agent's own choice). Only review2 also names a provider: who gives the second review. A model or effort you name yourself always wins
+# flag (the agent's own choice). Who reviews a pull request is rule 9's, set on each project's card, not here. A model or effort you name yourself always wins
 # over a role; beside a tier you named, it replaces only that half. A tier applies when a session starts: a resume
 # keeps the model it was on, and a /model or /effort you use inside a chat is Claude Code's to keep.
 # [tiers]
@@ -71,7 +71,7 @@ remote_control = true
 # night = "normal"      # night tasks, unless the task names its own model
 # quick = "light"       # quick chat
 # news = "light"        # the morning brief, unless you picked its model in Admin
-# review1 = "default"   # the first reviewer
-# review2 = "default"  # the second review, over 400 changed lines: Grok, or "claude normal" for Claude Code
+# review1 = "default"   # a review by Claude Code (/code-review)
+# review2 = "default"   # a review by Grok, or Claude Code's second review (a provider named here is no longer used)
 # [reviews]
-# other_than_author = false   # true: the second reviewer is never the agent that built the pull request
+# other_than_author: no longer used. Since rule 9 a review is always by an agent other than the author by default

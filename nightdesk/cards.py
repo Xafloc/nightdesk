@@ -256,7 +256,7 @@ def card(db: DB, name: str | None = None, *, cwd: str | None = None) -> dict:
             "sessions": p["sessions"], "live": p["live"], "started": p["started"], "last_worked": p["last_worked"],
             "files": shown.files_for_project(db, p["cwd"]),
             "agents": allow.allowed(db, p["cwd"]), "agent_choices": allow.choices(),
-            "primary": allow.primary(db, p["cwd"]),
+            "primary": allow.primary(db, p["cwd"]), "reviewer": allow.reviewer(db, p["cwd"]),
             # as launches read it: its project's own tier, else the nearest one set above (tiers.tier_view)
             **tiers.tier_view(db, p["cwd"]),
             **_checks(db, p["cwd"], root)}

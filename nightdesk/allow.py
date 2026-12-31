@@ -71,6 +71,27 @@ def primary(db: DB, cwd: str) -> str:
     return p if p and p in allowed(db, cwd) else ALWAYS
 
 
+def reviewer(db: DB, cwd: str) -> str | None:
+    """Who reviews this project's pull requests (rule 9, owner item 765): an agent the owner chose on its card, or
+    None for the default, an agent other than the one that wrote the change (checks.reviewers)."""
+    proj = project_of(db, cwd)
+    r = db.query("SELECT reviewer FROM projects WHERE cwd=?", (proj,)) if proj else []
+    return (r[0]["reviewer"] or None) if r else None
+
+
+def set_reviewer(db: DB, data: Path, cwd: str, agent) -> dict:
+    """The owner's choice of reviewer for one project: an agent, or None (not the author). Page only
+    (server.api_project_agents). An agent not allowed here can be chosen; `nd checks` then says it cannot review."""
+    if agent is not None and agent not in [ALWAYS] + [c["id"] for c in choices()]:
+        raise Refused("Choose the reviewer from the list.")
+    if not cwd or not db.query("SELECT 1 FROM projects WHERE cwd=?", (cwd,)):
+        raise Refused("Nightdesk does not know that project.")
+    with db as conn:
+        conn.execute("UPDATE projects SET reviewer=? WHERE cwd=?", (agent, cwd))
+    control.log_action(data, f"project {cwd!r} reviewer set to {agent or 'not the author'}")
+    return {"cwd": cwd, "agents": allowed(db, cwd), "primary": primary(db, cwd), "reviewer": reviewer(db, cwd)}
+
+
 def set_primary(db: DB, data: Path, cwd: str, agent) -> dict:
     """The owner's choice of primary agent for one project. Page only (server.api_project_agents)."""
     if agent not in [ALWAYS] + [c["id"] for c in choices()]:

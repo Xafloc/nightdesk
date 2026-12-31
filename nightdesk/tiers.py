@@ -46,13 +46,14 @@ ROLES = {
     "night": "normal",                  # night tasks, unless the task names its own model or effort
     "quick": "light",                   # quick chat
     "news": "light",                    # the morning brief, unless its model was picked in Admin
-    "review1": DEFAULT,                 # the first reviewer (Claude Code's /code-review)
-    "review2": DEFAULT,                 # the second reviewer, over 400 changed lines: Grok, for now
+    "review1": DEFAULT,                 # a review by Claude Code's /code-review (the Reviewer desk)
+    "review2": DEFAULT,                 # a review by Grok, or Claude Code's plain second review (rule 9: who reviews
+                                        # is checks.reviewers; a provider named here is no longer used)
 }
 ROLE_WORDS = {"chief": "the chief's desk", "support": "the support desk",
               "project": "sessions you start (New session on Auto, Queue, Timer, nd launch)", "worker": "workers", "night": "night tasks",
-              "quick": "quick chat", "news": "the morning brief", "review1": "the first reviewer",
-              "review2": "the second reviewer"}
+              "quick": "quick chat", "news": "the morning brief", "review1": "a review by Claude Code (/code-review)",
+              "review2": "a review by Grok, or Claude Code's second review"}
 DESK_ROLES = ("chief", "support")       # standing desks: a changed choice moves the running desk (move_desks)
 PROVIDER_ROLES: tuple[str, ...] = ("review2",)   # the only role that names which agent does it (#187 phase D)
 SECOND_REVIEWER = "grok"                # the second reviewer when review2 names no provider
@@ -190,7 +191,8 @@ def role_tier(cfg: dict, role: str) -> str:
 
 
 def review_provider(cfg: dict) -> str:
-    """Which agent the second reviewer is: review2's provider (or its own model's agent), else Grok."""
+    """The agent review2 names (its provider, or its own model's agent), else Grok. Shown in Admin only: since rule 9
+    (owner item 765) who reviews is checks.reviewers, per project, and this no longer picks a reviewer."""
     return parse_role("review2", cfg["roles"].get("review2", ROLES["review2"]), cfg["tables"])[0] or SECOND_REVIEWER
 
 
@@ -324,7 +326,7 @@ def role_defaults(db, adapters: dict) -> dict:
     out = {}
     if claude:
         cd = default_shown(db, "claude", claude)
-        out.update({"chief": cd, "support": cd, "review1": cd})   # desks always Claude Code, whatever New session is
+        out.update({"chief": cd, "support": cd, "night": cd, "review1": cd})   # always Claude Code (the night shift too)
         for role, m, why in (("quick", quick.NO_TIER_MODEL, "Quick chat"), ("news", news.NO_TIER_MODEL, "The brief")):
             try:
                 n = alias_name(claude, m)
@@ -869,7 +871,29 @@ def on_role(rec: dict | None, prev: str) -> bool:
         return t == prev
     if prev == DEFAULT:
         return t in (None, DEFAULT) and not (rec or {}).get("model")
-    return t is None
+    return t is None and bool((rec or {}).get("model"))   # no record at all is Default, never a model it never ran on
+
+
+# Whether a desk follows its role (kv `desk_follows_<sid>`): "role" once Nightdesk made or moved it on its role's
+# choice, "hand" once the owner picked its tier with its own Tier button (Default too). A desk with no mark (made before
+# marks were kept) is judged once by the tier name it recorded (on_role) and marked either way: "role" when on its
+# role's choice, "kept" when not (it keeps its model, without claiming the owner pressed its Tier button).
+FOLLOWS, BY_HAND, KEPT = "role", "hand", "kept"
+
+
+def follows_mark(db, sid: str) -> str | None:
+    rows = db.query("SELECT value FROM kv WHERE key=?", (f"desk_follows_{sid}",))
+    return rows[0]["value"] if rows else None
+
+
+def set_follows(db, sid: str, how: str) -> None:
+    with db as conn:
+        conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (f"desk_follows_{sid}", how))
+
+
+def follows_role(db, sid: str, prev: str) -> bool:
+    mark = follows_mark(db, sid)
+    return mark == FOLLOWS if mark else on_role(of(db, sid), prev)
 
 
 def move_desks(db, data, tmux, adapters: dict, settings, before: dict, now: float) -> list[str]:
@@ -887,21 +911,28 @@ def move_desks(db, data, tmux, adapters: dict, settings, before: dict, now: floa
         if role not in DESK_ROLES or adapter is None:
             continue
         choice = role_tier(after, role)
-        if not fits(choice, adapter.name):
-            if role_tier(before, role) != choice:
-                out.append(f"{row['name']} runs on {adapter.name}, so a {custom_of(choice)['provider']} model "
-                           "cannot apply to it: it keeps the model it is on.")
-            continue
         sid = agents.ledger_id(adapter, row["agent_session_id"])
         prev = role_tier(before, role)
         try:                                # what it would start on, before and after: a redefined tier counts
             same = resolve(before, adapter.name, prev) == resolve(after, adapter.name, choice)
         except TierError:
             same = prev == choice
-        if same:
+        mark = follows_mark(db, sid)
+        if not follows_role(db, sid, prev):  # picked by hand, or judged off its role's choice: it keeps its model
+            if not mark:                     # judged once, and remembered
+                mark = KEPT
+                set_follows(db, sid, KEPT)
+            if not same:
+                out.append(f"{row['name']} keeps the tier picked with its own Tier button." if mark == BY_HAND
+                           else f"{row['name']} keeps the model it is on: it was not on its role's previous choice.")
             continue
-        if not on_role(of(db, sid), prev):  # a desk moved with its own Tier button keeps that
-            out.append(f"{row['name']} keeps the tier picked with its own Tier button.")
+        set_follows(db, sid, FOLLOWS)        # it follows its role from here on, whatever this save does to it
+        if not fits(choice, adapter.name):
+            if prev != choice:
+                out.append(f"{row['name']} runs on {adapter.name}, so a {custom_of(choice)['provider']} model "
+                           "cannot apply to it: it keeps the model it is on.")
+            continue
+        if same:
             continue
         try:
             r = switch(db, data, tmux, adapter, settings, sid, choice, now, move=False)

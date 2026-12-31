@@ -13,7 +13,8 @@ from .control import Refused
 from .db import DB
 
 NAME_MAX = 60
-PROJECT_FIELDS = ("name", "workspace_id", "note", "suggested", "suggested_by", "suggested_at", "agents", "primary_agent", "tier")
+PROJECT_FIELDS = ("name", "workspace_id", "note", "suggested", "suggested_by", "suggested_at", "agents", "primary_agent", "tier",
+                  "reviewer")
 
 
 def _clean_name(name) -> str:

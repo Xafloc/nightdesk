@@ -182,6 +182,8 @@ def apply_event(conn: sqlite3.Connection, ev: dict) -> bool:
             conn.execute("INSERT OR IGNORE INTO kv(key, value) SELECT ?, value FROM kv WHERE key=?",
                          (f"tier_pending_{sid}", f"tier_pending_{prev_sid}"))   # and a tier switch still waiting:
             conn.execute("DELETE FROM kv WHERE key=?", (f"tier_pending_{prev_sid}",))   # moved, not left armed
+            conn.execute("INSERT OR IGNORE INTO kv(key, value) SELECT ?, value FROM kv WHERE key=?",
+                         (f"desk_follows_{sid}", f"desk_follows_{prev_sid}"))   # a desk still follows its role, or not
             g = conn.execute("SELECT value FROM kv WHERE key=?", (f"guard_{prev_sid}",)).fetchone()
             if g:                         # its guard rules and launch blocks, but never a one-time rewrite approval:
                 try:                      # that belongs to the session it was given for

@@ -26,8 +26,9 @@ public twice over: no private project or session names, clients, people, emails 
 Who approves a merge (DEC-003): the owner, or the chief under the owner's agreed rule (whiteboard
 item 80, `nd rules`): CI green, Nightdesk only, and not sign-in, cookies, security headers, board
 press rights, the host screen, or a database change that rebuilds or deletes data.
-- Before asking for the go on any PR (upkeep design, owner item 562): `nd checks PR --start` starts a code review
-  (and a second review above 400 changed lines, Grok unless `[roles] review2` says otherwise) on its head; answer every finding, then mail the chief.
+- Before asking for the go on any PR (rule 9, owner item 765): `nd checks PR --start` queues the review by an agent
+  other than the one that wrote it (the project's card can name another), and with `--sensitive` (sign-in, security,
+  permissions or data migrations, whatever the size) a second one; answer every finding, then mail the chief.
 - Eligible: mail the chief, not the board: `nd mail send --to Chief "Nightdesk PR #N ready: <what it
   does>. CI green. Approve under the merge rule?"`. On its yes, merge, tag, restart, and post
   `nd board done "Nightdesk 0.1.x deployed: <what> (approved by the chief under the merge rule)"`.
@@ -111,7 +112,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/upkeep.py`, `templates/upkeep.json` | weekly upkeep: routines the owner ticks on a project's card (`upkeep` table, page only), armed as night tasks on the chosen day, reported as a Done line or a branch for the chief to hand on. Plan: `docs/UPKEEP.md`. |
 | `nightdesk/checks.py` | verify runs and reviews recorded on a commit (`checks` table): `nd verify`, `nd reviewed`, `nd checks PR` for the chief. Plan: `docs/UPKEEP.md`. |
 | `nightdesk/weekly.py`, `cleanup.py` | Sunday chores: the survey of worktrees Nightdesk made, removed only on the owner's YES (`nd worktrees prune --item N`). Plan: `docs/UPKEEP.md`. |
-| `nightdesk/reviewq.py` | the review queue and its desk slots, Reviewer (Claude's /code-review), Grok Reviewer and Second Reviewer (a plain Claude Code review when the settings make it the second reviewer; the table's CHECK was rebuilt for it, owner item 692): one card per slot, one fresh read-only session per review, ended and its worktree removed once it has recorded. |
+| `nightdesk/reviewq.py` | the review queue and its desk slots, Reviewer (Claude's /code-review), Grok Reviewer and Second Reviewer (a plain Claude Code review, for a sensitive change's second review after a /code-review; the table's CHECK was rebuilt for it, owner item 692): one card per slot, one fresh read-only session per review, ended and its worktree removed once it has recorded. |
 | `nightdesk/allow.py` | which agents may work in a project: Claude Code always, others only by the owner's choice on the project's card (`projects.agents`). Plan: `docs/SECOND-AGENT.md`. |
 | `nightdesk/leaks.py` | key-shaped text (Anthropic, OpenAI, GitHub, AWS, Slack, Google, Stripe, private keys): refused by the board, mail and quick chat. |
 | `nightdesk/prefs.py` | the owner's theme choice, saved on the server (`/api/look`) so every tab and device starts with it. |
@@ -262,9 +263,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
   a named tier replaces only that half; Claude Code's own aliases (haiku, sonnet, opus) are accepted. Claude Code's
   model and effort lists are required (unreadable refuses, as before tiers); an agent that lists none by design (Grok)
   takes what config.toml names, and no effort flag. A `role` gives the tier when nothing is named; "default" adds no
-  flag; only review2 names a provider: the second reviewer (`tiers.review_provider`, Grok by default), and
-  `[reviews] other_than_author` makes it another agent than the PR's builder (`checks.second_reviewer`: an `agent/<x>/`
-  branch, else the project's primary). A night task whose start is
+  flag; review1 is the tier of Claude Code's /code-review, review2 of Grok's reviews and Claude Code's second review.
+  Who reviews is not a tier setting (rule 9, `checks.reviewers`): review2's provider and `[reviews] other_than_author`
+  are still read, so old configs load, and no longer used. A night task whose start is
   refused is never disabled: it waits `NIGHT_RETRY_AFTER` behind the others, shows its reason under Lined up
   (`night_refused:<id>`, cleared by `forget_refusals`) and in the night's note, read live (`clock.night_note_now`), so a start
   or a Remove drops it at once; any enabled night task reads as queued (`clock.health`); a role's
@@ -293,8 +294,11 @@ Restart the real server only through systemd. Never kill by matching a name or c
   (its choice, or the tier it names redefined: compared by `resolve`) marks the desk through `tiers.switch(...,
   move=False)` (`move_desks`); the clock's `apply_pending` moves it once its turn is over, never the request, and a
   failure after the save is said in its reply. Default keeps the model it is on. Only a desk still on its role's
-  previous choice moves, judged by the tier name it recorded (`tiers.on_role`; a role's own model is recorded with no
-  name), never by model and effort: one moved with its own Tier button keeps it, said. A card reads the agents' model
+  previous choice moves: a desk is marked (kv `desk_follows_<sid>`, carried by /clear) "role" when made by its role
+  (`agents.call`) or handled by a Models save, and "hand" by the page's Tier button (Default too), which it then
+  keeps, said. A desk with no mark yet is judged once by the tier name it recorded (`tiers.on_role`: no record is
+  Default, never a role's model it never ran on), never by model and effort, and marked either way ("kept" when off
+  its role: it keeps its model, said without claiming a Tier-button pick). A card reads the agents' model
   lists only when its Model… opens (`/api/models/agents`: Claude Code's levels come from `claude --help`). A project's
   change applies to new starts only.
 - What Default (no flag) starts an agent on is `tiers.default_shown` (owner item 715), shown beside each Default chip:
@@ -702,10 +706,15 @@ Restart the real server only through systemd. Never kill by matching a name or c
   by its role (`board.chief_session`), never by the name "Chief". Rows are keyed by the main repository (`checks.repo_of`, a worktree's
   common git folder) and never edited. `nd review PR --code-review` is Claude Code running /code-review medium,
   read-only, whoever built the PR; never with --fix or --comment. `nd checks PR` counts only records on the PR's
-  current head, and says when it is over `GROK_REVIEW_LINES` (400, owner item 562) without the second review
-  (`checks.second_reviewer`, from the settings).
-  `--start` (`checks.start_missing`) starts only what the current head lacks (the first review is a /code-review; the second
-  is a review by the settings' second reviewer that is not a /code-review) and nothing already running on that head; a refused start is reported, never hides the other, and
+  current head, against rule 9 (owner item 765; `checks.reviewers`): the author is the PR's branch's agent
+  (`agent/<x>/...`, a night branch is Claude Code's) else the project's primary (`checks.author_of`); the review is
+  by the project's choice (`projects.reviewer`, `allow.reviewer`, set only on its card through
+  `/api/projects/agents`), else an agent other than the author that is enabled and allowed there (Claude Code first),
+  else the author's own, said as a note for the approval. Size no longer asks for anything. `--sensitive` (sign-in,
+  security, permissions or data migrations) asks for a second review by a third agent, else Claude Code (its
+  /code-review, or the Second Reviewer's plain review when the first was the /code-review). A record counts by its kind
+  (`checks.kind_of`: a /code-review, else the agent).
+  `--start` (`checks.start_missing`) queues only what the current head lacks and nothing already running on that head; a refused start is reported, never hides the other, and
   `review._unused_worktree` reuses the worktree it left; `--project NAME`
   lets the chief read it from its own folder. The chief's template checks it before approving; the checks gate
   nothing until the owner agrees a rule that says so (decision 1).

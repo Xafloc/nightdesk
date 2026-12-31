@@ -456,6 +456,7 @@ class LaunchByTierTest(TempCase):
         standing.add(self.db, "claude", asid, "Chief", str(self.work), role="chief")
         self.ended(res["session_id"])
         tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, res["session_id"], "light", 0)   # by hand
+        tiers.set_follows(self.db, res["session_id"], tiers.BY_HAND)      # as the page's Tier button route marks it
         before = tiers.effective(self.db, self.settings.tiers)[0]
         tiers.save_settings(self.db, self.data, {"roles": {"chief": "hard"}, "tiers": {"claude": {"hard": "model-a high"}}},
                             self.settings.tiers)
@@ -463,11 +464,73 @@ class LaunchByTierTest(TempCase):
         self.assertEqual(said, ["Chief keeps the tier picked with its own Tier button."])
         self.assertEqual(tiers.switch_opts(self.db, res["session_id"]), {"model": "haiku"})   # still the Light it was given
 
+    def _desk(self, name, role):
+        from nightdesk import standing
+        res = self.launch(name=name, role=role)
+        asid = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (res["session_id"],))[0][0]
+        standing.add(self.db, "claude", asid, name, str(self.work), role=role)
+        self.ended(res["session_id"])
+        return res["session_id"]
+
+    def _save(self, roles):
+        before = tiers.effective(self.db, self.settings.tiers)[0]
+        tiers.save_settings(self.db, self.data, {"roles": roles}, self.settings.tiers)
+        return tiers.move_desks(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, before, 0)
+
+    def test_a_default_desk_never_counts_as_on_a_model_it_never_ran_on(self):
+        sid = self._desk("Chief", "chief")                                # Default: no record at all
+        self.settings = Settings(launch_roots=(str(self.tmp),), remote_control=False,   # config.toml names a model,
+                                 tiers=tiers.load({"roles": {"chief": "claude:model-a high"}}))   # never applied
+        said = self._save({"chief": "claude:model-a low"})
+        self.assertEqual(said, ["Chief keeps the model it is on: it was not on its role's previous choice."])
+        self.assertEqual(tiers.switch_opts(self.db, sid), {})              # not moved: no restart for nothing
+
+    def test_a_desk_that_follows_its_role_keeps_following_through_same_line_and_other_agent_saves(self):
+        sid = self._desk("Chief", "chief")
+        tiers.set_follows(self.db, sid, tiers.FOLLOWS)                     # as agents.call marks a desk it makes
+        self.assertEqual(self._save({"chief": "hard"}), ["Chief: starts on it next time."])
+        self.assertEqual(self._save({"chief": "claude:opus high"}), [])    # Hard's own line: nothing to move
+        self.assertEqual(self._save({"chief": "claude:model-a low"}), ["Chief: starts on it next time."])
+        said = self._save({"chief": "grok:grok-x"})                        # another agent's: said, still following
+        self.assertIn("cannot apply to it", said[0])
+        self.assertEqual(self._save({"chief": "light"}), ["Chief: starts on it next time."])
+        self.assertEqual(tiers.switch_opts(self.db, sid), {"model": "haiku"})
+
+    def test_an_unmarked_desk_off_its_role_is_judged_once_and_never_taken_later(self):
+        sid = self._desk("Chief", "chief")                                # made before marks: none
+        tiers.switch(self.db, self.data, self.tmux, self.a, self.settings, sid, "light", 0)   # set to Light by hand
+        said = self._save({"chief": "hard"})                              # Default -> Hard: it was not on Default
+        self.assertEqual(said, ["Chief keeps the model it is on: it was not on its role's previous choice."])
+        self.assertEqual(tiers.follows_mark(self.db, sid), tiers.KEPT)     # judged once, remembered
+        self.assertEqual(self._save({"chief": "light"}),
+                         ["Chief keeps the model it is on: it was not on its role's previous choice."])
+        self.assertEqual(self._save({"chief": "hard"}),
+                         ["Chief keeps the model it is on: it was not on its role's previous choice."])
+        self.assertEqual(tiers.switch_opts(self.db, sid), {"model": "haiku"})   # still the Light it was given
+
+    def test_a_refused_move_still_follows_its_role(self):
+        sid = self._desk("Chief", "chief")                                # on Default, its role's choice
+        said = self._save({"chief": "premium"})                           # max: an effort the agent does not list
+        self.assertIn("was not moved", said[0])                           # said on the save and its card
+        self.assertEqual(tiers.follows_mark(self.db, sid), tiers.FOLLOWS)  # it is the role's desk: the next save moves it
+        self.assertEqual(self._save({"chief": "hard"}), ["Chief: starts on it next time."])
+
+    def test_a_tier_picked_by_hand_stays_whatever_the_role_does_default_too(self):
+        sid = self._desk("Chief", "chief")
+        tiers.set_follows(self.db, sid, tiers.BY_HAND)                     # the owner pressed Default on its card
+        self.assertEqual(self._save({"chief": "hard"}), ["Chief keeps the tier picked with its own Tier button."])
+        self.assertEqual(tiers.switch_opts(self.db, sid), {})
+        import inspect
+        from nightdesk import agents, server
+        self.assertIn("tiers.set_follows(db, sid, tiers.BY_HAND)", inspect.getsource(server))   # the Tier button
+        self.assertIn("tiers.set_follows(db, out[\"session_id\"], tiers.FOLLOWS)", inspect.getsource(agents))
+
     def test_a_desk_is_on_its_role_by_the_tier_name_it_recorded_not_by_model_and_effort(self):
         on = tiers.on_role
         self.assertTrue(on({"tier": "hard", "model": "opus", "effort": None, "dropped": "x"}, "hard"))   # effort dropped
         self.assertFalse(on({"tier": "hard", "model": "opus", "effort": "high"}, "claude:opus high"))   # same line, picked
         self.assertTrue(on({"tier": None, "model": "opus", "effort": "high"}, "claude:opus high"))      # the role's model
+        self.assertFalse(on(None, "claude:opus high"))                                                  # Default, not it
         self.assertTrue(on(None, "default") and on({"tier": "default", "model": None}, "default"))
         self.assertFalse(on({"tier": "light", "model": "haiku"}, "default"))
         self.assertFalse(on({"tier": "light", "model": "haiku"}, "hard"))
@@ -481,6 +544,7 @@ class LaunchByTierTest(TempCase):
         self.assertNotIn("None", str(e.exception))
         out = tiers.role_defaults(self.db, {"claude": self.a})
         self.assertEqual(out["support"], out["chief"])
+        self.assertEqual(out["night"], out["chief"])                    # night tasks run on Claude Code
 
     def test_switching_a_stopped_chat_takes_effect_at_its_next_start(self):
         res = self.launch(tier="light")
@@ -879,9 +943,12 @@ class PageSettingsTest(TempCase):
 
     def test_the_model_picker_opens_on_the_agent_that_runs_it(self):
         js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()
-        self.assertIn('{ only: st.review2 }', js)                     # the second reviewer: its chips pick the agent
+        self.assertIn('r.role === "review2" ? { start: st.review2 }', js)    # rule 9: no reviewer chips; either agent's model
         self.assertIn('{ start: c.primary || "claude" }', js)         # a project's card: its primary agent
         self.assertIn('if (opts.only && cur && cur.provider !== opts.only) cur = null;', js)
+        self.assertIn('const CLAUDE_ROLES = ["chief", "support", "night", "quick", "news", "review1"];', js)   # night: Claude
+        self.assertIn('onProvider.push(() => { if (!mp.choice()) redraw(); });', js)   # follows New session, untyped
+        self.assertIn('(s.tier || (s.tier_model ? "custom" : "tier"))', js)          # a card says custom
 
     def test_the_form_keeps_an_unused_setting_and_cards_say_what_they_start_on(self):
         js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()
@@ -1147,7 +1214,7 @@ class DefaultShownTest(unittest.TestCase):
         self.assertIn('c.textContent = d.label ? "Default · " + d.label : "Default"', js)       # New session
         self.assertIn('.join(", ") + ". Hover a Default chip for where it comes from."', js)
         self.assertIn('const dfltOf = (role) => (d.role_defaults || {})[role] || dfl(role === "review2" ? st.review2 : st.provider);', js)
-        self.assertIn('(v) => { st.provider = v; relabel(); }', js)                           # redrawn on the agent chip
+        self.assertIn('(v) => { st.provider = v; relabel(); onProvider.forEach((f) => f()); }', js)                           # redrawn on the agent chip
         self.assertIn('if (v === "default" && x.label) b.textContent = "Default · " + x.label;', js)   # a project's card
         srv = (Path(__file__).resolve().parent.parent / "nightdesk/server.py").read_text()
         self.assertIn('"default": tiers.default_shown(db, name, a)', srv)

@@ -315,8 +315,8 @@ in. The owner edits the installed file to make the role their own.
 **Model tiers and roles** (#187, owner item 647). Four tiers, light, normal, hard and premium, each a model and an
 effort level per provider (config.toml `[tiers.<provider>]`, one line each; `tiers.TABLES` holds the defaults). A
 session is started on a tier (New session, `nd launch --tier`), or on its role's tier (`[roles]`: the chief when its
-desk is first made, sessions the owner starts with nothing picked (New session on Auto, Queue, Timer, `nd launch`), workers, night tasks, quick chat, the morning brief, the first and second reviewer; the second reviewer's
-role also names its agent, Grok by default); "default" adds no flag, everywhere on the page. A model or effort the owner named always wins over a role; beside a
+desk is first made, sessions the owner starts with nothing picked (New session on Auto, Queue, Timer, `nd launch`), workers, night tasks, quick chat, the morning brief, Claude Code's /code-review and Grok's or Claude Code's second
+review; who reviews is rule 9's, set on each project's card, not a role); "default" adds no flag, everywhere on the page. A model or effort the owner named always wins over a role; beside a
 named tier it replaces only that half (`tiers.launch_opts`). A tier applies at a start, and on the start after a
 switch from the page (below); any other resume, restore and /clear
 pass no model or effort to Claude Code, which keeps the model a conversation was saved on and the owner's own /model
@@ -329,7 +329,9 @@ box, no question, mail or background command) and only if it can be resumed; unt
 the clock moves it (`tiers.apply_pending`); a move claims the waiting mark, so only one mover acts. A failed move,
 or an end refused after it stopped the chat, is said on the Tier button and not retried; the switch's flags go with
 the next start whichever it is (the owner's Resume, a restore), once, and that start clears the note. Default keeps the
-current model (an explicit record).
+current model (an explicit record). The chief's and support desks are roles too, and a Models save moves a desk that follows its
+role (marked "role" when made by its role or handled by a save; "hand" once the owner uses its Tier button, Default
+included, which it then keeps; the mark follows the desk through /clear).
 
 ## 9. The chief and the whiteboard
 
