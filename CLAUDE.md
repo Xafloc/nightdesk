@@ -285,6 +285,18 @@ Restart the real server only through systemd. Never kill by matching a name or c
   restart.
   `tiers.problems` names a Claude line Claude Code would refuse (`nd tiers`, New session); quick chat and the brief
   never pass an unlisted model to `claude -p` (`role_opts(adapter=)` keeps their own).
+- A role (`[roles]`, Admin, Models) or a project's card may name a model of its own instead of a tier,
+  `agent:model effort` (`tiers.parse_custom`, owner: "select the model and the tier"): it applies only to that agent
+  (`tiers.fits`; others keep their role's tier, or no flag), is checked against what that agent lists when saved
+  (`check_custom`, with the server's adapters), and a session's card shows it as custom. The chief and the support
+  desk are roles (`DESK_ROLES`): desks are only ever resumed, so a Models save that changes what either starts on
+  (its choice, or the tier it names redefined: compared by `resolve`) marks the desk through `tiers.switch(...,
+  move=False)` (`move_desks`); the clock's `apply_pending` moves it once its turn is over, never the request, and a
+  failure after the save is said in its reply. Default keeps the model it is on. Only a desk still on its role's
+  previous choice moves, judged by the tier name it recorded (`tiers.on_role`; a role's own model is recorded with no
+  name), never by model and effort: one moved with its own Tier button keeps it, said. A card reads the agents' model
+  lists only when its Model… opens (`/api/models/agents`: Claude Code's levels come from `claude --help`). A project's
+  change applies to new starts only.
 - What Default (no flag) starts an agent on is `tiers.default_shown` (owner item 715), shown beside each Default chip:
   `adapter.default_choice()` reads only `model` and `effortLevel`: for Claude Code `ANTHROPIC_MODEL`, else the folder's
   `.claude/settings.local.json` and `.claude/settings.json` (the project card), else the user's settings.json (an alias

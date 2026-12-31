@@ -62,7 +62,10 @@ remote_control = true
 # light = "grok-4.7-build-fast"
 # normal = "grok-4.7"
 # [roles]
-# chief = "default"     # applies when a chief desk is first made; a desk is then only resumed (Tier switches it)
+# Each is a tier (light, normal, hard, premium, default) or a model of its own, "agent:model effort"
+# ("claude:opus max", "grok:grok-4.7"): that model applies to its agent only.
+# chief = "default"     # the chief's desk: when it is made, and moved to a new choice saved in Admin, Models
+# support = "default"   # the support desk, the same way
 # project = "default"   # sessions you start with nothing picked: New session on Auto, Queue, Timer, nd launch
 # worker = "default"    # sessions another session starts
 # night = "normal"      # night tasks, unless the task names its own model

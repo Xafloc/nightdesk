@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.107
+
+- **A model of its own, beside the tiers** (owner: "select the model and the tier"): every role in Admin, Models and
+  every project's card offers Model… next to Default and the tiers: an agent, one of its models and an effort level.
+  It applies to that agent only; the others keep their own. A model or effort the agent does not list is refused
+  when saved. `config.toml` takes the same form, `agent:model effort` (`chief = "claude:opus max"`).
+- **The support desk has its own row** in Admin, Models, beside the chief's. Saving a new choice for either moves
+  the running desk to it once its turn is over (ended and resumed on the same conversation, as its Tier button does);
+  Default keeps the model it is on, and a desk you moved with its own Tier button keeps that. A project's change
+  still applies to new sessions only.
+
 ## 0.1.106
 
 - **A multiple-choice question answered from the board no longer repeats or sticks.** When the session's cursor was

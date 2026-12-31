@@ -681,6 +681,17 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
             return r
         return await act(create)
 
+    def agent_models() -> dict:
+        """What a model of the owner's own can be, per agent (Admin, Models; a project's card): the models and effort
+        levels it lists, Claude Code's aliases too."""
+        return {n: {"models": [m["id"] for m in (a.models() or [])] + (list(tiers.CLAUDE_ALIASES) if n == "claude" else []),
+                    "efforts": a.efforts() or []} for n, a in adapters.items()}
+
+    async def api_agent_models(request: Request):
+        """Each agent's models and effort levels, read when a project card's Model… opens (never with the card: Claude
+        Code's levels come from `claude --help`, which can take seconds until cached)."""
+        return JSONResponse(await asyncio.to_thread(agent_models))
+
     async def api_project_card(request: Request):
         cwd = request.query_params.get("cwd", "") if request.method == "GET" else None
         if request.method == "GET":
@@ -703,15 +714,27 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
     async def api_project_tier(request: Request):
         """The owner's tier for new sessions in one project (tiers.py). The page is its only writer."""
         b = await body_of(request)
-        return await act(tiers.save_project_tier, db, data, str(b.get("cwd") or ""), b.get("tier") or None)
+        return await act(tiers.save_project_tier, db, data, str(b.get("cwd") or ""), b.get("tier") or None,
+                         adapters=adapters)
 
     async def api_models(request: Request):
         """Admin, Models: the tier tables, the roles and the review settings (tiers.py). The page is the only writer:
         a tier spends the owner's plan. What is saved lies over config.toml and applies at once."""
         if request.method == "POST":
             b = await body_of(request)
-            return await act(tiers.save_settings, db, data, {} if b.get("reset") else b.get("settings"), settings.tiers,
-                             settings.tiers_error)
+
+            def save():
+                before = tiers.effective(db, settings.tiers)[0]
+                out = tiers.save_settings(db, data, {} if b.get("reset") else b.get("settings"), settings.tiers,
+                                          settings.tiers_error, adapters=adapters)
+                # a desk is only ever resumed: a changed choice for its role marks it to move once its turn is over.
+                # The save has stood by now, so anything failing here is said, never an error for the page
+                try:
+                    desks = tiers.move_desks(db, data, tmux, adapters, settings, before, time.time())
+                except Exception as e:
+                    desks = [f"The desks were not marked to move ({type(e).__name__}); each desk's Tier button can."]
+                return {**out, "desks": desks}
+            return await act(save)
         def read():
             cfg, unused = tiers.overlay(settings.tiers, tiers.page_settings(db))
             err = tiers.unused_words(unused)
@@ -726,6 +749,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                     "tiers": list(tiers.TIERS), "roles": [{"role": r, "words": tiers.ROLE_WORDS[r]} for r in tiers.ROLES],
                     "claude_models": [m["id"] for m in claude.models()] + list(tiers.CLAUDE_ALIASES) if claude else [],
                     "claude_efforts": claude.efforts() if claude else [],
+                    "agent_models": agent_models(),
                     "news_picked": news.view(db).get("picked") and news.model(db)}
         return JSONResponse(await asyncio.to_thread(read))
 
@@ -1240,6 +1264,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/projects/upkeep", api_project_upkeep, methods=["POST"]),
         Route("/api/projects/tier", api_project_tier, methods=["POST"]),
         Route("/api/models", api_models, methods=["GET", "POST"]),
+        Route("/api/models/agents", api_agent_models, methods=["GET"]),
         Route("/api/models/claude-default", api_claude_default, methods=["POST"]),
         Route("/api/agents/second", api_second_agents, methods=["GET", "POST"]),
         Route("/api/workspaces", api_workspaces, methods=["GET", "POST"]),
