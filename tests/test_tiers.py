@@ -149,7 +149,6 @@ class TableTest(unittest.TestCase):
                     os.environ["NIGHTDESK_CONFIG"] = old
 
 
-@unittest.skipUnless(shutil.which("tmux"), "tmux is not installed")
 class OwnModelTableTest(unittest.TestCase):
     def test_an_own_model_is_written_agent_colon_model_and_fits_only_its_agent(self):
         self.assertEqual(tiers.parse_custom("claude:sonnet HIGH"), ("claude", "sonnet", "high"))
@@ -172,6 +171,7 @@ class OwnModelTableTest(unittest.TestCase):
         self.assertTrue(tiers.fits("normal", "grok") and tiers.fits("grok:x", "grok") and not tiers.fits("grok:x", "claude"))
 
 
+@unittest.skipUnless(shutil.which("tmux"), "tmux is not installed")
 class LaunchByTierTest(TempCase):
     def setUp(self):
         super().setUp()
