@@ -859,6 +859,19 @@ def apply_pending(db, data, tmux, adapters: dict, settings, now: float, limit: i
     return did
 
 
+def on_role(rec: dict | None, prev: str) -> bool:
+    """Whether a desk is still on its role's previous choice `prev`, by the tier name it recorded, never by model and
+    effort (an effort dropped at its start, or a tier that resolves to the same line, says nothing about who chose it).
+    A tier: recorded under that name. Default: nothing recorded, or default. A model of the role's own: recorded with
+    no tier name (custom; the Tier button records only tier names)."""
+    t = (rec or {}).get("tier")
+    if is_tier(prev) and prev != DEFAULT:
+        return t == prev
+    if prev == DEFAULT:
+        return t in (None, DEFAULT) and not (rec or {}).get("model")
+    return t is None
+
+
 def move_desks(db, data, tmux, adapters: dict, settings, before: dict, now: float) -> list[str]:
     """After Admin, Models is saved: each standing desk (DESK_ROLES) whose role now gives it another model or effort
     (its choice changed, or the tier it names was redefined) is switched to it, as its own Tier button would, but only
@@ -880,16 +893,15 @@ def move_desks(db, data, tmux, adapters: dict, settings, before: dict, now: floa
                            "cannot apply to it: it keeps the model it is on.")
             continue
         sid = agents.ledger_id(adapter, row["agent_session_id"])
+        prev = role_tier(before, role)
         try:                                # what it would start on, before and after: a redefined tier counts
-            was = resolve(before, adapter.name, role_tier(before, role))
-            same = was == resolve(after, adapter.name, choice)
+            same = resolve(before, adapter.name, prev) == resolve(after, adapter.name, choice)
         except TierError:
-            was, same = None, role_tier(before, role) == choice
+            same = prev == choice
         if same:
             continue
-        rec = of(db, sid) or {}             # a desk moved with its own Tier button keeps that: only one still on the
-        if was is not None and (rec.get("model"), rec.get("effort")) != was:   # role's previous choice moves
-            out.append(f"{row['name']} keeps the model picked with its own Tier button.")
+        if not on_role(of(db, sid), prev):  # a desk moved with its own Tier button keeps that
+            out.append(f"{row['name']} keeps the tier picked with its own Tier button.")
             continue
         try:
             r = switch(db, data, tmux, adapter, settings, sid, choice, now, move=False)

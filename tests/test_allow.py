@@ -95,6 +95,22 @@ class RouteTest(TempCase):
         self.client = TestClient(create_app(self.db, data=self.data, config=self.config, adapters={}, background=False),
                                  base_url="http://localhost")
 
+    def test_a_card_opens_without_reading_effort_levels(self):
+        from tests.test_control import FakeAdapter
+        a, asked = FakeAdapter(), []
+        real = a.efforts
+        a.efforts = lambda: asked.append(1) or real()            # claude --help: seconds until cached
+        client = TestClient(create_app(self.db, data=self.data, config=self.config, adapters={"claude": a},
+                                       background=False), base_url="http://localhost")
+        auth.set_passphrase(self.config, "correct horse battery")
+        client.post("/api/login", json={"passphrase": "correct horse battery"}, headers=ORIGIN)
+        card = client.get("/api/projects/card", params={"cwd": self.proj}).json()["card"]
+        self.assertNotIn("agent_models", card)
+        self.assertEqual(asked, [])
+        got = client.get("/api/models/agents").json()                 # read when Model… opens
+        self.assertIn("model-a", got["claude"]["models"])
+        self.assertEqual(asked, [1])
+
     def test_signed_in_and_same_origin(self):
         body = {"cwd": self.proj, "agents": ["grok"]}
         self.assertEqual(self.client.post("/api/projects/agents", json=body, headers=ORIGIN).status_code, 401)

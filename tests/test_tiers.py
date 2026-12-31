@@ -460,8 +460,17 @@ class LaunchByTierTest(TempCase):
         tiers.save_settings(self.db, self.data, {"roles": {"chief": "hard"}, "tiers": {"claude": {"hard": "model-a high"}}},
                             self.settings.tiers)
         said = tiers.move_desks(self.db, self.data, self.tmux, {"claude": self.a}, self.settings, before, 0)
-        self.assertEqual(said, ["Chief keeps the model picked with its own Tier button."])
+        self.assertEqual(said, ["Chief keeps the tier picked with its own Tier button."])
         self.assertEqual(tiers.switch_opts(self.db, res["session_id"]), {"model": "haiku"})   # still the Light it was given
+
+    def test_a_desk_is_on_its_role_by_the_tier_name_it_recorded_not_by_model_and_effort(self):
+        on = tiers.on_role
+        self.assertTrue(on({"tier": "hard", "model": "opus", "effort": None, "dropped": "x"}, "hard"))   # effort dropped
+        self.assertFalse(on({"tier": "hard", "model": "opus", "effort": "high"}, "claude:opus high"))   # same line, picked
+        self.assertTrue(on({"tier": None, "model": "opus", "effort": "high"}, "claude:opus high"))      # the role's model
+        self.assertTrue(on(None, "default") and on({"tier": "default", "model": None}, "default"))
+        self.assertFalse(on({"tier": "light", "model": "haiku"}, "default"))
+        self.assertFalse(on({"tier": "light", "model": "haiku"}, "hard"))
 
     def test_a_refused_project_model_names_what_was_given_and_support_defaults_to_claude_code(self):
         with self.db as conn:

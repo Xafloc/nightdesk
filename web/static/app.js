@@ -1082,6 +1082,7 @@ function projectTier(body, c) {
   const TIERL = [["", "Its roles"], ["default", "Default"], ["light", "Light"], ["normal", "Normal"], ["hard", "Hard"], ["premium", "Premium"]];
 
   const label = (v) => (TIERL.find(([x]) => x === (v || "")) || [, ownWords(v)])[1];
+  let agentModels = null;              // read once, when Model… first opens
   const save = async (v) => {
     try { const r = await post("/api/projects/tier", { cwd: c.cwd, tier: v || null });
       Object.assign(c, { tier: r.tier, tier_own: r.tier_own, tier_project: r.tier_project, tier_from: r.tier_from });
@@ -1105,14 +1106,20 @@ function projectTier(body, c) {
       if (v === "default" && x.title) b.title += ". " + x.title;
       b.addEventListener("click", () => save(v));
       row.appendChild(b); });
-    // a model of its own: picked, then Use (a half-typed model is never saved)
-    const mp = modelPick(c.agent_models || {}, ownOf(c.tier_own), null, { start: c.primary || "claude" });   // its sessions' agent
-    const use = btn("Use", "tiny", () => { const v = mp.choice(); if (!v) return toast("Type or pick a model first.", true); save(v); });
-    const pk = el("span", "picker"); pk.append(mp, use); pk.hidden = !own;
+    // a model of its own: picked, then Use (a half-typed model is never saved). The agents' model and effort lists
+    // are read only when it opens (Claude Code's effort levels come from `claude --help`): the card opens at once
+    const pk = el("span", "picker"); pk.hidden = true;
+    const open = async () => {
+      if (!agentModels) { try { agentModels = await api("/api/models/agents"); } catch (e) { if (e.message !== "signed out") toast(e.message, true); return; } }
+      if (!pk.firstChild) {
+        const mp = modelPick(agentModels, ownOf(c.tier_own), null, { start: c.primary || "claude" });   // its sessions' agent
+        pk.append(mp, btn("Use", "tiny", () => { const v = mp.choice(); if (!v) return toast("Type or pick a model first.", true); save(v); })); }
+      pk.hidden = false; };
     const mb = el("button", "pchip", own ? "Model · " + label(c.tier_own) : "Model…"); mb.setAttribute("aria-pressed", String(own));
     mb.title = "A model and effort of this project's own, instead of a tier";
-    mb.addEventListener("click", () => { pk.hidden = !pk.hidden; });
+    mb.addEventListener("click", () => { if (pk.hidden) open(); else pk.hidden = true; });
     row.appendChild(mb); box.appendChild(row); box.appendChild(pk);
+    if (own) open();
   };
   draw();
 }

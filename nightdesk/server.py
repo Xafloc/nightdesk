@@ -687,6 +687,11 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         return {n: {"models": [m["id"] for m in (a.models() or [])] + (list(tiers.CLAUDE_ALIASES) if n == "claude" else []),
                     "efforts": a.efforts() or []} for n, a in adapters.items()}
 
+    async def api_agent_models(request: Request):
+        """Each agent's models and effort levels, read when a project card's Model… opens (never with the card: Claude
+        Code's levels come from `claude --help`, which can take seconds until cached)."""
+        return JSONResponse(await asyncio.to_thread(agent_models))
+
     async def api_project_card(request: Request):
         cwd = request.query_params.get("cwd", "") if request.method == "GET" else None
         if request.method == "GET":
@@ -694,7 +699,6 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                 c = cards.card(db, cwd=cwd)
                 a = adapters.get(c.get("primary") or "claude")       # what Default starts this project's agent on
                 c["tier_default"] = tiers.default_shown(db, c.get("primary") or "claude", a, cwd=c["cwd"]) if a else None
-                c["agent_models"] = agent_models()      # for a model of the project's own
                 return {"card": c}
             return await act(read)
         b = await body_of(request)
@@ -1260,6 +1264,7 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         Route("/api/projects/upkeep", api_project_upkeep, methods=["POST"]),
         Route("/api/projects/tier", api_project_tier, methods=["POST"]),
         Route("/api/models", api_models, methods=["GET", "POST"]),
+        Route("/api/models/agents", api_agent_models, methods=["GET"]),
         Route("/api/models/claude-default", api_claude_default, methods=["POST"]),
         Route("/api/agents/second", api_second_agents, methods=["GET", "POST"]),
         Route("/api/workspaces", api_workspaces, methods=["GET", "POST"]),
