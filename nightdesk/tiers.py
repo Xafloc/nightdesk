@@ -477,9 +477,10 @@ def save_settings(db, data, over, base: dict | None = None, base_error: str | No
     fresh = [lv for lv in _leaves(over) if (lv[0], _json.dumps(lv[1])) not in stale]
     try:
         load(_merge(to_raw(base), _tree(fresh)))
-        for path, value in fresh:           # a role's own model: one its agent lists, as a start would check
-            if path[0] == "roles":
-                check_custom(adapters, value)
+        saved = dict(_leaves(page_settings(db)))
+        for path, value in fresh:           # a role's own model, new or changed: one its agent lists, as a start
+            if path[0] == "roles" and saved.get(path) != value:   # would check. One already saved is kept as it
+                check_custom(adapters, value)                      # is, never a reason to refuse the rest
     except TierError as e:
         raise Refused(str(e))
     with db as conn:

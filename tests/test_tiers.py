@@ -4,6 +4,7 @@ import shutil
 import tempfile
 import time
 import unittest
+from unittest import mock
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -378,6 +379,16 @@ class LaunchByTierTest(TempCase):
             with self.assertRaises(control.Refused, msg=bad):
                 tiers.save_settings(self.db, self.data, {"roles": {"chief": bad}}, adapters={"claude": self.a})
         self.assertEqual(tiers.page_settings(self.db), {})
+        # one saved earlier is kept as it is: an unrelated change is never refused over it, even when the model list
+        # cannot be read now (only aliases pass) (#200's review)
+        tiers.save_settings(self.db, self.data, {"roles": {"review1": "claude:model-a high"}}, adapters={"claude": self.a})
+        with mock.patch.object(self.a, "models", lambda: []):
+            tiers.save_settings(self.db, self.data, {"roles": {"review1": "claude:model-a high", "night": "hard"}},
+                                adapters={"claude": self.a})
+            with self.assertRaises(control.Refused):                              # a changed one is still checked
+                tiers.save_settings(self.db, self.data, {"roles": {"review1": "claude:model-a low"}},
+                                    adapters={"claude": self.a})
+        self.assertEqual(tiers.page_settings(self.db)["roles"], {"review1": "claude:model-a high", "night": "hard"})
         tiers.save_project_tier(self.db, self.data, str(self.work), "Claude:opus", adapters={"claude": self.a})
         self.assertEqual(tiers.tier_view(self.db, str(self.work))["tier_own"], "claude:opus")   # written one way
 
