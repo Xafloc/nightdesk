@@ -669,9 +669,10 @@ SETTLE = 50                             # seconds idle first: past loops.FINISH_
 PER_TICK = 2                            # moves per clock tick, as updates.move_stale
 
 
-def switch(db, data, tmux, adapter, settings, sid: str, tier: str, now: float) -> dict:
+def switch(db, data, tmux, adapter, settings, sid: str, tier: str, now: float, move: bool = True) -> dict:
     """The owner picks a tier for a session. Returns {"tier", "applied": "now" | "after this turn" | "next start" |
-    "kept", "why"}. `tier` may be a model of the owner's own (`agent:model effort`), for this session's agent only."""
+    "kept", "why"}. `tier` may be a model of the owner's own (`agent:model effort`), for this session's agent only.
+    `move=False` only records it and leaves the move to the clock (apply_pending): nothing is ended here."""
     custom = None if is_tier(tier) else parse_custom(tier)
     if not is_tier(tier) and not custom:
         raise TierError(f"A tier is light, normal, hard, premium or default, not {tier!r}.")
@@ -713,6 +714,8 @@ def switch(db, data, tmux, adapter, settings, sid: str, tier: str, now: float) -
     _pending(db, sid, True)                 # its flags go with the next start, whichever it is (switch_opts)
     if rows[0]["status"] not in ("live", "starting"):
         return {"tier": tier, "applied": "next start", "why": None}
+    if not move:
+        return {"tier": tier, "applied": "after this turn", "why": "the clock moves it"}
     from .control import Refused
     try:
         why = _move_if_safe(db, data, tmux, adapter, settings, sid, now)
@@ -856,32 +859,39 @@ def apply_pending(db, data, tmux, adapters: dict, settings, now: float, limit: i
 
 
 def move_desks(db, data, tmux, adapters: dict, settings, before: dict, now: float) -> list[str]:
-    """After Admin, Models is saved: each standing desk (DESK_ROLES) whose role's choice changed is switched to it, as
-    its own Tier button would (switch: ended and resumed on the same conversation once its turn is over). Desks are
-    only ever resumed, so without this a new choice would never reach them. Returns one sentence per desk; a desk
-    that cannot take it (a model for another agent) is said, never raised."""
+    """After Admin, Models is saved: each standing desk (DESK_ROLES) whose role now gives it another model or effort
+    (its choice changed, or the tier it names was redefined) is switched to it, as its own Tier button would, but only
+    marked: the clock moves it once its turn is over (apply_pending), so the page's Save never ends a chat itself.
+    Desks are only ever resumed, so without this a new choice would never reach them. Returns one sentence per desk;
+    a desk that cannot take it (a model for another agent) is said, never raised."""
     from . import agents, standing
     after = effective(db, settings.tiers)[0]
     out = []
     for row in standing.rows(db):
         role = row["role"]
-        if role not in DESK_ROLES or role_tier(before, role) == role_tier(after, role):
-            continue
         adapter = adapters.get(row["agent"])
-        if adapter is None:
+        if role not in DESK_ROLES or adapter is None:
             continue
         choice = role_tier(after, role)
         if not fits(choice, adapter.name):
-            out.append(f"{row['name']} runs on {adapter.name}, so a {custom_of(choice)['provider']} model "
-                       "cannot apply to it: it keeps the model it is on.")
+            if role_tier(before, role) != choice:
+                out.append(f"{row['name']} runs on {adapter.name}, so a {custom_of(choice)['provider']} model "
+                           "cannot apply to it: it keeps the model it is on.")
+            continue
+        try:                                # what it would start on, before and after: a redefined tier counts
+            same = resolve(before, adapter.name, role_tier(before, role)) == resolve(after, adapter.name, choice)
+        except TierError:
+            same = role_tier(before, role) == choice
+        if same:
             continue
         try:
-            r = switch(db, data, tmux, adapter, settings, agents.ledger_id(adapter, row["agent_session_id"]), choice, now)
+            r = switch(db, data, tmux, adapter, settings, agents.ledger_id(adapter, row["agent_session_id"]), choice, now,
+                       move=False)
         except Exception as e:              # the save stands; the desk says why on its card
             out.append(f"{row['name']} was not moved: {e}")
             continue
         out.append(f"{row['name']}: " + {"now": "moved now (same conversation).",
-                                         "after this turn": f"moves once its turn is over ({r['why']}).",
+                                         "after this turn": "moves once its turn is over.",
                                          "next start": "starts on it next time.",
                                          "kept": "Default adds no flag, so it keeps the model it is on."}[r["applied"]])
     return out

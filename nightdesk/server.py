@@ -723,8 +723,13 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                 before = tiers.effective(db, settings.tiers)[0]
                 out = tiers.save_settings(db, data, {} if b.get("reset") else b.get("settings"), settings.tiers,
                                           settings.tiers_error, adapters=adapters)
-                # a desk is only ever resumed: a changed choice for its role moves it, as its Tier button would
-                return {**out, "desks": tiers.move_desks(db, data, tmux, adapters, settings, before, time.time())}
+                # a desk is only ever resumed: a changed choice for its role marks it to move once its turn is over.
+                # The save has stood by now, so anything failing here is said, never an error for the page
+                try:
+                    desks = tiers.move_desks(db, data, tmux, adapters, settings, before, time.time())
+                except Exception as e:
+                    desks = [f"The desks were not marked to move ({type(e).__name__}); each desk's Tier button can."]
+                return {**out, "desks": desks}
             return await act(save)
         def read():
             cfg, unused = tiers.overlay(settings.tiers, tiers.page_settings(db))

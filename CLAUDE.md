@@ -287,8 +287,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
   `agent:model effort` (`tiers.parse_custom`, owner: "select the model and the tier"): it applies only to that agent
   (`tiers.fits`; others keep their role's tier, or no flag), is checked against what that agent lists when saved
   (`check_custom`, with the server's adapters), and a session's card shows it as custom. The chief and the support
-  desk are roles (`DESK_ROLES`): desks are only ever resumed, so a saved change to either moves the running desk
-  through `tiers.switch` (`move_desks`, called by the Models save; Default keeps the model it is on). A project's
+  desk are roles (`DESK_ROLES`): desks are only ever resumed, so a Models save that changes what either starts on
+  (its choice, or the tier it names redefined: compared by `resolve`) marks the desk through `tiers.switch(...,
+  move=False)` (`move_desks`); the clock's `apply_pending` moves it once its turn is over, never the request, and a
+  failure after the save is said in its reply. Default keeps the model it is on. A project's
   change applies to new starts only.
 - What Default (no flag) starts an agent on is `tiers.default_shown` (owner item 715), shown beside each Default chip:
   `adapter.default_choice()` reads only `model` and `effortLevel`: for Claude Code `ANTHROPIC_MODEL`, else the folder's
