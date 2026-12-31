@@ -157,8 +157,13 @@ class Runner:
         self.set("idle")
 
     def env(self) -> dict:
+        extra = {}
+        if self.a.read_only:
+            # a review runs no one's hooks: Claude Code's (govkit's session-close and tracker hooks) only cost it turns
+            # spent declining them (owner item 770). Grok's own hooks (~/.grok) still run.
+            extra["GROK_CLAUDE_HOOKS_ENABLED"] = "false"
         return dict(os.environ, GROK_DISABLE_AUTOUPDATER="1", NIGHTDESK_AGENT="grok",
-                    NIGHTDESK_AGENT_SESSION_ID=self.a.session_id)
+                    NIGHTDESK_AGENT_SESSION_ID=self.a.session_id, **extra)
 
     def run(self, text: str) -> tuple[int, dict, str]:
         """Headless: one `grok -p` per turn. Returns (exit code, result, stderr)."""

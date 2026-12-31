@@ -27,7 +27,6 @@ Sources: the user guide in `github.com/xai-org/grok-build` (`crates/codegen/xai-
 **Not confirmed** (each marked *unconfirmed* where it is used below):
 - whether it is labelled beta (no label found);
 - the install URL, because two pages give different ones;
-- the environment variable that sets `[compat.claude] hooks = false`;
 - whether the Plus plan allows the CLI with `XAI_API_KEY` (its pricing row says no "own API keys");
 - the TUI overview page on docs.grok.com (not read).
 
@@ -115,7 +114,7 @@ It holds:
 - **Grok's board lines and handoffs carry its name.** `leaks.refuse_secrets` runs on all of them.
 - **Signing in is the owner's job, done on the host screen.** API keys go in only by the owner, into a 600 file Nightdesk never shows, logs or copies.
 - **How the agent is paid for (owner, 2026-12-22).** On a subscription plan (the default), it runs until the plan's own limit stops it, like Claude Code. Paying per use, a weekly spend ceiling per agent, set by the owner. Nightdesk adds up `total_cost_usd` and `grok usage`, and stops starting new Grok turns at the ceiling, with one board line. Cost the server did not report counts as unknown, not zero, and holds new work.
-- **Grok ignores Claude's settings (owner).** By default Grok reads `~/.claude/settings.json` permission rules, Claude's hooks and skills. Nightdesk's Grok sessions must not: they run with their own `--permission-mode` and deny list, and with `[compat.claude]` off. Grok's environment variable for that is *unconfirmed*. If there is none, the owner sets it in `~/.grok/config.toml`, a file Nightdesk never edits. Phase 0's hook guard already keeps Grok's runs of Claude's hooks out of Nightdesk's records.
+- **Grok ignores Claude's settings (owner).** By default Grok reads `~/.claude/settings.json` permission rules, Claude's hooks and skills. Nightdesk's Grok sessions must not: they run with their own `--permission-mode` and deny list, and with `[compat.claude]` off. Grok's environment variables for it are one per kind (its config reference: `GROK_CLAUDE_HOOKS_ENABLED`, `..._SKILLS_`, `..._RULES_`, `..._AGENTS_`, `..._MCPS_`); since owner item 770 a review's runner sets `GROK_CLAUDE_HOOKS_ENABLED=false`, and other sessions follow the owner's `~/.grok/config.toml`, a file Nightdesk never edits. Phase 0's hook guard already keeps Grok's runs of Claude's hooks out of Nightdesk's records.
 
 ## 7. Keeping up with a fast-moving CLI
 
