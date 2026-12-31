@@ -869,7 +869,29 @@ def on_role(rec: dict | None, prev: str) -> bool:
         return t == prev
     if prev == DEFAULT:
         return t in (None, DEFAULT) and not (rec or {}).get("model")
-    return t is None
+    return t is None and bool((rec or {}).get("model"))   # no record at all is Default, never a model it never ran on
+
+
+# Whether a desk follows its role (kv `desk_follows_<sid>`): "role" once Nightdesk made or moved it on its role's
+# choice, "hand" once the owner picked its tier with its own Tier button (Default too). A desk with no mark (made before
+# marks were kept) is judged once by the tier name it recorded (on_role) and marked either way: "role" when on its
+# role's choice, "kept" when not (it keeps its model, without claiming the owner pressed its Tier button).
+FOLLOWS, BY_HAND, KEPT = "role", "hand", "kept"
+
+
+def follows_mark(db, sid: str) -> str | None:
+    rows = db.query("SELECT value FROM kv WHERE key=?", (f"desk_follows_{sid}",))
+    return rows[0]["value"] if rows else None
+
+
+def set_follows(db, sid: str, how: str) -> None:
+    with db as conn:
+        conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (f"desk_follows_{sid}", how))
+
+
+def follows_role(db, sid: str, prev: str) -> bool:
+    mark = follows_mark(db, sid)
+    return mark == FOLLOWS if mark else on_role(of(db, sid), prev)
 
 
 def move_desks(db, data, tmux, adapters: dict, settings, before: dict, now: float) -> list[str]:
@@ -887,21 +909,28 @@ def move_desks(db, data, tmux, adapters: dict, settings, before: dict, now: floa
         if role not in DESK_ROLES or adapter is None:
             continue
         choice = role_tier(after, role)
-        if not fits(choice, adapter.name):
-            if role_tier(before, role) != choice:
-                out.append(f"{row['name']} runs on {adapter.name}, so a {custom_of(choice)['provider']} model "
-                           "cannot apply to it: it keeps the model it is on.")
-            continue
         sid = agents.ledger_id(adapter, row["agent_session_id"])
         prev = role_tier(before, role)
         try:                                # what it would start on, before and after: a redefined tier counts
             same = resolve(before, adapter.name, prev) == resolve(after, adapter.name, choice)
         except TierError:
             same = prev == choice
-        if same:
+        mark = follows_mark(db, sid)
+        if not follows_role(db, sid, prev):  # picked by hand, or judged off its role's choice: it keeps its model
+            if not mark:                     # judged once, and remembered
+                mark = KEPT
+                set_follows(db, sid, KEPT)
+            if not same:
+                out.append(f"{row['name']} keeps the tier picked with its own Tier button." if mark == BY_HAND
+                           else f"{row['name']} keeps the model it is on: it was not on its role's previous choice.")
             continue
-        if not on_role(of(db, sid), prev):  # a desk moved with its own Tier button keeps that
-            out.append(f"{row['name']} keeps the tier picked with its own Tier button.")
+        set_follows(db, sid, FOLLOWS)        # it follows its role from here on, whatever this save does to it
+        if not fits(choice, adapter.name):
+            if prev != choice:
+                out.append(f"{row['name']} runs on {adapter.name}, so a {custom_of(choice)['provider']} model "
+                           "cannot apply to it: it keeps the model it is on.")
+            continue
+        if same:
             continue
         try:
             r = switch(db, data, tmux, adapter, settings, sid, choice, now, move=False)
