@@ -153,7 +153,6 @@ def prompt_for(pr: dict, reviewer: str, caller: tuple | None, nd: str, code_revi
             + tail + record)
 
 
-UNSEEN_MAX = 200           # files the earlier review never saw, added to one re-review; the rest to the next
 DIFF_MAX = 240_000          # characters of diff a diff-only review carries (about 60k tokens); past it, the rest named
 CALLERS_MAX = 30_000       # characters of call sites
 CALLERS_SECONDS = 30       # git grep time for all of them
@@ -208,44 +207,22 @@ def callers_of(cwd: str, names: list[str], per: int = 8) -> str:
     return "\n".join(out)
 
 
-def _unseen(diff: str, limit: int) -> list[str]:
-    """The files of a diff that a cut at `limit` characters hides, whole or in part."""
-    out = []
-    for m in re.finditer(r"^diff --git a/(.+?) b/", diff, re.M):
-        nxt = diff.find("\ndiff --git ", m.start() + 1)
-        if (len(diff) if nxt < 0 else nxt) > limit:
-            out.append(m.group(1))
-    return out
-
-
 def diff_prompt(pr: dict, cwd: str, caller: tuple | None, since: str | None = None, earlier: int | None = None,
-                earlier_text: str | None = None, meta: dict | None = None, unseen: list[str] | None = None) -> str:
+                earlier_text: str | None = None, meta: dict | None = None) -> str:
     """A diff-only review (owner item 801): one model call, no tools. The change (or, after an earlier review on
     `since`, only what came after it) and the call sites of what it changes are in the prompt; the reply ends with
     `FINDINGS: N`, which Nightdesk records (record_diff)."""
     base = since or pr["base_sha"]
     rng = f"{base[:9]}..{pr['headRefOid'][:9]}"
     stat = _git_out(cwd, "diff", "--stat=160", f"{base}..{pr['headRefOid']}") or ""
-    unseen = list(dict.fromkeys(unseen or []))
-    shown, rest = unseen[:UNSEEN_MAX], unseen[UNSEEN_MAX:]       # the rest is carried to the next re-review
-    # the files the earlier review never saw come whole below, so the delta leaves them out (no file twice)
-    skip = [f":(exclude,literal){p}" for p in shown] if since and shown else []
-    diff = _git_out(cwd, "diff", "-U6", "--no-color", "--no-renames", f"{base}..{pr['headRefOid']}",
-                    *(["--", "."] + skip if skip else []))
-    if since and diff == "" and not unseen:   # nothing new since the last review (an empty commit): the whole PR
+    diff = _git_out(cwd, "diff", "-U6", "--no-color", f"{base}..{pr['headRefOid']}")
+    if since and diff == "":            # nothing new since the last review (an empty commit to re-run CI): the whole PR
         return diff_prompt(pr, cwd, caller, meta=meta)
-    if since and shown:                  # the earlier review's diff was cut (Reviewer #223): the files it never saw
-        more = _git_out(cwd, "diff", "-U6", "--no-color", "--no-renames", f"{pr['base_sha']}..{pr['headRefOid']}",
-                        "--", *[f":(literal){p}" for p in shown])
-        if more:
-            diff = (diff or "") + f"\n# ---- The whole PR's diff of {len(shown)} file(s) the earlier review could not see ----\n" + more
-            stat = stat + f"(and, from the whole PR, {len(shown)} file(s) the earlier review could not see)\n"
     if not diff:                        # never "below in full" over nothing: an empty diff would be recorded clean
         raise Refused(f"git could not give the diff {rng} here, so there is nothing to review.")
     cut = ""
-    if meta is not None:                             # a later re-review adds the files this one could not see
-        meta["truncated"] = len(diff) > DIFF_MAX
-        meta["unseen"] = list(dict.fromkeys((_unseen(diff, DIFF_MAX) if meta["truncated"] else []) + rest))
+    if meta is not None:
+        meta["truncated"] = len(diff) > DIFF_MAX     # its report says --deep covers the rest (handoff.report)
     if len(diff) > DIFF_MAX:
         cut = (f"\n\n[The diff is {len(diff):,} characters; only the first {DIFF_MAX:,} are here. Say in your review "
                "which files you could not see.]")
@@ -256,9 +233,7 @@ def diff_prompt(pr: dict, cwd: str, caller: tuple | None, since: str | None = No
     follow = (f" An earlier review covered the PR up to {since[:9]} and reported {earlier} finding(s)"
               + (f" (its record: {earlier_text.strip()[:400]!r})" if earlier_text and earlier_text.strip() else "")
               + "; this is only what was pushed after it, usually fixes. Review these commits for problems of their "
-              "own; where they plainly answer the record above, you may say so."
-              + (" After them comes, marked, the whole PR's diff of the files that earlier review could not see (its "
-                 "diff was cut): review those as the PR's own change." if unseen else "") if since else "")
+              "own; where they plainly answer the record above, you may say so." if since else "")
     return (f"[Nightdesk diff-only review] Pull request #{pr['number']}: {pr['title']!r} ({pr['url']}), built by "
             f"{built}. The change is `git diff {rng}`, below in full, with the call sites of what it changes.{follow}\n\n"
             "You have no tools and one reply: everything you need is here. Review it for real problems: wrong "
@@ -385,8 +360,7 @@ def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, ca
         since_sha = None                     # a merge since (the base brought in): its commits are not the PR's own,
                                              # so the whole PR again (Reviewer #221); unreadable counts as a merge
     meta = {}
-    text = (diff_prompt(info, wt["path"], who, since_sha, (since or {}).get("findings"), (since or {}).get("text"), meta,
-                        (since or {}).get("unseen") if since_sha else None)
+    text = (diff_prompt(info, wt["path"], who, since_sha, (since or {}).get("findings"), (since or {}).get("text"), meta)
             if mode == "diff"
             else prompt_for(info, reviewer, who, nd_command(), code_review, chief, level,
                             max_turns if mode == "deep" else None))
@@ -402,7 +376,7 @@ def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, ca
                                                                  "worktree": wt["path"], "mode": mode,
                                                                  "since": since_sha,
                                                                  "truncated": bool(meta.get("truncated")),
-                                                                 "unseen": meta.get("unseen") or []})))
+                                                                 "after_cut": bool(since_sha and (since or {}).get("cut"))})))
     return {**out, "reviewer": reviewer, "worktree": wt["path"], "pr": pr}
 
 

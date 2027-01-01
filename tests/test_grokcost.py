@@ -258,16 +258,6 @@ class LongReplyTest(TempCase):
         self.assertLessEqual(len(grok_runner.clip(text)), grok_runner.CLIP)
         self.assertEqual(grok_runner.result_of(json.dumps({"text": text}), grok_runner.REVIEW_CLIP)["text"], text)
 
-    def test_a_long_report_is_mailed_in_parts_under_the_limit(self):
-        from nightdesk import handoff, mail
-        text = "".join(f"{i}. file.py:{i} a finding worth reading\n" for i in range(2000)) + "y" * 45_000
-        ps = handoff.parts(text)
-        self.assertGreater(len(ps), 2)
-        self.assertTrue(all(len(p) <= mail.MAX_CHARS for p in ps))
-        self.assertTrue(ps[0].startswith(f"(part 1 of {len(ps)})"))
-        self.assertEqual("".join(p.split("\n", 1)[1] for p in ps), text)
-        self.assertEqual(handoff.parts("short"), ["short"])
-
     def test_a_review_folder_behind_a_link_still_counts(self):
         real = self.tmp / "real" / "r.grok-pr-1"
         real.mkdir(parents=True)
@@ -503,17 +493,13 @@ class FollowUpTest(QueueTest):
         self.assertEqual(grok_runner.result_of(json.dumps({"text": "", "stopReason": "max_turn_requests"}))["stop"],
                          "max_turn_requests")
 
-    def test_a_review_s_report_is_at_most_a_few_messages(self):
+    def test_a_review_s_report_is_one_message_and_says_where_the_rest_is(self):
         from nightdesk import handoff, mail
         out = self.start(mode="diff")
-        words = "".join(f"{i}. b.txt:{i} a finding\n" for i in range(1500))      # ~35k characters: kept whole
+        words = "".join(f"{i}. b.txt:{i} a finding\n" for i in range(3000))      # ~70k characters
         rep = handoff.report(self.db, out["session_id"], None, words, 0)
-        self.assertIn(words.strip(), rep)
-        self.assertGreater(len(handoff.parts(rep)), 1)
-        huge = handoff.report(self.db, out["session_id"], None, words * 20, 0)   # past the cap: cut, and said so
-        self.assertLessEqual(len(handoff.parts(huge)), handoff.REVIEW_PARTS)
-        self.assertIn("cut at", huge)
-        self.assertTrue(all(len(p) <= mail.MAX_CHARS for p in handoff.parts(huge)))
+        self.assertLessEqual(len(rep), mail.MAX_CHARS)
+        self.assertIn("the full reply is in the review's window", rep)
 
     def test_the_prompt_file_goes_with_the_turn(self):
         r = grok_runner.Runner.__new__(grok_runner.Runner)
@@ -557,27 +543,24 @@ class FollowUpTest(QueueTest):
         self.tick()
         self.assertEqual(self.db.query("SELECT level FROM review_queue WHERE head='h'")[0]["level"], "diff")
 
-    def test_after_a_cut_diff_the_re_review_adds_the_files_it_never_saw(self):
-        commit(self.repo, "zz.txt", "late file\n", "late")
-        self.info["headRefOid"] = head(self.repo)
-        with mock.patch.object(review, "DIFF_MAX", 300):
+    def test_after_a_cut_diff_the_delta_only_and_the_report_says_deep(self):
+        from nightdesk import handoff
+        with mock.patch.object(review, "DIFF_MAX", 100):
             out = self.start(mode="diff")
-        rv = review.of(self.db, out["session_id"])
-        self.assertTrue(rv["truncated"])
-        self.assertIn("zz.txt", rv["unseen"])
+        self.assertTrue(review.of(self.db, out["session_id"])["truncated"])
+        self.assertIn("nd review 7 --by grok --deep", handoff.report(self.db, out["session_id"], None, "FINDINGS: 1", 0))
         checks.record_review(self.db, self.data, out["session_id"], out["worktree"], 7, 1, "one")
-        first = self.info["headRefOid"]
+        first = self.head
         commit(self.repo, "fix.txt", "fix\n", "fix")
         self.info["headRefOid"] = head(self.repo)
         since = reviewq._earlier(self.db, {"pr": 7, "repo": str(self.repo), "head": self.info["headRefOid"]})
-        self.assertEqual((since["sha"], "zz.txt" in since["unseen"]), (first, True))
+        self.assertEqual((since["sha"], since["cut"]), (first, True))             # the delta, not the whole PR
         self.info["number"] = 12
-        review.start(self.db, self.data, self.tmux, self.ads, self.settings, pr=12, cwd=str(self.repo),
-                     caller=self.builder, by="grok", mode="diff", since=since)
-        p = self.g.sent[-1]
-        self.assertIn("+late file", p)                                          # the file the first one never saw
-        self.assertIn("+fix", p)                                                # and the new commit
-        self.assertIn("b.txt", rv["unseen"])                                    # cut part-way: counted as unseen
+        again = review.start(self.db, self.data, self.tmux, self.ads, self.settings, pr=12, cwd=str(self.repo),
+                             caller=self.builder, by="grok", mode="diff", since=since)
+        self.assertNotIn("+line 449", self.g.sent[-1])
+        self.assertTrue(review.of(self.db, again["session_id"])["after_cut"])
+        self.assertIn("read only the new commits", handoff.report(self.db, again["session_id"], None, "FINDINGS: 0", 0))
 
     def test_the_seen_list_is_written_only_when_a_file_changed(self):
         root = self.tmp / "dotgrok"
@@ -614,101 +597,3 @@ class FollowUpReviewTest(QueueTest):
         self.assertEqual(len(self.g.sent), 1)                                        # no Grok review was started for B
         self.assertEqual(self.db.query("SELECT head FROM review_queue WHERE kind='code-review'")[0]["head"],
                          self.info["headRefOid"])
-
-
-class MailFloodTest(QueueTest):
-    """Reviewer #223: a long review never floods mail, and a retry never resends."""
-
-    def done_file(self, sid_asid, text):
-        d = self.data / "grok" / "done"
-        d.mkdir(parents=True, exist_ok=True)
-        (d / f"1-{sid_asid}.json").write_text(json.dumps({"sessionId": sid_asid, "exit": 0, "text": text, "ts": iso()}))
-
-    def test_a_long_review_is_three_messages_at_most_and_a_retry_resends_nothing(self):
-        from nightdesk import handoff
-        out = self.start(mode="deep", max_turns=11)
-        asid = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (out["session_id"],))[0][0]
-        self.done_file(asid, "".join(f"{i}. b.txt:{i} a finding worth reading\n" for i in range(8000)))
-        with mock.patch.object(registry, "known", lambda: {"claude": {}, "grok": {}}):
-            handoff.drain(self.db, self.data)
-        per = self.db.query("SELECT to_session_id, COUNT(*) n FROM messages WHERE sender=? GROUP BY 1", (out["session_id"],))
-        self.assertTrue(per and all(r["n"] <= handoff.REVIEW_PARTS for r in per))
-        self.assertFalse(list((self.data / "grok" / "done").glob("*.json")))   # handled
-
-    def test_the_hourly_limit_waits_and_the_next_tick_sends_only_the_rest(self):
-        from nightdesk import handoff, mail
-        out = self.start(mode="deep", max_turns=11)
-        asid = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (out["session_id"],))[0][0]
-        self.done_file(asid, "".join(f"{i}. b.txt:{i} a finding worth reading\n" for i in range(1500)))
-        real, calls = mail.send, {"n": 0}
-        def limited(db, to, text, **kw):
-            calls["n"] += 1
-            if calls["n"] == 2:
-                raise Refused("This session has sent 30 messages in the last hour, the most allowed.")
-            return real(db, to, text, **kw)
-        with mock.patch.object(registry, "known", lambda: {"claude": {}, "grok": {}}), \
-             mock.patch.object(mail, "send", limited):
-            handoff.drain(self.db, self.data)
-            self.assertTrue(list((self.data / "grok" / "done").glob("*.json")))   # waits for the next tick
-            handoff.drain(self.db, self.data)
-        sent = [(r["to_session_id"], r["text"]) for r in
-                self.db.query("SELECT to_session_id, text FROM messages WHERE sender=? ORDER BY id", (out["session_id"],))]
-        self.assertEqual(len(sent), len(set(sent)))                               # nothing sent twice to anyone
-        self.assertFalse(any("were not sent" in t for _, t in sent))
-        self.assertFalse(list((self.data / "grok" / "done").glob("*.json")))   # and then handled
-
-
-class Review225Test(MailFloodTest):
-    """Reviewer #225."""
-
-    def test_a_retry_sends_the_same_text_even_after_the_worktree_is_gone(self):
-        from nightdesk import handoff, mail
-        out = self.start(mode="deep", max_turns=11)
-        asid = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (out["session_id"],))[0][0]
-        self.done_file(asid, "".join(f"{i}. b.txt:{i} a finding worth reading\n" for i in range(1500)))
-        real, calls = mail.send, {"n": 0}
-        def limited(db, to, text, **kw):
-            calls["n"] += 1
-            if calls["n"] == 2:
-                raise Refused("This session has sent 30 messages in the last hour, the most allowed.")
-            return real(db, to, text, **kw)
-        with mock.patch.object(registry, "known", lambda: {"claude": {}, "grok": {}}), \
-             mock.patch.object(mail, "send", limited):
-            handoff.drain(self.db, self.data)
-            first = [r["text"] for r in self.db.query("SELECT text FROM messages WHERE sender=?", (out["session_id"],))]
-            with mock.patch.object(handoff, "report", side_effect=AssertionError("rebuilt")):
-                handoff.drain(self.db, self.data)                                  # the kept text, not a new one
-        texts = [r["text"] for r in self.db.query("SELECT text FROM messages WHERE sender=? ORDER BY id", (out["session_id"],))]
-        self.assertTrue(all(t in texts for t in first))
-        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'report_text:%' OR key LIKE 'report_sent:%'"))
-
-    def test_the_fallback_waits_out_the_hourly_limit(self):
-        from nightdesk import handoff, mail
-        out = self.start(mode="deep", max_turns=11)
-        asid = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (out["session_id"],))[0][0]
-        self.done_file(asid, "short")
-        with mock.patch.object(registry, "known", lambda: {"claude": {}, "grok": {}}), \
-             mock.patch.object(mail, "send", side_effect=Refused("sent 30 messages in the last hour")):
-            for _ in range(handoff.SEND_TRIES + 3):
-                handoff.drain(self.db, self.data)
-        self.assertTrue(list((self.data / "grok" / "done").glob("*.json")))    # still waiting, never given up
-
-    def test_an_old_cut_record_without_unseen_files_means_the_whole_pr(self):
-        out = self.start(mode="diff")
-        with self.db as conn:
-            rv = review.of(self.db, out["session_id"]); rv.pop("unseen", None); rv["truncated"] = True
-            conn.execute("UPDATE kv SET value=? WHERE key=?", (json.dumps(rv), f"review_{out['session_id']}"))
-        checks.record_review(self.db, self.data, out["session_id"], out["worktree"], 7, 0, "x")
-        self.assertIsNone(reviewq._earlier(self.db, {"pr": 7, "repo": str(self.repo), "head": "f" * 40}))
-
-    def test_unseen_files_past_the_limit_are_carried_and_never_twice(self):
-        first = self.head
-        commit(self.repo, "b.txt", "".join(f"line {i}\n" for i in range(450)) + "extra\n", "more b")
-        self.info["headRefOid"] = head(self.repo)
-        meta = {}
-        with mock.patch.object(review, "UNSEEN_MAX", 1):
-            p = review.diff_prompt(self.info, str(self.repo), None, since=first, earlier=1, unseen=["b.txt", "later.txt"],
-                                   meta=meta)
-        self.assertIn("later.txt", meta["unseen"])                              # carried to the next re-review
-        self.assertEqual(p.count("diff --git a/b.txt b/b.txt"), 1)             # b.txt once, in the marked section
-        self.assertIn("could not see ----", p)

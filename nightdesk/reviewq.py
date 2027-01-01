@@ -260,12 +260,10 @@ def _earlier(db: DB, it: dict) -> dict | None:
                    " DESC LIMIT 1", (it["pr"], r[0]["sha"]))
     from . import review
     rv = review.of(db, sid[0]["session_id"]) if sid else None
-    if rv and rv.get("truncated") and "unseen" not in rv:
-        return None                              # cut before the unseen files were kept: the whole PR, as before
-    # after a cut diff, the delta plus the files that review could not see (the whole PR again would be cut the same
-    # way and pay more for nothing new, Reviewer #223)
+    # after a cut diff the delta only, and the report says --deep covers the rest (the chief, on #225): the whole PR
+    # again would be cut at the same place
     return {"sha": r[0]["sha"], "findings": r[0]["findings"], "text": r[0]["text"],
-            "unseen": list((rv or {}).get("unseen") or [])}
+            "cut": bool((rv or {}).get("truncated") or (rv or {}).get("after_cut"))}
 
 
 def _asks_trust(db: DB, sid: str) -> bool:

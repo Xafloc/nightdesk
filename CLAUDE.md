@@ -757,12 +757,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
   without recording, or a diff-only reply with no count (`_grok_stop`), is ended and handed over the same way; a
   Grok turn that failed (exit not 0: sign-in, network; `review_failed_<sid>`) is said with its cause and queued once more
   (`_retry_grok`, `RETRY_AFTER`), then handed over; one that ran out of steps (Grok's stopReason `max_turn_requests`,
-  `review.STEP_LIMIT`) is handed over at once, never retried. A review's report is mailed in at most `REVIEW_PARTS` messages
-  (`handoff.parts`; mail allows a sender 30 an hour), built once per done file (kv `report_text:...`) and each
-  recipient's progress kept (kv `report_sent:...`), so a retry never resends or shifts a part; the hourly limit is waited
-  out (parts and the words-less report alike), other refusals given up after `SEND_TRIES` ticks with one words-less
-  report, key-shaped words at once. A re-review
-  after a diff cut at `DIFF_MAX` adds the files that review never saw (`unseen` in its record) to the new commits; a diff-only review never cancels a queued `--deep` one; call sites stop at `CALLERS_SECONDS`. The
+  `review.STEP_LIMIT`) is handed over at once, never retried. A review's report is one message, its words cut at `WORDS_MAX`
+  with a line that the full reply is in the review's window (the chief, on #225: no parts). A re-review after a diff cut
+  at `DIFF_MAX` (`truncated` in its record) reads only the new commits (`after_cut`), and both reports say `nd review PR
+  --deep` covers the rest; a diff-only review never cancels a queued `--deep` one; call sites stop at `CALLERS_SECONDS`. The
   usage card reads `grokcost.totals` (every Grok turn on this machine) once any are copied.
 - Reviews go through the queue (`reviewq.py`, owner via the chief, 2026-12-24): `nd review` and `nd checks --start`
   only enqueue (one item per PR head and kind, never a duplicate). `reviewq.dispatch` (clock) runs one review per slot

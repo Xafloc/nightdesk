@@ -332,7 +332,8 @@ class BudgetTest(TempCase):
         with mock.patch.object(handoff, "recipients", lambda *a: ["someone"]):
             with mock.patch.object(mail, "send", side_effect=Refused("This session has sent 30 messages")):
                 for _ in range(2):                                          # the file stays; each tick tries again
-                    handoff.drain(self.db, self.data)                       # and a refusal never raises out of drain
+                    with self.assertRaises(Refused):
+                        handoff.drain(self.db, self.data)
                     self.assertTrue(f.exists())
             with mock.patch.object(mail, "send", return_value=1):
                 handoff.drain(self.db, self.data)                           # mailed at last

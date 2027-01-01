@@ -2,10 +2,9 @@
 
 ## Unreleased
 
-- **A long Grok review never floods the mail.** Its report comes in three messages at most (the rest stays in its
-  window, said so), and if the mail limit holds one back, the next try sends only what had not gone. A re-review of a
-  pull request too big to fit in one review now reads the new commits plus the files the earlier review could not see,
-  instead of the whole pull request cut at the same place again.
+- **A Grok review's report is one message again.** A long reply is cut there, with a line saying the whole reply is in
+  the review's window, so a long review can never flood the mail. A re-review of a pull request too big for one
+  diff-only review reads only the new commits, and its report says to run `nd review PR --deep` to cover the rest.
 
 ## 0.1.116
 
