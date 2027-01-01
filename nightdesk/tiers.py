@@ -238,6 +238,16 @@ def custom_of(choice) -> dict | None:
     return {"provider": c[0], "model": c[1], "effort": c[2]} if c else None
 
 
+def model_efforts(adapter, model: str | None) -> list[str] | None:
+    """The efforts one model takes, for an agent that lists them per model (Grok); None when not known."""
+    if not model or not hasattr(adapter, "efforts_for"):
+        return None
+    try:
+        return adapter.efforts_for(model)
+    except Exception:
+        return None
+
+
 def check_custom(adapters: dict, choice) -> str | None:
     """A model of the owner's own checked against what its agent lists, as a start would: the choice written the one
     way (custom_text), or None for a tier. Raises TierError in words."""
@@ -254,9 +264,14 @@ def check_custom(adapters: dict, choice) -> str | None:
             listed = {m["id"] for m in (adapter.models() or [])}
             if listed and model not in listed:
                 bad.append(f"model {model!r} is not one {provider} lists")
-            if effort and effort not in (adapter.efforts() or []):
-                bad.append(f"{provider} takes no effort level here" if not adapter.efforts()
-                           else f"effort {effort!r} is not one of {provider}'s levels")
+            levels = adapter.efforts() or []
+            per = adapter.efforts_for(model) if listed and model in listed and hasattr(adapter, "efforts_for") else None
+            if effort and not levels:
+                bad.append(f"{provider} takes no effort level here")
+            elif effort and per is not None and effort not in per:
+                bad.append(f"model {model!r} takes no effort {effort!r}" + (f" (it takes {', '.join(per)})" if per else ""))
+            elif effort and effort not in levels:
+                bad.append(f"effort {effort!r} is not one of {provider}'s levels")
         elif not _lists(adapter, None)[0] and model not in CLAUDE_ALIASES:
             bad.append("Claude Code's model list cannot be read, so only its aliases (" + ", ".join(CLAUDE_ALIASES)
                        + ") can be checked")
@@ -653,11 +668,11 @@ def of(db, sid: str) -> dict | None:
 
 def resume_opts(db, sid: str, agent: str = "claude") -> dict:
     """The flags a resume or a restore passes: none for Claude Code (it keeps the saved model, and the owner's own
-    /model or /effort); the recorded model for Grok, which keeps none."""
+    /model or /effort); the recorded model and effort for Grok, which keeps neither."""
     if agent == "claude":
         return {}
     d = of(db, sid) or {}
-    return {"model": d["model"]} if d.get("model") else {}
+    return {k: d[k] for k in ("model", "effort") if d.get(k)}
 
 
 
@@ -708,6 +723,8 @@ def switch(db, data, tmux, adapter, settings, sid: str, tier: str, now: float, m
         if adapter.name == "claude" or adapter.efforts():
             raise TierError(f"{what} the effort {effort!r}, which this agent does not list.")
         effort = None
+    if effort and (per := model_efforts(adapter, model)) is not None and effort not in per:
+        raise TierError(f"{what} the effort {effort!r}, which {model} does not take.")
     rec = of(db, sid) or {}
     waiting = bool(db.query("SELECT 1 FROM kv WHERE key=?", (f"tier_pending_{sid}",)))
     applied = rec.get("applied") if waiting and "applied" in rec else rec.get("model")   # what it runs on now

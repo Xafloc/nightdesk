@@ -166,17 +166,21 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
                                                 project=tiers.project_tier(db, cwd))
     except tiers.TierError as e:
         raise Refused(str(e))
-    # Options must be ones the agent itself lists (Claude Code's own aliases too). Claude Code always lists them, so
-    # an unreadable list refuses, as before tiers; an agent that lists none by design (Grok) takes what config.toml
-    # names, and no effort flag.
+    # Options must be ones the agent itself lists (Claude Code's own aliases too), and an effort one that model takes
+    # where the agent lists them per model (Grok). Claude Code always lists them, so an unreadable list refuses, as
+    # before tiers; Grok's list unreadable: it takes what config.toml names, and no effort flag.
+    who = "Claude Code" if adapter.name == "claude" else adapter.name.capitalize()
     if adapter.name == "claude" or adapter.models():
         listed = {m["id"] for m in adapter.models()}
         if model and model not in listed and not (adapter.name == "claude" and model in tiers.CLAUDE_ALIASES):
-            raise Refused(f"Claude Code does not list a model called {model!r}.")
+            raise Refused(f"{who} does not list a model called {model!r}.")
     levels = adapter.efforts() if effort else []    # read once: a failed --help read is not cached
+    if effort and (per := tiers.model_efforts(adapter, model)) is not None and effort not in per:
+        raise Refused(f"{model} does not take the effort {effort!r}"
+                      + (f": it takes {', '.join(per)}." if per else ": it takes no effort level."))
     if effort and effort not in levels:
         if levels or (adapter.name == "claude" and not from_role):
-            raise Refused(f"Claude Code does not list an effort level called {effort!r}.")
+            raise Refused(f"{who} does not list an effort level called {effort!r}.")
         if adapter.name == "claude":   # said on the card: the tier ran without its effort
             dropped = " ".join(x for x in (f"effort {effort} left out: Claude Code's effort levels could not be read.",
                                            dropped) if x)

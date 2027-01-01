@@ -684,9 +684,24 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
 
     def agent_models() -> dict:
         """What a model of the owner's own can be, per agent (Admin, Models; a project's card): the models and effort
-        levels it lists, Claude Code's aliases too."""
-        return {n: {"models": [m["id"] for m in (a.models() or [])] + (list(tiers.CLAUDE_ALIASES) if n == "claude" else []),
-                    "efforts": a.efforts() or []} for n, a in adapters.items()}
+        levels it lists, Claude Code's aliases too, each model's name (`labels`) and, for an agent that lists them per
+        model (Grok), the efforts each takes (`per_model`) and its own default (`default_effort`). The page offers
+        only these, in dropdowns; `models` empty means the list could not be read."""
+        out = {}
+        for n, a in adapters.items():
+            ms = a.models() or []
+            if n == "claude":       # its own names (Opus 5.6), its aliases first: they follow each new release
+                labels = {m["id"]: tiers._pretty(m["id"]) for m in ms}
+                labels.update({x: "Always the newest " + x.capitalize() for x in tiers.CLAUDE_ALIASES})
+                ids = list(tiers.CLAUDE_ALIASES) + [m["id"] for m in ms]
+            else:
+                labels, ids = {m["id"]: m.get("label") or m["id"] for m in ms}, [m["id"] for m in ms]
+            row = {"models": ids, "labels": labels, "efforts": a.efforts() or []}
+            if hasattr(a, "efforts_for"):
+                row["per_model"] = {m["id"]: tiers.model_efforts(a, m["id"]) or [] for m in ms}
+                row["default_effort"] = {m["id"]: a.effort_default(m["id"]) for m in ms} if hasattr(a, "effort_default") else {}
+            out[n] = row
+        return out
 
     async def api_agent_models(request: Request):
         """Each agent's models and effort levels, read when a project card's Model… opens (never with the card: Claude
@@ -700,6 +715,10 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                 c = cards.card(db, cwd=cwd)
                 a = adapters.get(c.get("primary") or "claude")       # what Default starts this project's agent on
                 c["tier_default"] = tiers.default_shown(db, c.get("primary") or "claude", a, cwd=c["cwd"]) if a else None
+                # what each tier runs each agent on, for its chip's title: "claude: claude-opus-5-6 high; grok: grok-4.7"
+                tables = tiers.describe(tiers.effective(db, settings.tiers)[0])["tables"]
+                c["tier_lines"] = {t: "; ".join(f"{p}: {tb[t]}" for p, tb in tables.items() if tb.get(t))
+                                   for t in tiers.TIERS}
                 return {"card": c}
             return await act(read)
         b = await body_of(request)

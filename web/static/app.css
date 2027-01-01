@@ -894,3 +894,5 @@ main { --hcell: 15px; }
 
 /* A project card's missing threat model: information, not a decision (docs/UPKEEP.md section 4). */
 .pflag { color: color-mix(in srgb, var(--accent) 70%, var(--ink)); }
+.tierhelp { list-style: none; margin: 4px 0; padding: 0; } .tierhelp li { margin: 2px 0; } .tierhelp b { color: var(--ink); font-weight: 600; }
+.picker { min-width: 0; max-width: 100%; } .picker select.finput { max-width: 100%; min-width: 0; text-overflow: ellipsis; }   /* a long model name never widens the page (a phone) */
