@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.118
 
 - **Every review starts in a folder of its own.** A review's copy of the code used to reuse the same folder name for
   each review of a pull request, and once a reviewer there recorded the previous review's result as its own, a false
