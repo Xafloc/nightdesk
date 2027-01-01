@@ -677,3 +677,13 @@ class FreshReviewFolderTest(ChecksBase):
         self.assertIn(f"pr-7-{self.head[:7]}-", b["path"])
         plain = worktrees.create(self.db, str(self.repo), "claude", "task", base=self.head)
         self.assertTrue(plain["path"].endswith(".claude-task"))            # other worktrees keep their names
+
+
+    def test_a_folder_an_ended_review_ran_in_is_never_reused(self):
+        from nightdesk import ledger as L
+        a = worktrees.create(self.db, str(self.repo), "claude", "pr-7", base=self.head, prefix="review", unique=True)
+        with self.db as conn:                                # ended, and no turns imported yet
+            L.ensure_session(conn, "claude", "c-old-review", status_if_new="ended", cwd=a["path"])
+        self.assertIsNone(review._unused_worktree(self.db, str(self.repo), "claude", 7, self.head))
+        b = worktrees.create(self.db, str(self.repo), "claude", "pr-70", base=self.head, prefix="review", unique=True)
+        self.assertNotEqual(review._unused_worktree(self.db, str(self.repo), "claude", 7, self.head), b)   # not #70's
