@@ -81,7 +81,7 @@ class ModelPick(unittest.TestCase):
         self.assertNotIn('mi.placeholder = "model";', JS)
 
     def test_the_card_says_what_each_choice_means(self):
-        for words in ("Its roles", "Default", "Light to Premium", "Model…"):
+        for words in ("Admin's choice", "Default", "Light to Premium", "Exact model…"):
             self.assertIn(f'["{words}", ', JS)
         self.assertIn("c.tier_lines", JS)
 
