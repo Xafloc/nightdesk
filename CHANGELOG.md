@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Grok reviews: nothing paid twice, nothing cut.** A full review that runs out of steps goes straight to Claude Code's
+  reviewer instead of being tried again at the same limit. A long review reaches you whole, in several messages. A
+  diff-only review no longer cancels a full one you asked for, a head already reviewed is never handed to Claude Code
+  for the budget, and a re-review after a cut-short diff reads the whole pull request.
+
 ## 0.1.115
 
 - **Grok reviews cost far less, and never run past a budget.** A Grok review now reads only the change: one reply with
