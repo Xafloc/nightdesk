@@ -206,7 +206,7 @@ class CardLayoutTest(unittest.TestCase):
     def test_closing_with_an_unsaved_note_keeps_the_card_open_while_it_asks(self):
         # Reviewer #219: asking after the card was gone lost the note on Escape or a failed save
         fn = self.card()
-        self.assertIn("if (note.value === saved || untouched()) return true;", fn)
+        self.assertIn("if ((note.value === saved && !(pending && note.value !== start)) || untouched()) return true;", fn)
         self.assertIn('if (a === "save") { if (await saveNote(note.value) && note.value === saved) m.close(true); else note.focus(); }', fn)
         self.assertIn('else if (a === "discard") m.close(true);', fn)
         self.assertIn("} finally { asking = false; } }); }", fn)      # one question at a time, until its save ends
@@ -255,7 +255,7 @@ const innerWidth = 400, localStorage = { getItem() { return null; } }; const ref
     def test_a_save_keeps_what_was_typed_while_it_was_on_its_way(self):
         # Reviewer #219: the box changes only if it still holds what was sent; `saved` is what the server stored
         fn = self.card()
-        self.assertIn("saved = stored; if (note.value === text) note.value = stored;", fn)
+        self.assertIn("pending = false; if (note.value === text) note.value = stored;", fn)
         self.assertIn('const stored = typeof r.note === "string" ? r.note : text;', fn)
 
     def test_the_card_never_restyles_the_whiteboard(self):
@@ -269,3 +269,11 @@ const innerWidth = 400, localStorage = { getItem() { return null; } }; const ref
         js = self.JS
         self.assertIn('{ id: "claude", display: "Claude Code" }].concat(choices)', js)
         self.assertIn('el("button", "pchip", a.id ? "Always " + a.display : a.display)', js)
+
+
+    def test_a_waiting_suggestion_can_always_be_dropped(self):
+        # Reviewer #219: Save note is the one way to drop a session's suggestion, so it stays usable while one waits
+        fn = self.card()
+        self.assertIn("sb.disabled = !d && !pending;", fn)
+        self.assertIn("saved = stored; pending = false;", fn)
+        self.assertIn("A suggestion is waiting: Save note keeps the box as it is and drops it.", fn)

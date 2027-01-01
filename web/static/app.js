@@ -1026,6 +1026,7 @@ async function projectCard(cwd) {
   note.placeholder = "What this project is for, who it is for, anything a new session should know.";
   let saved = c.note || "";
   const sg = c.suggested;
+  let pending = !!sg;                  // a session's suggestion waits until a save (Reviewer #219: Save note drops it)
   if (sg && !c.note) { note.value = sg.text;
     ns.appendChild(el("div", "cmeta psugnote", "Suggested by " + (sg.by || "a session") + ". It is not your note until you press Save note: edit it first if you like."));
   }
@@ -1038,11 +1039,12 @@ async function projectCard(cwd) {
     // Reviewer #219: what is typed while the save is on its way is kept (the box changes only if it still holds what was
     // sent), and `saved` is what the server stored (it trims), so the state line never claims more than is kept
     try { const r = await post("/api/projects/card", { cwd: c.cwd, note: text }); const stored = typeof r.note === "string" ? r.note : text;
-      saved = stored; if (note.value === text) note.value = stored; toast(stored.trim() ? "Note saved." : "Note cleared."); sync(); return true; }
+      saved = stored; pending = false; if (note.value === text) note.value = stored; toast(stored.trim() ? "Note saved." : "Note cleared."); sync(); return true; }
     catch (e) { if (e.message !== "signed out") toast(e.message, true); return false; } };
   const sb = btn("Save note", "tiny primary", () => saveNote(note.value));
-  const sync = () => { const d = note.value !== saved; sb.disabled = !d;
-    nstate.textContent = !d ? (saved.trim() ? "Saved." : "No note yet.") : untouched() ? "A suggestion: not your note until you save it." : "Not saved yet."; };
+  const sync = () => { const d = note.value !== saved; sb.disabled = !d && !pending;
+    nstate.textContent = d ? (untouched() ? "A suggestion: not your note until you save it." : "Not saved yet.")
+      : pending ? "A suggestion is waiting: Save note keeps the box as it is and drops it." : saved.trim() ? "Saved." : "No note yet."; };
   note.addEventListener("input", sync);
   nrow.append(sb, nstate); ns.appendChild(nrow); sync();
   if (sg && c.note) {
@@ -1080,7 +1082,8 @@ async function projectCard(cwd) {
   // only once the save went through; Discard changes closes without it
   let asking = false;
   m.guard = () => {
-    if (note.value === saved || untouched()) return true;
+    // nothing of the owner's to keep: the saved note unchanged (a suggestion they edited, even to empty, still asks)
+    if ((note.value === saved && !(pending && note.value !== start)) || untouched()) return true;
     // one question at a time, held until its save has ended; a save closes only if nothing was typed meanwhile
     if (!asking) { asking = true; unsavedNote(c.project).then(async (a) => {
       try { if (a === "save") { if (await saveNote(note.value) && note.value === saved) m.close(true); else note.focus(); }
