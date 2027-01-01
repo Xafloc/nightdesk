@@ -124,13 +124,20 @@ def prompt_for(pr: dict, reviewer: str, caller: tuple | None, nd: str, code_revi
     rng = f"{pr['base_sha'][:9]}..{pr['headRefOid'][:9]}"
     built = caller[1] if caller else "the owner"
     nd = shlex.quote(nd)                         # every command below is one the reader can paste
-    record = (f" Then record the result once, from this worktree: `{nd} reviewed {pr['number']} --findings N \"one-line "
-              "summary\"` (N is how many findings; 0 for none). The chief checks that record against the PR's head commit.")
+    # once, and only from the finished run (#159: a reviewer recorded a partial result, then its own, and on #221 a
+    # result that was not from its run at all)
+    record = (f" Then record the result once, from this worktree, only after your review has finished: `{nd} reviewed "
+              f"{pr['number']} --findings N \"one-line summary\"` (N is how many findings; 0 for none). Never record "
+              "from a partial or early result, or from one whose commit or line numbers do not match this worktree's "
+              "head. If you must correct it, record again: the latest record replaces yours. The chief checks that "
+              "record against the PR's head commit.")
     if code_review:
         return (f"[Nightdesk review] Run /code-review {level if level in LEVELS else 'medium'} on pull request #{pr['number']}: {pr['title']!r} "
                 f"({pr['url']}), asked for by {built}. You are in a read-only worktree at its head commit; the change "
                 f"is `git diff {rng}`. Do not pass --fix or --comment: do not edit files, commit, or post anything to "
-                f"GitHub. When it is done, mail the findings, each with file:line, with {_mail_to(caller, chief, nd)}."
+                f"GitHub. /code-review runs in the background: wait for its own finished result (never a first pass, or a "
+                f"result that arrives before it could have finished). When it is done, mail the findings, each with "
+                f"file:line, with {_mail_to(caller, chief, nd)}."
                 + record)
     tail = ("When you are done, your last reply is mailed to them and to the chief by Nightdesk."
             if reviewer != "claude" else

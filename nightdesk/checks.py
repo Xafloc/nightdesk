@@ -170,17 +170,39 @@ def record_review(db: DB, data, caller: str, cwd: str, pr: int, findings, text) 
     repo = repo_of(where)
     if not repo:
         raise Refused("The review's worktree is gone.")
+    earlier = db.query("SELECT COUNT(*) n FROM checks WHERE kind='review' AND session_id=? AND sha=? AND pr=?",
+                       (caller, sha, int(pr)))[0]["n"]
     with db as conn:
         cur = conn.execute("INSERT INTO checks(kind, repo, sha, pr, result, findings, text, session_id, agent, at, project)"
                            " VALUES ('review',?,?,?,?,?,?,?,?,?,?)",
                            (repo, sha, int(pr), "pass" if n == 0 else "findings", n, t, caller,
                             rv.get("by") or _agent(db, caller), ledger.now_iso(), _project(db, where)))
     control.log_action(data, f"review of #{pr} recorded on {sha[:9]} by {caller}: {n} finding(s)")
-    return {"id": cur.lastrowid, "sha": sha, "repo": repo, "findings": n}
+    return {"id": cur.lastrowid, "sha": sha, "repo": repo, "findings": n, "replaces": earlier}
 
 
 def on(db: DB, repo: str, sha: str) -> list[dict]:
     return [dict(r) for r in db.query("SELECT * FROM checks WHERE repo=? AND sha=? ORDER BY id", (repo, sha))]
+
+
+def latest_reviews(rows: list[dict]) -> list[dict]:
+    """One review per session and commit: its latest record (#159: a reviewer recorded a partial result, then its
+    finished one). Rows are never edited; an earlier one is only left out, and counted as `superseded`."""
+    last = {}
+    for r in rows:
+        if r["kind"] == "review":
+            k = (r["session_id"], r["sha"])
+            if k not in last or r["id"] > last[k]["id"]:
+                last[k] = r
+    keep = {id(v) for v in last.values()}
+    out = []
+    for r in rows:
+        if r["kind"] != "review":
+            out.append(r)
+        elif id(r) in keep:
+            n = sum(1 for x in rows if x["kind"] == "review" and (x["session_id"], x["sha"]) == (r["session_id"], r["sha"]))
+            out.append({**r, "superseded": n - 1})
+    return out
 
 
 def latest_verify(db: DB, repo: str | None) -> dict | None:
@@ -335,7 +357,7 @@ def status(db: DB, cwd: str, pr: int, sensitive: bool = False) -> dict:
     head = info["headRefOid"]
     # a verify run is about the commit; a review is about this PR's change, so another PR's review of the same
     # commit (a feature PR whose head a release PR shares) does not count here
-    got = [c for c in on(db, repo, head) if c["kind"] == "verify" or c["pr"] == int(pr)]
+    got = latest_reviews([c for c in on(db, repo, head) if c["kind"] == "verify" or c["pr"] == int(pr)])
     lines = size(repo, info["base_sha"], head)
     skills = verify_skills_at(repo, head)
     from . import reviewq
@@ -365,7 +387,9 @@ def status_lines(s: dict) -> list[str]:
         out.append("Review: nothing recorded on the head commit.")
     for r in s["reviews"]:
         what = "Code review (/code-review)" if r.get("code_review") else "Review"
-        out.append(f"{what} by {r['agent'] or '?'} at {r['at'][:16]}: {r['findings']} finding(s). {r['text']}")
+        out.append(f"{what} by {r['agent'] or '?'} at {r['at'][:16]}: {r['findings']} finding(s). {r['text']}"
+                   + (f" (its latest record; {r['superseded']} earlier one(s) from the same session left out)"
+                      if r.get("superseded") else ""))
     first, second = WORDS.get(s["first"], s["first"]), WORDS.get(s["second"], s["second"])
     if s.get("range_unknown"):
         out.append("Size unknown (its base cannot be read here): no review is possible, since a review needs the PR's "

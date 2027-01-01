@@ -528,7 +528,8 @@ def cmd_reviewed(args):
     """A review session records its result on its worktree's head (docs/UPKEEP.md section 3)."""
     from . import checks
     out = checks.record_review(_db(), paths.data_dir(), _me(), os.getcwd(), args.pr, args.findings, " ".join(args.text))
-    print(f"Recorded: review of #{args.pr} on {out['sha'][:9]}, {out['findings']} finding(s).")
+    print(f"Recorded: review of #{args.pr} on {out['sha'][:9]}, {out['findings']} finding(s)."
+          + (f" It replaces your earlier record on this commit; nd checks shows only this one." if out.get("replaces") else ""))
 
 
 @_refusal

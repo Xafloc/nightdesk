@@ -687,3 +687,32 @@ class FreshReviewFolderTest(ChecksBase):
         self.assertIsNone(review._unused_worktree(self.db, str(self.repo), "claude", 7, self.head))
         b = worktrees.create(self.db, str(self.repo), "claude", "pr-70", base=self.head, prefix="review", unique=True)
         self.assertNotEqual(review._unused_worktree(self.db, str(self.repo), "claude", 7, self.head), b)   # not #70's
+
+
+class RecordOnceTest(ChecksBase):
+    """#159: one review per session and head, the latest record; the brief says record once, when finished."""
+
+    def test_a_later_record_replaces_the_earlier_in_nd_checks(self):
+        _, out = self.code_review()
+        first = checks.record_review(self.db, self.data, out["session_id"], out["worktree"], 7, 2, "a partial pass")
+        self.assertEqual(first["replaces"], 0)
+        second = checks.record_review(self.db, self.data, out["session_id"], out["worktree"], 7, 0, "finished: clean")
+        self.assertEqual(second["replaces"], 1)
+        s = checks.status(self.db, str(self.repo), 7)
+        self.assertEqual([(r["findings"], r["superseded"]) for r in s["reviews"]], [(0, 1)])
+        text = "\n".join(checks.status_lines(s))
+        self.assertIn("finished: clean", text)
+        self.assertNotIn("a partial pass", text)
+        self.assertIn("1 earlier one(s) from the same session left out", text)
+        self.assertEqual(self.db.query("SELECT COUNT(*) n FROM checks WHERE kind='review'")[0]["n"], 2)   # never edited
+
+    def test_two_sessions_each_count(self):
+        rows = [{"id": 1, "kind": "review", "session_id": "a", "sha": "h"}, {"id": 2, "kind": "review", "session_id": "b",
+                "sha": "h"}, {"id": 3, "kind": "verify", "session_id": "c", "sha": "h"}]
+        self.assertEqual([r["id"] for r in checks.latest_reviews(rows)], [1, 2, 3])
+
+    def test_the_brief_says_record_once_after_it_finished(self):
+        rec, _ = self.code_review()
+        p = rec.kw["prompt"]
+        self.assertIn("only after your review has finished", p)
+        self.assertIn("wait for its own finished result", p)

@@ -739,7 +739,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
   else the author's own, said as a note for the approval. Size no longer asks for anything. `--sensitive` (sign-in,
   security, permissions or data migrations) asks for a second review by a third agent, else Claude Code (its
   /code-review, or the Second Reviewer's plain review when the first was the /code-review). A record counts by its kind
-  (`checks.kind_of`: a /code-review, else the agent).
+  (`checks.kind_of`: a /code-review, else the agent). One review per session and commit counts: its latest record
+  (`checks.latest_reviews`; rows are never edited, an earlier one is left out and said), and the brief says to record once,
+  only after the review has finished (#159: a partial result, then the finished one; on #221 a result not from its run).
   `--start` (`checks.start_missing`) queues only what the current head lacks and nothing already running on that head; a refused start is reported, never hides the other, and
   `review._unused_worktree` reuses the worktree it left; `--project NAME`
   lets the chief read it from its own folder. The chief's template checks it before approving; the checks gate
