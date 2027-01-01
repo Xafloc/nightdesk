@@ -258,16 +258,6 @@ class LongReplyTest(TempCase):
         self.assertLessEqual(len(grok_runner.clip(text)), grok_runner.CLIP)
         self.assertEqual(grok_runner.result_of(json.dumps({"text": text}), grok_runner.REVIEW_CLIP)["text"], text)
 
-    def test_a_long_report_is_mailed_in_parts_under_the_limit(self):
-        from nightdesk import handoff, mail
-        text = "".join(f"{i}. file.py:{i} a finding worth reading\n" for i in range(2000)) + "y" * 45_000
-        ps = handoff.parts(text)
-        self.assertGreater(len(ps), 2)
-        self.assertTrue(all(len(p) <= mail.MAX_CHARS for p in ps))
-        self.assertTrue(ps[0].startswith(f"(part 1 of {len(ps)})"))
-        self.assertEqual("".join(p.split("\n", 1)[1] for p in ps), text)
-        self.assertEqual(handoff.parts("short"), ["short"])
-
     def test_a_review_folder_behind_a_link_still_counts(self):
         real = self.tmp / "real" / "r.grok-pr-1"
         real.mkdir(parents=True)
@@ -503,14 +493,13 @@ class FollowUpTest(QueueTest):
         self.assertEqual(grok_runner.result_of(json.dumps({"text": "", "stopReason": "max_turn_requests"}))["stop"],
                          "max_turn_requests")
 
-    def test_a_review_s_report_is_never_cut(self):
+    def test_a_review_s_report_is_one_message_and_says_where_the_rest_is(self):
         from nightdesk import handoff, mail
         out = self.start(mode="diff")
         words = "".join(f"{i}. b.txt:{i} a finding\n" for i in range(3000))      # ~70k characters
         rep = handoff.report(self.db, out["session_id"], None, words, 0)
-        self.assertIn(words.strip(), rep)
-        self.assertGreater(len(handoff.parts(rep)), 1)
-        self.assertTrue(all(len(p) <= mail.MAX_CHARS for p in handoff.parts(rep)))
+        self.assertLessEqual(len(rep), mail.MAX_CHARS)
+        self.assertIn("the full reply is in the review's window", rep)
 
     def test_the_prompt_file_goes_with_the_turn(self):
         r = grok_runner.Runner.__new__(grok_runner.Runner)
@@ -554,12 +543,24 @@ class FollowUpTest(QueueTest):
         self.tick()
         self.assertEqual(self.db.query("SELECT level FROM review_queue WHERE head='h'")[0]["level"], "diff")
 
-    def test_after_a_cut_diff_the_next_re_review_is_the_whole_pr(self):
+    def test_after_a_cut_diff_the_delta_only_and_the_report_says_deep(self):
+        from nightdesk import handoff
         with mock.patch.object(review, "DIFF_MAX", 100):
             out = self.start(mode="diff")
         self.assertTrue(review.of(self.db, out["session_id"])["truncated"])
+        self.assertIn("nd review 7 --by grok --deep", handoff.report(self.db, out["session_id"], None, "FINDINGS: 1", 0))
         checks.record_review(self.db, self.data, out["session_id"], out["worktree"], 7, 1, "one")
-        self.assertIsNone(reviewq._earlier(self.db, {"pr": 7, "repo": str(self.repo), "head": "f" * 40}))
+        first = self.head
+        commit(self.repo, "fix.txt", "fix\n", "fix")
+        self.info["headRefOid"] = head(self.repo)
+        since = reviewq._earlier(self.db, {"pr": 7, "repo": str(self.repo), "head": self.info["headRefOid"]})
+        self.assertEqual((since["sha"], since["cut"]), (first, True))             # the delta, not the whole PR
+        self.info["number"] = 12
+        again = review.start(self.db, self.data, self.tmux, self.ads, self.settings, pr=12, cwd=str(self.repo),
+                             caller=self.builder, by="grok", mode="diff", since=since)
+        self.assertNotIn("+line 449", self.g.sent[-1])
+        self.assertTrue(review.of(self.db, again["session_id"])["after_cut"])
+        self.assertIn("read only the new commits", handoff.report(self.db, again["session_id"], None, "FINDINGS: 0", 0))
 
     def test_the_seen_list_is_written_only_when_a_file_changed(self):
         root = self.tmp / "dotgrok"

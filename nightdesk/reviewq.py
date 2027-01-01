@@ -259,9 +259,11 @@ def _earlier(db: DB, it: dict) -> dict | None:
     sid = db.query("SELECT session_id FROM checks WHERE kind='review' AND agent='grok' AND pr=? AND sha=? ORDER BY id"
                    " DESC LIMIT 1", (it["pr"], r[0]["sha"]))
     from . import review
-    if sid and (review.of(db, sid[0]["session_id"]) or {}).get("truncated"):
-        return None                              # that review never saw all of its diff: the whole PR again
-    return {"sha": r[0]["sha"], "findings": r[0]["findings"], "text": r[0]["text"]}
+    rv = review.of(db, sid[0]["session_id"]) if sid else None
+    # after a cut diff the delta only, and the report says --deep covers the rest (the chief, on #225): the whole PR
+    # again would be cut at the same place
+    return {"sha": r[0]["sha"], "findings": r[0]["findings"], "text": r[0]["text"],
+            "cut": bool((rv or {}).get("truncated") or (rv or {}).get("after_cut"))}
 
 
 def _asks_trust(db: DB, sid: str) -> bool:
