@@ -150,6 +150,11 @@ class DiffReviewTest(ChecksBase):
             self.assertIn(want, p)
         self.assertEqual((self.g.kw["review"], self.g.kw["max_turns"]), ("diff", 1))
         self.assertEqual(review.of(self.db, out["session_id"])["mode"], "diff")
+        self.assertTrue(p.startswith("[Nightdesk diff-only review]"))          # no guest preamble before it
+        self.info["number"] = 11
+        review.start(self.db, self.data, self.tmux, self.ads, self.settings, pr=11, cwd=str(self.repo),
+                     caller=self.builder, by="grok", mode="deep", max_turns=11)
+        self.assertIn("nd report --tests", self.g.sent[-1])                    # a full review keeps it
 
     def test_a_re_review_covers_only_the_new_commits(self):
         first = self.head

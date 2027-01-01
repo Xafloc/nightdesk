@@ -197,7 +197,8 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
         from .agents import nd_command
         wt = worktree or worktrees.create(db, cwd, adapter.name, name)          # never the shared tree
         cwd = wt["path"]
-        if prompt:
+        # a diff-only review has no tools: the preamble's "commit", "run tests through nd report" would only contradict it
+        if prompt and not (review and review.get("mode") == "diff"):
             prompt = handoff.preamble(db, cwd, nd_command(), by_mail=not second) + "\n\n" + prompt
     # the final prompt, the preamble in it; a second agent's goes to its inbox as a file (a diff-only review carries
     # its diff), so only a NUL is refused there
