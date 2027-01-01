@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.111
+
+- **The terminal scrolls with a finger on a phone.** On iOS a drag in the Terminal window did nothing, since the
+  terminal ignores touch while tmux takes the mouse; a one-finger drag now scrolls tmux's history as a wheel would.
+
 ## 0.1.110
 
 - **A stopped review keeps everyone who asked.** When a review of the new commit is already queued, the stopped
