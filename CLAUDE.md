@@ -428,7 +428,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   with Open its window (`windowLine`, `interact`) and counted on the Chief tab (`waiting_count`). Two kinds: a session's
   own `nd board ask ... --session-own-window` (`items.own_window`, `board.is_own_window`: no YES or NO, never in
   `waiting`), and every session stopped at a question or permission check on screen (`prompts.waiting_lines`, from the
-  `prompts` table, so it goes when the screen does; left out for a session with its own ask). `board.settle_own_window`
+  `prompts` table, so it goes when the screen does; a pane read that fails keeps the row, so it never flickers; left
+  out for a session with its own ask). `board.settle_own_window`
   (clock) closes an own-window ask once its session moves on: a message in its `turns` after the line was posted (never
   sampled, so tick timing cannot close it early or keep it), or the session not running. `press` refuses YES, NO and
   LATER on one. `--session-own-window` names the caller's own session (the chief's too), or `--session NAME`.
