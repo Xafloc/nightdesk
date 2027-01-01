@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.114
 
 - **A project's card is easier to read.** It has three parts: your note, with its own Save note button; Settings,
   which save the moment you pick them, with the model first; and what Nightdesk reads from the folder, with the
