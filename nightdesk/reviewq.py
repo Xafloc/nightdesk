@@ -252,9 +252,9 @@ def _to_claude(db: DB, it: dict, why: str) -> str:
 def _earlier(db: DB, it: dict) -> dict | None:
     """The last Grok review recorded on an earlier head of this PR: a diff-only re-review covers only what came after
     it (owner item 801). review.start checks that it is an ancestor of the new head."""
-    r = db.query("SELECT sha, findings FROM checks WHERE kind='review' AND agent='grok' AND pr=? AND repo IN (?, ?)"
+    r = db.query("SELECT sha, findings, text FROM checks WHERE kind='review' AND agent='grok' AND pr=? AND repo IN (?, ?)"
                  " AND sha<>? ORDER BY id DESC LIMIT 1", (it["pr"], it["repo"], _key(it["repo"]), it["head"]))
-    return {"sha": r[0]["sha"], "findings": r[0]["findings"]} if r else None
+    return {"sha": r[0]["sha"], "findings": r[0]["findings"], "text": r[0]["text"]} if r else None
 
 
 def _asks_trust(db: DB, sid: str) -> bool:

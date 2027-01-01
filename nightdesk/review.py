@@ -196,7 +196,8 @@ def callers_of(cwd: str, names: list[str], per: int = 8) -> str:
     return "\n".join(out)
 
 
-def diff_prompt(pr: dict, cwd: str, caller: tuple | None, since: str | None = None, earlier: int | None = None) -> str:
+def diff_prompt(pr: dict, cwd: str, caller: tuple | None, since: str | None = None, earlier: int | None = None,
+                earlier_text: str | None = None) -> str:
     """A diff-only review (owner item 801): one model call, no tools. The change (or, after an earlier review on
     `since`, only what came after it) and the call sites of what it changes are in the prompt; the reply ends with
     `FINDINGS: N`, which Nightdesk records (record_diff)."""
@@ -212,9 +213,12 @@ def diff_prompt(pr: dict, cwd: str, caller: tuple | None, since: str | None = No
                "which files you could not see.]")
         diff = diff[:DIFF_MAX]
     built = caller[1] if caller else "the owner"
-    follow = (f" An earlier review covered the PR up to {since[:9]} and reported {earlier} finding(s); this is only what "
-              f"was pushed after it (usually the fixes): check that each fix is right and adds no new problem."
-              if since else "")
+    # a re-review sees only the new commits, and of the earlier review only its record: it is asked about the new
+    # commits, never to confirm fixes it cannot see (Reviewer #221); the builder answers the earlier findings
+    follow = (f" An earlier review covered the PR up to {since[:9]} and reported {earlier} finding(s)"
+              + (f" (its record: {earlier_text.strip()[:400]!r})" if earlier_text and earlier_text.strip() else "")
+              + "; this is only what was pushed after it, usually fixes. Review these commits for problems of their "
+              "own; where they plainly answer the record above, you may say so." if since else "")
     return (f"[Nightdesk diff-only review] Pull request #{pr['number']}: {pr['title']!r} ({pr['url']}), built by "
             f"{built}. The change is `git diff {rng}`, below in full, with the call sites of what it changes.{follow}\n\n"
             "You have no tools and one reply: everything you need is here. Review it for real problems: wrong "
@@ -328,7 +332,8 @@ def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, ca
     if since_sha and _git_out(wt["path"], "rev-list", "--merges", f"{since_sha}..{info['headRefOid']}") != "":
         since_sha = None                     # a merge since (the base brought in): its commits are not the PR's own,
                                              # so the whole PR again (Reviewer #221); unreadable counts as a merge
-    text = (diff_prompt(info, wt["path"], who, since_sha, (since or {}).get("findings")) if mode == "diff"
+    text = (diff_prompt(info, wt["path"], who, since_sha, (since or {}).get("findings"), (since or {}).get("text"))
+            if mode == "diff"
             else prompt_for(info, reviewer, who, nd_command(), code_review, chief, level))
     out = control.launch(db, data, tmux, adapter, settings, cwd=wt["path"], name=name, prompt=text,
                          parent_session_id=caller if caller != "owner" else None, worktree=wt, read_only=True,

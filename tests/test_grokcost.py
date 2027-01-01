@@ -396,3 +396,20 @@ class ThirdReviewTest(QueueTest):
         # the waiting diff-only one becomes the deep one (enqueue's upgrade): a deep review still runs
         self.assertEqual([r["level"] for r in self.db.query(
             "SELECT level FROM review_queue WHERE pr=7 AND state='queued'")], ["deep"])
+
+
+class FourthReviewTest(DiffReviewTest):
+    def test_a_diff_over_100k_characters_still_reaches_grok(self):
+        commit(self.repo, "big.txt", "".join(f"changed line number {i} with some words\n" for i in range(4000)), "big")
+        self.info["headRefOid"] = head(self.repo)
+        self.start(mode="diff")
+        self.assertGreater(len(self.g.sent[-1]), 100_000)
+
+    def test_a_re_review_is_not_asked_to_confirm_fixes_it_cannot_see(self):
+        first = self.head
+        commit(self.repo, "c.txt", "fix\n", "fix")
+        self.info["headRefOid"] = head(self.repo)
+        self.start(mode="diff", since={"sha": first, "findings": 2, "text": "Diff-only review: 2 finding(s). b.txt:3 off by one."})
+        p = self.g.sent[-1]
+        self.assertIn("b.txt:3 off by one", p)
+        self.assertNotIn("check that each fix is right", p)

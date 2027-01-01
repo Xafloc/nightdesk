@@ -153,10 +153,13 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
             raise Refused(f"{display} is not installed on this machine. The owner installs and signs it in.")
         budget.check(db, adapter.name, display)
     prompt = (prompt or "").strip() or None
-    if prompt and len(prompt) > MAX_PROMPT_CHARS:
+    # one argv element for Claude Code; a second agent's prompt goes to its inbox as a file (a diff-only review carries
+    # its diff), so only a NUL is refused there (Reviewer #221)
+    if prompt and not second and len(prompt) > MAX_PROMPT_CHARS:
         raise Refused(f"That prompt is over {MAX_PROMPT_CHARS:,} characters. Put the long part in a file "
                       "and point the session at it.")
-    if prompt and (why := _prompt_problem(prompt, PREAMBLE_ROOM if worktree is not None or check_root else 0)):
+    if prompt and (why := _prompt_problem(prompt, -10**9 if second else
+                                          PREAMBLE_ROOM if worktree is not None or check_root else 0)):
         raise Refused(why)                  # by bytes, before anything is made; the kernel counts bytes
     from . import tiers
     from_role = bool(role) and not (tier or model or effort)     # nothing named: whatever comes is the role's
