@@ -85,6 +85,19 @@ class InWindow(TempCase):
         self.assertEqual(board.get(self.db, n)["state"], "done")
         self.assertEqual(board.view(self.db)["in_window"], [])
 
+    def test_a_question_answered_on_screen_closes_it_and_done_leaves_it_out(self):
+        n = board.add(self.db, "decision", "Push the release tag", by=self.site, session_id=self.site, own_window=True)
+        self.assertEqual(board.settle_own_window(self.db), [])   # no question seen yet: nothing to judge
+        self.prompt()                                       # the block is drawn on its screen
+        self.assertEqual(board.settle_own_window(self.db), [])
+        self.assertEqual(board.settle_own_window(self.db), [])
+        with self.db as conn:
+            conn.execute("DELETE FROM prompts")             # allowed with Ctrl+X o: no message, the block goes
+        self.assertEqual(board.settle_own_window(self.db), [n])
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'own_window_q_%'"))
+        self.assertEqual(board.view(self.db)["done"], [])   # approved or refused: the board cannot say
+        self.assertNotIn(n, [r["id"] for r in board.done_lines(self.db)["lines"]])
+
     def test_no_yes_or_no_from_the_board(self):
         n = board.add(self.db, "decision", "Push the release tag", by=self.site, session_id=self.site, own_window=True)
         for action in ("yes", "no", "later"):

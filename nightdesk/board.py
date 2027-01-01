@@ -207,18 +207,29 @@ def is_own_window(it) -> bool:
 def settle_own_window(db: DB) -> list[int]:
     """Clock: an own-window question closes once its session moves on: a message came into the session after the line
     was posted (the owner's approval typed in, a reply, mail; `turns` holds only real messages, never tool results),
-    or the session is no longer running. Nothing is sampled, so no timing between ticks can close it early or keep it.
-    A numbered dialog answered inside the same turn is no new message: that line waits for the next one."""
+    a question the clock saw on its screen while the line was open has gone (kv own_window_q_<id>: allowed with
+    Ctrl+X o, or a numbered dialog answered, add no message), or the session is no longer running. A closed line is
+    kept out of Done: the board cannot tell whether the step was approved."""
     closed = []
-    for it in db.query("SELECT i.id FROM items i LEFT JOIN sessions s ON s.session_id = i.session_id"
-                       " WHERE i.own_window=1 AND i.kind='decision' AND i.state='open'"
-                       " AND (s.status IS NULL OR s.status NOT IN ('live','starting') OR EXISTS(SELECT 1 FROM turns t"
-                       "      WHERE t.session_id = i.session_id AND t.role='user' AND t.ts > i.created_at))"):
+    for it in db.query("SELECT i.id, i.session_id, i.created_at, p.session_id AS q,"
+                       " (s.status IS NULL OR s.status NOT IN ('live','starting') OR EXISTS(SELECT 1 FROM turns t"
+                       "   WHERE t.session_id = i.session_id AND t.role='user' AND t.ts > i.created_at)) AS moved"
+                       " FROM items i LEFT JOIN sessions s ON s.session_id = i.session_id"
+                       " LEFT JOIN prompts p ON p.session_id = i.session_id"
+                       " WHERE i.own_window=1 AND i.kind='decision' AND i.state='open'"):
+        key = f"own_window_q_{it['id']}"
+        had = db.query("SELECT 1 FROM kv WHERE key=?", (key,))
+        if not it["moved"] and (it["q"] or not had):
+            if it["q"] and not had:
+                with db as conn:
+                    conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, '1')", (key,))
+            continue
         ts = ledger.now_iso()
         with db as conn:
             if conn.execute("UPDATE items SET state='done', done_at=?, updated_at=? WHERE id=? AND state='open'",
                             (ts, ts, it["id"])).rowcount:
                 closed.append(it["id"])
+            conn.execute("DELETE FROM kv WHERE key=?", (key,))
     return closed
 
 
@@ -544,7 +555,7 @@ def view(db: DB, ws=None, day: str | None = None) -> dict:
         "in_process": [r for r in rows if r["kind"] == "task" and r["state"] == "open" and not r["yours"]
                        and not r["waiting_on"]],
         "waiting_others": [dict(r, chase=chase_due(r)) for r in rows if is_waiting(r)],
-        "done": [r for r in rows if r["state"] == "done" and on_day(r["done_at"])],
+        "done": [r for r in rows if r["state"] == "done" and on_day(r["done_at"]) and not r["own_window"]],
         "notes": [r for r in rows if r["kind"] == "note" and r["state"] == "open"],
         "rules": rules(db),
     }
@@ -604,7 +615,7 @@ def done_lines(db: DB, ws=None, start: str | None = None, end: str | None = None
         s = e - timedelta(days=MAX_DONE_DAYS - 1)
     clause, params = _ws_clause(ws)
     floor = (s - timedelta(days=1)).isoformat()      # done_at is UTC; the local day is checked below
-    rows = [_row(db, r) for r in db.query(f"SELECT * FROM items WHERE state='done' AND done_at >= ? AND {clause}"
+    rows = [_row(db, r) for r in db.query(f"SELECT * FROM items WHERE state='done' AND own_window=0 AND done_at >= ? AND {clause}"
                                           " ORDER BY done_at DESC, id DESC", [floor, *params])]
     rows = [r for r in rows if s.isoformat() <= (_local_day(r["done_at"]) or "") <= e.isoformat()]
     from .ids import session_id

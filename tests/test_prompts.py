@@ -295,9 +295,13 @@ class PressTest(TempCase):
     def test_a_failed_read_keeps_the_question(self):
         # Waiting on you reads this table: one unreadable pass must not drop the line and restart its wait.
         prompts.refresh(self.db, self.tmux, {"claude": object()}, 1000.0)
-        with mock.patch.object(control, "prove", side_effect=control.Refused("not now")):
+        with mock.patch.object(control, "prove", side_effect=tmuxctl.TmuxError("busy")):
             self.assertEqual(prompts.refresh(self.db, self.tmux, {"claude": object()}, 2000.0), [])
         self.assertEqual(prompts.current(self.db, self.sid)["since"], 1000.0)
+        with mock.patch.object(control, "prove", side_effect=control.Refused("no pane")):
+            prompts.refresh(self.db, self.tmux, {"claude": object()}, 3000.0)
+        self.assertIsNone(prompts.current(self.db, self.sid))     # a pane that cannot be proven: its line goes
+        prompts.refresh(self.db, self.tmux, {"claude": object()}, 1000.0)
         with self.db as conn:                       # a session no longer waiting or idle is not read: its row goes
             conn.execute("UPDATE sessions SET activity='working' WHERE session_id=?", (self.sid,))
         prompts.refresh(self.db, self.tmux, {"claude": object()})

@@ -190,9 +190,11 @@ def refresh(db: DB, tmux: tmuxctl.Tmux, adapters: dict, now: float | None = None
             continue          # a second agent's pane shows its replies, never a question to answer
         try:
             p = _read(db, tmux, adapter, s["session_id"])
-        except (control.Refused, tmuxctl.TmuxError):
-            seen.add(s["session_id"])   # not readable this time: a question already read stays (the Waiting on you
-            continue                    # line would flicker and its wait restart); never ours to read: none was kept
+        except tmuxctl.TmuxError:
+            seen.add(s["session_id"])   # tmux failed this once: a question already read stays (the Waiting on you
+            continue                    # line would flicker and its wait restart)
+        except control.Refused:
+            continue                    # no pane proven (gone, or outside Nightdesk): its question goes
         if p is None:
             continue
         seen.add(s["session_id"])
