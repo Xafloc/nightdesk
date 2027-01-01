@@ -307,6 +307,18 @@ class PressTest(TempCase):
         prompts.refresh(self.db, self.tmux, {"claude": object()})
         self.assertIsNone(prompts.current(self.db, self.sid))
 
+    def test_an_own_window_ask_was_the_notification(self):
+        ch = mock.MagicMock(); ch.name = "fake"; ch.configured.return_value = True; ch.send.return_value = (1, "")
+        clock.update_settings(self.db, {"quiet": "0"})
+        from nightdesk import board
+        board.add(self.db, "decision", "Remove the build folder", by=self.sid, session_id=self.sid, own_window=True)
+        with mock.patch.object(notify, "CHANNELS", [ch]):
+            now = time.time()
+            prompts.refresh(self.db, self.tmux, {"claude": object()}, now)
+            self.assertEqual(notify.questions(self.db, now + 25), 0)   # the board line already told the owner
+            self.assertEqual(notify.questions(self.db, now + 60), 0)
+        ch.send.assert_not_called()
+
     def test_one_notification_after_a_while_and_private_workspaces_say_less(self):
         ch = mock.MagicMock(); ch.name = "fake"; ch.configured.return_value = True; ch.send.return_value = (1, "")
         clock.update_settings(self.db, {"quiet": "0"})

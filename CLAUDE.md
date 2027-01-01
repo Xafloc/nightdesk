@@ -432,7 +432,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   cannot be proven drops it; left out for a session with its own ask). `board.settle_own_window` (clock) closes an
   own-window ask once its session moves on: a message in its `turns` after the line was posted, a question seen on its
   screen while the line was open gone again (kv `own_window_q_<id>`: Ctrl+X o and numbered dialogs add no message), or
-  the session not running. A closed one stays out of Done (`view`, `done_lines`). `press` refuses YES, NO and
+  the session not running. A closed one stays out of Done (`view`, `done_lines`). Its board line is the one
+  notification: `notify.questions` sends none for that session's question. `press` refuses YES, NO and
   LATER on one. `--session-own-window` names the caller's own session (the chief's too), or `--session NAME`.
   The agent templates and the hook tell sessions to post one in the same turn their permission check stops a step.
 - Waiting on others is a `task` line with `items.waiting_on` set (`board.is_waiting`): never In process. `board.chase`

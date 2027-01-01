@@ -122,6 +122,10 @@ def questions(db: DB, now: float | None = None) -> int:
     n = 0
     for r in prompts.due(db, now):
         sid = r["session_id"]
+        if db.query("SELECT 1 FROM items WHERE own_window=1 AND kind='decision' AND state='open' AND session_id=?",
+                    (sid,)):
+            prompts.mark_notified(db, sid)   # its own-window ask was notified as a board line: one wait, one message
+            continue
         w = db.query(f"SELECT w.name, w.private FROM sessions s JOIN workspaces w ON w.id = {queries.SESSION_WS}"
                      " WHERE s.session_id=?", (sid,))
         if w and w[0]["private"]:
