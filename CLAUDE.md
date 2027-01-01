@@ -430,7 +430,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   `waiting`), and every session stopped at a question or permission check on screen (`prompts.waiting_lines`, from the
   `prompts` table, so it goes when the screen does; a tmux error keeps the row, so it never flickers, a pane that
   cannot be proven drops it; left out for a session with its own ask). A live session `waiting` `UNREAD_WAIT` (3 min) with no question read gets a
-  line saying Nightdesk could not read it (replaces the old away-mode note's fallback; Remote Control's box closes first). `board.settle_own_window` (clock) closes an
+  line saying Nightdesk could not read it (replaces the old away-mode note's fallback; Remote Control's box closes first),
+  and one notification per wait (`notify.questions`, kv `notified_unread_<sid>`). `board.settle_own_window` (clock) closes an
   own-window ask once its session moves on: the owner's own message in its `turns` after the line was posted
   (`board.owner_turn`: mail.framed's headers for the chief, sessions, the clock, the board and the monitor do not count), a question seen on its
   screen while the line was open gone again or replaced by another (kv `own_window_q_<id>`, its telling line and option labels, `prompts.identity`, not
