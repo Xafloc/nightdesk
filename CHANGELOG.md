@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.111
 
 - **The terminal scrolls with a finger on a phone.** On iOS a drag in the Terminal window did nothing, since the
   terminal ignores touch while tmux takes the mouse; a one-finger drag now scrolls tmux's history as a wheel would.
