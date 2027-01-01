@@ -12,6 +12,7 @@ import json
 import re
 import shlex
 import subprocess
+import time
 
 from . import allow, control, ledger, registry, worktrees
 from .control import Refused
@@ -154,12 +155,13 @@ def prompt_for(pr: dict, reviewer: str, caller: tuple | None, nd: str, code_revi
 
 DIFF_MAX = 240_000          # characters of diff a diff-only review carries (about 60k tokens); past it, the rest named
 CALLERS_MAX = 30_000       # characters of call sites
+CALLERS_SECONDS = 30       # git grep time for all of them
 # the count line, bare or in markdown (`FINDINGS: 2`, **FINDINGS: 2**, "- FINDINGS: 2"): a model often dresses it
 FINDINGS = re.compile(r"^[\s>*_`#-]*FINDINGS[*_`]*:[*_`\s]*(\d+)[\s*_`.]*$", re.M)
 # added, kept and removed lines: a removed or renamed function's old name finds the callers it left behind
 _DEF = re.compile(r"^[-+ ]\s*(?:async\s+)?(?:def|function|class)\s+([A-Za-z_][A-Za-z0-9_]*)|"
                   r"^[-+ ]\s*(?:const|let)\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:async\s*)?\(", re.M)
-_HUNK = re.compile(r"^@@[^@]*@@\s*(?:async\s+)?(?:def|function|class)?\s*([A-Za-z_][A-Za-z0-9_]*)", re.M)
+_HUNK = re.compile(r"^@@[^@\n]*@@[ \t]*(?:async[ \t]+)?(?:def|function|class)?[ \t]*([A-Za-z_][A-Za-z0-9_]*)", re.M)
 
 
 def _git_out(cwd: str, *args: str, timeout: int = 60) -> str | None:
@@ -185,8 +187,11 @@ def changed_names(diff: str) -> list[str]:
 
 def callers_of(cwd: str, names: list[str], per: int = 8) -> str:
     """Where each changed name is used in the tree at the reviewed head (git grep), a few lines each."""
-    out, size = [], 0
+    out, size, until = [], 0, time.monotonic() + CALLERS_SECONDS
     for n in names:
+        if time.monotonic() > until:        # it runs inside the clock's dispatch: a slow tree never stalls a tick
+            out.append(f"(call sites of {n} and the rest left out: over {CALLERS_SECONDS} seconds)")
+            break
         # a fixed-string grep, then a word-boundary call match here: `git grep -w "name("` misses `name(1)` (Reviewer #221)
         call = re.compile(r"\b" + re.escape(n) + r"\s*\(")
         hits = (_git_out(cwd, "grep", "-n", "-I", "-F", "--", n, timeout=20) or "").splitlines()
@@ -203,7 +208,7 @@ def callers_of(cwd: str, names: list[str], per: int = 8) -> str:
 
 
 def diff_prompt(pr: dict, cwd: str, caller: tuple | None, since: str | None = None, earlier: int | None = None,
-                earlier_text: str | None = None) -> str:
+                earlier_text: str | None = None, meta: dict | None = None) -> str:
     """A diff-only review (owner item 801): one model call, no tools. The change (or, after an earlier review on
     `since`, only what came after it) and the call sites of what it changes are in the prompt; the reply ends with
     `FINDINGS: N`, which Nightdesk records (record_diff)."""
@@ -212,10 +217,12 @@ def diff_prompt(pr: dict, cwd: str, caller: tuple | None, since: str | None = No
     stat = _git_out(cwd, "diff", "--stat=160", f"{base}..{pr['headRefOid']}") or ""
     diff = _git_out(cwd, "diff", "-U6", "--no-color", f"{base}..{pr['headRefOid']}")
     if since and diff == "":            # nothing new since the last review (an empty commit to re-run CI): the whole PR
-        return diff_prompt(pr, cwd, caller)
+        return diff_prompt(pr, cwd, caller, meta=meta)
     if not diff:                        # never "below in full" over nothing: an empty diff would be recorded clean
         raise Refused(f"git could not give the diff {rng} here, so there is nothing to review.")
     cut = ""
+    if meta is not None:
+        meta["truncated"] = len(diff) > DIFF_MAX     # a later re-review then covers the whole PR (reviewq._earlier)
     if len(diff) > DIFF_MAX:
         cut = (f"\n\n[The diff is {len(diff):,} characters; only the first {DIFF_MAX:,} are here. Say in your review "
                "which files you could not see.]")
@@ -238,13 +245,22 @@ def diff_prompt(pr: dict, cwd: str, caller: tuple | None, since: str | None = No
             f"# Files\n{stat}\n# Diff\n{diff}{cut}\n\n# Call sites at the head\n{callers_of(cwd, changed_names(diff)) or '(none found)'}\n")
 
 
-def record_diff(db: DB, data, sid: str, text: str, exit_code) -> dict | None:
+STEP_LIMIT = "max_turn_requests"      # Grok's stopReason at --max-turns (exit 1, "Error: max turns reached")
+
+
+def record_diff(db: DB, data, sid: str, text: str, exit_code, stop: str | None = None) -> dict | None:
     """A diff-only review's reply, recorded as its review (handoff.drain). None when it is not one, is recorded
     already, failed, or gave no `FINDINGS: N` line (the queue then hands it to Claude Code)."""
     rv = of(db, sid)
     if not rv or rv.get("mode") not in ("diff", "deep"):
         return None
-    if exit_code not in (0, None):      # either mode: a failed Grok turn is retried once, with its cause        # said when the queue hands it over (reviewq._grok_stop), never a missing count
+    if stop == STEP_LIMIT or "max turns reached" in (text or ""):
+        # out of steps is no failure to retry: the same limit would stop it again (paid twice); it goes to Claude Code
+        with db as conn:
+            conn.execute("INSERT INTO kv(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                         (f"review_unrecorded_{sid}", "it used all its steps before recording a review"))
+        return None
+    if exit_code not in (0, None):      # either mode: retried once with its cause (reviewq._grok_stop, _retry_grok)
         last = next((ln.strip() for ln in reversed((text or "").splitlines()) if ln.strip()), "no words")
         with db as conn:
             conn.execute("INSERT INTO kv(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -336,13 +352,14 @@ def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, ca
     # a Grok review (owner item 801): diff-only by default, one call with no tools; deep with a step limit
     mode = mode if reviewer == "grok" and mode in ("diff", "deep") else None
     since_sha = (since or {}).get("sha") if mode == "diff" else None
-    if since_sha and subprocess.run(["git", "-C", wt["path"], "merge-base", "--is-ancestor", since_sha,
-                                     info["headRefOid"]], capture_output=True).returncode != 0:
-        since_sha = None                     # rewritten history: the whole PR again
+    if since_sha and _git_out(wt["path"], "merge-base", "--is-ancestor", since_sha, info["headRefOid"],
+                              timeout=20) is None:
+        since_sha = None                     # rewritten history (or git could not say): the whole PR again
     if since_sha and _git_out(wt["path"], "rev-list", "--merges", f"{since_sha}..{info['headRefOid']}") != "":
         since_sha = None                     # a merge since (the base brought in): its commits are not the PR's own,
                                              # so the whole PR again (Reviewer #221); unreadable counts as a merge
-    text = (diff_prompt(info, wt["path"], who, since_sha, (since or {}).get("findings"), (since or {}).get("text"))
+    meta = {}
+    text = (diff_prompt(info, wt["path"], who, since_sha, (since or {}).get("findings"), (since or {}).get("text"), meta)
             if mode == "diff"
             else prompt_for(info, reviewer, who, nd_command(), code_review, chief, level,
                             max_turns if mode == "deep" else None))
@@ -356,7 +373,8 @@ def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, ca
                                                                  "caller": caller, "at": ledger.now_iso(),
                                                                  "code_review": code_review, "head": info["headRefOid"],
                                                                  "worktree": wt["path"], "mode": mode,
-                                                                 "since": since_sha})))
+                                                                 "since": since_sha,
+                                                                 "truncated": bool(meta.get("truncated"))})))
     return {**out, "reviewer": reviewer, "worktree": wt["path"], "pr": pr}
 
 

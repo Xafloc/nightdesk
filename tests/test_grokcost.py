@@ -485,3 +485,93 @@ class LastRoundTest(QueueTest):
         s = self.db.query("SELECT status, activity, activity_at FROM sessions WHERE session_id=?", (out["session_id"],))
         it = {"session_id": out["session_id"], "worktree": out["worktree"], "started_at": iso(1), "pr": 7}
         self.assertIsNone(reviewq._grok_stop(self.db, self.data, it, s, time.time()))   # still working: not yet
+
+
+class FollowUpTest(QueueTest):
+    """The #221 follow-up (#159): nothing paid twice, nothing cut, nothing stalled."""
+
+    def test_a_review_out_of_steps_goes_to_claude_code_not_a_retry(self):
+        out = self.start(mode="deep", max_turns=11)
+        review.record_diff(self.db, self.data, out["session_id"], "[grok exited with code 1]\nError: max turns reached", 1,
+                           review.STEP_LIMIT)
+        it = {"session_id": out["session_id"], "worktree": out["worktree"], "started_at": iso(), "pr": 7}
+        why = reviewq._grok_stop(self.db, self.data, it, None, time.time())
+        self.assertIn("used all its steps", why)
+        self.assertFalse(why.startswith(reviewq.TURN_FAILED))                  # so no retry
+
+    def test_the_runner_passes_grok_s_stop_reason(self):
+        self.assertEqual(grok_runner.result_of(json.dumps({"text": "", "stopReason": "max_turn_requests"}))["stop"],
+                         "max_turn_requests")
+
+    def test_a_review_s_report_is_never_cut(self):
+        from nightdesk import handoff, mail
+        out = self.start(mode="diff")
+        words = "".join(f"{i}. b.txt:{i} a finding\n" for i in range(3000))      # ~70k characters
+        rep = handoff.report(self.db, out["session_id"], None, words, 0)
+        self.assertIn(words.strip(), rep)
+        self.assertGreater(len(handoff.parts(rep)), 1)
+        self.assertTrue(all(len(p) <= mail.MAX_CHARS for p in handoff.parts(rep)))
+
+    def test_the_prompt_file_goes_with_the_turn(self):
+        r = grok_runner.Runner.__new__(grok_runner.Runner)
+        r.a = mock.Mock(grok="/bin/true", cwd=str(self.tmp), session_id="s9", model=None, effort=None,
+                        permission_mode=None, deny=[], review="diff", max_turns=1, read_only=True)
+        r.transcript, r.run_dir, r.child = str(self.tmp / "none.jsonl"), str(self.tmp), None
+        r.run("x" * (grok_runner.ARG_MAX + 10))
+        self.assertFalse((self.tmp / "prompt-s9.txt").exists())
+
+    def test_a_hunk_heading_never_reaches_the_next_line(self):
+        self.assertEqual(review.changed_names("@@ -1,2 +1,2 @@\n import os\n-x = 1\n+x = 2\n"), [])
+
+    def test_a_diff_only_review_never_cancels_a_queued_deep_one(self):
+        reviewq.set_slots(self.db, self.data, True, "owner", ["grok"])
+        old = self.head
+        reviewq.enqueue(self.db, str(self.repo), 7, "grok", self.builder)               # diff, at the old head
+        commit(self.repo, "n.txt", "new\n", "new")
+        self.info["headRefOid"] = head(self.repo)
+        with self.db as conn:                                                             # a deep one at the new head
+            conn.execute("INSERT INTO review_queue(pr, repo, cwd, head, kind, caller, state, created_at, level)"
+                         " SELECT pr, repo, cwd, ?, 'grok', caller, 'queued', created_at, 'deep' FROM review_queue"
+                         " WHERE pr=7", (self.info["headRefOid"],))
+        self.tick()
+        self.assertEqual(self.db.query("SELECT state FROM review_queue WHERE level='deep'")[0]["state"], "queued")
+        self.assertNotEqual(old, self.info["headRefOid"])
+
+    def test_the_budget_never_hands_over_an_already_reviewed_head(self):
+        reviewq.set_slots(self.db, self.data, True, "owner", ["grok"])
+        it = reviewq.enqueue(self.db, str(self.repo), 7, "grok", self.builder)
+        out = self.start(mode="deep", max_turns=11)
+        checks.record_review(self.db, self.data, out["session_id"], out["worktree"], 7, 0, "clean")
+        with mock.patch.object(grokcost, "month_reviews", lambda db, now=None: 99.0):
+            self.tick()
+        self.assertFalse(self.db.query("SELECT 1 FROM review_queue WHERE kind='code-review'"))
+        self.assertEqual(self.db.query("SELECT state FROM review_queue WHERE id=?", (it["id"],))[0]["state"], "cancelled")
+
+    def test_old_medium_rows_are_diff_only(self):
+        with self.db as conn:
+            conn.execute("INSERT INTO review_queue(pr, repo, head, kind, caller, state, created_at, level) VALUES"
+                         " (7, 'r', 'h', 'grok', 'owner', 'queued', ?, 'medium')", (iso(),))
+        self.tick()
+        self.assertEqual(self.db.query("SELECT level FROM review_queue WHERE head='h'")[0]["level"], "diff")
+
+    def test_after_a_cut_diff_the_next_re_review_is_the_whole_pr(self):
+        with mock.patch.object(review, "DIFF_MAX", 100):
+            out = self.start(mode="diff")
+        self.assertTrue(review.of(self.db, out["session_id"])["truncated"])
+        checks.record_review(self.db, self.data, out["session_id"], out["worktree"], 7, 1, "one")
+        self.assertIsNone(reviewq._earlier(self.db, {"pr": 7, "repo": str(self.repo), "head": "f" * 40}))
+
+    def test_the_seen_list_is_written_only_when_a_file_changed(self):
+        root = self.tmp / "dotgrok"
+        usage(root, "/work/a", "s1", [(iso(0), 1.0)])
+        grokcost.sync(self.db, root)
+        with mock.patch.object(grokcost.json, "dumps", side_effect=AssertionError("written with nothing changed")):
+            self.assertEqual(grokcost.sync(self.db, root), 0)
+        usage(root, "/work/a", "s1", [(iso(0), 1.0), (iso(0), 2.0)])              # a change is still written
+        with mock.patch.object(grokcost.json, "dumps", side_effect=AssertionError("written")):
+            with self.assertRaises(AssertionError):
+                grokcost.sync(self.db, root)
+
+    def test_call_sites_stop_at_their_time_budget(self):
+        with mock.patch.object(review, "CALLERS_SECONDS", -1):
+            self.assertIn("left out: over -1 seconds", review.callers_of(str(self.repo), ["beta", "alpha"]))

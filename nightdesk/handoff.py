@@ -125,6 +125,8 @@ def report(db: DB, sid: str, since: str | None, text: str, exit_code: int | None
     from .mail import MAX_CHARS
     room = MAX_CHARS - len("\n".join(lines + tail)) - 200
     room = max(1000, min(WORDS_MAX, room))
+    if rv:                                       # a review's findings are paid for: kept whole, drain mails them in parts
+        room = len(words)
     if len(words) > room:                        # a long review was once cut off here and its findings lost
         words = words[:room] + f"\n[… cut at {room:,} characters: the rest is in its window]"
     return "\n".join(lines + ["", "Its own words (not checked by Nightdesk):", words] + tail)
@@ -231,7 +233,7 @@ def drain(db: DB, data: Path, limit: int = 20) -> int:
                     conn.execute("INSERT OR IGNORE INTO kv(key, value) VALUES (?, '1')", (mark,))
             signin(db, agent, sid, t.get("exit") == 0, str(t.get("text") or ""))
             from . import review           # a diff-only review has no tools: Nightdesk records it from its reply
-            review.record_diff(db, data, sid, str(t.get("text") or ""), t.get("exit"))
+            review.record_diff(db, data, sid, str(t.get("text") or ""), t.get("exit"), t.get("stopReason"))
             with db as conn:          # sessions started before 0.1.82 had no path until the full import found it
                 conn.execute("UPDATE sessions SET transcript_path=? WHERE session_id=? AND transcript_path IS NULL",
                              (str(Path(data) / agent / "transcripts" / f"{t['sessionId']}.jsonl"), sid))
@@ -241,7 +243,9 @@ def drain(db: DB, data: Path, limit: int = 20) -> int:
             for to in recipients(db, sid, t.get("fromSession")):
                 try:
                     from .leaks import refuse_secrets
-                    refuse_secrets(text, "the report")   # all or nothing: never some parts and then a fallback
+                    # key-shaped words are checked whole first, so those never go out half sent; parts() keeps each
+                    # under the length limit
+                    refuse_secrets(text, "the report")
                     for part in parts(text):   # a long review's findings are paid for: sent whole, in parts
                         mail.send(db, to, part, sender=sid, kind="mail", fyi=True)
                 except Exception as e:      # refused (key-shaped words, too long): the report goes without its words
