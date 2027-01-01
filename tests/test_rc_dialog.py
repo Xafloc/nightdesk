@@ -3,7 +3,7 @@ import time
 from types import SimpleNamespace
 from unittest import mock
 
-from nightdesk import clock, control, ledger, standing
+from nightdesk import clock, control, ledger, prompts, standing
 from tests.util import TempCase
 
 RULE = "▔" * 60
@@ -73,22 +73,11 @@ class CloseTest(TempCase):
 
 
 class NoteTest(TempCase):
-    def test_the_box_is_not_a_permission_prompt(self):
-        with self.db as conn:
-            a, _ = ledger.ensure_session(conn, "claude", "conv-a", cwd=str(self.tmp), name="Orchard", name_source="user", turns=1)
-            b, _ = ledger.ensure_session(conn, "claude", "conv-b", cwd=str(self.tmp), name="Pears", name_source="user", turns=1)
-            conn.execute("UPDATE sessions SET status='live', activity='waiting', activity_at='2020-01-01T00:00:00Z'")
-        clock.put(self.db, "afk", "1")
-        panes = {a: SimpleNamespace(pane_id="%a", pid=1), b: SimpleNamespace(pane_id="%b", pid=2)}
-        tmux = mock.MagicMock()
-        tmux.capture.side_effect = lambda pane, n=30: {"%a": BOX, "%b": PERMISSION}[pane]
-        with mock.patch.object(control, "prove", side_effect=lambda db, t, ad, sid: ({}, panes[sid])):
-            added = clock.watch_waiting(self.db, time.time(), tmux, {"claude": SimpleNamespace(name="claude")})
-        notes = [r["summary"] for r in self.db.query("SELECT summary FROM items")]
-        self.assertEqual(len(added), 1)
-        self.assertEqual(notes, ["Pears is waiting on a permission prompt."])
+    def test_the_box_is_not_a_question(self):
+        # It reads as waiting; read as a question it would be a Waiting on you line (board.view's in_window).
+        self.assertIsNone(prompts.extract_any(BOX))
+        self.assertIsNotNone(prompts.extract_any(PERMISSION))
 
     def test_the_clock_and_server_run_them(self):
         from nightdesk import paths
-        self.assertIn('("waiting", lambda: watch_waiting(db, now, tmux, adapters))', (paths.REPO / "nightdesk" / "clock.py").read_text())
         self.assertIn("standing.remote_tick(db, tmux, adapters)", (paths.REPO / "nightdesk" / "server.py").read_text())

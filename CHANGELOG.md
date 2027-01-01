@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **A session waiting for your OK in its own window is under Waiting on you.** A session stopped at a permission
+  check or question shows there, naming the session and the step, with Open its window; a session can post one itself
+  (`nd board ask ... --session-own-window`). The line leaves when the session moves on. Sessions are told to post one.
+  It replaces the away-mode note "X is waiting on a permission prompt".
+
 ## 0.1.111
 
 - **The terminal scrolls with a finger on a phone.** On iOS a drag in the Terminal window did nothing, since the

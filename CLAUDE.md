@@ -171,7 +171,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
   long-lived token (it would get "requires a full-scope login" or, with an old link, Claude Code's "Remote Control
   isn't connected" box). That is `procs.env_has`; the refusal text counts only where it is None (macOS), since a
   resumed conversation redraws old refusals from its history. `standing.close_rc_dialogs` presses Esc on that exact box after a minute; it reads as
-  `waiting`, so `clock.watch_waiting` must not call it a permission prompt.
+  `waiting`, so `prompts.extract_any` must not read it as a question (it would be a Waiting on you line).
 - `pane_current_command` reads `tmux` for a moment after a pane starts.
 - macOS: the kernel's process start is microseconds since the epoch (`procs._mac_start`, kinfo_proc's
   first field), Claude Code writes `procStart` as `ps -o lstart` text ("Sat Dec 12 22:42:30 2026",
@@ -424,6 +424,22 @@ Restart the real server only through systemd. Never kill by matching a name or c
   are `OFFICE`. The old read ticks (`items.read`, `/api/items/N/read`) are no longer drawn.
 - Folds: `prefs.save_fold` (kv `board_folds`, `/api/board/fold`), keyed by the section's class key. Waiting on you
   (`NEVER_FOLDED`, in prefs.py and app.js) is never folded, so a decision cannot hide.
+- Waiting on you in a session's own window (owner via the chief): `board.view`'s `in_window`, drawn under Waiting on you
+  with Open its window (`windowLine`, `interact`) and counted on the Chief tab (`waiting_count`). Two kinds: a session's
+  own `nd board ask ... --session-own-window` (`items.own_window`, `board.is_own_window`: no YES or NO, never in
+  `waiting`), and every session stopped at a question or permission check on screen (`prompts.waiting_lines`, from the
+  `prompts` table, so it goes when the screen does; a tmux error keeps the row, so it never flickers, a pane that
+  cannot be proven drops it; left out for a session with its own ask). A live session `waiting` `UNREAD_WAIT` (3 min) with no question read gets a
+  line saying Nightdesk could not read it (replaces the old away-mode note's fallback; Remote Control's box closes first). `board.settle_own_window` (clock) closes an
+  own-window ask once its session moves on: the owner's own message in its `turns` after the line was posted
+  (`board.owner_turn`: mail.framed's headers for the chief, sessions, the clock, the board and the monitor do not count), a question seen on its
+  screen while the line was open gone again or replaced by another (kv `own_window_q_<id>`, its telling line and option labels, `prompts.identity`, not
+  the screen hash, so moving the cursor is the same question; recorded as the screen is read, `prompts.stand_for`, so a
+  quick answer is seen: Ctrl+X o and numbered dialogs add no message), or the session not running. One with no question ever seen waits for the
+  owner's message: stuck at something unreadable looks the same as a dialog already gone. A closed one stays out of Done (`view`, `done_lines`). Its board line is the one
+  notification: `notify.questions` sends none for the question it stands for (same identity); another step rings. `press` refuses YES, NO and
+  LATER on one. `--session-own-window` names the caller's own session (the chief's too), or `--session NAME`.
+  The agent templates and the hook tell sessions to post one in the same turn their permission check stops a step.
 - Waiting on others is a `task` line with `items.waiting_on` set (`board.is_waiting`): never In process. `board.chase`
   (clock) marks one past `chase_days` once (`chased_at`, compare-and-set) and mails the chief; `rearm` clears it. Any
   line posted `--follows N` closes it (`_settle_waiting`). The owner's DONE on it is a `done` press, so

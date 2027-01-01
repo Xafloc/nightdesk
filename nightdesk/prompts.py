@@ -190,8 +190,11 @@ def refresh(db: DB, tmux: tmuxctl.Tmux, adapters: dict, now: float | None = None
             continue          # a second agent's pane shows its replies, never a question to answer
         try:
             p = _read(db, tmux, adapter, s["session_id"])
-        except (control.Refused, tmuxctl.TmuxError):
-            continue                                   # not ours to read (outside Nightdesk)
+        except tmuxctl.TmuxError:
+            seen.add(s["session_id"])   # tmux failed this once: a question already read stays (the Waiting on you
+            continue                    # line would flicker and its wait restart)
+        except control.Refused:
+            continue                    # no pane proven (gone, or outside Nightdesk): its question goes
         if p is None:
             continue
         seen.add(s["session_id"])
@@ -200,16 +203,20 @@ def refresh(db: DB, tmux: tmuxctl.Tmux, adapters: dict, now: float | None = None
             continue
         # A form read earlier stays while the same question is on screen (moving between its
         # tabs or ticking boxes changes the screen, not the question).
-        prev = db.query("SELECT text, form FROM prompts WHERE session_id=?", (s["session_id"],))
+        prev = db.query("SELECT text, options, form FROM prompts WHERE session_id=?", (s["session_id"],))
         form = prev[0]["form"] if prev and prev[0]["form"] and tab_row(prev[0]["text"]) == tab_row(p["text"]) else None
+        opts = json.dumps(p["options"])
+        # The same question redrawn (the owner moved the cursor) keeps its wait and its one notification.
+        same = int(bool(prev) and identity(prev[0]["text"], prev[0]["options"]) == identity(p["text"], opts))
         with db as conn:
             conn.execute("INSERT INTO prompts(session_id, text, options, hash, first_seen, notified, form) VALUES (?,?,?,?,?,0,?)"
                          " ON CONFLICT(session_id) DO UPDATE SET text=excluded.text, options=excluded.options, form=excluded.form,"
-                         " hash=excluded.hash, first_seen=CASE WHEN prompts.hash=excluded.hash THEN prompts.first_seen"
-                         " ELSE excluded.first_seen END, notified=CASE WHEN prompts.hash=excluded.hash THEN prompts.notified ELSE 0 END",
-                         (s["session_id"], p["text"], json.dumps(p["options"]), p["hash"], now,
-                          form))
+                         " hash=excluded.hash, first_seen=CASE WHEN ? THEN prompts.first_seen ELSE excluded.first_seen END,"
+                         " notified=CASE WHEN ? THEN prompts.notified ELSE 0 END",
+                         (s["session_id"], p["text"], opts, p["hash"], now, form, same, same))
         new.append(s["session_id"])
+    for sid in seen:
+        stand_for(db, sid)
     with db as conn:
         for r in conn.execute("SELECT session_id FROM prompts").fetchall():
             if r[0] not in seen:
@@ -224,6 +231,69 @@ def current(db: DB, sid: str) -> dict | None:
     opts = json.loads(r[0]["options"])
     return {"text": r[0]["text"], "options": opts, "hash": r[0]["hash"], "since": r[0]["first_seen"],
             "kind": kind_of(opts)}
+
+
+def identity(text: str | None, options: str | None = None) -> str:
+    """Which question this is, for an own-window line: its telling line (the command) and its options' labels, never
+    the screen's hash, which changes when the owner moves the cursor."""
+    try:
+        labels = [o.get("label", "") for o in json.loads(options or "[]")]
+    except (ValueError, TypeError, AttributeError):
+        labels = []
+    return question_line(text or "") + "\x1f" + "\x1f".join(labels)
+
+
+def stand_for(db: DB, sid: str) -> None:
+    """The question on a session's screen becomes the one its open own-window ask stands for, if it has none yet
+    (kv own_window_q_<id>). Done where the screen is read, every few seconds, so a dialog answered quickly is still
+    seen; board.settle_own_window does the same on its tick."""
+    q = db.query("SELECT text, options FROM prompts WHERE session_id=?", (sid,))
+    if not q:
+        return
+    for it in db.query("SELECT id FROM items WHERE own_window=1 AND kind='decision' AND state='open' AND session_id=?",
+                       (sid,)):
+        with db as conn:
+            conn.execute("INSERT OR IGNORE INTO kv(key, value) VALUES (?,?)",
+                         (f"own_window_q_{it['id']}", identity(q[0]["text"], q[0]["options"])))
+
+
+UNREAD_WAIT = 180   # a session waiting this long with no question read from its screen still gets a line
+
+
+def _epoch(iso) -> float | None:
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def waiting_lines(db: DB, ws=None, skip=(), now: float | None = None) -> list[dict]:
+    """Sessions stopped at a question or permission check in their own window, for Waiting on you (owner via the
+    chief). Read from this table, so a line goes as soon as the screen moves on. A live session that has said it is
+    waiting for UNREAD_WAIT with no question read (a dialog this module cannot parse, after a Claude Code change) gets
+    a line too, saying so: the owner's wait is never missed. The wait also keeps out Remote Control's box, which reads
+    as waiting and which standing.close_rc_dialogs closes after a minute."""
+    from .queries import OFFICE_SQL, ws_clause
+    now = time.time() if now is None else now
+    clause, params = ws_clause(ws, office=OFFICE_SQL)
+    out = []
+    for r in db.query(f"SELECT p.session_id, p.text, p.options, p.first_seen FROM prompts p JOIN sessions s"
+                      f" ON s.session_id = p.session_id WHERE {clause} ORDER BY p.first_seen", params):
+        if r["session_id"] in skip:
+            continue
+        out.append({"session_id": r["session_id"], "session_name": mail.label(db, r["session_id"]),
+                    "summary": question_line(r["text"]), "prompt": kind_of(json.loads(r["options"])),
+                    "since": r["first_seen"]})
+    for r in db.query(f"SELECT s.session_id, s.activity_at FROM sessions s WHERE s.status='live' AND"
+                      f" s.activity='waiting' AND NOT EXISTS(SELECT 1 FROM prompts p WHERE p.session_id = s.session_id)"
+                      f" AND {clause}", params):
+        since = _epoch(r["activity_at"])
+        if r["session_id"] in skip or since is None or now - since < UNREAD_WAIT:
+            continue
+        out.append({"session_id": r["session_id"], "session_name": mail.label(db, r["session_id"]),
+                    "summary": "something on its screen Nightdesk could not read", "prompt": "unread", "since": since})
+    return out
 
 
 def due(db: DB, now: float | None = None) -> list:

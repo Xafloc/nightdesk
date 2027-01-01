@@ -339,6 +339,9 @@ included, which it then keeps; the mark follows the desk through /clear).
   parses. Items get a permanent number from the board.
 - Sections: **Waiting on you**, **In process**, **You said you'd do**, **Waiting on others**,
   **Done**, **Parked**, and a draft of the day.
+- A session stopped at a question or permission check in its own window shows under Waiting on you, naming
+  the session and the step, with Open its window; a session can post one itself (`nd board ask ... --session-own-window`).
+  It is answered in that window, never with YES or NO, and leaves the board when the session moves on.
 - **Done** shows today's finished lines by default; Yesterday, Last 7 days, Last 30 days or a picked day show more
   (92 days at most), grouped by day, each tagged with its project (the folder of the session it names or that
   posted it; the chief's and Nightdesk's own lines are the Office's). A project filter narrows it.
@@ -399,8 +402,7 @@ included, which it then keeps; the mark follows the desk through /clear).
   minute ago waits one tick, so a flurry becomes one wake. Night work is left to the morning
   report.
 - **AFK** and **NIGHT** reach sessions through the hook, once per change, as context at their
-  next prompt. While either is on, a session stuck at a permission prompt for three minutes
-  gets a sticky note on the whiteboard.
+  next prompt. A session stuck at a permission prompt is under Waiting on you at any hour.
 - **Questions reach the whiteboard.** At the start of every session the hook adds one line of
   context: when it needs the owner to decide or do something, post it with `nd board ask` (which
   names the asking session) as well as saying it. A turn that ends on a question to the owner,
