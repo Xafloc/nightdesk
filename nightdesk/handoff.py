@@ -253,7 +253,15 @@ def drain(db: DB, data: Path, limit: int = 20) -> int:
                              (str(Path(data) / agent / "transcripts" / f"{t['sessionId']}.jsonl"), sid))
             prev = db.query("SELECT value FROM kv WHERE key=?", (f"handoff_since_{sid}",))
             since = prev[0]["value"] if prev else ""
-            text = report(db, sid, since, str(t.get("text") or ""), t.get("exit"))
+            # built once per file and kept (Reviewer #225): a retry sends the same parts, never a rebuilt, shifted text
+            tkey = f"report_text:{agent}:{f.name}"
+            kept = db.query("SELECT value FROM kv WHERE key=?", (tkey,))
+            if kept:
+                text = kept[0]["value"]
+            else:
+                text = report(db, sid, since, str(t.get("text") or ""), t.get("exit"))
+                with db as conn:
+                    conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (tkey, text))
             pending = False
             for to in recipients(db, sid, t.get("fromSession")):
                 # each recipient's progress is kept (Reviewer #223): a retry never sends a part twice, a refused part
@@ -282,7 +290,7 @@ def drain(db: DB, data: Path, limit: int = 20) -> int:
                         pending = True
                         continue
                     tries += 1
-                    if tries < SEND_TRIES and done_n and ps:
+                    if tries < SEND_TRIES and ps:
                         _progress(db, key, done_n, tries)
                         pending = True
                         continue
@@ -292,7 +300,7 @@ def drain(db: DB, data: Path, limit: int = 20) -> int:
                         mail.send(db, to, report(db, sid, since, note, t.get("exit")), sender=sid, kind="mail", fyi=True)
                         sent += 1
                     except Exception as e2:
-                        if tries < SEND_TRIES:
+                        if HOURLY in str(e2) or tries < SEND_TRIES:   # the hourly limit passes: wait, uncounted
                             _progress(db, key, done_n, tries)
                             pending = True
                             continue
@@ -305,7 +313,8 @@ def drain(db: DB, data: Path, limit: int = 20) -> int:
                              (f"handoff_since_{sid}", ledger.now_iso()))
             os.replace(f, handled / f.name)
             with db as conn:
-                conn.execute("DELETE FROM kv WHERE key=? OR key LIKE ?", (mark, f"report_sent:{agent}:{f.name}:%"))
+                pre = f"report_sent:{agent}:{f.name}:"   # by prefix, never LIKE: _ and % in a name are not wildcards
+                conn.execute("DELETE FROM kv WHERE key IN (?, ?) OR substr(key, 1, ?)=?", (mark, tkey, len(pre), pre))
         cutoff = time.time() - DONE_KEEP_DAYS * 86400
         for old in handled.glob("*"):
             try:

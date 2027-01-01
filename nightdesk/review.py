@@ -153,6 +153,7 @@ def prompt_for(pr: dict, reviewer: str, caller: tuple | None, nd: str, code_revi
             + tail + record)
 
 
+UNSEEN_MAX = 200           # files the earlier review never saw, added to one re-review; the rest to the next
 DIFF_MAX = 240_000          # characters of diff a diff-only review carries (about 60k tokens); past it, the rest named
 CALLERS_MAX = 30_000       # characters of call sites
 CALLERS_SECONDS = 30       # git grep time for all of them
@@ -225,20 +226,26 @@ def diff_prompt(pr: dict, cwd: str, caller: tuple | None, since: str | None = No
     base = since or pr["base_sha"]
     rng = f"{base[:9]}..{pr['headRefOid'][:9]}"
     stat = _git_out(cwd, "diff", "--stat=160", f"{base}..{pr['headRefOid']}") or ""
-    diff = _git_out(cwd, "diff", "-U6", "--no-color", f"{base}..{pr['headRefOid']}")
+    unseen = list(dict.fromkeys(unseen or []))
+    shown, rest = unseen[:UNSEEN_MAX], unseen[UNSEEN_MAX:]       # the rest is carried to the next re-review
+    # the files the earlier review never saw come whole below, so the delta leaves them out (no file twice)
+    skip = [f":(exclude,literal){p}" for p in shown] if since and shown else []
+    diff = _git_out(cwd, "diff", "-U6", "--no-color", "--no-renames", f"{base}..{pr['headRefOid']}",
+                    *(["--", "."] + skip if skip else []))
     if since and diff == "" and not unseen:   # nothing new since the last review (an empty commit): the whole PR
         return diff_prompt(pr, cwd, caller, meta=meta)
-    if since and unseen:                 # the earlier review's diff was cut (Reviewer #223): the files it never saw
-        more = _git_out(cwd, "diff", "-U6", "--no-color", f"{pr['base_sha']}..{pr['headRefOid']}", "--", *unseen[:200])
+    if since and shown:                  # the earlier review's diff was cut (Reviewer #223): the files it never saw
+        more = _git_out(cwd, "diff", "-U6", "--no-color", "--no-renames", f"{pr['base_sha']}..{pr['headRefOid']}",
+                        "--", *[f":(literal){p}" for p in shown])
         if more:
-            diff = (diff or "") + more
-            stat = stat + f"(and, from the whole PR, {len(unseen)} file(s) the earlier review could not see)\n"
+            diff = (diff or "") + f"\n# ---- The whole PR's diff of {len(shown)} file(s) the earlier review could not see ----\n" + more
+            stat = stat + f"(and, from the whole PR, {len(shown)} file(s) the earlier review could not see)\n"
     if not diff:                        # never "below in full" over nothing: an empty diff would be recorded clean
         raise Refused(f"git could not give the diff {rng} here, so there is nothing to review.")
     cut = ""
     if meta is not None:                             # a later re-review adds the files this one could not see
         meta["truncated"] = len(diff) > DIFF_MAX
-        meta["unseen"] = _unseen(diff, DIFF_MAX) if meta["truncated"] else []
+        meta["unseen"] = list(dict.fromkeys((_unseen(diff, DIFF_MAX) if meta["truncated"] else []) + rest))
     if len(diff) > DIFF_MAX:
         cut = (f"\n\n[The diff is {len(diff):,} characters; only the first {DIFF_MAX:,} are here. Say in your review "
                "which files you could not see.]")
@@ -249,7 +256,9 @@ def diff_prompt(pr: dict, cwd: str, caller: tuple | None, since: str | None = No
     follow = (f" An earlier review covered the PR up to {since[:9]} and reported {earlier} finding(s)"
               + (f" (its record: {earlier_text.strip()[:400]!r})" if earlier_text and earlier_text.strip() else "")
               + "; this is only what was pushed after it, usually fixes. Review these commits for problems of their "
-              "own; where they plainly answer the record above, you may say so." if since else "")
+              "own; where they plainly answer the record above, you may say so."
+              + (" After them comes, marked, the whole PR's diff of the files that earlier review could not see (its "
+                 "diff was cut): review those as the PR's own change." if unseen else "") if since else "")
     return (f"[Nightdesk diff-only review] Pull request #{pr['number']}: {pr['title']!r} ({pr['url']}), built by "
             f"{built}. The change is `git diff {rng}`, below in full, with the call sites of what it changes.{follow}\n\n"
             "You have no tools and one reply: everything you need is here. Review it for real problems: wrong "

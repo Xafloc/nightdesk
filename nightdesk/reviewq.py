@@ -260,6 +260,8 @@ def _earlier(db: DB, it: dict) -> dict | None:
                    " DESC LIMIT 1", (it["pr"], r[0]["sha"]))
     from . import review
     rv = review.of(db, sid[0]["session_id"]) if sid else None
+    if rv and rv.get("truncated") and "unseen" not in rv:
+        return None                              # cut before the unseen files were kept: the whole PR, as before
     # after a cut diff, the delta plus the files that review could not see (the whole PR again would be cut the same
     # way and pay more for nothing new, Reviewer #223)
     return {"sha": r[0]["sha"], "findings": r[0]["findings"], "text": r[0]["text"],

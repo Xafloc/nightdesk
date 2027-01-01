@@ -656,3 +656,59 @@ class MailFloodTest(QueueTest):
         self.assertEqual(len(sent), len(set(sent)))                               # nothing sent twice to anyone
         self.assertFalse(any("were not sent" in t for _, t in sent))
         self.assertFalse(list((self.data / "grok" / "done").glob("*.json")))   # and then handled
+
+
+class Review225Test(MailFloodTest):
+    """Reviewer #225."""
+
+    def test_a_retry_sends_the_same_text_even_after_the_worktree_is_gone(self):
+        from nightdesk import handoff, mail
+        out = self.start(mode="deep", max_turns=11)
+        asid = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (out["session_id"],))[0][0]
+        self.done_file(asid, "".join(f"{i}. b.txt:{i} a finding worth reading\n" for i in range(1500)))
+        real, calls = mail.send, {"n": 0}
+        def limited(db, to, text, **kw):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise Refused("This session has sent 30 messages in the last hour, the most allowed.")
+            return real(db, to, text, **kw)
+        with mock.patch.object(registry, "known", lambda: {"claude": {}, "grok": {}}), \
+             mock.patch.object(mail, "send", limited):
+            handoff.drain(self.db, self.data)
+            first = [r["text"] for r in self.db.query("SELECT text FROM messages WHERE sender=?", (out["session_id"],))]
+            with mock.patch.object(handoff, "report", side_effect=AssertionError("rebuilt")):
+                handoff.drain(self.db, self.data)                                  # the kept text, not a new one
+        texts = [r["text"] for r in self.db.query("SELECT text FROM messages WHERE sender=? ORDER BY id", (out["session_id"],))]
+        self.assertTrue(all(t in texts for t in first))
+        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'report_text:%' OR key LIKE 'report_sent:%'"))
+
+    def test_the_fallback_waits_out_the_hourly_limit(self):
+        from nightdesk import handoff, mail
+        out = self.start(mode="deep", max_turns=11)
+        asid = self.db.query("SELECT agent_session_id FROM sessions WHERE session_id=?", (out["session_id"],))[0][0]
+        self.done_file(asid, "short")
+        with mock.patch.object(registry, "known", lambda: {"claude": {}, "grok": {}}), \
+             mock.patch.object(mail, "send", side_effect=Refused("sent 30 messages in the last hour")):
+            for _ in range(handoff.SEND_TRIES + 3):
+                handoff.drain(self.db, self.data)
+        self.assertTrue(list((self.data / "grok" / "done").glob("*.json")))    # still waiting, never given up
+
+    def test_an_old_cut_record_without_unseen_files_means_the_whole_pr(self):
+        out = self.start(mode="diff")
+        with self.db as conn:
+            rv = review.of(self.db, out["session_id"]); rv.pop("unseen", None); rv["truncated"] = True
+            conn.execute("UPDATE kv SET value=? WHERE key=?", (json.dumps(rv), f"review_{out['session_id']}"))
+        checks.record_review(self.db, self.data, out["session_id"], out["worktree"], 7, 0, "x")
+        self.assertIsNone(reviewq._earlier(self.db, {"pr": 7, "repo": str(self.repo), "head": "f" * 40}))
+
+    def test_unseen_files_past_the_limit_are_carried_and_never_twice(self):
+        first = self.head
+        commit(self.repo, "b.txt", "".join(f"line {i}\n" for i in range(450)) + "extra\n", "more b")
+        self.info["headRefOid"] = head(self.repo)
+        meta = {}
+        with mock.patch.object(review, "UNSEEN_MAX", 1):
+            p = review.diff_prompt(self.info, str(self.repo), None, since=first, earlier=1, unseen=["b.txt", "later.txt"],
+                                   meta=meta)
+        self.assertIn("later.txt", meta["unseen"])                              # carried to the next re-review
+        self.assertEqual(p.count("diff --git a/b.txt b/b.txt"), 1)             # b.txt once, in the marked section
+        self.assertIn("could not see ----", p)
