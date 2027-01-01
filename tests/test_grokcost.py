@@ -413,3 +413,15 @@ class FourthReviewTest(DiffReviewTest):
         p = self.g.sent[-1]
         self.assertIn("b.txt:3 off by one", p)
         self.assertNotIn("check that each fix is right", p)
+
+
+class EndedAtTest(TempCase):
+    def test_any_time_form_is_stored_as_utc_and_odd_ones_are_skipped(self):
+        self.assertEqual(grokcost._utc("2027-01-01T02:00:00+02:00"), "2027-01-01T00:00:00+00:00")
+        self.assertEqual(grokcost._utc("2027-01-01T00:00:00Z"), "2027-01-01T00:00:00+00:00")
+        self.assertEqual(grokcost._utc(1798761600), "2027-01-01T00:00:00+00:00")
+        self.assertEqual(grokcost._utc(1798761600000), "2027-01-01T00:00:00+00:00")
+        for bad in (None, "", "soon", True, [1]):
+            self.assertIsNone(grokcost._utc(bad))
+        # Grok's own form, nanoseconds and all, as on this machine
+        self.assertTrue(grokcost._utc("2027-01-01T00:42:46.317950524+00:00").startswith("2027-01-01T00:42:46"))

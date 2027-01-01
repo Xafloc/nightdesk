@@ -75,10 +75,11 @@ def sync(db: DB, config_dir=None) -> int:
             now_seen[path] = stamp
             rows = []
             for t in turns if isinstance(turns, list) else []:
-                if not isinstance(t, dict) or not isinstance(t.get("turnNumber"), int) or not t.get("endedAt"):
+                ended = _utc(t.get("endedAt")) if isinstance(t, dict) else None
+                if not ended or not isinstance(t.get("turnNumber"), int):
                     continue
                 ticks = t.get("costUsdTicks")
-                rows.append((path, t["turnNumber"], str(t["endedAt"]), cwd,
+                rows.append((path, t["turnNumber"], ended, cwd,
                              ticks * TICK if isinstance(ticks, (int, float)) else None,
                              # the counting rules: cache reads beside, not in (Grok's input includes them)
                              (t.get("inputTokens") or 0) - (t.get("cachedReadTokens") or 0) + (t.get("outputTokens") or 0)
@@ -93,6 +94,22 @@ def sync(db: DB, config_dir=None) -> int:
         conn.execute("INSERT INTO kv(key, value) VALUES ('grokcost_seen', ?) ON CONFLICT(key) DO UPDATE SET"
                      " value=excluded.value", (json.dumps(now_seen),))
     return added
+
+
+def _utc(v) -> str | None:
+    """A turn's end as UTC ISO text, which every query compares as text (Reviewer #221): ISO with any offset, or epoch
+    seconds or milliseconds. None for anything else (the turn is skipped, never counted at a wrong time)."""
+    try:
+        if isinstance(v, bool):
+            return None
+        if isinstance(v, (int, float)):
+            return datetime.fromtimestamp(v / 1000 if v > 1e11 else v, timezone.utc).isoformat()
+        if isinstance(v, str) and v:
+            d = datetime.fromisoformat(v.replace("Z", "+00:00"))
+            return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).isoformat()
+    except (ValueError, OverflowError, OSError):
+        return None
+    return None
 
 
 def _iso(ts: float) -> str:
@@ -115,7 +132,7 @@ def _review_folders(db: DB) -> list[str]:
     """Every folder a Grok review ran in: the queue keeps each item's worktree, and each review session's record
     (review.start) names its own, after the worktree itself and its row are gone."""
     out = {r["worktree"] for r in db.query("SELECT worktree FROM review_queue WHERE kind='grok' AND worktree IS NOT NULL")}
-    for r in db.query("SELECT value FROM kv WHERE key LIKE 'review\_%' ESCAPE '\\'"):
+    for r in db.query(r"SELECT value FROM kv WHERE key LIKE 'review\_%' ESCAPE '\'"):
         try:
             v = json.loads(r["value"])
         except ValueError:
