@@ -216,6 +216,9 @@ def owner_turn(text: str | None) -> bool:
     return not NOT_OWNER.match((text or "").lstrip())
 
 
+GONE_AFTER = 60   # seconds a session sits stopped with no question on screen before its own-window line is over
+
+
 def own_window_question(db: DB, item_id: int) -> str | None:
     """The hash of the question first seen on screen while an own-window line was open: the one the line stands for."""
     r = db.query("SELECT value FROM kv WHERE key=?", (f"own_window_q_{item_id}",))
@@ -227,10 +230,12 @@ def settle_own_window(db: DB) -> list[int]:
     after the line was posted (`owner_turn`: the chief's mail or a clock nudge typed into a blocked, idle session is
     no answer; `turns` holds only real messages, never tool results), a question the clock saw on its screen while the
     line was open has gone or been replaced by another (kv own_window_q_<id>, its hash: Ctrl+X o and numbered dialogs
-    add no message; a second step then shows and is notified as its own line), or the session is no longer running. A closed line is kept out of Done: the board cannot tell whether the step was approved."""
+    add no message; a second step then shows and is notified as its own line), no question at all while the session
+    has sat idle or waiting GONE_AFTER since the line was posted (it came after its dialog had gone: the wait is over,
+    or unreadable, which prompts.waiting_lines shows by itself), or the session is no longer running. A closed line is kept out of Done: the board cannot tell whether the step was approved."""
     closed = []
     for it in db.query("SELECT i.id, i.session_id, i.created_at, p.hash AS q,"
-                       " (s.status IS NULL OR s.status NOT IN ('live','starting')) AS gone"
+                       " (s.status IS NULL OR s.status NOT IN ('live','starting')) AS gone, s.activity, s.activity_at"
                        " FROM items i LEFT JOIN sessions s ON s.session_id = i.session_id"
                        " LEFT JOIN prompts p ON p.session_id = i.session_id"
                        " WHERE i.own_window=1 AND i.kind='decision' AND i.state='open'"):
@@ -239,7 +244,10 @@ def settle_own_window(db: DB) -> list[int]:
         answered = any(owner_turn(t["text"]) for t in db.query(
             "SELECT text FROM turns WHERE session_id=? AND role='user' AND ts > ?", (it["session_id"], it["created_at"])))
         same = it["q"] == had if had else True         # the question it stands for, or none seen yet
-        if not (it["gone"] or answered) and same:
+        stopped = _since(it["activity_at"])
+        never = (not it["q"] and not had and it["activity"] in ("idle", "waiting") and stopped is not None
+                 and stopped >= (_since(it["created_at"]) or 0) and time.time() - stopped >= GONE_AFTER)
+        if not (it["gone"] or answered or never) and same:
             if it["q"] and not had:
                 with db as conn:
                     conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?,?)", (key, it["q"]))

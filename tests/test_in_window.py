@@ -148,6 +148,18 @@ class InWindow(TempCase):
         [line] = board.view(self.db)["in_window"]
         self.assertEqual((line.get("id"), line["summary"]), (None, "rm -rf dist"))
 
+    def test_posted_after_its_dialog_had_gone(self):
+        old = lambda secs: (datetime.now(timezone.utc) - timedelta(seconds=secs)).isoformat()   # noqa: E731
+        self.set(activity="working", activity_at=old(300))
+        n = board.add(self.db, "decision", "Push the release tag", by=self.site, session_id=self.site, own_window=True)
+        self.assertEqual(board.settle_own_window(self.db), [])     # still in the turn that posts it
+        self.set(activity="idle", activity_at=old(0))
+        self.assertEqual(board.settle_own_window(self.db), [])     # just stopped: the block may not be read yet
+        self.set(activity_at=(datetime.now(timezone.utc) + timedelta(seconds=-board.GONE_AFTER - 5)).isoformat())
+        with self.db as conn:                                      # stopped since after the post, nothing on screen
+            conn.execute("UPDATE items SET created_at=? WHERE id=?", (old(board.GONE_AFTER + 30), n))
+        self.assertEqual(board.settle_own_window(self.db), [n])
+
     def test_no_yes_or_no_from_the_board(self):
         n = board.add(self.db, "decision", "Push the release tag", by=self.site, session_id=self.site, own_window=True)
         for action in ("yes", "no", "later"):
