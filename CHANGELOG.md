@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Models are picked from lists, never typed.** A project's card and Admin, Models offer each agent's models by name
+  in a dropdown, and only the effort levels that model takes. Grok's models and efforts now come from Grok's own list,
+  and the effort picked is passed to Grok (before, it was dropped). The card says in one line each what Its roles,
+  Default, the tiers and Model… mean, and each tier's chip shows the models it runs.
+
 ## 0.1.112
 
 - **A session waiting for your OK in its own window is under Waiting on you.** A session stopped at a permission
