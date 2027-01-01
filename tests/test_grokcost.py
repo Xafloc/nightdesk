@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import time
+import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
@@ -425,3 +426,11 @@ class EndedAtTest(TempCase):
             self.assertIsNone(grokcost._utc(bad))
         # Grok's own form, nanoseconds and all, as on this machine
         self.assertTrue(grokcost._utc("2027-01-01T00:42:46.317950524+00:00").startswith("2027-01-01T00:42:46"))
+
+
+class CoverTest(unittest.TestCase):
+    def test_a_deep_review_covers_a_diff_only_one_never_the_other_way(self):
+        self.assertTrue(reviewq._covers("deep", "diff"))
+        self.assertTrue(reviewq._covers("diff", "diff"))
+        self.assertFalse(reviewq._covers("diff", "deep"))
+        self.assertEqual(reviewq._mode_of({"mode": None}), "deep")             # before modes: a full review

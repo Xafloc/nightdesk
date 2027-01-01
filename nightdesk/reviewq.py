@@ -301,6 +301,12 @@ def _level_mode(it: dict) -> str:
     return "deep" if it.get("level") == "deep" else "diff"
 
 
+def _covers(done: str, asked: str) -> bool:
+    """A recorded Grok review covers a request of its mode, and a deep one covers a diff-only one too (the chief, on
+    Reviewer #221: Grok is never paid twice for one head); a diff-only one never answers --deep."""
+    return done == asked or (done == "deep" and asked == "diff")
+
+
 def _mode_of(rv: dict | None) -> str:
     """A recorded Grok review's mode; one from before modes was a full review."""
     return (rv or {}).get("mode") or "deep"
@@ -527,7 +533,7 @@ def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = N
             "SELECT c.session_id FROM checks c WHERE c.kind='review' AND c.pr=? AND c.sha=? AND c.repo IN (?, ?)"
             " AND c.agent=?", (it["pr"], now_head, it["repo"], _key(it["repo"]), slot["agent"]))
             if bool((review.of(db, c["session_id"]) or {}).get("code_review")) == (kind == "code-review")
-            and (kind != "grok" or _mode_of(review.of(db, c["session_id"])) == _level_mode(it))]
+            and (kind != "grok" or _covers(_mode_of(review.of(db, c["session_id"])), _level_mode(it)))]
         other = db.query("SELECT 1 FROM review_queue WHERE pr=? AND repo=? AND kind=? AND head=? AND state='running'"
                          " AND id<>?" + (" AND level=?" if kind == "grok" else ""),
                          (it["pr"], it["repo"], kind, now_head, it["id"]) + ((it.get("level"),) if kind == "grok" else ()))

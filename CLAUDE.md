@@ -748,7 +748,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
   head (`reviewq._earlier`), plus git-grep call sites of the names it changes; `grok -p --tools "" --max-turns 1`,
   medium effort, headless whatever `[grok] mode` says), recorded by Nightdesk from its reply's `FINDINGS: N` line
   (`review.record_diff`, from `handoff.drain`); `nd review --deep` is the full agentic review, its `--max-turns` what
-  the per-review cap buys (`grokcost.steps`, `PER_CALL` measured). Before a Grok review starts, a spent monthly
+  the per-review cap buys (`grokcost.steps`, `PER_CALL` measured). Grok writes a turn's cost only when the turn ends,
+  so the cap cannot stop a deep review's single turn part-way: `--max-turns` is what limits it, and the cap check
+  afterwards only hands an unrecorded one to Claude Code. A recorded deep review covers a diff-only request on the
+  same head (`reviewq._covers`), never the other way. Before a Grok review starts, a spent monthly
   budget (`grokcost.over_budget`, UTC month, every turn in a folder a Grok review ran in) hands it to Claude Code's
   /code-review (`reviewq._to_claude`, one line to the chief and the caller); a running one that cost the cap or more
   without recording, or a diff-only reply with no count (`_grok_stop`), is ended and handed over the same way; a
