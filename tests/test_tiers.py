@@ -202,6 +202,11 @@ class LaunchByTierTest(TempCase):
         with self.db as conn:
             ledger.set_ended(conn, sid, "ended", "test", "t")
 
+    def test_an_effort_the_model_does_not_take_is_refused_in_words(self):
+        self.a.efforts_for = lambda m: ["low"] if m == "sonnet" else None     # an agent that lists them per model
+        with self.assertRaisesRegex(control.Refused, "sonnet does not take the effort 'high': it takes low"):
+            self.launch(model="sonnet", effort="high")
+
     def test_a_tier_applies_at_the_start_and_a_resume_passes_no_flags(self):
         res = self.launch(tier="normal")
         self.assertEqual((self.a.last["model"], self.a.last["effort"]), ("sonnet", "high"))   # an alias Claude takes
@@ -922,12 +927,14 @@ class GrokTiersTest(TempCase):
         tiers.switch(self.db, self.data, None, a, Settings(), sid, "default", 0)        # then cancelled
         self.assertEqual(tiers.resume_opts(self.db, sid, "grok"), {"model": "grok-4.7"})   # the model it runs on
 
-    def test_a_grok_resume_keeps_its_model_and_gets_no_effort_flag(self):
+    def test_a_grok_resume_keeps_its_model_and_its_effort(self):
         from nightdesk.adapters import grok
         a = grok.Adapter(data=self.data, config_dir=self.tmp)
         argv = a.resume_argv("0b9f5a52-0000-4000-8000-000000000000", model="grok-4.7", effort="high")
-        self.assertEqual(argv[-2:], ["--model", "grok-4.7"])
-        self.assertNotIn("high", argv)
+        self.assertEqual(argv[-4:], ["--model", "grok-4.7", "--effort", "high"])
+        self.assertNotIn("--effort", a.resume_argv("0b9f5a52-0000-4000-8000-000000000000", model="grok-4.7"))
+        tiers.record(self.db, "g-3", "hard", "grok-4.7", "xhigh")
+        self.assertEqual(tiers.resume_opts(self.db, "g-3", "grok"), {"model": "grok-4.7", "effort": "xhigh"})
 
     def test_only_grok_gets_its_model_again_on_resume(self):
         tiers.record(self.db, "g-1", "hard", "grok-4.7", None)
@@ -1074,10 +1081,12 @@ class PageSettingsTest(TempCase):
         other.close()
         self.assertTrue(Racing.raced)
 
-    def test_a_save_keeps_the_effort_of_a_line_with_no_effort_choice(self):
+    def test_a_save_keeps_the_effort_of_a_line(self):
+        # every line has an effort dropdown now, and it always offers the line's own effort (tests/test_model_pick.py)
         from pathlib import Path
         js = (Path(__file__).resolve().parent.parent / "web/static/app.js").read_text()
-        self.assertIn('[mi.value.trim(), es ? es.value : (e0 || "")]', js)
+        self.assertIn('[mi.value.trim(), es.value].filter(Boolean).join(" ")', js)
+        self.assertIn("effortField(a, m0 || \"\", e0 || \"\")", js)
 
     def test_only_the_page_writes_the_models_settings_or_a_projects_tier(self):
         import re
@@ -1236,3 +1245,65 @@ class DefaultShownTest(unittest.TestCase):
         self.assertIn('"defaults": {n: tiers.default_shown(db, n, a) for n, a in adapters.items()}', srv)
         self.assertIn('"role_defaults": tiers.role_defaults(db, adapters)', srv)
         self.assertIn('tiers.default_shown(db, c.get("primary") or "claude", a, cwd=c["cwd"])', srv)
+
+
+class GrokCatalogueTest(TempCase):
+    """Grok's own model list (models_cache.json): offered in dropdowns, each model's efforts checked, the effort sent."""
+    CACHE = {"models": {
+        "grok-4.7": {"info": {"name": "Grok 4.7", "reasoning_effort": "high", "supports_reasoning_effort": True,
+                              "reasoning_efforts": [{"value": v} for v in ("xhigh", "high", "medium", "low")]}},
+        "grok-4.5": {"info": {"name": "Grok 4.5", "reasoning_effort": "high",
+                              "reasoning_efforts": [{"id": v} for v in ("high", "medium", "low")]}},
+        "grok-secret": {"info": {"name": "Hidden", "hidden": True}},
+        "grok-plain": {"info": {"supports_reasoning_effort": False, "reasoning_efforts": [{"value": "high"}]}},
+        "grok-odd": "not a model"}}
+
+    def adapter(self, cache=CACHE):
+        import json
+        from nightdesk.adapters import grok
+        d = self.tmp / "dotgrok"
+        d.mkdir(exist_ok=True)
+        if cache is not None:
+            (d / "models_cache.json").write_text(json.dumps(cache) if not isinstance(cache, str) else cache)
+        return grok.Adapter(data=self.data, config_dir=d)
+
+    def test_it_lists_grok_s_models_and_each_one_s_efforts(self):
+        a = self.adapter()
+        self.assertEqual([m["id"] for m in a.models()], ["grok-4.7", "grok-4.5", "grok-plain"])   # hidden left out
+        self.assertEqual(a.models()[0]["label"], "Grok 4.7")
+        self.assertEqual(a.models()[2]["label"], "grok-plain")                                   # no name: its id
+        self.assertEqual(a.efforts(), ["low", "medium", "high", "xhigh"])                        # lowest first
+        self.assertEqual(a.efforts_for("grok-4.5"), ["low", "medium", "high"])
+        self.assertEqual(a.efforts_for("grok-plain"), [])                                        # takes none
+        self.assertIsNone(a.efforts_for("grok-9"))
+        self.assertEqual(a.effort_default("grok-4.7"), "high")
+
+    def test_an_unreadable_list_offers_and_checks_nothing(self):
+        for cache in (None, "not json", {"models": ["x"]}, {"nothing": 1}):
+            with self.subTest(cache=cache):
+                a = self.adapter(cache)
+                (a.config_dir / "models_cache.json").unlink(missing_ok=True) if cache is None else None
+                self.assertEqual((a.models(), a.efforts()), ([], []))
+                self.assertEqual(tiers.check_custom({"grok": a}, "grok:grok-9"), "grok:grok-9")
+
+    def test_a_model_of_its_own_is_checked_against_that_model_s_efforts(self):
+        ad = {"grok": self.adapter()}
+        self.assertEqual(tiers.check_custom(ad, "grok:grok-4.7 xhigh"), "grok:grok-4.7 xhigh")
+        with self.assertRaisesRegex(tiers.TierError, "Model 'grok-4.5' takes no effort 'xhigh' \\(it takes low, medium, high\\)"):
+            tiers.check_custom(ad, "grok:grok-4.5 xhigh")
+        with self.assertRaisesRegex(tiers.TierError, "not one grok lists"):
+            tiers.check_custom(ad, "grok:grok-9")
+
+    def test_the_runner_passes_the_effort_to_grok(self):
+        import argparse
+        from nightdesk import grok_runner
+        a = argparse.Namespace(grok="grok", cwd=str(self.tmp), session_id="s", model="grok-4.7", effort="xhigh",
+                               permission_mode=None, deny=[])
+        r = grok_runner.Runner.__new__(grok_runner.Runner)
+        r.a, r.transcript = a, str(self.tmp / "none.jsonl")
+        argv = r.argv("hello")
+        self.assertEqual(argv[argv.index("--reasoning-effort") + 1], "xhigh")
+        a.effort = None
+        self.assertNotIn("--reasoning-effort", r.argv("hello"))
+        launch = self.adapter().launch_argv("0b9f5a52-0000-4000-8000-000000000000", name="g", model="grok-4.7", effort="low")
+        self.assertEqual(launch[-4:], ["--model", "grok-4.7", "--effort", "low"])

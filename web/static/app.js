@@ -1083,6 +1083,32 @@ const baseName = (p) => String(p || "").replace(/\/+$/, "").replace(/^.*\//, "")
 // save, "" while no model is typed.
 const ownOf = (v) => { const m = /^([^:\s]+):(\S+)(?:\s+(\S+))?$/.exec(v || ""); return m ? { provider: m[1], model: m[2], effort: m[3] || null } : null; };
 const ownWords = (v) => { const m = /^([^:\s]+):(\S+)(?:\s+(\S+))?$/.exec(v || ""); return m ? m[2] + (m[3] ? " " + m[3] : "") + " (" + m[1] + ")" : v; };
+// A model and an effort, from dropdowns only (owner: "make it fool proof"): the agent's own list, each model by its name
+// and id, and only the efforts that model takes (am.per_model, Grok) or the agent's levels (Claude Code). A saved value
+// the list no longer has stays offered, marked, so a redraw never drops it. Typing is offered only when the agent's
+// list cannot be read, and says so.
+const modelLabel = (a, id) => { const l = ((a || {}).labels || {})[id]; return l && l !== id ? l + " · " + id : id; };
+function modelField(a, cur, agentName) {
+  const ms = (a && a.models) || [];
+  if (!ms.length) { const mi = el("input", "finput short"); mi.placeholder = "model id"; mi.spellcheck = false; mi.value = cur || "";
+    mi.title = agentName + "'s model list could not be read here: type a model id it knows"; mi.style.width = "14em"; return mi; }
+  const sel = el("select", "finput short"); const add = (v, t) => { const o = el("option", "", t); o.value = v; sel.appendChild(o); };
+  add("", "Pick a model…"); ms.forEach((id) => add(id, modelLabel(a, id)));
+  if (cur && !ms.includes(cur)) add(cur, cur + " (not listed now)");
+  sel.value = cur || ""; sel.style.width = "auto"; sel.style.maxWidth = "100%"; return sel;
+}
+function effortField(a, model, cur) {
+  const es = el("select", "finput short"); es.style.width = "auto"; es.style.maxWidth = "100%";   // its words show whole
+  const fill = (m, keep) => { const per = a && a.per_model && m && a.per_model[m]; const levels = per || (a && a.efforts) || [];
+    const dflt = a && a.default_effort && m && a.default_effort[m];
+    const opts = [["", dflt ? "Its default effort (" + dflt + ")" : "Its default effort"]].concat(levels.map((e) => [e, e + " effort"]));
+    if (keep && !levels.includes(keep)) opts.push([keep, keep + " (not listed for this model)"]);
+    es.replaceChildren(...opts.map(([v, t]) => { const o = el("option", "", t); o.value = v; return o; }));
+    es.value = keep && opts.some(([v]) => v === keep) ? keep : ""; es.hidden = !levels.length && !keep; };
+  // a new model keeps the effort only when that model takes it
+  es.refill = (m) => { const per = a && a.per_model && a.per_model[m]; fill(m, per && !per.includes(es.value) ? "" : es.value); };
+  fill(model, cur || ""); return es;
+}
 function modelPick(am, cur, onchange, opts) {
   opts = opts || {}; const box = el("span", "picker mpick");
   const names = opts.only ? [opts.only] : Object.keys(am || {});
@@ -1091,20 +1117,17 @@ function modelPick(am, cur, onchange, opts) {
   ag.value = (cur && cur.provider) || (names.includes(opts.start) ? opts.start : names[0]) || "";
   ag.disabled = !!opts.only;
   ag.title = opts.only ? "The second reviewer's agent: change it with its own chips" : "Which agent this model is for: other agents keep their own";
-  const mi = el("input", "finput short"); mi.placeholder = "model"; mi.spellcheck = false; mi.value = (cur && cur.model) || "";
-  mi.style.width = "17em"; mi.style.maxWidth = "100%";   // a whole model id shows
-  const dl = el("datalist"); dl.id = "mp" + Math.random().toString(36).slice(2); mi.setAttribute("list", dl.id);
-  const es = el("select", "finput short"); let first = (cur && cur.effort) || "";
-  const fill = () => { const a = (am || {})[ag.value] || { models: [], efforts: [] };
-    dl.replaceChildren(...a.models.map((m) => { const o = el("option"); o.value = m; return o; }));
-    // the saved effort is always offered, so a redraw never drops it
-    es.replaceChildren(...[...new Set([""].concat(a.efforts, first ? [first] : []))].map((x) => { const o = el("option", "", x || "no effort"); o.value = x; return o; }));
-    es.value = first; first = ""; es.hidden = es.options.length < 2; };
-  fill();
-  box.choice = () => mi.value.trim() ? ag.value + ":" + mi.value.trim() + (es.value ? " " + es.value : "") : "";
+  let mi, es;
   const ch = () => onchange && onchange(box.choice());
-  ag.addEventListener("change", () => { fill(); ch(); }); mi.addEventListener("input", ch); es.addEventListener("change", ch);
-  box.append(ag, mi, dl, es); return box;
+  const fill = (m0, e0) => { const a = (am || {})[ag.value];
+    mi = modelField(a, m0, ag.value); es = effortField(a, m0, e0);
+    mi.addEventListener(mi.tagName === "SELECT" ? "change" : "input", () => { es.refill(mi.value.trim()); ch(); });
+    es.addEventListener("change", ch);
+    box.replaceChildren(ag, mi, es); };
+  box.choice = () => mi.value.trim() ? ag.value + ":" + mi.value.trim() + (es.value ? " " + es.value : "") : "";
+  ag.addEventListener("change", () => { fill("", ""); ch(); });
+  fill((cur && cur.model) || "", (cur && cur.effort) || "");
+  return box;
 }
 function projectTier(body, c) {
   const box = el("div"); body.appendChild(box);
@@ -1122,8 +1145,16 @@ function projectTier(body, c) {
     catch (e) { if (e.message !== "signed out") toast(e.message, true); } };
   const draw = () => {
     box.replaceChildren();
-    box.appendChild(el("div", "label flabel", "Tier or model for new sessions here"));
-    box.appendChild(el("div", "cmeta", "Sessions, workers and night tasks started in this project use it, unless a tier, model or effort is picked when starting. A running chat keeps its own (its Tier button switches it). A model is for one agent: the project's other agents keep their roles' tiers."));
+    box.appendChild(el("div", "label flabel", "Model for new sessions here"));
+    // one line per choice, in the order of the chips (owner: "I'm just confused on what all to select here")
+    const help = el("ul", "cmeta tierhelp");
+    [["Its roles", "each kind of work uses the tier set for it in Admin, Models. Pick this if unsure."],
+     ["Default", "no setting: the agent starts on its own default (shown on the chip)."],
+     ["Light to Premium", "one tier for everything started here: cheap and quick up to the strongest. Hover a chip to see its model."],
+     ["Model…", "one exact model and effort, for one agent; the project's other agents keep their tiers."]]
+      .forEach(([k, t]) => { const li = el("li"); li.append(el("b", "", k + ": "), t); help.appendChild(li); });
+    box.appendChild(help);
+    box.appendChild(el("div", "cmeta", "Applies to sessions started from now on. A running chat keeps its own (its Tier button switches it)."));
     if (c.tier_project) box.appendChild(el("div", "cmeta", "This folder is part of the " + baseName(c.tier_project) + " project: a tier picked here applies to the whole project."));
     if (c.tier_from) box.appendChild(el("div", "cmeta", "No tier is set on this project, so it uses " + baseName(c.tier_from) + "'s: " + label(c.tier) + ". Picking one here sets its own; " + baseName(c.tier_from) + " and the projects beside it do not change."));
     const row = el("div", "picker"); const own = !!(c.tier_own && c.tier_own.includes(":")); const now = own ? "custom" : (c.tier_own || "");
@@ -1131,7 +1162,8 @@ function projectTier(body, c) {
       const b = el("button", "pchip", v === "" && c.tier_from ? "From " + baseName(c.tier_from) : t); b.setAttribute("aria-pressed", String(now === v));
       const x = c.tier_default || {};   // what Default starts this project's agent on, its own settings read (tiers.default_shown)
       if (v === "default" && x.label) b.textContent = "Default · " + x.label;
-      b.title = v === "" ? (c.tier_from ? "Nothing set on this project: it uses " + baseName(c.tier_from) + "'s tier" : "The tier each role has in Admin, Models") : v === "default" ? "No model or effort flag: the agent's own choice" : "";
+      const line = (c.tier_lines || {})[v];     // what this tier runs each agent on (config.toml's tables, Admin)
+      b.title = v === "" ? (c.tier_from ? "Nothing set on this project: it uses " + baseName(c.tier_from) + "'s tier" : "The tier each role has in Admin, Models") : v === "default" ? "No model or effort flag: the agent's own choice" : (line || "");
       if (v === "default" && x.title) b.title += ". " + x.title;
       b.addEventListener("click", () => save(v));
       row.appendChild(b); });
@@ -1142,7 +1174,7 @@ function projectTier(body, c) {
       if (!agentModels) { try { agentModels = await api("/api/models/agents"); } catch (e) { if (e.message !== "signed out") toast(e.message, true); return; } }
       if (!pk.firstChild) {
         const mp = modelPick(agentModels, ownOf(c.tier_own), null, { start: c.primary || "claude" });   // its sessions' agent
-        pk.append(mp, btn("Use", "tiny", () => { const v = mp.choice(); if (!v) return toast("Type or pick a model first.", true); save(v); })); }
+        pk.append(mp, btn("Use", "tiny", () => { const v = mp.choice(); if (!v) return toast("Pick a model first.", true); save(v); })); }
       pk.hidden = false; };
     const mb = el("button", "pchip", own ? "Model · " + label(c.tier_own) : "Model…"); mb.setAttribute("aria-pressed", String(own));
     mb.title = "A model and effort of this project's own, instead of a tier";
@@ -2468,18 +2500,18 @@ function modelsAdmin(body) {
     let onProvider = [];      // the pickers that open on New session's agent, redrawn when it changes
     row("New session starts on", chipsOf(agentsL.map((a) => [a, a]), f.provider, (v) => { st.provider = v; relabel(); onProvider.forEach((f) => f()); }));
     body.appendChild(el("div", "label flabel", "What each tier means"));
-    const dl = el("datalist"); dl.id = "claudemodels"; (d.claude_models || []).forEach((m) => { const o = el("option"); o.value = m; dl.appendChild(o); }); body.appendChild(dl);
     Object.entries(f.tables).forEach(([prov, table]) => {
       st.tables[prov] = {};
       tiersL.forEach((t) => {
         const [m0, e0] = (table[t] || "").split(" "); const r = el("div", "picker");
-        const mi = el("input", "finput short"); mi.value = m0 || ""; mi.placeholder = "model"; mi.spellcheck = false; if (prov === "claude") mi.setAttribute("list", "claudemodels");
-        r.appendChild(mi); let es = null;
-        if (prov === "claude") { es = el("select", "finput short");   // the line's own effort is always offered, so a Save never drops it
-          [...new Set([""].concat(d.claude_efforts || [], e0 ? [e0] : []))].forEach((x) => { const o = el("option", "", x || "no effort"); o.value = x; es.appendChild(o); });
-          es.value = e0 || ""; r.appendChild(es); }
-        // no select (not Claude): the line keeps its own effort. No model: nothing for this line (an effort alone is never saved as a model, and a gap is never saved as "")
-        st.tables[prov][t] = () => mi.value.trim() ? [mi.value.trim(), es ? es.value : (e0 || "")].filter(Boolean).join(" ") : null;
+        // dropdowns from the agent's own list (modelField, effortField); the line's own model and effort are always
+        // offered, so a Save never drops them
+        const a = (d.agent_models || {})[prov];
+        const mi = modelField(a, m0 || "", prov), es = effortField(a, m0 || "", e0 || "");
+        mi.addEventListener(mi.tagName === "SELECT" ? "change" : "input", () => es.refill(mi.value.trim()));
+        r.appendChild(mi); r.appendChild(es);
+        // No model: nothing for this line (an effort alone is never saved as a model, and a gap is never saved as "")
+        st.tables[prov][t] = () => mi.value.trim() ? [mi.value.trim(), es.value].filter(Boolean).join(" ") : null;
         row(prov + " · " + t[0].toUpperCase() + t.slice(1), r);
       });
     });

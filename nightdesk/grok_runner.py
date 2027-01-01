@@ -125,6 +125,8 @@ class Runner:
         argv += ["--resume", a.session_id] if started(self.transcript) else ["-s", a.session_id]
         if a.model:
             argv += ["-m", a.model]
+        if getattr(a, "effort", None):
+            argv += ["--reasoning-effort", a.effort]
         if a.permission_mode:
             argv += ["--permission-mode", a.permission_mode]
         for rule in a.deny:
@@ -358,7 +360,8 @@ class AcpRunner(Runner):
     replaying = False
 
     def connect(self) -> None:
-        argv = [self.a.grok, "agent"] + (["--model", self.a.model] if self.a.model else []) + ["stdio"]
+        argv = [self.a.grok, "agent"] + (["--model", self.a.model] if self.a.model else []) + (
+            ["--reasoning-effort", self.a.effort] if getattr(self.a, "effort", None) else []) + ["stdio"]
         self.acp = Acp(argv, self.a.cwd, self.env(), self.note)
         init = self.acp.request("initialize", {"protocolVersion": 1, "clientCapabilities": {
             "fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False},
@@ -401,6 +404,7 @@ def main(argv=None) -> None:
     p.add_argument("--grok", required=True)
     p.add_argument("--name", required=True)
     p.add_argument("--model")
+    p.add_argument("--effort", help="Grok's --reasoning-effort, one of the levels the model lists")
     p.add_argument("--permission-mode")
     p.add_argument("--deny", action="append", default=[])
     p.add_argument("--read-only", action="store_true", help="a review: edits are refused (ACP) and shown in the pane")

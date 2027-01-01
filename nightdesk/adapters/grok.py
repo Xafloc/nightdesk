@@ -24,6 +24,7 @@ from .claude import LiveInfo, Scan
 RUNNER = Path(__file__).resolve().parent.parent / "grok_runner.py"
 # A review (review.py): Grok may read and run tests, not change the tree or reach GitHub. Rule syntax from its guide.
 READ_ONLY_DENY = ("Edit", "Write", "Bash(git commit*)", "Bash(git reset*)", "Bash(git checkout*)", "Bash(gh *)")
+EFFORT_ORDER = ("none", "minimal", "low", "medium", "high", "xhigh", "max")   # the order the page offers them in
 SID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
@@ -175,11 +176,47 @@ class Adapter:
 
     # ---- options ---------------------------------------------------------
 
+    def catalogue(self) -> dict:
+        """The models Grok lists (models_cache.json, written by Grok from its server; never the sign-in files), each
+        {"label", "efforts", "effort"}: its name, the reasoning efforts it takes (Grok's own order) and its default.
+        Hidden ones are left out. Empty when the file cannot be read: then nothing is offered or checked."""
+        try:
+            with open(self.config_dir / "models_cache.json") as f:
+                listed = json.load(f)["models"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return {}
+        out = {}
+        for mid, m in (listed.items() if isinstance(listed, dict) else ()):
+            info = m.get("info") if isinstance(m, dict) else None
+            if not isinstance(mid, str) or not mid or not isinstance(info, dict) or info.get("hidden") is True:
+                continue
+            efforts = []
+            if info.get("supports_reasoning_effort") is not False:
+                for e in info.get("reasoning_efforts") or []:
+                    v = e.get("value") or e.get("id") if isinstance(e, dict) else None
+                    if isinstance(v, str) and v.isalnum() and v not in efforts:
+                        efforts.append(v)
+            d = info.get("reasoning_effort")
+            out[mid] = {"label": info["name"] if isinstance(info.get("name"), str) and info["name"] else mid,
+                        "efforts": efforts, "effort": d if isinstance(d, str) and d in efforts else None}
+        return out
+
     def models(self) -> list[dict]:
-        return []           # Grok has no catalogue Nightdesk can read; "Default" adds no flag
+        """Grok's own list (catalogue); "Default" adds no flag."""
+        return [{"id": mid, "label": c["label"], "main": True} for mid, c in self.catalogue().items()]
 
     def efforts(self) -> list[str]:
-        return []
+        """Every effort some listed model takes, lowest first."""
+        seen = {e for c in self.catalogue().values() for e in c["efforts"]}
+        return sorted(seen, key=lambda e: (EFFORT_ORDER.index(e) if e in EFFORT_ORDER else len(EFFORT_ORDER), e))
+
+    def efforts_for(self, model: str) -> list[str] | None:
+        """The efforts one model takes, lowest first; None when Grok does not list that model."""
+        c = self.catalogue().get(model)
+        return None if c is None else [e for e in self.efforts() if e in c["efforts"]]
+
+    def effort_default(self, model: str) -> str | None:
+        return (self.catalogue().get(model) or {}).get("effort")
 
     def default_choice(self) -> dict:
         """What Grok starts on with no --model flag: the default model its server sent (settings_cache.json's
@@ -246,6 +283,8 @@ class Adapter:
         argv = self._argv(agent_session_id, name, read_only=read_only, deny=deny, confine=confine)
         if model:
             argv += ["--model", model]
+        if effort:
+            argv += ["--effort", effort]
         return argv
 
     def resume_argv(self, agent_session_id: str, *, name: str | None = None, remote_control: bool = True,
@@ -253,7 +292,7 @@ class Adapter:
                     effort: str | None = None) -> list[str]:
         ro = SID.match(agent_session_id) is not None and (self.root / "readonly" / agent_session_id).exists()
         argv = self._argv(agent_session_id, name or "Grok", read_only=ro, deny=deny, confine=confine)
-        return argv + (["--model", model] if model else [])     # Grok lists no effort levels: none is passed
+        return argv + (["--model", model] if model else []) + (["--effort", effort] if effort else [])
 
     def send(self, agent_session_id: str, text: str, *, from_session: str | None = None, msg_id: int | None = None,
              from_label: str | None = None) -> None:

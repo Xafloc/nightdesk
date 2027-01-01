@@ -320,8 +320,8 @@ review; who reviews is rule 9's, set on each project's card, not a role); "defau
 named tier it replaces only that half (`tiers.launch_opts`). A tier applies at a start, and on the start after a
 switch from the page (below); any other resume, restore and /clear
 pass no model or effort to Claude Code, which keeps the model a conversation was saved on and the owner's own /model
-or /effort (a restart may return effort to Claude Code's default). Grok keeps no saved model, so its resume passes the
-recorded one (`tiers.resume_opts`). The tier, model and effort are recorded per session for its card. A line Nightdesk cannot use keeps the defaults and says why.
+or /effort (a restart may return effort to Claude Code's default). Grok keeps no saved model or effort, so its resume passes the
+recorded ones (`tiers.resume_opts`). The tier, model and effort are recorded per session for its card. A line Nightdesk cannot use keeps the defaults and says why.
 The owner switches a session's tier on the page only (Interact, Tier; `/api/sessions/{sid}/tier`). Claude Code's
 `/model X` and `/effort X` also save X as the owner's default for new sessions, so they are never typed: the session is
 ended and resumed, passing the new tier's model and effort that once, when nothing would be cut off (idle 50 s, a saved conversation, nothing typed in its

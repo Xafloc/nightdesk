@@ -261,8 +261,11 @@ Restart the real server only through systemd. Never kill by matching a name or c
   effort levels from `claude --help`. "Default" adds no flag. A tier (`tiers.py`, #187) names a model and effort
   from config.toml's table (`tiers.launch_opts`): a model or effort the owner named always wins over a role, and beside
   a named tier replaces only that half; Claude Code's own aliases (haiku, sonnet, opus) are accepted. Claude Code's
-  model and effort lists are required (unreadable refuses, as before tiers); an agent that lists none by design (Grok)
-  takes what config.toml names, and no effort flag. A `role` gives the tier when nothing is named; "default" adds no
+  model and effort lists are required (unreadable refuses, as before tiers); Grok's come from its own
+  `models_cache.json` (`grok.Adapter.catalogue`: hidden models left out, each model's own efforts, `efforts_for`), and
+  an effort one model does not take is refused (`tiers.model_efforts`); while that file cannot be read Grok takes what
+  config.toml names, and no effort flag. The page picks models and efforts from dropdowns only (`modelField`,
+  `effortField`: the saved value always offered; typing only when a list cannot be read). A `role` gives the tier when nothing is named; "default" adds no
   flag; review1 is the tier of Claude Code's /code-review, review2 of Grok's reviews and Claude Code's second review.
   Who reviews is not a tier setting (rule 9, `checks.reviewers`): review2's provider and `[reviews] other_than_author`
   are still read, so old configs load, and no longer used. A night task whose start is
@@ -273,7 +276,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
   says so (`dropped` in the record, `tier_note`). The tier, model and effort are kept per session (`tiers.record`) for
   its card. `control.resume` and `standing.restore` pass no model or effort to Claude Code (`tiers.resume_opts`): it
   keeps the saved model and the owner's own /model or /effort; guessing those from the transcript found a new hole in
-  every review. Grok keeps no saved model, so its resume passes the recorded one. The server's copy is in force
+  every review. Grok keeps no saved model or effort, so its resume passes the recorded ones (`--reasoning-effort`). The server's copy is in force
   (`tiers.use`, read by quick chat and the brief through `in_force`, as by launches), and the owner's page settings
   lie over it (`tiers.effective`, kv `model_settings`: Admin, Models; `projects.tier`: a project's card, for
   `PROJECT_ROLES` only; `tiers.tier_owner`: the nearest folder at or above with a tier set, read only; a save writes
