@@ -240,6 +240,8 @@ def drain(db: DB, data: Path, limit: int = 20) -> int:
             text = report(db, sid, since, str(t.get("text") or ""), t.get("exit"))
             for to in recipients(db, sid, t.get("fromSession")):
                 try:
+                    from .leaks import refuse_secrets
+                    refuse_secrets(text, "the report")   # all or nothing: never some parts and then a fallback
                     for part in parts(text):   # a long review's findings are paid for: sent whole, in parts
                         mail.send(db, to, part, sender=sid, kind="mail", fyi=True)
                 except Exception as e:      # refused (key-shaped words, too long): the report goes without its words

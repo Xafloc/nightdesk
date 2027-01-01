@@ -77,8 +77,17 @@ def enqueue(db: DB, cwd: str, pr: int, kind: str, caller: str, level: str = "med
     head = info["headRefOid"]
     if kind == "grok":                           # a Grok review's mode (owner item 801): diff-only unless asked deep
         level = "deep" if level == "deep" else "diff"
-    same = db.query("SELECT * FROM review_queue WHERE repo=? AND pr=? AND head=? AND kind=? AND state IN ('queued','running')",
-                    (repo, int(pr), head, kind))
+    # a Grok review's mode is part of what was asked (Reviewer #221): --deep is never answered by a diff-only review
+    same = db.query("SELECT * FROM review_queue WHERE repo=? AND pr=? AND head=? AND kind=? AND state IN ('queued','running')"
+                    + (" AND level=?" if kind == "grok" else ""), (repo, int(pr), head, kind) + ((level,) if kind == "grok" else ()))
+    if not same and kind == "grok" and level == "deep":      # a diff-only one still waiting becomes the deep one
+        with db as conn:
+            up = conn.execute("UPDATE review_queue SET level='deep' WHERE id=(SELECT id FROM review_queue WHERE repo=? AND"
+                              " pr=? AND head=? AND kind='grok' AND state='queued' ORDER BY id LIMIT 1)",
+                              (repo, int(pr), head)).rowcount
+        if up:
+            same = db.query("SELECT * FROM review_queue WHERE repo=? AND pr=? AND head=? AND kind='grok' AND"
+                            " state='queued' AND level='deep'", (repo, int(pr), head))
     if same:
         it = dict(same[0])
         callers = _callers(it)
@@ -99,7 +108,8 @@ def requeue_command(it: dict) -> str:
     """The command that queues this desk's review again: the Second Reviewer through nd checks, the others by desk."""
     if it["kind"] == "claude":                   # only a sensitive change's second review runs at that desk
         return f"nd checks {it['pr']} --start --sensitive"
-    return f"nd review {it['pr']}" + (" --by grok" if it["kind"] == "grok" else " --code-review")
+    return f"nd review {it['pr']}" + ((" --by grok" + (" --deep" if it.get("level") == "deep" else ""))
+                                      if it["kind"] == "grok" else " --code-review")
 
 
 def _callers(it: dict) -> list[str]:
@@ -278,6 +288,24 @@ DIFF_SETTLE = 90             # a diff-only review's reply drained this long ago 
 TURN_FAILED = "its Grok turn failed"
 
 
+def _retry_key(r: dict) -> str:
+    """One turn retry per PR head and mode, marked apart from `attempts` (refused starts)."""
+    return f"grok_retried:{r['repo']}:{r['pr']}:{r['head']}:{r.get('level') or 'diff'}"
+
+
+def _retried(db: DB, r: dict) -> bool:
+    return bool(db.query("SELECT 1 FROM kv WHERE key=?", (_retry_key(r),)))
+
+
+def _level_mode(it: dict) -> str:
+    return "deep" if it.get("level") == "deep" else "diff"
+
+
+def _mode_of(rv: dict | None) -> str:
+    """A recorded Grok review's mode; one from before modes was a full review."""
+    return (rv or {}).get("mode") or "deep"
+
+
 def _retry_grok(db: DB, r: dict, why: str, now: float) -> str:
     """A Grok review whose turn failed (not a missing count, not the cap) is queued once more, `RETRY_AFTER` later;
     a second failure goes to Claude Code. The chief and the caller are told."""
@@ -285,7 +313,7 @@ def _retry_grok(db: DB, r: dict, why: str, now: float) -> str:
     from . import board, mail
     with db as conn:
         conn.execute("INSERT INTO review_queue(pr, repo, cwd, head, kind, caller, state, created_at, level, callers,"
-                     " attempts, not_before, note) VALUES (?,?,?,?, 'grok', ?, 'queued', ?, ?, ?, 1, ?, ?)",
+                     " attempts, not_before, note) VALUES (?,?,?,?, 'grok', ?, 'queued', ?, ?, ?, 0, ?, ?)",
                      (r["pr"], r["repo"], r["cwd"], r["head"], r["caller"], ledger.now_iso(), r.get("level") or "diff",
                       json.dumps(_callers(r)[1:]), now + RETRY_AFTER, f"retry after: {why}"))
     text = (f"The Grok review of #{r['pr']} at {r['head'][:9]} failed: {why} It is queued once more in "
@@ -296,6 +324,7 @@ def _retry_grok(db: DB, r: dict, why: str, now: float) -> str:
                 mail.send(db, to, text, sender="board", kind="clock")
             except Refused:
                 pass
+        conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, '1')", (_retry_key(r),))
     return "failed, queued once more"
 
 
@@ -308,6 +337,9 @@ def _grok_stop(db: DB, data, r: dict, s, now: float) -> str | None:
         return (f"it reached the ${grokcost.cap(db):.2f} per-review cap (${cost:.2f} as Grok recorded it) without "
                 "recording a review.")
     rv = review.of(db, r["session_id"]) or {}
+    unrec = db.query("SELECT value FROM kv WHERE key=?", (f"review_unrecorded_{r['session_id']}",))
+    if unrec:                                # it gave a count, but the record was refused: that, not a missing line
+        return f"its reply could not be recorded ({unrec[0]['value']})."
     bad = db.query("SELECT value FROM kv WHERE key=?", (f"review_failed_{r['session_id']}",))
     if bad:                                  # the Grok turn itself failed (sign-in, network): its cause, not a count
         return f"{TURN_FAILED} ({bad[0]['value']})."
@@ -430,7 +462,7 @@ def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = N
                 busy = True                      # recorded, but its turn (and Grok's mailed report) is not over yet
             elif kind == "grok" and (why := _grok_stop(db, data, r, s, now)):
                 _finish(db, data, tmux, adapters, r, "failed", why, handed=True)
-                if why.startswith(TURN_FAILED) and not (r.get("attempts") or 0):
+                if why.startswith(TURN_FAILED) and not _retried(db, r):
                     did.append(f"#{r['pr']} {kind}: {_retry_grok(db, r, why, now)}")   # sign-in, network: once more
                 else:
                     _to_claude(db, r, why)
@@ -492,9 +524,11 @@ def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = N
         covered = [c for c in db.query(
             "SELECT c.session_id FROM checks c WHERE c.kind='review' AND c.pr=? AND c.sha=? AND c.repo IN (?, ?)"
             " AND c.agent=?", (it["pr"], now_head, it["repo"], _key(it["repo"]), slot["agent"]))
-            if bool((review.of(db, c["session_id"]) or {}).get("code_review")) == (kind == "code-review")]
+            if bool((review.of(db, c["session_id"]) or {}).get("code_review")) == (kind == "code-review")
+            and (kind != "grok" or _mode_of(review.of(db, c["session_id"])) == _level_mode(it))]
         other = db.query("SELECT 1 FROM review_queue WHERE pr=? AND repo=? AND kind=? AND head=? AND state='running'"
-                         " AND id<>?", (it["pr"], it["repo"], kind, now_head, it["id"]))
+                         " AND id<>?" + (" AND level=?" if kind == "grok" else ""),
+                         (it["pr"], it["repo"], kind, now_head, it["id"]) + ((it.get("level"),) if kind == "grok" else ()))
         if covered or other:
             with db as conn:
                 conn.execute("UPDATE review_queue SET state='cancelled', note=?, ended_at=? WHERE id=?",

@@ -285,7 +285,8 @@ class RetryTest(QueueTest):
         review.record_diff(self.db, self.data, r["session_id"], "network down", 2)
         self.assertEqual(self.tick(), ["#7 grok: failed, queued once more"])
         again = dict(self.db.query("SELECT * FROM review_queue WHERE kind='grok' AND state='queued'")[0])
-        self.assertEqual(again["attempts"], 1)
+        self.assertEqual(again["attempts"], 0)                              # start retries are apart (Reviewer #221)
+        self.assertTrue(reviewq._retried(self.db, again))
         self.assertGreater(again["not_before"], time.time() + 60)
         self.assertIn("queued once more", self.db.query("SELECT text FROM messages ORDER BY id DESC LIMIT 1")[0]["text"])
         self.assertFalse(self.db.query("SELECT 1 FROM review_queue WHERE kind='code-review'"))
@@ -297,3 +298,43 @@ class RetryTest(QueueTest):
         out = self.tick(time.time() + reviewq.RETRY_AFTER + 2)
         self.assertTrue(out and "handed to Claude Code" in out[0])
         self.assertEqual(self.db.query("SELECT state FROM review_queue WHERE kind='code-review'")[0]["state"], "queued")
+
+
+class SecondReviewTest(QueueTest):
+    """Reviewer #221's second round."""
+
+    def test_deep_is_never_answered_by_a_diff_only_review(self):
+        diff = reviewq.enqueue(self.db, str(self.repo), 7, "grok", self.builder)
+        deep = reviewq.enqueue(self.db, str(self.repo), 7, "grok", self.builder, level="deep")
+        self.assertEqual((deep["id"], deep["level"]), (diff["id"], "deep"))     # a waiting diff-only one is upgraded
+        self.assertEqual(reviewq.requeue_command(deep), "nd review 7 --by grok --deep")
+        with self.db as conn:
+            conn.execute("UPDATE review_queue SET state='running' WHERE id=?", (deep["id"],))
+        self.assertTrue(reviewq.enqueue(self.db, str(self.repo), 7, "grok", self.builder)["new"])   # diff beside a deep
+
+    def test_a_resumed_review_keeps_its_step_limit(self):
+        from nightdesk.adapters import grok
+        a = grok.Adapter(data=self.data, config_dir=self.tmp)
+        sid = "0b9f5a52-0000-4000-8000-000000000000"
+        a.launch_argv(sid, name="r", review="deep", max_turns=11, read_only=True)
+        argv = a.resume_argv(sid)
+        self.assertEqual(argv[argv.index("--review") + 1:argv.index("--review") + 4], ["deep", "--max-turns", "11"])
+        self.assertNotIn("--review", a.resume_argv("0b9f5a52-0000-4000-8000-000000000001"))
+
+    def test_no_diff_no_review(self):
+        with mock.patch.object(review, "_git_out", lambda cwd, *a: None):
+            with self.assertRaisesRegex(Refused, "nothing to review"):
+                review.diff_prompt(self.info, str(self.repo), None)
+
+    def test_a_refused_record_is_the_hand_over_s_cause(self):
+        out = self.start(mode="diff")
+        with mock.patch.object(checks, "record_review", side_effect=Refused("The review's worktree is gone.")):
+            self.assertIsNone(review.record_diff(self.db, self.data, out["session_id"], "FINDINGS: 0", 0))
+        it = {"session_id": out["session_id"], "worktree": out["worktree"], "started_at": iso(), "pr": 7}
+        self.assertIn("could not be recorded (The review's worktree is gone.)",
+                      reviewq._grok_stop(self.db, self.data, it, None, time.time()))
+
+    def test_a_refused_cap_changes_nothing(self):
+        with self.assertRaises(Refused):
+            grokcost.save(self.db, budget_usd=10, cap_usd=500)
+        self.assertEqual(grokcost.budget(self.db), 40.0)

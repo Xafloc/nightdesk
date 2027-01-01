@@ -62,9 +62,10 @@ def sync(db: DB, config_dir=None) -> int:
                 continue
             stamp = f"{st.st_size}:{st.st_mtime_ns}"
             now_seen[path] = stamp
-            if seen.get(path) == stamp or read >= MAX_FILES:
-                if read >= MAX_FILES:
-                    now_seen.pop(path, None)     # read it next tick
+            if seen.get(path) == stamp:
+                continue
+            if read >= MAX_FILES:
+                now_seen.pop(path, None)     # changed, not read this tick: read it next tick
                 continue
             read += 1
             try:
@@ -164,10 +165,11 @@ def save(db: DB, *, budget_usd=None, cap_usd=None) -> dict:
             raise Refused("Give an amount in dollars, like 40 or 1.50.")
         if not lo <= x <= hi:
             raise Refused(f"Give an amount between ${lo:g} and ${hi:g}.")
-        with db as conn:
+        out[key] = x
+    with db as conn:                    # both checked first: a refused one changes neither
+        for key, x in out.items():
             conn.execute("INSERT INTO kv(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                          (key, str(x)))
-        out[key] = x
     return {"ok": True, **view(db)}
 
 

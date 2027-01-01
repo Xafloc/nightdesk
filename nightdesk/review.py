@@ -197,7 +197,9 @@ def diff_prompt(pr: dict, cwd: str, caller: tuple | None, since: str | None = No
     base = since or pr["base_sha"]
     rng = f"{base[:9]}..{pr['headRefOid'][:9]}"
     stat = _git_out(cwd, "diff", "--stat=160", f"{base}..{pr['headRefOid']}") or ""
-    diff = _git_out(cwd, "diff", "-U6", "--no-color", f"{base}..{pr['headRefOid']}") or ""
+    diff = _git_out(cwd, "diff", "-U6", "--no-color", f"{base}..{pr['headRefOid']}")
+    if not diff:                        # never "below in full" over nothing: an empty diff would be recorded clean
+        raise Refused(f"git could not give the diff {rng} here, so there is nothing to review.")
     cut = ""
     if len(diff) > DIFF_MAX:
         cut = (f"\n\n[The diff is {len(diff):,} characters; only the first {DIFF_MAX:,} are here. Say in your review "
@@ -241,7 +243,10 @@ def record_diff(db: DB, data, sid: str, text: str, exit_code) -> dict | None:
     from .checks import record_review
     try:
         return record_review(db, data, sid, rv["worktree"], rv["pr"], n, summary)
-    except Refused:
+    except Refused as e:                 # said as the hand-over's cause (reviewq._grok_stop), never "no FINDINGS"
+        with db as conn:
+            conn.execute("INSERT INTO kv(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                         (f"review_unrecorded_{sid}", str(e)[:300]))
         return None
 
 
