@@ -716,3 +716,10 @@ class RecordOnceTest(ChecksBase):
         p = rec.kw["prompt"]
         self.assertIn("only after your review has finished", p)
         self.assertIn("wait for its own finished result", p)
+
+    def test_a_step_limited_review_may_record_unfinished_and_nobody_is_told_to_record_again(self):
+        p = review.prompt_for(dict(self.info), "grok", None, "nd", max_turns=11)
+        self.assertIn("by the step limit given below, finished or not", p)
+        self.assertNotIn("only after your review has finished", p)
+        self.assertNotIn("record again:", p)
+        self.assertIn("only after your review has finished", review.prompt_for(dict(self.info), "grok", None, "nd"))

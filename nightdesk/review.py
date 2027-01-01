@@ -126,11 +126,15 @@ def prompt_for(pr: dict, reviewer: str, caller: tuple | None, nd: str, code_revi
     nd = shlex.quote(nd)                         # every command below is one the reader can paste
     # once, and only from the finished run (#159: a reviewer recorded a partial result, then its own, and on #221 a
     # result that was not from its run at all)
-    record = (f" Then record the result once, from this worktree, only after your review has finished: `{nd} reviewed "
-              f"{pr['number']} --findings N \"one-line summary\"` (N is how many findings; 0 for none). Never record "
-              "from a partial or early result, or from one whose commit or line numbers do not match this worktree's "
-              "head. If you must correct it, record again: the latest record replaces yours. The chief checks that "
-              "record against the PR's head commit.")
+    # a step-limited Grok review records by its limit, finished or not (said so), or it is paid for twice (#221); any
+    # other records once its review has finished. No "record again": the queue ends a session soon after its record
+    when = ("by the step limit given below, finished or not (if unfinished, say so in the summary)" if max_turns
+            else "only after your review has finished")
+    record = (f" Then record the result once, from this worktree, {when}: `{nd} reviewed {pr['number']} --findings N "
+              "\"one-line summary\"` (N is how many findings; 0 for none). Never record from a result whose commit or "
+              "line numbers do not match this worktree's head"
+              + ("" if max_turns else ", or from a partial or early one") + ". The chief checks that record against the "
+              "PR's head commit.")
     if code_review:
         return (f"[Nightdesk review] Run /code-review {level if level in LEVELS else 'medium'} on pull request #{pr['number']}: {pr['title']!r} "
                 f"({pr['url']}), asked for by {built}. You are in a read-only worktree at its head commit; the change "
