@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.113
 
 - **Models are picked from lists, never typed.** A project's card and Admin, Models offer each agent's models by name
   in a dropdown, and only the effort levels that model takes. Grok's models and efforts now come from Grok's own list,
