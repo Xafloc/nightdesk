@@ -148,42 +148,37 @@ class InWindow(TempCase):
         [line] = board.view(self.db)["in_window"]
         self.assertEqual((line.get("id"), line["summary"]), (None, "rm -rf dist"))
 
-    def test_posted_after_its_dialog_had_gone(self):
-        old = lambda secs: (datetime.now(timezone.utc) - timedelta(seconds=secs)).isoformat()   # noqa: E731
-        self.set(activity="working", activity_at=old(300))
+    def test_with_nothing_read_it_stays_up(self):
+        # Stuck at something unreadable looks like a dialog already gone: a missed wait costs more than a stale line.
+        old = lambda mins: (datetime.now(timezone.utc) - timedelta(minutes=mins)).isoformat()   # noqa: E731
         n = board.add(self.db, "decision", "Push the release tag", by=self.site, session_id=self.site, own_window=True)
-        self.assertEqual(board.settle_own_window(self.db), [])     # still in the turn that posts it
-        self.set(activity="idle", activity_at=old(0))
-        self.assertEqual(board.settle_own_window(self.db), [])     # just stopped: the block may not be read yet
-        self.set(activity_at=(datetime.now(timezone.utc) + timedelta(seconds=-board.GONE_AFTER - 5)).isoformat())
-        with self.db as conn:                                      # stopped since after the post, nothing on screen
-            conn.execute("UPDATE items SET created_at=? WHERE id=?", (old(board.GONE_AFTER + 30), n))
+        for activity in ("waiting", "idle"):
+            self.set(activity=activity, activity_at=old(10))
+            self.assertEqual(board.settle_own_window(self.db), [])
+        self.assertEqual([i.get("id") for i in board.view(self.db)["in_window"]], [n])
+        time.sleep(0.002)
+        self.turn(text="never mind, skip it")               # the owner's own word ends it
         self.assertEqual(board.settle_own_window(self.db), [n])
 
-    def test_a_question_answered_before_the_clock_looked_still_closes_it(self):
-        n = board.add(self.db, "decision", "Push the release tag", by=self.site, session_id=self.site, own_window=True)
-        self.prompt()
-        prompts.stand_for(self.db, self.site)                # the screen read (every few seconds) records it
-        with self.db as conn:
-            conn.execute("DELETE FROM prompts")             # answered with a key before the clock's tick
-        self.set(activity="working")
-        self.assertEqual(board.settle_own_window(self.db), [n])
-
-    def test_moving_the_cursor_is_the_same_question(self):
+    def test_a_cursor_move_keeps_the_screen_lines_wait_and_its_one_ping(self):
         from unittest import mock
-        from nightdesk import clock, notify
-        n = board.add(self.db, "decision", "Push the release tag", by=self.site, session_id=self.site, own_window=True)
-        self.prompt(h="yes-lit")
-        prompts.stand_for(self.db, self.site)
-        self.prompt(text="Bash command\n\n  git push origin dev\n\nDo you want to proceed?\n  1. Yes\n❯ 2. No\n",
-                    h="no-lit")                             # the owner pressed Down in its window
-        self.assertEqual(board.settle_own_window(self.db), [])
-        self.assertEqual(board.get(self.db, n)["state"], "open")
-        ch = mock.MagicMock(); ch.name = "fake"; ch.configured.return_value = True; ch.send.return_value = (1, "")
-        clock.update_settings(self.db, {"quiet": "0", "notify": "1", "notify_questions": "1"})
-        with mock.patch.object(notify, "CHANNELS", [ch]):
-            self.assertEqual(notify.questions(self.db), 0)   # no second ping for the same step
-        ch.send.assert_not_called()
+        from nightdesk import control
+        yes = "Bash command\n\n  git push origin dev\n\nDo you want to proceed?\n❯ 1. Yes\n  2. No\n"
+        no = yes.replace("❯ 1. Yes\n  2. No", "  1. Yes\n❯ 2. No")
+        opts = [{"key": "1", "label": "Yes"}, {"key": "2", "label": "No"}]
+        reads = iter([{"text": yes, "options": opts, "hash": "a"}, {"text": no, "options": opts, "hash": "b"},
+                      {"text": no.replace("git push origin dev", "rm -rf dist"), "options": opts, "hash": "c"}])
+        adapters = {"claude": object()}
+        with mock.patch.object(prompts, "_read", lambda *a: next(reads)), \
+             mock.patch.object(control, "prove", lambda *a: None):
+            prompts.refresh(self.db, None, adapters, 1000.0)
+            prompts.mark_notified(self.db, self.site)
+            prompts.refresh(self.db, None, adapters, 2000.0)      # Down pressed: same question
+            r = self.db.query("SELECT first_seen, notified FROM prompts")[0]
+            self.assertEqual((r["first_seen"], r["notified"]), (1000.0, 1))
+            prompts.refresh(self.db, None, adapters, 3000.0)      # another step: its own wait and ping
+            r = self.db.query("SELECT first_seen, notified FROM prompts")[0]
+            self.assertEqual((r["first_seen"], r["notified"]), (3000.0, 0))
 
     def test_no_yes_or_no_from_the_board(self):
         n = board.add(self.db, "decision", "Push the release tag", by=self.site, session_id=self.site, own_window=True)

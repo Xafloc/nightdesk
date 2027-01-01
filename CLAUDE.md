@@ -435,8 +435,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   (`board.owner_turn`: mail.framed's headers for the chief, sessions, the clock, the board and the monitor do not count), a question seen on its
   screen while the line was open gone again or replaced by another (kv `own_window_q_<id>`, its telling line and option labels, `prompts.identity`, not
   the screen hash, so moving the cursor is the same question; recorded as the screen is read, `prompts.stand_for`, so a
-  quick answer is seen: Ctrl+X o and numbered dialogs add no message), no question at all once the session has sat stopped `GONE_AFTER` (60 s) since the
-  post (it came after its dialog), or the session not running. A closed one stays out of Done (`view`, `done_lines`). Its board line is the one
+  quick answer is seen: Ctrl+X o and numbered dialogs add no message), or the session not running. One with no question ever seen waits for the
+  owner's message: stuck at something unreadable looks the same as a dialog already gone. A closed one stays out of Done (`view`, `done_lines`). Its board line is the one
   notification: `notify.questions` sends none for the question it stands for (same identity); another step rings. `press` refuses YES, NO and
   LATER on one. `--session-own-window` names the caller's own session (the chief's too), or `--session NAME`.
   The agent templates and the hook tell sessions to post one in the same turn their permission check stops a step.

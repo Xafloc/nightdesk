@@ -127,7 +127,8 @@ Waiting on you by itself, with a button to its window; you need not post it. Whe
 pass the answer to that session (`--item N`) like any other press.
 
 If a session says it is "waiting on your OK" because auto mode blocked a command, the owner
-answers that on the session's own card (Allow once), not on the board: say that in the line.
+answers that in the session's own window (Allow once); it shows under Waiting on you by itself,
+with a button to that window.
 
 Close every loop. When you pass a press on to a session, send it with `--item N` and ask it to mail
 you back. Nightdesk watches that mail: if the session finishes without answering, stops at a

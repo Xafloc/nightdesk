@@ -402,8 +402,7 @@ included, which it then keeps; the mark follows the desk through /clear).
   minute ago waits one tick, so a flurry becomes one wake. Night work is left to the morning
   report.
 - **AFK** and **NIGHT** reach sessions through the hook, once per change, as context at their
-  next prompt. While either is on, a session stuck at a permission prompt for three minutes
-  gets a sticky note on the whiteboard.
+  next prompt. A session stuck at a permission prompt is under Waiting on you at any hour.
 - **Questions reach the whiteboard.** At the start of every session the hook adds one line of
   context: when it needs the owner to decide or do something, post it with `nd board ask` (which
   names the asking session) as well as saying it. A turn that ends on a question to the owner,

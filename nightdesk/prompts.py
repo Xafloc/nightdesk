@@ -203,15 +203,17 @@ def refresh(db: DB, tmux: tmuxctl.Tmux, adapters: dict, now: float | None = None
             continue
         # A form read earlier stays while the same question is on screen (moving between its
         # tabs or ticking boxes changes the screen, not the question).
-        prev = db.query("SELECT text, form FROM prompts WHERE session_id=?", (s["session_id"],))
+        prev = db.query("SELECT text, options, form FROM prompts WHERE session_id=?", (s["session_id"],))
         form = prev[0]["form"] if prev and prev[0]["form"] and tab_row(prev[0]["text"]) == tab_row(p["text"]) else None
+        opts = json.dumps(p["options"])
+        # The same question redrawn (the owner moved the cursor) keeps its wait and its one notification.
+        same = int(bool(prev) and identity(prev[0]["text"], prev[0]["options"]) == identity(p["text"], opts))
         with db as conn:
             conn.execute("INSERT INTO prompts(session_id, text, options, hash, first_seen, notified, form) VALUES (?,?,?,?,?,0,?)"
                          " ON CONFLICT(session_id) DO UPDATE SET text=excluded.text, options=excluded.options, form=excluded.form,"
-                         " hash=excluded.hash, first_seen=CASE WHEN prompts.hash=excluded.hash THEN prompts.first_seen"
-                         " ELSE excluded.first_seen END, notified=CASE WHEN prompts.hash=excluded.hash THEN prompts.notified ELSE 0 END",
-                         (s["session_id"], p["text"], json.dumps(p["options"]), p["hash"], now,
-                          form))
+                         " hash=excluded.hash, first_seen=CASE WHEN ? THEN prompts.first_seen ELSE excluded.first_seen END,"
+                         " notified=CASE WHEN ? THEN prompts.notified ELSE 0 END",
+                         (s["session_id"], p["text"], opts, p["hash"], now, form, same, same))
         new.append(s["session_id"])
     for sid in seen:
         stand_for(db, sid)
