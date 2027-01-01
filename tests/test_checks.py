@@ -663,3 +663,27 @@ class StartMissingTest(ChecksBase):
         self.assertIn("second review a sensitive change needs, is missing", t)
         self.assertIn("say so in your approval", t)
         self.assertIn("A verify run that FAILED on the head is a NO", t)
+
+
+class FreshReviewFolderTest(ChecksBase):
+    """#159: every review starts in a folder no session used before, so no earlier review's result is found there."""
+
+    def test_two_reviews_of_one_head_never_share_a_path_even_after_removal(self):
+        a = worktrees.create(self.db, str(self.repo), "claude", "pr-7", base=self.head, prefix="review", unique=True)
+        git(self.repo, "worktree", "remove", a["path"])
+        git(self.repo, "branch", "-D", a["branch"])
+        b = worktrees.create(self.db, str(self.repo), "claude", "pr-7", base=self.head, prefix="review", unique=True)
+        self.assertNotEqual(a["path"], b["path"])
+        self.assertIn(f"pr-7-{self.head[:7]}-", b["path"])
+        plain = worktrees.create(self.db, str(self.repo), "claude", "task", base=self.head)
+        self.assertTrue(plain["path"].endswith(".claude-task"))            # other worktrees keep their names
+
+
+    def test_a_folder_an_ended_review_ran_in_is_never_reused(self):
+        from nightdesk import ledger as L
+        a = worktrees.create(self.db, str(self.repo), "claude", "pr-7", base=self.head, prefix="review", unique=True)
+        with self.db as conn:                                # ended, and no turns imported yet
+            L.ensure_session(conn, "claude", "c-old-review", status_if_new="ended", cwd=a["path"])
+        self.assertIsNone(review._unused_worktree(self.db, str(self.repo), "claude", 7, self.head))
+        b = worktrees.create(self.db, str(self.repo), "claude", "pr-70", base=self.head, prefix="review", unique=True)
+        self.assertNotEqual(review._unused_worktree(self.db, str(self.repo), "claude", 7, self.head), b)   # not #70's

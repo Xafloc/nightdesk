@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import time
 
 from . import ledger
 from .control import Refused
@@ -40,9 +41,12 @@ def slug(name: str) -> str:
     return s or "task"
 
 
-def create(db: DB, cwd: str, agent: str, name: str, *, base: str | None = None, prefix: str = "agent") -> dict:
+def create(db: DB, cwd: str, agent: str, name: str, *, base: str | None = None, prefix: str = "agent",
+           unique: bool = False) -> dict:
     """A fresh worktree for one session, from `base` (default: the repository's current commit). Refuses outside
-    git: a second agent never works in a shared folder."""
+    git: a second agent never works in a shared folder. `unique` (a review): a path never used before, the commit and
+    a time in its name, so no session finds an earlier session's work there (#159: a /code-review result from the
+    previous review of the same PR, in the same reused folder, was recorded as the next one's)."""
     repo = repo_of(cwd)
     if not repo:
         raise Refused(f"{os.path.basename(cwd) or cwd} is not a git repository. A second agent works on its own branch "
@@ -55,6 +59,8 @@ def create(db: DB, cwd: str, agent: str, name: str, *, base: str | None = None, 
     owner = project_repo(cwd) or os.path.realpath(repo)
     parent, stem = os.path.dirname(repo), os.path.basename(repo)
     s = slug(name)
+    if unique:
+        s = f"{s}-{base[:7]}-{_stamp()}"
     for n in range(1, 100):
         tail = s if n == 1 else f"{s}-{n}"
         path, branch = os.path.join(parent, f"{stem}.{agent}-{tail}"), f"{prefix}/{agent}/{tail}"
@@ -72,6 +78,15 @@ def create(db: DB, cwd: str, agent: str, name: str, *, base: str | None = None, 
         conn.execute("INSERT INTO worktrees(path, repo, branch, base_sha, agent, created_at) VALUES (?,?,?,?,?,?)",
                      (path, owner, branch, base, agent, ledger.now_iso()))
     return {"path": path, "repo": owner, "branch": branch, "base": base}
+
+
+def _stamp() -> str:
+    """Milliseconds since the epoch in base 36: short, and never the same twice in one place."""
+    n, out = time.time_ns() // 1_000_000, ""
+    while n:
+        n, r = divmod(n, 36)
+        out = "0123456789abcdefghijklmnopqrstuvwxyz"[r] + out
+    return out
 
 
 def of(db: DB, cwd: str) -> dict | None:
