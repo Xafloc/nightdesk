@@ -158,7 +158,7 @@ class PageTest(unittest.TestCase):
         fn = js[js.index("function projectAgents(body, c)"):js.index("async function newProject(known)")]
         self.assertIn("Allowing it sends this project's code, and anything its sessions read in this folder, to", fn)
         self.assertIn('post("/api/projects/agents", { cwd: c.cwd, agents: [...next] })', fn)
-        self.assertIn("projectAgents(m.body, c);", js)
+        self.assertIn("projectAgents(ss, c);", js)
 
 
 if __name__ == "__main__":

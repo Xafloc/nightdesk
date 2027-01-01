@@ -498,11 +498,11 @@ function modal(title, cls) {
 }
 function btn(label, cls, fn) { const b = el("button", "btn " + (cls || ""), label); if (fn) b.addEventListener("click", fn); return b; }
 // Every caller must await this. A forgotten await is truthy and would run the destructive branch unasked.
-function confirmBox(text, yesLabel, danger) {
+function confirmBox(text, yesLabel, danger, noLabel) {
   return new Promise((resolve) => {
     const m = modal("Confirm", "small"); m.body.appendChild(el("p", "ctext", text));
     let answered = false; m.onclose = () => { if (!answered) resolve(false); };
-    m.foot.appendChild(btn("Cancel", "", () => m.close()));
+    m.foot.appendChild(btn(noLabel || "Cancel", "", () => m.close()));
     const yes = btn(yesLabel || "Yes", danger ? "danger" : "primary", () => { answered = true; m.close(); resolve(true); });
     m.foot.appendChild(yes); m.foot.firstChild.focus();
   });
@@ -957,7 +957,7 @@ async function loadProjects() {
     const copy = btn("Path", "tiny", async (e) => { e.stopPropagation(); try { await navigator.clipboard.writeText(p.cwd); toast("Path copied."); } catch (_) { toast(p.cwd); } }); copy.title = p.cwd;
     const start = btn("+", "tiny primary", (e) => { e.stopPropagation(); newSession(p.cwd); }); start.title = "New session in this folder";
     if (!p.exists) { start.disabled = true; start.title = "This folder no longer exists."; }
-    const cardB = btn("Card", "tiny", (e) => { e.stopPropagation(); projectCard(p.cwd); }); cardB.title = "What this project is: your note, and what the chief reads";
+    const cardB = btn("Card", "tiny", (e) => { e.stopPropagation(); projectCard(p.cwd); }); cardB.title = "Your note, this project's settings, and what Nightdesk reads from its folder";
     top.appendChild(cardB); top.appendChild(copy); top.appendChild(start); t.appendChild(top);
     const row = (k, v) => { const d = el("div", "prow2"); d.appendChild(el("span", "k", k)); d.appendChild(el("span", "", v)); t.appendChild(d); };
     row("Started", stamp(p.started)); row("Last worked", p.last_worked ? stamp(p.last_worked) : "not yet");
@@ -991,51 +991,82 @@ async function loadProjects() {
 }
 // A project's card: the owner's note (saved here only) and what Nightdesk reads from the folder.
 const CARD_NOTE_MAX = 2000;
+// Three parts (owner: "the card still says Save note, but we're saving more than just the note"): the note, the one
+// thing that waits for its own Save; Settings, each saved the moment it is picked; and what Nightdesk reads from the
+// folder. Closing with an unsaved note asks, never saves it unasked: a suggestion in the box is not the owner's yet.
+function cardSection(body, title, hint, cls) {
+  const sec = el("section", "csec" + (cls ? " " + cls : "")); const h = el("div", "chead"); h.appendChild(el("span", "ctitle", title));
+  if (hint) h.appendChild(el("span", "chint", hint)); sec.appendChild(h); body.appendChild(sec); return sec;
+}
 async function projectCard(cwd) {
   let c; try { c = (await api("/api/projects/card?cwd=" + encodeURIComponent(cwd))).card; } catch (e) { toast(e.message, true); return; }
-  const m = modal(c.project + " · card", "narrow");
-  m.body.appendChild(el("div", "cmeta", c.cwd + (c.exists ? "" : " (folder gone)")));
-  m.body.appendChild(el("div", "label flabel", "Your note"));
-  const note = el("textarea", "finput pnote"); note.rows = 6; note.maxLength = CARD_NOTE_MAX; note.value = c.note || "";
+  const m = modal(c.project, "narrow");
+  const where = el("div", "cpath"); where.appendChild(el("span", "cmeta", c.cwd + (c.exists ? "" : " (folder gone)")));
+  where.appendChild(btn("Copy path", "tiny", async () => { try { await navigator.clipboard.writeText(c.cwd); toast("Path copied."); } catch (_) { toast(c.cwd); } }));
+  m.body.appendChild(where);
+
+  // ---- the note
+  const ns = cardSection(m.body, "Your note", "handed to each new session here, and read by the chief");
+  const note = el("textarea", "finput pnote"); note.rows = 5; note.maxLength = CARD_NOTE_MAX; note.value = c.note || "";
   note.placeholder = "What this project is for, who it is for, anything a new session should know.";
+  let saved = c.note || "";
   const sg = c.suggested;
   if (sg && !c.note) { note.value = sg.text;
-    m.body.appendChild(el("div", "cmeta psugnote", "Suggested by " + (sg.by || "a session") + ". It is not your note until you press Save note: edit it first if you like."));
+    ns.appendChild(el("div", "cmeta psugnote", "Suggested by " + (sg.by || "a session") + ". It is not your note until you press Save note: edit it first if you like."));
   }
-  m.body.appendChild(note);
+  const start = note.value;            // what the box opened with: an untouched suggestion is not a change of yours
+  ns.appendChild(note);
+  const nrow = el("div", "nrow"); const nstate = el("span", "cmeta");
+  // a suggestion still as it came, with no note of the owner's saved: not theirs, so closing never asks about it
+  const untouched = () => !!(sg && !c.note && saved === "" && note.value === start);
+  const saveNote = async (text) => {
+    try { await post("/api/projects/card", { cwd: c.cwd, note: text }); saved = text; note.value = text; toast(text.trim() ? "Note saved." : "Note cleared."); sync(); return true; }
+    catch (e) { if (e.message !== "signed out") toast(e.message, true); return false; } };
+  const sb = btn("Save note", "tiny primary", () => saveNote(note.value));
+  const sync = () => { const d = note.value !== saved; sb.disabled = !d;
+    nstate.textContent = !d ? (saved.trim() ? "Saved." : "No note yet.") : untouched() ? "A suggestion: not your note until you save it." : "Not saved yet."; };
+  note.addEventListener("input", sync);
+  nrow.append(sb, nstate); ns.appendChild(nrow); sync();
   if (sg && c.note) {
     const box = el("div", "psuggest"); box.appendChild(el("div", "label flabel", "Suggested change, from " + (sg.by || "a session")));
     box.appendChild(el("div", "pabout", sg.text));
-    box.appendChild(btn("Use this suggestion", "tiny", () => { note.value = sg.text; note.focus(); }));
+    box.appendChild(btn("Use this suggestion", "tiny", () => { note.value = sg.text; note.focus(); sync(); }));
     box.appendChild(el("div", "cmeta", "Save note keeps whatever is in the box and drops the suggestion."));
-    m.body.appendChild(box);
+    ns.appendChild(box);
   }
-  m.body.appendChild(el("div", "cmeta", "The chief reads this card (nd projects). Each new session in this folder is handed your note when it starts."));
-  (c.about || []).forEach((a) => { m.body.appendChild(el("div", "label flabel", "From " + a.from)); m.body.appendChild(el("div", "pabout", a.text)); });
-  if (!(c.about || []).length) m.body.appendChild(el("div", "cmeta", "No README.md or CLAUDE.md yet, so your note is all that says what this project is."));
-  if ((c.files || []).length) { m.body.appendChild(el("div", "label flabel", "Shared by its sessions · " + c.files.length));
-    m.body.appendChild(filesList(c.files, true)); }
+
+  // ---- settings: each one saves the moment it is picked
+  const ss = cardSection(m.body, "Settings", "each change saves as soon as you pick it");
+  projectTier(ss, c);
+  projectAgents(ss, c);
+  projectUpkeep(ss, c);
+
+  // ---- what Nightdesk reads from the folder
+  const rs = cardSection(m.body, "From the folder", "read from disk each time the card opens; change these in the project itself");
   const g = c.git;
-  if (g) { m.body.appendChild(el("div", "label flabel", "Git"));
-    m.body.appendChild(el("div", "pabout", [g.branch && "on " + g.branch, g.last_tag ? "last tag " + g.last_tag : "no tags",
+  if (g) { rs.appendChild(el("div", "label flabel", "Git"));
+    rs.appendChild(el("div", "pabout", [g.branch && "on " + g.branch, g.last_tag ? "last tag " + g.last_tag : "no tags",
       g.working && g.release && "flow " + g.working + " → " + g.release, g.unreleased ? g.unreleased + " unreleased" + (g.unreleased_code === 0 ? ", docs only" : g.unreleased_docs ? " (" + g.unreleased_code + " code, " + g.unreleased_docs + " docs)" : "") : null,
       g.register && "decision register #" + g.register].filter(Boolean).join(" · "))); }
-  projectChecks(m.body, c);
-  projectUpkeep(m.body, c);
-  projectAgents(m.body, c);
-  projectTier(m.body, c);
-  m.foot.appendChild(btn("Close", "", () => m.close()));
-  m.foot.appendChild(btn("Save note", "primary", async () => {
-    try { await post("/api/projects/card", { cwd: c.cwd, note: note.value }); m.close(); toast(note.value.trim() ? "Note saved." : "Note cleared."); }
-    catch (e) { if (e.message !== "signed out") toast(e.message, true); } }));
+  projectChecks(rs, c);
+  const texts = (c.about || []).map((a) => ["From " + a.from, a.text]).concat((c.docs || []).filter((d) => d.path && d.text).map((d) => ["From " + d.path, d.text]));
+  if (texts.length) { const d = el("details", "cread"); d.appendChild(el("summary", "", "What its files say · " + texts.map(([t]) => t.slice(5)).join(", ")));
+    texts.forEach(([t, x]) => { d.appendChild(el("div", "label flabel", t)); d.appendChild(el("div", "pabout", x)); }); rs.appendChild(d); }
+  else rs.appendChild(el("div", "cmeta", "No README.md or CLAUDE.md yet, so your note is all that says what this project is."));
+  if ((c.files || []).length) { rs.appendChild(el("div", "label flabel", "Shared by its sessions · " + c.files.length));
+    rs.appendChild(filesList(c.files, true)); }
+
+  const done = btn("Done", "primary", () => m.close()); m.foot.appendChild(done);
+  // closing with an unsaved note: ask, and save only on a yes
+  m.onclose = async () => { if (note.value === saved || untouched()) return;
+    if (await confirmBox("Your note for " + c.project + " has changes that are not saved. Save them?", "Save note", false, "Discard changes")) saveNote(note.value); };
   note.focus();
 }
-// What the project has for checking its own work and saying what it is (docs/UPKEEP.md sections 1 and 4): its verify
-// skills, its PRODUCT, DESIGN and SECURITY documents, and whether SECURITY.md has a threat model. Presence only.
+// What the project has for checking its own work (docs/UPKEEP.md sections 1 and 4): its verify skills, its PRODUCT,
+// DESIGN and SECURITY documents, and whether SECURITY.md has a threat model. Presence only; the documents' own
+// words are shown with the README's (projectCard).
 function projectChecks(body, c) {
   if (!c.exists || !c.docs) return;
-  (c.docs || []).filter((d) => d.path && d.text).forEach((d) => {
-    body.appendChild(el("div", "label flabel", "From " + d.path)); body.appendChild(el("div", "pabout", d.text)); });
   body.appendChild(el("div", "label flabel", "Checks"));
   const v = c.verify || [];
   body.appendChild(el("div", "pabout", v.length ? "Verify skill: " + v.join(", ")
@@ -1050,11 +1081,11 @@ function projectChecks(body, c) {
 }
 // Weekly upkeep (docs/UPKEEP.md section 2): routines you tick here run as night tasks on the chosen day, within the
 // night budget. Nothing is ticked by default; each box and the day save at once (upkeep.save, from this page only).
-const UPKEEP_DAYS = [["mon", "Monday"], ["tue", "Tuesday"], ["wed", "Wednesday"], ["thu", "Thursday"], ["fri", "Friday"], ["sat", "Saturday"], ["sun", "Sunday"]];
+const UPKEEP_DAYS = [["mon", "Monday night"], ["tue", "Tuesday night"], ["wed", "Wednesday night"], ["thu", "Thursday night"], ["fri", "Friday night"], ["sat", "Saturday night"], ["sun", "Sunday night"]];
 function projectUpkeep(body, c) {
   const u = c.upkeep; if (!c.exists || !u || !(u.choices || []).length) return;
   body.appendChild(el("div", "label flabel", "Weekly upkeep"));
-  body.appendChild(el("div", "cmeta", "Each one runs overnight on a night branch, within the night budget. It ends as a Done line, or a branch the chief hands to this project's session for a pull request through the usual rules. Night workers never push, merge or deploy."));
+  body.appendChild(el("div", "cmeta", "Ticked jobs run overnight on a branch, within the night budget, and end as a Done line or a branch for this project's session to turn into a pull request. Night workers never push, merge or deploy."));
   let chosen = new Set(u.chosen || []), day = u.day || "sun";
   const save = async (undo) => {
     try { const r = await post("/api/projects/upkeep", { cwd: c.cwd, routines: [...chosen], day });
@@ -1067,8 +1098,8 @@ function projectUpkeep(body, c) {
     box.addEventListener("change", () => { if (box.checked) chosen.add(r.id); else chosen.delete(r.id);
       save(() => { box.checked = !box.checked; if (box.checked) chosen.add(r.id); else chosen.delete(r.id); }); });
   });
-  const drow = el("label", "pagent"); drow.appendChild(el("span", "", "On the night of "));
-  const sel = el("select", "finput"); UPKEEP_DAYS.forEach(([v, t]) => { const o = el("option", "", t); o.value = v; sel.appendChild(o); });
+  const drow = el("label", "pagent"); drow.appendChild(el("span", "", "Runs on"));
+  const sel = el("select", "finput short"); UPKEEP_DAYS.forEach(([v, t]) => { const o = el("option", "", t); o.value = v; sel.appendChild(o); });
   sel.value = day; drow.appendChild(sel); body.appendChild(drow);
   sel.addEventListener("change", () => { const was = day; day = sel.value; save(() => { day = was; sel.value = was; }); });
 }
@@ -1131,7 +1162,7 @@ function modelPick(am, cur, onchange, opts) {
 }
 function projectTier(body, c) {
   const box = el("div"); body.appendChild(box);
-  const TIERL = [["", "Its roles"], ["default", "Default"], ["light", "Light"], ["normal", "Normal"], ["hard", "Hard"], ["premium", "Premium"]];
+  const TIERL = [["", "Admin's choice"], ["default", "Default"], ["light", "Light"], ["normal", "Normal"], ["hard", "Hard"], ["premium", "Premium"]];
 
   const label = (v) => (TIERL.find(([x]) => x === (v || "")) || [, ownWords(v)])[1];
   let agentModels = null;              // read once, when Model… first opens
@@ -1148,13 +1179,13 @@ function projectTier(body, c) {
     box.appendChild(el("div", "label flabel", "Model for new sessions here"));
     // one line per choice, in the order of the chips (owner: "I'm just confused on what all to select here")
     const help = el("ul", "cmeta tierhelp");
-    [["Its roles", "each kind of work uses the tier set for it in Admin, Models. Pick this if unsure."],
+    [["Admin's choice", "each kind of work uses the tier set for it in Admin, Models. Pick this if unsure."],
      ["Default", "no setting: the agent starts on its own default (shown on the chip)."],
      ["Light to Premium", "one tier for everything started here: cheap and quick up to the strongest. Hover a chip to see its model."],
-     ["Model…", "one exact model and effort, for one agent; the project's other agents keep their tiers."]]
+     ["Exact model…", "one model and effort, for one agent; the project's other agents keep their tiers."]]
       .forEach(([k, t]) => { const li = el("li"); li.append(el("b", "", k + ": "), t); help.appendChild(li); });
     box.appendChild(help);
-    box.appendChild(el("div", "cmeta", "Applies to sessions started from now on. A running chat keeps its own (its Tier button switches it)."));
+    box.appendChild(el("div", "cmeta", "For sessions started from now on; a running chat keeps its own (its Tier button switches it)."));
     if (c.tier_project) box.appendChild(el("div", "cmeta", "This folder is part of the " + baseName(c.tier_project) + " project: a tier picked here applies to the whole project."));
     if (c.tier_from) box.appendChild(el("div", "cmeta", "No tier is set on this project, so it uses " + baseName(c.tier_from) + "'s: " + label(c.tier) + ". Picking one here sets its own; " + baseName(c.tier_from) + " and the projects beside it do not change."));
     const row = el("div", "picker"); const own = !!(c.tier_own && c.tier_own.includes(":")); const now = own ? "custom" : (c.tier_own || "");
@@ -1176,7 +1207,7 @@ function projectTier(body, c) {
         const mp = modelPick(agentModels, ownOf(c.tier_own), null, { start: c.primary || "claude" });   // its sessions' agent
         pk.append(mp, btn("Use", "tiny", () => { const v = mp.choice(); if (!v) return toast("Pick a model first.", true); save(v); })); }
       pk.hidden = false; };
-    const mb = el("button", "pchip", own ? "Model · " + label(c.tier_own) : "Model…"); mb.setAttribute("aria-pressed", String(own));
+    const mb = el("button", "pchip", own ? "Model · " + label(c.tier_own) : "Exact model…"); mb.setAttribute("aria-pressed", String(own));
     mb.title = "A model and effort of this project's own, instead of a tier";
     mb.addEventListener("click", () => { if (pk.hidden) open(); else pk.hidden = true; });
     row.appendChild(mb); box.appendChild(row); box.appendChild(pk);
@@ -1189,8 +1220,8 @@ function projectTier(body, c) {
 function projectAgents(body, c) {
   const choices = c.agent_choices || [];
   if (!choices.length) return;
-  body.appendChild(el("div", "label flabel", "Agents"));
-  body.appendChild(el("div", "cmeta", "Claude Code always works here. Another agent works here only if you allow it, for this project only."));
+  body.appendChild(el("div", "label flabel", "Agents allowed here"));
+  body.appendChild(el("div", "cmeta", "Claude Code always works here. Another agent works here only if you tick it."));
   let on = new Set((c.agents || []).filter((a) => a !== "claude"));
   choices.forEach((a) => {
     const row = el("label", "pagent"); const box = el("input"); box.type = "checkbox"; box.checked = on.has(a.id);
@@ -1205,8 +1236,8 @@ function projectAgents(body, c) {
     });
   });
   // The primary agent works in the main checkout; every other agent is a guest in its own worktree (item 549).
-  body.appendChild(el("div", "label flabel", "Primary agent"));
-  body.appendChild(el("div", "cmeta", "It works in the project's own folder. Any other agent is a guest: it works on its own branch in its own worktree, cannot merge, reset or rewrite history, change remotes or restart services, and hands back a branch with a report."));
+  body.appendChild(el("div", "label flabel", "Main agent"));
+  body.appendChild(el("div", "cmeta", "Works in the project's own folder. Any other agent is a guest: it works on a branch in its own copy of the folder and hands back a report. Guests cannot merge, rewrite history or restart services."));
   const prow = el("div", "picker"); body.appendChild(prow);
   const drawPrimary = (cur, allowedNow) => { prow.textContent = "";
     [{ id: "claude", display: "Claude Code" }].concat(choices).forEach((a) => {
@@ -1222,11 +1253,11 @@ function projectAgents(body, c) {
   // Who reviews its pull requests (rule 9, owner item 765; allow.reviewer): by default an agent other than the one
   // that wrote it. nd checks says when the choice cannot be met (not allowed, or the author itself).
   body.appendChild(el("div", "label flabel", "Who reviews its pull requests"));
-  body.appendChild(el("div", "cmeta", "By default an agent other than the one that wrote the change: Claude Code's work is reviewed by Grok, and Grok's by Claude Code. Only an agent allowed here can review."));
+  body.appendChild(el("div", "cmeta", "The other agent (the default): Claude Code's work is reviewed by Grok, and Grok's by Claude Code. Or always one agent. Only an agent allowed here can review."));
   const rrow = el("div", "picker"); body.appendChild(rrow);
   const drawReviewer = (cur, allowedNow) => { rrow.textContent = "";
-    [{ id: null, display: "Not the author" }, { id: "claude", display: "Claude Code" }].concat(choices).forEach((a) => {
-      const b = el("button", "pchip", a.display); b.setAttribute("aria-pressed", String((cur || null) === a.id));
+    [{ id: null, display: "The other agent" }, { id: "claude", display: "Always Claude Code" }].concat(choices).forEach((a) => {
+      const b = el("button", "pchip", a.id && a.id !== "claude" ? "Always " + a.display : a.display); b.setAttribute("aria-pressed", String((cur || null) === a.id));
       const ok = !a.id || a.id === "claude" || allowedNow.includes(a.id);
       b.disabled = !ok; if (!ok) b.title = "Allow " + a.display + " above first.";
       b.addEventListener("click", async () => { try { const r = await post("/api/projects/agents", { cwd: c_cwd, reviewer: a.id });

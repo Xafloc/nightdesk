@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import sys
+import unittest
 
 from starlette.testclient import TestClient
 
@@ -184,3 +185,30 @@ class CardRoutesTest(Sql, TempCase):
         self.assertNotIn("SET note", (REPO / "nightdesk" / "cards.py").read_text().split("def suggest")[1].split("def card")[0])
         js = (REPO / "web/static/app.js").read_text()
         self.assertIn("It is not your note until you press Save note", js)
+
+
+class CardLayoutTest(unittest.TestCase):
+    """The card (owner: "it still says Save note, but we're saving more than just the note"): the note has its own
+    Save, settings say they save when picked, the footer only closes, and an unsaved note is asked about, never lost."""
+    JS = (REPO / "web/static/app.js").read_text()
+
+    def card(self):
+        js = self.JS
+        return js[js.index("async function projectCard(cwd) {"):js.index("function projectChecks(body, c)")]
+
+    def test_the_footer_only_closes_and_the_note_saves_itself_by_its_own_button(self):
+        fn = self.card()
+        self.assertIn('const done = btn("Done", "primary", () => m.close()); m.foot.appendChild(done);', fn)
+        self.assertNotIn("m.foot.appendChild(btn(\"Save note\"", fn)
+        self.assertIn('const sb = btn("Save note", "tiny primary", () => saveNote(note.value));', fn)
+        self.assertIn('cardSection(m.body, "Settings", "each change saves as soon as you pick it")', fn)
+
+    def test_closing_with_an_unsaved_note_asks_and_an_untouched_suggestion_is_not_asked_about(self):
+        fn = self.card()
+        self.assertIn("m.onclose = async () => { if (note.value === saved || untouched()) return;", fn)
+        self.assertIn('"Save note", false, "Discard changes"))', fn)
+        self.assertIn('const untouched = () => !!(sg && !c.note && saved === "" && note.value === start);', fn)
+
+    def test_settings_come_before_what_is_read_from_the_folder(self):
+        fn = self.card()
+        self.assertLess(fn.index("projectTier(ss, c);"), fn.index('cardSection(m.body, "From the folder"'))
