@@ -207,8 +207,9 @@ class CardLayoutTest(unittest.TestCase):
         # Reviewer #219: asking after the card was gone lost the note on Escape or a failed save
         fn = self.card()
         self.assertIn("if (note.value === saved || untouched()) return true;", fn)
-        self.assertIn('if (a === "save") { if (await saveNote(note.value)) m.close(true); }', fn)
+        self.assertIn('if (a === "save") { if (await saveNote(note.value) && note.value === saved) m.close(true); else note.focus(); }', fn)
         self.assertIn('else if (a === "discard") m.close(true);', fn)
+        self.assertIn("} finally { asking = false; } }); }", fn)      # one question at a time, until its save ends
         self.assertNotIn("m.onclose", fn)
         self.assertIn('const untouched = () => !!(sg && !c.note && saved === "" && note.value === start);', fn)
 
@@ -249,3 +250,22 @@ const innerWidth = 400, localStorage = { getItem() { return null; } }; const ref
     def test_settings_come_before_what_is_read_from_the_folder(self):
         fn = self.card()
         self.assertLess(fn.index("projectTier(ss, c);"), fn.index('cardSection(m.body, "From the folder"'))
+
+
+    def test_a_save_keeps_what_was_typed_while_it_was_on_its_way(self):
+        # Reviewer #219: the box changes only if it still holds what was sent; `saved` is what the server stored
+        fn = self.card()
+        self.assertIn("saved = stored; if (note.value === text) note.value = stored;", fn)
+        self.assertIn('const stored = typeof r.note === "string" ? r.note : text;', fn)
+
+    def test_the_card_never_restyles_the_whiteboard(self):
+        # the board's panels are .csec/.chead; the card's sections have their own classes
+        css = (REPO / "web/static/app.css").read_text()
+        card = css[css.index("/* A project's card:"):]
+        self.assertNotRegex(card, r"(^|[\s,}])\.(csec|chead)\b")
+        self.assertIn('el("section", "pcsec"', self.JS)
+
+    def test_the_reviewer_chips_say_always_and_the_toast_does_not(self):
+        js = self.JS
+        self.assertIn('{ id: "claude", display: "Claude Code" }].concat(choices)', js)
+        self.assertIn('el("button", "pchip", a.id ? "Always " + a.display : a.display)', js)

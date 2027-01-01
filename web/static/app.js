@@ -998,7 +998,7 @@ const CARD_NOTE_MAX = 2000;
 // thing that waits for its own Save; Settings, each saved the moment it is picked; and what Nightdesk reads from the
 // folder. Closing with an unsaved note asks, never saves it unasked: a suggestion in the box is not the owner's yet.
 function cardSection(body, title, hint, cls) {
-  const sec = el("section", "csec" + (cls ? " " + cls : "")); const h = el("div", "chead"); h.appendChild(el("span", "ctitle", title));
+  const sec = el("section", "pcsec" + (cls ? " " + cls : "")); const h = el("div", "pchead"); h.appendChild(el("span", "ctitle", title));
   if (hint) h.appendChild(el("span", "chint", hint)); sec.appendChild(h); body.appendChild(sec); return sec;
 }
 // The question a card asks before it closes on an unsaved note: "keep" (Escape, the backdrop), "discard" or "save".
@@ -1035,7 +1035,10 @@ async function projectCard(cwd) {
   // a suggestion still as it came, with no note of the owner's saved: not theirs, so closing never asks about it
   const untouched = () => !!(sg && !c.note && saved === "" && note.value === start);
   const saveNote = async (text) => {
-    try { await post("/api/projects/card", { cwd: c.cwd, note: text }); saved = text; note.value = text; toast(text.trim() ? "Note saved." : "Note cleared."); sync(); return true; }
+    // Reviewer #219: what is typed while the save is on its way is kept (the box changes only if it still holds what was
+    // sent), and `saved` is what the server stored (it trims), so the state line never claims more than is kept
+    try { const r = await post("/api/projects/card", { cwd: c.cwd, note: text }); const stored = typeof r.note === "string" ? r.note : text;
+      saved = stored; if (note.value === text) note.value = stored; toast(stored.trim() ? "Note saved." : "Note cleared."); sync(); return true; }
     catch (e) { if (e.message !== "signed out") toast(e.message, true); return false; } };
   const sb = btn("Save note", "tiny primary", () => saveNote(note.value));
   const sync = () => { const d = note.value !== saved; sb.disabled = !d;
@@ -1078,10 +1081,11 @@ async function projectCard(cwd) {
   let asking = false;
   m.guard = () => {
     if (note.value === saved || untouched()) return true;
-    if (!asking) { asking = true; unsavedNote(c.project).then(async (a) => { asking = false;
-      if (a === "save") { if (await saveNote(note.value)) m.close(true); }
-      else if (a === "discard") m.close(true);
-      else note.focus(); }); }
+    // one question at a time, held until its save has ended; a save closes only if nothing was typed meanwhile
+    if (!asking) { asking = true; unsavedNote(c.project).then(async (a) => {
+      try { if (a === "save") { if (await saveNote(note.value) && note.value === saved) m.close(true); else note.focus(); }
+        else if (a === "discard") m.close(true);
+        else note.focus(); } finally { asking = false; } }); }
     return false; };
   note.focus();
 }
@@ -1264,13 +1268,13 @@ function projectAgents(body, c) {
   const prow = el("div", "picker"); body.appendChild(prow);
   const drawPrimary = (cur, allowedNow) => { prow.textContent = "";
     [{ id: "claude", display: "Claude Code" }].concat(choices).forEach((a) => {
-      const c = el("button", "pchip", a.display); c.setAttribute("aria-pressed", String(cur === a.id));
+      const b = el("button", "pchip", a.display); b.setAttribute("aria-pressed", String(cur === a.id));
       const ok = a.id === "claude" || allowedNow.includes(a.id);
-      c.disabled = !ok; if (!ok) c.title = "Allow " + a.display + " above first.";
-      c.addEventListener("click", async () => { try { const r = await post("/api/projects/agents", { cwd: c_cwd, primary: a.id });
+      b.disabled = !ok; if (!ok) b.title = "Allow " + a.display + " above first.";
+      b.addEventListener("click", async () => { try { const r = await post("/api/projects/agents", { cwd: c_cwd, primary: a.id });
         drawPrimary(r.primary, r.agents || []); toast(a.display + " is the primary agent in " + c.project + "."); }
         catch (e) { if (e.message !== "signed out") toast(e.message, true); } });
-      prow.appendChild(c); }); };
+      prow.appendChild(b); }); };
   const c_cwd = c.cwd;
   drawPrimary(c.primary || "claude", c.agents || []);
   // Who reviews its pull requests (rule 9, owner item 765; allow.reviewer): by default an agent other than the one
@@ -1279,8 +1283,8 @@ function projectAgents(body, c) {
   body.appendChild(el("div", "cmeta", "The other agent (the default): Claude Code's work is reviewed by Grok, and Grok's by Claude Code. Or always one agent. Only an agent allowed here can review."));
   const rrow = el("div", "picker"); body.appendChild(rrow);
   const drawReviewer = (cur, allowedNow) => { rrow.textContent = "";
-    [{ id: null, display: "The other agent" }, { id: "claude", display: "Always Claude Code" }].concat(choices).forEach((a) => {
-      const b = el("button", "pchip", a.id && a.id !== "claude" ? "Always " + a.display : a.display); b.setAttribute("aria-pressed", String((cur || null) === a.id));
+    [{ id: null, display: "The other agent" }, { id: "claude", display: "Claude Code" }].concat(choices).forEach((a) => {
+      const b = el("button", "pchip", a.id ? "Always " + a.display : a.display); b.setAttribute("aria-pressed", String((cur || null) === a.id));
       const ok = !a.id || a.id === "claude" || allowedNow.includes(a.id);
       b.disabled = !ok; if (!ok) b.title = "Allow " + a.display + " above first.";
       b.addEventListener("click", async () => { try { const r = await post("/api/projects/agents", { cwd: c_cwd, reviewer: a.id });
