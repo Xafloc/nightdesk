@@ -62,26 +62,35 @@ class InWindow(TempCase):
         with self.assertRaises(Refused):
             board.add(self.db, "task", "Push it", by=self.site, session_id=self.site, own_window=True)
 
-    def test_it_closes_when_the_session_moves_on(self):
-        self.set(activity="working")                        # still in the turn that posted it
+    def turn(self, role="user", later=True):
+        ts = ledger.now_iso() if later else "2000-01-01T00:00:00.000Z"
+        with self.db as conn:
+            conn.execute("INSERT INTO turns(session_id, uuid, role, ts, text) VALUES (?,?,?,?,?)",
+                         (self.site, f"u{time.time_ns()}", role, ts, "yes, go ahead"))
+
+    def test_it_closes_when_a_message_comes_in_after_it(self):
+        self.turn(later=False)                              # the turn that posted it, and older ones
         n = board.add(self.db, "decision", "Push the release tag", by=self.site, session_id=self.site, own_window=True)
         self.assertEqual(board.settle_own_window(self.db), [])
-        self.set(activity="idle")                           # stopped: remembered, not judged
+        self.set(activity="idle")                           # stopped, or the question drawn late: still open
         self.assertEqual(board.settle_own_window(self.db), [])
-        self.assertEqual(board.settle_own_window(self.db), [])   # still the same stop
+        self.set(activity="working")                        # its own turn carrying on is no message
+        self.assertEqual(board.settle_own_window(self.db), [])
+        self.turn(role="assistant")                         # nor is its own reply
+        self.assertEqual(board.settle_own_window(self.db), [])
         self.assertEqual(board.get(self.db, n)["state"], "open")
-        self.set(activity="working")                        # the owner approved: it carries on
+        time.sleep(0.002)
+        self.turn()                                         # the owner's approval, typed in
         self.assertEqual(board.settle_own_window(self.db), [n])
         self.assertEqual(board.get(self.db, n)["state"], "done")
-        self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'own_window_seen_%'"))
         self.assertEqual(board.view(self.db)["in_window"], [])
 
-    def test_a_quick_turn_between_ticks_still_counts(self):
-        self.set(activity="idle")
+    def test_no_yes_or_no_from_the_board(self):
         n = board.add(self.db, "decision", "Push the release tag", by=self.site, session_id=self.site, own_window=True)
-        board.settle_own_window(self.db)
-        self.set(turns=4)                                   # approved, worked and stopped again within a tick
-        self.assertEqual(board.settle_own_window(self.db), [n])
+        for action in ("yes", "no", "later"):
+            with self.assertRaises(Refused):
+                board.press(self.db, n, action, later="hour")
+        self.assertFalse(self.db.query("SELECT 1 FROM presses"))
 
     def test_an_ended_session_closes_it(self):
         n = board.add(self.db, "decision", "Push the release tag", by=self.site, session_id=self.site, own_window=True)

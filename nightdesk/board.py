@@ -205,32 +205,20 @@ def is_own_window(it) -> bool:
 
 
 def settle_own_window(db: DB) -> list[int]:
-    """Clock: an own-window question closes once its session moves on. The clock first sees the session stopped after
-    the line was posted (idle or waiting, kv own_window_seen_<id>: its activity, the question on screen, its turns);
-    any change from that stop (working, another question or none, a new turn) closes it, and so does the session
-    ending. Still in the turn that posted it, nothing is judged."""
+    """Clock: an own-window question closes once its session moves on: a message came into the session after the line
+    was posted (the owner's approval typed in, a reply, mail; `turns` holds only real messages, never tool results),
+    or the session is no longer running. Nothing is sampled, so no timing between ticks can close it early or keep it.
+    A numbered dialog answered inside the same turn is no new message: that line waits for the next one."""
     closed = []
-    for it in db.query("SELECT id, session_id, created_at FROM items WHERE own_window=1 AND kind='decision'"
-                       " AND state='open'"):
-        key = f"own_window_seen_{it['id']}"
-        s = db.query("SELECT s.status, s.activity, s.turns, p.hash FROM sessions s LEFT JOIN prompts p"
-                     " ON p.session_id=s.session_id WHERE s.session_id=?", (it["session_id"],))
-        seen = db.query("SELECT value FROM kv WHERE key=?", (key,))
-        if s and s[0]["status"] in ("live", "starting"):
-            now = f"{s[0]['activity']}|{s[0]['hash'] or ''}|{s[0]['turns']}"
-            if not seen:
-                if s[0]["activity"] in ("idle", "waiting"):
-                    with db as conn:
-                        conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?,?)", (key, now))
-                continue
-            if seen[0]["value"] == now:
-                continue
+    for it in db.query("SELECT i.id FROM items i LEFT JOIN sessions s ON s.session_id = i.session_id"
+                       " WHERE i.own_window=1 AND i.kind='decision' AND i.state='open'"
+                       " AND (s.status IS NULL OR s.status NOT IN ('live','starting') OR EXISTS(SELECT 1 FROM turns t"
+                       "      WHERE t.session_id = i.session_id AND t.role='user' AND t.ts > i.created_at))"):
         ts = ledger.now_iso()
         with db as conn:
             if conn.execute("UPDATE items SET state='done', done_at=?, updated_at=? WHERE id=? AND state='open'",
                             (ts, ts, it["id"])).rowcount:
                 closed.append(it["id"])
-            conn.execute("DELETE FROM kv WHERE key=?", (key,))
     return closed
 
 
@@ -317,6 +305,8 @@ def press(db: DB, item_id: int, action: str, *, text: str | None = None, later: 
     }[it["kind"]]
     if action not in allowed:
         raise Refused("That button does not apply to this line.")
+    if action in ("yes", "no", "later") and it["own_window"]:
+        raise Refused(f"Item {item_id} is answered in {mail.label(db, it['session_id'])}'s own window: open it there.")
     if action == "done" and not (is_todo(it) or is_waiting(it)):
         raise Refused(f"Item {item_id} is not one of your to-dos or a Waiting on others line.")
     if action in ("yes", "no", "later") and it["state"] not in ("open", "parked"):

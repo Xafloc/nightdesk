@@ -602,6 +602,8 @@ def cmd_board(args):
     sid = mail.resolve(db, args.session) if args.session else None
     if sid is None and me != "owner" and me != board.chief_session(db) and args.action in ("ask", "doing", "todo", "rule", "waiting"):
         sid = me          # a project session asking for itself: its line names it, and answers find it
+    if sid is None and args.action == "ask" and args.own_window and me != "owner":
+        sid = me          # the chief's own window too: only a session's own question is answered there
     ws = None
     if args.workspace:
         from . import workspaces

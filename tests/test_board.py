@@ -237,6 +237,12 @@ class BoardTest(TempCase):
         n = int(re.search(r"Item (\d+)", p.stdout).group(1))
         self.assertEqual(board.get(self.db, n)["created_by"], self.chief)
         self.assertIsNone(board.get(self.db, n)["session_id"])              # the chief's own lines name no one
+        p = run("board", "ask", "Push the release tag", "--session-own-window")
+        self.assertEqual(p.returncode, 0, p.stderr)                         # its own window, though, is its own
+        o = board.get(self.db, int(re.search(r"Item (\d+)", p.stdout).group(1)))
+        self.assertEqual((o["session_id"], o["own_window"]), (self.chief, 1))
+        p = run("board", "ask", "Push it", "--session", "Website", "--session-own-window")
+        self.assertEqual(board.get(self.db, int(re.search(r"Item (\d+)", p.stdout).group(1)))["session_id"], self.site)
         env["CLAUDE_CODE_SESSION_ID"] = "site-conv-22"
         p = run("board", "ask", "Merge pull request #13 and deploy?")
         m = int(re.search(r"Item (\d+)", p.stdout).group(1))
