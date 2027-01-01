@@ -203,11 +203,48 @@ class CardLayoutTest(unittest.TestCase):
         self.assertIn('const sb = btn("Save note", "tiny primary", () => saveNote(note.value));', fn)
         self.assertIn('cardSection(m.body, "Settings", "each change saves as soon as you pick it")', fn)
 
-    def test_closing_with_an_unsaved_note_asks_and_an_untouched_suggestion_is_not_asked_about(self):
+    def test_closing_with_an_unsaved_note_keeps_the_card_open_while_it_asks(self):
+        # Reviewer #219: asking after the card was gone lost the note on Escape or a failed save
         fn = self.card()
-        self.assertIn("m.onclose = async () => { if (note.value === saved || untouched()) return;", fn)
-        self.assertIn('"Save note", false, "Discard changes"))', fn)
+        self.assertIn("if (note.value === saved || untouched()) return true;", fn)
+        self.assertIn('if (a === "save") { if (await saveNote(note.value)) m.close(true); }', fn)
+        self.assertIn('else if (a === "discard") m.close(true);', fn)
+        self.assertNotIn("m.onclose", fn)
         self.assertIn('const untouched = () => !!(sg && !c.note && saved === "" && note.value === start);', fn)
+
+    @unittest.skipUnless(__import__("shutil").which("node"), "node not installed")
+    def test_a_guard_holds_the_window_and_the_question_defaults_to_keep_editing(self):
+        js = self.JS
+        fns = js[js.index("function modal(title, cls) {"):js.index("function confirmBox(")]
+        ask = js[js.index("function unsavedNote(project) {"):js.index("async function projectCard(cwd) {")]
+        harness = r"""
+class N { constructor(t) { this.t = t; this.kids = []; this.on = {}; this.isConnected = false; this.style = {}; }
+  appendChild(c) { this.kids.push(c); c.isConnected = true; return c; } append(...cs) { cs.forEach((c) => this.appendChild(c)); }
+  setAttribute() {} addEventListener(n, f) { this.on[n] = f; } remove() { this.isConnected = false; } focus() {} }
+const el = (t, c, x) => { const n = new N(t); n.className = c; n.textContent = x; return n; };
+const document = { body: new N("body"), addEventListener() {}, removeEventListener() {}, querySelector() { return null; } };
+const innerWidth = 400, localStorage = { getItem() { return null; } }; const refreshView = () => {};
+""" + fns + ask + r"""
+(async () => {
+  const out = {};
+  const m = modal("card"); let allow = false; m.guard = () => allow;
+  m.close(); out.held = m.veil.isConnected;
+  m.close(true); out.forced = m.veil.isConnected;
+  const last = () => document.body.kids[document.body.kids.length - 1];
+  const pick = async (i) => { const p = unsavedNote("demo"); const q = last();
+    if (i === null) q.on.mousedown({ target: q });          // the backdrop (Escape closes the same way)
+    else q.kids[0].kids[2].kids[i].on.click(); return p; };
+  out.labels = (() => { unsavedNote("demo"); const q = document.body.kids[document.body.kids.length - 1]; return q.kids[0].kids[2].kids.map((b) => b.textContent); })();
+  out.away = await pick(null); out.keep = await pick(0); out.discard = await pick(1); out.save = await pick(2);
+  console.log(JSON.stringify(out));
+})();
+"""
+        import json, subprocess
+        r = json.loads(subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=True).stdout)
+        self.assertTrue(r["held"])                       # a guard saying no keeps the window, and what is typed in it
+        self.assertFalse(r["forced"])
+        self.assertEqual(r["labels"], ["Keep editing", "Discard changes", "Save note"])
+        self.assertEqual((r["away"], r["keep"], r["discard"], r["save"]), ("keep", "keep", "discard", "save"))
 
     def test_settings_come_before_what_is_read_from_the_folder(self):
         fn = self.card()

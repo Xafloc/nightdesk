@@ -490,7 +490,10 @@ function modal(title, cls) {
       localStorage.setItem(key, JSON.stringify({ w: box.offsetWidth, h: box.offsetHeight })); });
     sizer.observe(box);
   }
-  const m = { veil, box, head, body, foot, onclose: null, close() { if (!veil.isConnected) return; if (sizer) sizer.disconnect(); veil.remove(); setTimeout(refreshView, 0); document.removeEventListener("keydown", esc); if (m.onclose) m.onclose(); } };
+  // `guard`: asked before a close that was not forced (Done, Escape, the backdrop); false keeps the window open, so
+  // nothing typed in it is gone before its own question is answered (a project's card and its unsaved note)
+  const m = { veil, box, head, body, foot, onclose: null, guard: null, close(force) { if (!veil.isConnected) return;
+    if (force !== true && m.guard && m.guard() === false) return; if (sizer) sizer.disconnect(); veil.remove(); setTimeout(refreshView, 0); document.removeEventListener("keydown", esc); if (m.onclose) m.onclose(); } };
   const esc = (e) => { if (e.key === "Escape" && document.querySelector(".veil:last-of-type") === veil) m.close(); };
   document.addEventListener("keydown", esc);
   veil.addEventListener("mousedown", (e) => { if (e.target === veil) m.close(); });
@@ -498,11 +501,11 @@ function modal(title, cls) {
 }
 function btn(label, cls, fn) { const b = el("button", "btn " + (cls || ""), label); if (fn) b.addEventListener("click", fn); return b; }
 // Every caller must await this. A forgotten await is truthy and would run the destructive branch unasked.
-function confirmBox(text, yesLabel, danger, noLabel) {
+function confirmBox(text, yesLabel, danger) {
   return new Promise((resolve) => {
     const m = modal("Confirm", "small"); m.body.appendChild(el("p", "ctext", text));
     let answered = false; m.onclose = () => { if (!answered) resolve(false); };
-    m.foot.appendChild(btn(noLabel || "Cancel", "", () => m.close()));
+    m.foot.appendChild(btn("Cancel", "", () => m.close()));
     const yes = btn(yesLabel || "Yes", danger ? "danger" : "primary", () => { answered = true; m.close(); resolve(true); });
     m.foot.appendChild(yes); m.foot.firstChild.focus();
   });
@@ -998,6 +1001,18 @@ function cardSection(body, title, hint, cls) {
   const sec = el("section", "csec" + (cls ? " " + cls : "")); const h = el("div", "chead"); h.appendChild(el("span", "ctitle", title));
   if (hint) h.appendChild(el("span", "chint", hint)); sec.appendChild(h); body.appendChild(sec); return sec;
 }
+// The question a card asks before it closes on an unsaved note: "keep" (Escape, the backdrop), "discard" or "save".
+function unsavedNote(project) {
+  return new Promise((resolve) => {
+    const q = modal("Unsaved note", "small"); let answer = "keep";
+    q.body.appendChild(el("p", "ctext", "Your note for " + project + " has changes that are not saved."));
+    q.onclose = () => resolve(answer);
+    const keep = btn("Keep editing", "", () => q.close());
+    q.foot.append(keep, btn("Discard changes", "danger", () => { answer = "discard"; q.close(); }),
+      btn("Save note", "primary", () => { answer = "save"; q.close(); }));
+    keep.focus();
+  });
+}
 async function projectCard(cwd) {
   let c; try { c = (await api("/api/projects/card?cwd=" + encodeURIComponent(cwd))).card; } catch (e) { toast(e.message, true); return; }
   const m = modal(c.project, "narrow");
@@ -1057,9 +1072,17 @@ async function projectCard(cwd) {
     rs.appendChild(filesList(c.files, true)); }
 
   const done = btn("Done", "primary", () => m.close()); m.foot.appendChild(done);
-  // closing with an unsaved note: ask, and save only on a yes
-  m.onclose = async () => { if (note.value === saved || untouched()) return;
-    if (await confirmBox("Your note for " + c.project + " has changes that are not saved. Save them?", "Save note", false, "Discard changes")) saveNote(note.value); };
+  // closing with an unsaved note: the card stays open while it asks (Reviewer #219: a question after the card was gone
+  // lost the note on Escape or a failed save). Keep editing is the default and what Escape means; Save note closes
+  // only once the save went through; Discard changes closes without it
+  let asking = false;
+  m.guard = () => {
+    if (note.value === saved || untouched()) return true;
+    if (!asking) { asking = true; unsavedNote(c.project).then(async (a) => { asking = false;
+      if (a === "save") { if (await saveNote(note.value)) m.close(true); }
+      else if (a === "discard") m.close(true);
+      else note.focus(); }); }
+    return false; };
   note.focus();
 }
 // What the project has for checking its own work (docs/UPKEEP.md sections 1 and 4): its verify skills, its PRODUCT,
@@ -1237,7 +1260,7 @@ function projectAgents(body, c) {
   });
   // The primary agent works in the main checkout; every other agent is a guest in its own worktree (item 549).
   body.appendChild(el("div", "label flabel", "Main agent"));
-  body.appendChild(el("div", "cmeta", "Works in the project's own folder. Any other agent is a guest: it works on a branch in its own copy of the folder and hands back a report. Guests cannot merge, rewrite history or restart services."));
+  body.appendChild(el("div", "cmeta", "Works in the project's own folder. Any other agent is a guest: it works on a branch in its own copy of the folder and hands back a report. Guests cannot merge, reset or rewrite history, change remotes or restart services."));
   const prow = el("div", "picker"); body.appendChild(prow);
   const drawPrimary = (cur, allowedNow) => { prow.textContent = "";
     [{ id: "claude", display: "Claude Code" }].concat(choices).forEach((a) => {
