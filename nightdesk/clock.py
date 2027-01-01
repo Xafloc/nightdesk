@@ -51,7 +51,6 @@ STALE_READING = 12 * 3600
 NIGHT_IDLE_DONE = 3 * 60         # a night worker idle this long after replying is finished
 NIGHT_WAIT_GIVE_UP = 30 * 60     # one stuck at a question this long is set aside
 NIGHT_START_GIVE_UP = 10 * 60    # one still starting this long is stuck at a question before it began
-WAIT_NOTE_AFTER = 3 * 60
 CHECKPOINT_GIVE_UP = 15 * 60
 # Commands a night worker may never run. A guard, not a sandbox: the task's instructions say the same.
 NIGHT_BLOCK = ["Bash(git push *)", "Bash(gh pr create *)", "Bash(gh pr merge *)", "Bash(gh release *)",
@@ -720,46 +719,6 @@ def autopilot(db: DB, tmux, adapters, now=None) -> str | None:
     return text
 
 
-def _rc_box(db: DB, tmux, adapters, sid: str) -> bool:
-    """True when what the session waits on is Claude Code's Remote Control box, not a prompt."""
-    from . import control, standing
-    if tmux is None or not adapters:
-        return False
-    row = db.query("SELECT agent FROM sessions WHERE session_id=?", (sid,))
-    adapter = adapters.get(row[0]["agent"]) if row else None
-    if adapter is None:
-        return False
-    try:
-        _, pane = control.prove(db, tmux, adapter, sid)
-        return standing.rc_dialog(tmux.capture(pane.pane_id, 30))
-    except Exception:
-        return False
-
-
-def watch_waiting(db: DB, now=None, tmux=None, adapters=None) -> list[int]:
-    """While the owner is away or it is night, a session stuck at a permission prompt gets a
-    note on the whiteboard, once. Claude Code's Remote Control box also reads as waiting; it is no
-    prompt, and Nightdesk closes it itself (`standing.close_rc_dialogs`), so it gets no note."""
-    now = time.time() if now is None else now
-    if not (get(db, "afk") == "1" or night_on(db, now)):
-        return []
-    added = []
-    for s in db.query("SELECT session_id, activity_at FROM sessions WHERE status='live' AND activity='waiting'"):
-        age = _age(s["activity_at"], now)
-        if age is None or age < WAIT_NOTE_AFTER:
-            continue
-        if db.query("SELECT 1 FROM items WHERE kind='note' AND state='open' AND session_id=? AND created_by='board'",
-                    (s["session_id"],)):
-            continue
-        if _rc_box(db, tmux, adapters, s["session_id"]):
-            continue
-        added.append(board.add(db, "note", f"{mail.label(db, s['session_id'])} is waiting on a permission prompt.",
-                               by="board", session_id=s["session_id"],
-                               detail="Open its terminal to answer it. It has been waiting since "
-                                      + datetime.fromtimestamp(now - age).strftime("%H:%M") + "."))
-    return added
-
-
 def checkpoints(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, now=None) -> list[str]:
     """At the set context level: ask the session for a handoff note, then compact it. The hook
     hands the note back after the compact."""
@@ -910,7 +869,6 @@ def tick(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
                      ("tiers", lambda: _tiers().apply_pending(db, data, tmux, adapters, settings_, now)),
                      ("logins", lambda: _logins().tick(db, data, tmux, adapters, settings_, now)),
                      ("autopilot", lambda: autopilot(db, tmux, adapters, now)),
-                     ("waiting", lambda: watch_waiting(db, now, tmux, adapters)),
                      ("own_window", lambda: board.settle_own_window(db)),
                      ("chase", lambda: board.chase(db, now)),
                      ("held", lambda: _held().scan(db, tmux, adapters, now)),

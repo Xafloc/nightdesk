@@ -253,17 +253,9 @@ class ClockTest(TempCase):
                 clock.update_settings(self.db, bad)
         self.assertEqual(clock.update_settings(self.db, {"autopilot_gap": "15"})["autopilot_gap"], "15")
 
-    def test_waiting_sessions_get_a_note_once_when_away(self):
-        with self.db as conn:
-            sid, _ = ledger.ensure_session(conn, "claude", "site", name="Website", name_source="user", turns=1)
-            conn.execute("UPDATE sessions SET activity='waiting', activity_at=? WHERE session_id=?",
-                         ((datetime.now().astimezone() - timedelta(minutes=10)).isoformat(), sid))
-        clock.update_settings(self.db, {"night_mode": "off"})
-        self.assertEqual(clock.watch_waiting(self.db), [])                          # owner is here
-        clock.update_settings(self.db, {"afk": "1"})
-        self.assertEqual(len(clock.watch_waiting(self.db)), 1)
-        self.assertEqual(clock.watch_waiting(self.db), [])                          # once
-        self.assertEqual(board.waiting_count(self.db), 0)                           # a note, not a decision
+    def test_a_waiting_session_gets_no_note(self):
+        # The Waiting on you line read from its screen replaced the away-mode note (owner via the chief, #213).
+        self.assertNotIn("watch_waiting", (REPO / "nightdesk" / "clock.py").read_text())
 
     def test_switch_file_and_the_hook_say_it_once(self):
         def hook(event="UserPromptSubmit", source=None):

@@ -171,7 +171,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
   long-lived token (it would get "requires a full-scope login" or, with an old link, Claude Code's "Remote Control
   isn't connected" box). That is `procs.env_has`; the refusal text counts only where it is None (macOS), since a
   resumed conversation redraws old refusals from its history. `standing.close_rc_dialogs` presses Esc on that exact box after a minute; it reads as
-  `waiting`, so `clock.watch_waiting` must not call it a permission prompt.
+  `waiting`, so `prompts.extract_any` must not read it as a question (it would be a Waiting on you line).
 - `pane_current_command` reads `tmux` for a moment after a pane starts.
 - macOS: the kernel's process start is microseconds since the epoch (`procs._mac_start`, kinfo_proc's
   first field), Claude Code writes `procStart` as `ps -o lstart` text ("Sat Dec 12 22:42:30 2026",
