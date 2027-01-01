@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import sys
+import unittest
 
 from starlette.testclient import TestClient
 
@@ -184,3 +185,95 @@ class CardRoutesTest(Sql, TempCase):
         self.assertNotIn("SET note", (REPO / "nightdesk" / "cards.py").read_text().split("def suggest")[1].split("def card")[0])
         js = (REPO / "web/static/app.js").read_text()
         self.assertIn("It is not your note until you press Save note", js)
+
+
+class CardLayoutTest(unittest.TestCase):
+    """The card (owner: "it still says Save note, but we're saving more than just the note"): the note has its own
+    Save, settings say they save when picked, the footer only closes, and an unsaved note is asked about, never lost."""
+    JS = (REPO / "web/static/app.js").read_text()
+
+    def card(self):
+        js = self.JS
+        return js[js.index("async function projectCard(cwd) {"):js.index("function projectChecks(body, c)")]
+
+    def test_the_footer_only_closes_and_the_note_saves_itself_by_its_own_button(self):
+        fn = self.card()
+        self.assertIn('const done = btn("Done", "primary", () => m.close()); m.foot.appendChild(done);', fn)
+        self.assertNotIn("m.foot.appendChild(btn(\"Save note\"", fn)
+        self.assertIn('const sb = btn("Save note", "tiny primary", () => saveNote(note.value));', fn)
+        self.assertIn('cardSection(m.body, "Settings", "each change saves as soon as you pick it")', fn)
+
+    def test_closing_with_an_unsaved_note_keeps_the_card_open_while_it_asks(self):
+        # Reviewer #219: asking after the card was gone lost the note on Escape or a failed save
+        fn = self.card()
+        self.assertIn("if ((note.value === saved && !(pending && note.value !== start)) || untouched()) return true;", fn)
+        self.assertIn('if (a === "save") { if (await saveNote(note.value) && note.value === saved) m.close(true); else note.focus(); }', fn)
+        self.assertIn('else if (a === "discard") m.close(true);', fn)
+        self.assertIn("} finally { asking = false; } }); }", fn)      # one question at a time, until its save ends
+        self.assertNotIn("m.onclose", fn)
+        self.assertIn('const untouched = () => !!(sg && !c.note && saved === "" && note.value === start);', fn)
+
+    @unittest.skipUnless(__import__("shutil").which("node"), "node not installed")
+    def test_a_guard_holds_the_window_and_the_question_defaults_to_keep_editing(self):
+        js = self.JS
+        fns = js[js.index("function modal(title, cls) {"):js.index("function confirmBox(")]
+        ask = js[js.index("function unsavedNote(project) {"):js.index("async function projectCard(cwd) {")]
+        harness = r"""
+class N { constructor(t) { this.t = t; this.kids = []; this.on = {}; this.isConnected = false; this.style = {}; }
+  appendChild(c) { this.kids.push(c); c.isConnected = true; return c; } append(...cs) { cs.forEach((c) => this.appendChild(c)); }
+  setAttribute() {} addEventListener(n, f) { this.on[n] = f; } remove() { this.isConnected = false; } focus() {} }
+const el = (t, c, x) => { const n = new N(t); n.className = c; n.textContent = x; return n; };
+const document = { body: new N("body"), addEventListener() {}, removeEventListener() {}, querySelector() { return null; } };
+const innerWidth = 400, localStorage = { getItem() { return null; } }; const refreshView = () => {};
+""" + fns + ask + r"""
+(async () => {
+  const out = {};
+  const m = modal("card"); let allow = false; m.guard = () => allow;
+  m.close(); out.held = m.veil.isConnected;
+  m.close(true); out.forced = m.veil.isConnected;
+  const last = () => document.body.kids[document.body.kids.length - 1];
+  const pick = async (i) => { const p = unsavedNote("demo"); const q = last();
+    if (i === null) q.on.mousedown({ target: q });          // the backdrop (Escape closes the same way)
+    else q.kids[0].kids[2].kids[i].on.click(); return p; };
+  out.labels = (() => { unsavedNote("demo"); const q = document.body.kids[document.body.kids.length - 1]; return q.kids[0].kids[2].kids.map((b) => b.textContent); })();
+  out.away = await pick(null); out.keep = await pick(0); out.discard = await pick(1); out.save = await pick(2);
+  console.log(JSON.stringify(out));
+})();
+"""
+        import json, subprocess
+        r = json.loads(subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=True).stdout)
+        self.assertTrue(r["held"])                       # a guard saying no keeps the window, and what is typed in it
+        self.assertFalse(r["forced"])
+        self.assertEqual(r["labels"], ["Keep editing", "Discard changes", "Save note"])
+        self.assertEqual((r["away"], r["keep"], r["discard"], r["save"]), ("keep", "keep", "discard", "save"))
+
+    def test_settings_come_before_what_is_read_from_the_folder(self):
+        fn = self.card()
+        self.assertLess(fn.index("projectTier(ss, c);"), fn.index('cardSection(m.body, "From the folder"'))
+
+
+    def test_a_save_keeps_what_was_typed_while_it_was_on_its_way(self):
+        # Reviewer #219: the box changes only if it still holds what was sent; `saved` is what the server stored
+        fn = self.card()
+        self.assertIn("pending = false; if (note.value === text) note.value = stored;", fn)
+        self.assertIn('const stored = typeof r.note === "string" ? r.note : text;', fn)
+
+    def test_the_card_never_restyles_the_whiteboard(self):
+        # the board's panels are .csec/.chead; the card's sections have their own classes
+        css = (REPO / "web/static/app.css").read_text()
+        card = css[css.index("/* A project's card:"):]
+        self.assertNotRegex(card, r"(^|[\s,}])\.(csec|chead)\b")
+        self.assertIn('el("section", "pcsec"', self.JS)
+
+    def test_the_reviewer_chips_say_always_and_the_toast_does_not(self):
+        js = self.JS
+        self.assertIn('{ id: "claude", display: "Claude Code" }].concat(choices)', js)
+        self.assertIn('el("button", "pchip", a.id ? "Always " + a.display : a.display)', js)
+
+
+    def test_a_waiting_suggestion_can_always_be_dropped(self):
+        # Reviewer #219: Save note is the one way to drop a session's suggestion, so it stays usable while one waits
+        fn = self.card()
+        self.assertIn("sb.disabled = !d && !pending;", fn)
+        self.assertIn("saved = stored; pending = false;", fn)
+        self.assertIn("A suggestion is waiting: Save note keeps the box as it is and drops it.", fn)

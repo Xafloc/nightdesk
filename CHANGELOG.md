@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **A project's card is easier to read.** It has three parts: your note, with its own Save note button; Settings,
+  which save the moment you pick them, with the model first; and what Nightdesk reads from the folder, with the
+  files' own text folded away. The footer has one Done button, and closing with an unsaved note asks whether to save
+  it or discard it. Clearer names: Admin's choice, Exact model…, Main agent, The other agent, Always Claude Code.
+
 ## 0.1.113
 
 - **Models are picked from lists, never typed.** A project's card and Admin, Models offer each agent's models by name

@@ -896,3 +896,17 @@ main { --hcell: 15px; }
 .pflag { color: color-mix(in srgb, var(--accent) 70%, var(--ink)); }
 .tierhelp { list-style: none; margin: 4px 0; padding: 0; } .tierhelp li { margin: 2px 0; } .tierhelp b { color: var(--ink); font-weight: 600; }
 .picker { min-width: 0; max-width: 100%; } .picker select.finput { max-width: 100%; min-width: 0; text-overflow: ellipsis; }   /* a long model name never widens the page (a phone) */
+/* A project's card: the note, Settings (each saved when picked) and what is read from the folder, one section each */
+.cpath { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.cpath .cmeta { overflow-wrap: anywhere; min-width: 0; }
+.pcsec { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 10px; display: grid; gap: 4px; min-width: 0; }
+.pchead { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+.pchead .ctitle { font: 600 13px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink); }
+.pchead .chint { font: 11.5px/1.3 var(--mono); color: var(--dim); }
+.nrow { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.nrow .btn:disabled { opacity: .45; cursor: default; }
+.cread { margin-top: 8px; }
+.cread > summary { cursor: pointer; font: 12px/1.4 var(--mono); color: var(--dim); }
+.pagent select.finput { width: auto; }
+.pchead .chint { text-transform: none; letter-spacing: 0; }
+.pcsec > .flabel, .pcsec > div > .flabel { margin-top: 14px; }
