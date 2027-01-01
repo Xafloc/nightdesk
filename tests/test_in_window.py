@@ -180,6 +180,20 @@ class InWindow(TempCase):
             r = self.db.query("SELECT first_seen, notified FROM prompts")[0]
             self.assertEqual((r["first_seen"], r["notified"]), (3000.0, 0))
 
+    def test_a_wait_nothing_could_read_rings_once(self):
+        from unittest import mock
+        from nightdesk import clock, notify
+        ch = mock.MagicMock(); ch.name = "fake"; ch.configured.return_value = True; ch.send.return_value = (1, "")
+        clock.update_settings(self.db, {"quiet": "0", "notify": "1", "notify_questions": "1"})
+        self.set(activity_at=(datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat())
+        with mock.patch.object(notify, "CHANNELS", [ch]):
+            self.assertEqual(notify.questions(self.db), 1)
+            self.assertEqual(ch.send.call_args[0][1:3], ("Orchard Site needs you",
+                                                         "Waiting on something Nightdesk could not read."))
+            self.assertEqual(notify.questions(self.db), 0)           # once per wait
+            self.set(activity_at=(datetime.now(timezone.utc) - timedelta(minutes=4)).isoformat())
+            self.assertEqual(notify.questions(self.db), 1)           # a new wait rings again
+
     def test_no_yes_or_no_from_the_board(self):
         n = board.add(self.db, "decision", "Push the release tag", by=self.site, session_id=self.site, own_window=True)
         for action in ("yes", "no", "later"):

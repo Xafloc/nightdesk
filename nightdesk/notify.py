@@ -112,10 +112,22 @@ def recent(db: DB, limit: int = 20) -> list[dict]:
     return [dict(r) for r in db.query("SELECT * FROM notices ORDER BY id DESC LIMIT ?", (limit,))]
 
 
+def _ping(db: DB, sid: str, body: str, now: float) -> None:
+    """One question's notification: its session and its telling line, or only the workspace when it is private."""
+    from . import mail, queries
+    w = db.query(f"SELECT w.name, w.private FROM sessions s JOIN workspaces w ON w.id = {queries.SESSION_WS}"
+                 " WHERE s.session_id=?", (sid,))
+    if w and w[0]["private"]:
+        title, body = "A question is waiting", f"A session in {w[0]['name']} needs you."
+    else:
+        title = f"{mail.label(db, sid)} needs you"
+    send(db, title, body, f"/#q={sid}", tag="q-" + sid, now=now)
+
+
 def questions(db: DB, now: float | None = None) -> int:
     """One notification for each question a session has left on screen for a little while.
     Quiet hours hold it; if it is still there when they end, it is sent then."""
-    from . import board, mail, prompts, queries
+    from . import board, prompts
     now = time.time() if now is None else now
     if clock.get(db, "notify") != "1" or clock.get(db, "notify_questions") != "1" or quiet(db, now):
         return 0
@@ -127,14 +139,19 @@ def questions(db: DB, now: float | None = None) -> int:
         if own and board.own_window_question(db, own[0]["id"]) in (None, prompts.identity(r["text"], r["options"])):
             prompts.mark_notified(db, sid)   # the question its own-window ask stands for was notified as a board
             continue                         # line: one wait, one message. Another step is its own.
-        w = db.query(f"SELECT w.name, w.private FROM sessions s JOIN workspaces w ON w.id = {queries.SESSION_WS}"
-                     " WHERE s.session_id=?", (sid,))
-        if w and w[0]["private"]:
-            title, body = "A question is waiting", f"A session in {w[0]['name']} needs you."
-        else:
-            title, body = f"{mail.label(db, sid)} needs you", prompts.question_line(r["text"])
-        send(db, title, body, f"/#q={sid}", tag="q-" + sid, now=now)
+        _ping(db, sid, prompts.question_line(r["text"]), now)
         prompts.mark_notified(db, sid)
+        n += 1
+    # A wait nothing could read (prompts.waiting_lines' fallback, the old away-mode note's job) rings once per wait.
+    own = {x[0] for x in db.query("SELECT session_id FROM items WHERE own_window=1 AND kind='decision' AND state='open'")}
+    for line in prompts.waiting_lines(db, None, skip=own, now=now):
+        if line["prompt"] != "unread":
+            continue
+        key, mark = f"notified_unread_{line['session_id']}", str(line["since"])
+        if clock.get(db, key) == mark:
+            continue
+        _ping(db, line["session_id"], "Waiting on something Nightdesk could not read.", now)
+        clock.put(db, key, mark)
         n += 1
     return n
 
