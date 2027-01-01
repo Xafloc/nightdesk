@@ -186,6 +186,24 @@ def signin(db: DB, agent: str, sid: str, ok: bool, text: str) -> int | None:
     return item
 
 
+def parts(text: str, size: int | None = None) -> list[str]:
+    """A report cut at line ends into messages mail accepts, each marked (part i of n); one part when it fits."""
+    size = size or mail.MAX_CHARS - 40
+    if len(text) <= size:
+        return [text]
+    pieces = []
+    for line in text.splitlines(keepends=True):     # a single line past the limit is cut where it must be
+        pieces.extend(line[i:i + size] for i in range(0, len(line), size))
+    out, cur = [], ""
+    for piece in pieces:
+        if cur and len(cur) + len(piece) > size:
+            out.append(cur)
+            cur = ""
+        cur += piece
+    out.append(cur)
+    return [f"(part {i} of {len(out)})\n{p}" for i, p in enumerate(out, 1)]
+
+
 def drain(db: DB, data: Path, limit: int = 20) -> int:
     """Finished turns of every second agent: record the cost, mail the report. Each file is handled once."""
     sent = 0
@@ -222,7 +240,8 @@ def drain(db: DB, data: Path, limit: int = 20) -> int:
             text = report(db, sid, since, str(t.get("text") or ""), t.get("exit"))
             for to in recipients(db, sid, t.get("fromSession")):
                 try:
-                    mail.send(db, to, text, sender=sid, kind="mail", fyi=True)
+                    for part in parts(text):   # a long review's findings are paid for: sent whole, in parts
+                        mail.send(db, to, part, sender=sid, kind="mail", fyi=True)
                 except Exception as e:      # refused (key-shaped words, too long): the report goes without its words
                     mail.send(db, to, report(db, sid, since, f"(its words were not sent: {e})", t.get("exit")),
                               sender=sid, kind="mail", fyi=True)

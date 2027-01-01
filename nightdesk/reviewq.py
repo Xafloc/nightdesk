@@ -275,6 +275,30 @@ def _turn_over(db: DB, data, sid: str, s) -> bool:
 DIFF_SETTLE = 90             # a diff-only review's reply drained this long ago with no record: it gave no count
 
 
+TURN_FAILED = "its Grok turn failed"
+
+
+def _retry_grok(db: DB, r: dict, why: str, now: float) -> str:
+    """A Grok review whose turn failed (not a missing count, not the cap) is queued once more, `RETRY_AFTER` later;
+    a second failure goes to Claude Code. The chief and the caller are told."""
+    import json
+    from . import board, mail
+    with db as conn:
+        conn.execute("INSERT INTO review_queue(pr, repo, cwd, head, kind, caller, state, created_at, level, callers,"
+                     " attempts, not_before, note) VALUES (?,?,?,?, 'grok', ?, 'queued', ?, ?, ?, 1, ?, ?)",
+                     (r["pr"], r["repo"], r["cwd"], r["head"], r["caller"], ledger.now_iso(), r.get("level") or "diff",
+                      json.dumps(_callers(r)[1:]), now + RETRY_AFTER, f"retry after: {why}"))
+    text = (f"The Grok review of #{r['pr']} at {r['head'][:9]} failed: {why} It is queued once more in "
+            f"{RETRY_AFTER // 60} minutes; if that fails too, Claude Code's reviewer takes it.")
+    for to in dict.fromkeys((board.chief_session(db), r["caller"] if r["caller"] != "owner" else None)):
+        if to:
+            try:
+                mail.send(db, to, text, sender="board", kind="clock")
+            except Refused:
+                pass
+    return "failed, queued once more"
+
+
 def _grok_stop(db: DB, data, r: dict, s, now: float) -> str | None:
     """Why a running Grok review stops and goes to Claude Code, or None: it cost more than the per-review cap (what
     Grok recorded in its worktree), or a diff-only review's reply gave no `FINDINGS: N` line."""
@@ -284,6 +308,9 @@ def _grok_stop(db: DB, data, r: dict, s, now: float) -> str | None:
         return (f"it reached the ${grokcost.cap(db):.2f} per-review cap (${cost:.2f} as Grok recorded it) without "
                 "recording a review.")
     rv = review.of(db, r["session_id"]) or {}
+    bad = db.query("SELECT value FROM kv WHERE key=?", (f"review_failed_{r['session_id']}",))
+    if bad:                                  # the Grok turn itself failed (sign-in, network): its cause, not a count
+        return f"{TURN_FAILED} ({bad[0]['value']})."
     if (rv.get("mode") == "diff" and s and s[0]["activity"] == "idle" and _turn_over(db, data, r["session_id"], s)
             and db.query("SELECT 1 FROM turns WHERE session_id=? AND role='assistant' LIMIT 1", (r["session_id"],))
             and (_since(s[0]["activity_at"], now) or 0) >= DIFF_SETTLE):
@@ -403,8 +430,11 @@ def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = N
                 busy = True                      # recorded, but its turn (and Grok's mailed report) is not over yet
             elif kind == "grok" and (why := _grok_stop(db, data, r, s, now)):
                 _finish(db, data, tmux, adapters, r, "failed", why, handed=True)
-                _to_claude(db, r, why)
-                did.append(f"#{r['pr']} {kind}: handed to Claude Code ({why})")
+                if why.startswith(TURN_FAILED) and not (r.get("attempts") or 0):
+                    did.append(f"#{r['pr']} {kind}: {_retry_grok(db, r, why, now)}")   # sign-in, network: once more
+                else:
+                    _to_claude(db, r, why)
+                    did.append(f"#{r['pr']} {kind}: handed to Claude Code ({why})")
             elif (moved := _moved_on(db, r, now)):
                 _finish(db, data, tmux, adapters, r, "cancelled",
                         f"The PR moved on to {moved[:9]}, so a review of {r['head'][:9]} would not count.")

@@ -93,6 +93,10 @@ It holds:
   --deep` is the full review, step-limited by the per-review cap. A monthly budget (default $40) and a per-review cap
   (default $1), set in Admin, Agents, hand a review to Claude Code's /code-review when they are reached. Costs are
   Grok's own (`~/.grok/sessions/*/*/usage.json`), read by `nightdesk/grokcost.py`.
+  The flags, checked with live calls on Grok Build 1.0.70 (2027-01-01, each exit 0): `--tools ""` (no tools),
+  `--max-turns N`, `--no-subagents`, `--disable-web-search`, `--prompt-file PATH` (in place of `-p`, for a prompt over
+  100 KB) and `--reasoning-effort`, all on headless `grok -p`. ACP (`grok agent stdio`) has no step limit, so a review
+  always runs headless.
 
 ## 4. Failover when the Claude plan hits its limit
 

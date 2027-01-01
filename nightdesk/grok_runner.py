@@ -27,6 +27,8 @@ from datetime import datetime, timezone
 
 POLL = 1.0
 CLIP = 32768          # the longest reply kept, as Grok's own Stop hook clips it
+REVIEW_CLIP = 400_000  # a review's reply (owner item 801, Reviewer #221): kept whole, mailed in parts
+TAIL = 2000            # the last characters kept when a reply is shortened
 ARG_MAX = 100_000                  # a prompt of more bytes goes in a file (--prompt-file); Linux takes 128 KB an argument
 
 
@@ -71,17 +73,24 @@ def write_text(path: str, text: str) -> None:
     os.replace(tmp, path)
 
 
-def result_of(out: str) -> dict:
+def clip(text: str, limit: int = CLIP) -> str:
+    """The reply kept: its start and, past the limit, its last lines too (a review's `FINDINGS: N` comes last)."""
+    if len(text) <= limit:
+        return text
+    return text[:limit - TAIL - 40] + "\n[… shortened by Nightdesk …]\n" + text[-TAIL:]
+
+
+def result_of(out: str, limit: int = CLIP) -> dict:
     """Grok's --output-format json result: the reply text, usage and cost, whichever names it uses."""
     try:
         d = json.loads(out)
     except ValueError:
-        return {"text": out.strip()[:CLIP], "usage": None, "cost": None, "model": None}
+        return {"text": clip(out.strip(), limit), "usage": None, "cost": None, "model": None}
     if not isinstance(d, dict):
-        return {"text": str(d)[:CLIP], "usage": None, "cost": None, "model": None}
+        return {"text": clip(str(d), limit), "usage": None, "cost": None, "model": None}
     text = next((d[k] for k in ("result", "text", "message", "content", "response") if isinstance(d.get(k), str)), "")
     cost = d.get("total_cost_usd")
-    return {"text": text[:CLIP], "usage": d.get("usage") if isinstance(d.get("usage"), dict) else None,
+    return {"text": clip(text, limit), "usage": d.get("usage") if isinstance(d.get("usage"), dict) else None,
             "cost": float(cost) if isinstance(cost, (int, float)) else None,
             "model": d.get("model") if isinstance(d.get("model"), str) else None}
 
@@ -197,7 +206,8 @@ class Runner:
         except OSError as e:
             out, err, code = "", f"could not start grok: {e}", 127
         self.child = None
-        return code, (result_of(out) if out.strip() else {"text": "", "usage": None, "cost": None, "model": None}), err
+        limit = REVIEW_CLIP if getattr(self.a, "review", None) else CLIP   # a review's findings are paid for: all kept
+        return code, (result_of(out, limit) if out.strip() else {"text": "", "usage": None, "cost": None, "model": None}), err
 
     def loop(self) -> None:
         signal.signal(signal.SIGTERM, self.stop)

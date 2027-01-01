@@ -105,8 +105,8 @@ def month_start(now: float | None = None) -> str:
 
 def review_cost(db: DB, cwd: str, since: str | None = None) -> float | None:
     """What Grok recorded in a review's worktree (its turns since `since`). None when it recorded nothing yet."""
-    r = db.query("SELECT COUNT(*) n, SUM(usd) usd FROM grok_turns WHERE cwd=? AND ended_at>=?",
-                 (os.path.realpath(cwd) if os.path.isdir(cwd) else cwd, since or ""))[0]
+    r = db.query("SELECT COUNT(*) n, SUM(usd) usd FROM grok_turns WHERE cwd IN (?, ?) AND ended_at>=?",
+                 (os.path.realpath(cwd), cwd, since or ""))[0]
     return round(r["usd"], 4) if r["n"] and r["usd"] is not None else None
 
 
@@ -122,7 +122,7 @@ def _review_folders(db: DB) -> list[str]:
         if isinstance(v, dict) and v.get("by") == "grok" and isinstance(v.get("worktree"), str):
             out.add(v["worktree"])
     out |= {w["path"] for w in db.query("SELECT path FROM worktrees WHERE agent='grok' AND branch LIKE 'review/grok/%'")}
-    return sorted(out)
+    return sorted({os.path.realpath(x) for x in out} | out)   # the runner's folder is real; a record may be a link
 
 
 def month_reviews(db: DB, now: float | None = None) -> float:

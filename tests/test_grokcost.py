@@ -182,8 +182,21 @@ class DiffReviewTest(ChecksBase):
     def test_changed_names_and_their_callers(self):
         diff = "@@ -1,3 +1,4 @@ def alpha(x):\n+def beta(y):\n+    return gamma(y)\n"
         self.assertEqual(review.changed_names(diff), ["alpha", "beta"])
-        commit(self.repo, "u.py", "def beta(y):\n    return 1\n\nbeta(2)\n", "use")
-        self.assertIn("u.py:4:beta(2)", review.callers_of(str(self.repo), ["beta"]))
+        commit(self.repo, "u.py", "def beta(y):\n    return 1\n\nbeta(2)\nx = alphabeta(3)\nbeta\n", "use")
+        found = review.callers_of(str(self.repo), ["beta"])
+        self.assertIn("u.py:4:beta(2)", found)                              # a call with arguments (Reviewer #221)
+        self.assertNotIn("alphabeta", found)                                # another name that contains it
+        self.assertNotIn("u.py:6:", found)                                  # a mention, not a call
+
+    def test_a_diff_review_keeps_the_owner_s_review_tier_effort(self):
+        self.start(mode="diff")
+        self.assertIsNone(self.g.kw.get("effort"))                          # no override (Reviewer #221)
+
+    def test_a_failed_grok_turn_is_handed_over_with_its_cause(self):
+        out = self.start(mode="diff")
+        self.assertIsNone(review.record_diff(self.db, self.data, out["session_id"], "[grok exited with code 1]\nnot signed in", 1))
+        it = {"session_id": out["session_id"], "worktree": out["worktree"], "started_at": iso(), "pr": 7}
+        self.assertIn("its Grok turn failed (exit 1: not signed in)", reviewq._grok_stop(self.db, self.data, it, None, time.time()))
 
 
 class QueueTest(DiffReviewTest):
@@ -229,3 +242,58 @@ class QueueTest(DiffReviewTest):
         reviewq.enqueue(self.db, str(self.repo), 7, "grok", self.builder)
         self.tick()
         self.assertIn("reported 2 finding(s)", self.g.sent[-1])
+
+
+class LongReplyTest(TempCase):
+    def test_a_long_reply_keeps_its_last_lines_and_a_review_keeps_all(self):
+        text = "x" * 50_000 + "\nFINDINGS: 3"
+        self.assertTrue(grok_runner.clip(text).endswith("FINDINGS: 3"))
+        self.assertLessEqual(len(grok_runner.clip(text)), grok_runner.CLIP)
+        self.assertEqual(grok_runner.result_of(json.dumps({"text": text}), grok_runner.REVIEW_CLIP)["text"], text)
+
+    def test_a_long_report_is_mailed_in_parts_under_the_limit(self):
+        from nightdesk import handoff, mail
+        text = "".join(f"{i}. file.py:{i} a finding worth reading\n" for i in range(2000)) + "y" * 45_000
+        ps = handoff.parts(text)
+        self.assertGreater(len(ps), 2)
+        self.assertTrue(all(len(p) <= mail.MAX_CHARS for p in ps))
+        self.assertTrue(ps[0].startswith(f"(part 1 of {len(ps)})"))
+        self.assertEqual("".join(p.split("\n", 1)[1] for p in ps), text)
+        self.assertEqual(handoff.parts("short"), ["short"])
+
+    def test_a_review_folder_behind_a_link_still_counts(self):
+        real = self.tmp / "real" / "r.grok-pr-1"
+        real.mkdir(parents=True)
+        (self.tmp / "link").symlink_to(self.tmp / "real")
+        with self.db as conn:
+            conn.execute("INSERT INTO review_queue(pr, repo, head, kind, caller, state, created_at, worktree) VALUES"
+                         " (1, 'r', 'h', 'grok', 'owner', 'done', ?, ?)", (iso(), str(self.tmp / "link" / "r.grok-pr-1")))
+            conn.execute("INSERT INTO grok_turns(path, turn, ended_at, cwd, usd) VALUES ('u', 1, ?, ?, 2.0)",
+                         (iso(), os.path.realpath(real)))
+        self.assertEqual(grokcost.month_reviews(self.db), 2.0)
+        self.assertEqual(grokcost.review_cost(self.db, str(self.tmp / "link" / "r.grok-pr-1")), 2.0)
+
+
+class RetryTest(QueueTest):
+    def test_a_failed_turn_is_tried_once_more_then_goes_to_claude_code(self):
+        reviewq.set_slots(self.db, self.data, True, "owner", ["grok"])
+        reviewq.enqueue(self.db, str(self.repo), 7, "grok", self.builder)
+        self.tick()
+        r = dict(self.db.query("SELECT * FROM review_queue WHERE kind='grok' AND state='running'")[0])
+        with self.db as conn:
+            ledger.set_live(conn, r["session_id"])
+        review.record_diff(self.db, self.data, r["session_id"], "network down", 2)
+        self.assertEqual(self.tick(), ["#7 grok: failed, queued once more"])
+        again = dict(self.db.query("SELECT * FROM review_queue WHERE kind='grok' AND state='queued'")[0])
+        self.assertEqual(again["attempts"], 1)
+        self.assertGreater(again["not_before"], time.time() + 60)
+        self.assertIn("queued once more", self.db.query("SELECT text FROM messages ORDER BY id DESC LIMIT 1")[0]["text"])
+        self.assertFalse(self.db.query("SELECT 1 FROM review_queue WHERE kind='code-review'"))
+        self.tick(time.time() + reviewq.RETRY_AFTER + 1)                     # the retry starts
+        r2 = dict(self.db.query("SELECT * FROM review_queue WHERE kind='grok' AND state='running'")[0])
+        with self.db as conn:
+            ledger.set_live(conn, r2["session_id"])
+        review.record_diff(self.db, self.data, r2["session_id"], "network down", 2)
+        out = self.tick(time.time() + reviewq.RETRY_AFTER + 2)
+        self.assertTrue(out and "handed to Claude Code" in out[0])
+        self.assertEqual(self.db.query("SELECT state FROM review_queue WHERE kind='code-review'")[0]["state"], "queued")

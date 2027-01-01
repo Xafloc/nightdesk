@@ -751,7 +751,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
   the per-review cap buys (`grokcost.steps`, `PER_CALL` measured). Before a Grok review starts, a spent monthly
   budget (`grokcost.over_budget`, UTC month, every turn in a folder a Grok review ran in) hands it to Claude Code's
   /code-review (`reviewq._to_claude`, one line to the chief and the caller); a running one that cost the cap or more
-  without recording, or a diff-only reply with no count (`_grok_stop`), is ended and handed over the same way. The
+  without recording, or a diff-only reply with no count (`_grok_stop`), is ended and handed over the same way; a
+  Grok turn that failed (exit not 0: sign-in, network; `review_failed_<sid>`) is said with its cause and queued once more
+  (`_retry_grok`, `RETRY_AFTER`), then handed over. A long reply is kept whole and mailed in parts (`handoff.parts`). The
   usage card reads `grokcost.totals` (every Grok turn on this machine) once any are copied.
 - Reviews go through the queue (`reviewq.py`, owner via the chief, 2026-12-24): `nd review` and `nd checks --start`
   only enqueue (one item per PR head and kind, never a duplicate). `reviewq.dispatch` (clock) runs one review per slot

@@ -175,8 +175,10 @@ def callers_of(cwd: str, names: list[str], per: int = 8) -> str:
     """Where each changed name is used in the tree at the reviewed head (git grep), a few lines each."""
     out, size = [], 0
     for n in names:
-        hits = _git_out(cwd, "grep", "-n", "-w", "-I", "--", n + "(") or _git_out(cwd, "grep", "-n", "-w", "-I", "--", n) or ""
-        lines = [h[:240] for h in hits.splitlines() if not FINDINGS.match(h)][:per]
+        # a fixed-string grep, then a word-boundary call match here: `git grep -w "name("` misses `name(1)` (Reviewer #221)
+        call = re.compile(r"\b" + re.escape(n) + r"\s*\(")
+        hits = (_git_out(cwd, "grep", "-n", "-I", "-F", "--", n) or "").splitlines()
+        lines = [h[:240] for h in hits if call.search(h.split(":", 2)[-1])][:per]
         if not lines:
             continue
         block = f"## {n}\n" + "\n".join(lines) + "\n"
@@ -209,7 +211,8 @@ def diff_prompt(pr: dict, cwd: str, caller: tuple | None, since: str | None = No
             f"{built}. The change is `git diff {rng}`, below in full, with the call sites of what it changes.{follow}\n\n"
             "You have no tools and one reply: everything you need is here. Review it for real problems: wrong "
             "behaviour, lost or corrupted data, security, a broken caller, a missing test for risky logic. Give each with "
-            "file:line, how serious it is, and why. Say what the diff alone could not tell you. No style notes.\n\n"
+            "file:line, how serious it is, and why. Say what the diff alone could not tell you. No style notes. Keep the "
+            "whole reply under 15,000 characters.\n\n"
             "End your reply with one line on its own, exactly `FINDINGS: N`, where N is how many problems you reported "
             "(0 for none). Nightdesk records the review from that line.\n\n"
             f"# Files\n{stat}\n# Diff\n{diff}{cut}\n\n# Call sites at the head\n{callers_of(cwd, changed_names(diff)) or '(none found)'}\n")
@@ -219,7 +222,13 @@ def record_diff(db: DB, data, sid: str, text: str, exit_code) -> dict | None:
     """A diff-only review's reply, recorded as its review (handoff.drain). None when it is not one, is recorded
     already, failed, or gave no `FINDINGS: N` line (the queue then hands it to Claude Code)."""
     rv = of(db, sid)
-    if not rv or rv.get("mode") != "diff" or exit_code not in (0, None):
+    if not rv or rv.get("mode") != "diff":
+        return None
+    if exit_code not in (0, None):        # said when the queue hands it over (reviewq._grok_stop), never a missing count
+        last = next((ln.strip() for ln in reversed((text or "").splitlines()) if ln.strip()), "no words")
+        with db as conn:
+            conn.execute("INSERT INTO kv(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                         (f"review_failed_{sid}", f"exit {exit_code}: {last[:300]}"))
         return None
     if db.query("SELECT 1 FROM checks WHERE kind='review' AND session_id=? AND pr=?", (sid, rv.get("pr"))):
         return None
@@ -310,7 +319,6 @@ def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, ca
     out = control.launch(db, data, tmux, adapter, settings, cwd=wt["path"], name=name, prompt=text,
                          parent_session_id=caller if caller != "owner" else None, worktree=wt, read_only=True,
                          worker=True, role="review1" if code_review else "review2",
-                         effort="medium" if mode == "diff" else None,
                          review={"mode": mode, "max_turns": 1 if mode == "diff" else max_turns} if mode else None)
     with db as conn:
         conn.execute("INSERT INTO kv(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
