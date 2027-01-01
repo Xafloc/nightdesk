@@ -351,7 +351,7 @@ class MergedBaseTest(DiffReviewTest):
         subprocess.run(["git", "-C", str(self.repo), "checkout", "-q", "-b", "side", self.base], check=True)
         commit(self.repo, "other.txt", "someone else's work\n", "other")
         subprocess.run(["git", "-C", str(self.repo), "checkout", "-q", "-"], check=True)
-        subprocess.run(["git", "-C", str(self.repo), "merge", "-q", "--no-edit", "side"], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "-c", "user.name=T", "-c", "user.email=t@example.invalid", "merge", "-q", "--no-edit", "side"], check=True)
         self.info["headRefOid"] = head(self.repo)
         out = self.start(mode="diff", since={"sha": first, "findings": 1})
         self.assertIsNone(review.of(self.db, out["session_id"])["since"])
