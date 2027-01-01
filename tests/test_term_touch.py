@@ -18,7 +18,8 @@ function touch(y) { return { touches: [{ clientX: 10, clientY: y }], prevented: 
   preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } }; }
 function run(mode, ys) {
   fired.length = 0;
-  const h = holderOf(), t = { modes: { mouseTrackingMode: mode }, element: { dispatchEvent: (e) => fired.push(e.deltaY) } };
+  const h = holderOf(), t = { rows: 20, modes: { mouseTrackingMode: mode }, element: {
+    querySelector: () => ({ clientHeight: 340 }), dispatchEvent: (e) => fired.push([e.deltaY, e.deltaMode]) } };
   touchScroll(h, t);
   const moves = [];
   h.on.touchstart.f(touch(ys[0]));
@@ -26,7 +27,9 @@ function run(mode, ys) {
   h.on.touchend.f({});
   return { fired: fired.slice(), prevented: moves, passive: h.on.touchmove.o.passive };
 }
-console.log(JSON.stringify([run("vt200", [300, 296, 280, 250, 270]), run("none", [300, 250, 200]), run("any", [300, 303])]));
+const slow = []; for (let y = 300; y >= 100; y -= 2) slow.push(y);
+console.log(JSON.stringify([run("vt200", [300, 296, 280, 200, 190, 100, 300]), run("none", [300, 250, 200]), run("any", [300, 303]),
+  run("drag", slow), run("drag", [300, 100])]));
 """
 
 
@@ -41,12 +44,15 @@ class TouchScroll(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_drag_becomes_wheel_only_with_mouse_events(self):
-        fn = re.search(r"const TOUCH_SLOP = \d+;\nfunction touchScroll\(holder, t\) \{.*?\n\}\n", JS, re.S).group(0)
+        fn = re.search(r"const TOUCH_SLOP = \d+, ROWS_PER_NOTCH = \d+;\nfunction touchScroll\(holder, t\) \{.*?\n\}\n", JS, re.S).group(0)
         out = subprocess.run(["node", "-e", fn + HARNESS], capture_output=True, text=True, check=True)
-        tracked, plain, tap = json.loads(out.stdout)
-        # Under the slop nothing moves; then each move scrolls by the finger's travel, up the screen = down the text.
-        self.assertEqual(tracked["fired"], [20, 30, -20])
-        self.assertEqual(tracked["prevented"], [False, True, True, True])
+        tracked, plain, tap, slow, fast = json.loads(out.stdout)
+        # Rows are 17 px, so a notch (tmux's 5 lines) is 85 px of travel, the rest kept; up the screen = down the text.
+        self.assertEqual(tracked["fired"], [[1, 1], [1, 1], [-1, 1], [-1, 1]])
+        self.assertEqual(tracked["prevented"], [False, True, True, True, True, True])
+        # Speed does not change the distance: 200 px is two notches whether in 2 px steps or in one move.
+        self.assertEqual(slow["fired"], [[1, 1], [1, 1]])
+        self.assertEqual(fast["fired"], [[1, 1], [1, 1]])
         self.assertFalse(tracked["passive"])            # preventDefault must work, or the page scrolls instead
         self.assertEqual(plain["fired"], [])             # xterm's own touch scrolling is left alone
         self.assertEqual(plain["prevented"], [False, False])
