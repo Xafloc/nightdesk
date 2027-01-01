@@ -90,7 +90,8 @@ def result_of(out: str, limit: int = CLIP) -> dict:
         return {"text": clip(str(d), limit), "usage": None, "cost": None, "model": None}
     text = next((d[k] for k in ("result", "text", "message", "content", "response") if isinstance(d.get(k), str)), "")
     cost = d.get("total_cost_usd")
-    return {"text": clip(text, limit), "usage": d.get("usage") if isinstance(d.get("usage"), dict) else None,
+    return {"text": clip(text, limit), "stop": d.get("stopReason") if isinstance(d.get("stopReason"), str) else None,
+            "usage": d.get("usage") if isinstance(d.get("usage"), dict) else None,
             "cost": float(cost) if isinstance(cost, (int, float)) else None,
             "model": d.get("model") if isinstance(d.get("model"), str) else None}
 
@@ -181,7 +182,8 @@ class Runner:
                                  **({"acpSessionId": r["acp"]} if r.get("acp") else {})})
         write_whole(os.path.join(self.done_dir, f"{int(time.time() * 1000)}-{self.a.session_id}.json"),
                     {"sessionId": self.a.session_id, "cwd": self.a.cwd, "fromSession": frm, "msgId": item.get("msg_id"),
-                     "exit": code, "text": r["text"], "costUsd": r["cost"], "usage": r["usage"], "ts": ts})
+                     "exit": code, "text": r["text"], "costUsd": r["cost"], "usage": r["usage"], "ts": ts,
+                     "stopReason": r.get("stop")})
         os.replace(path, path + ".done")
         print(f"── Grok · {ts[11:19]} " + "─" * 30, flush=True)
         print(r["text"] or "(no reply text)", flush=True)
@@ -206,6 +208,10 @@ class Runner:
         except OSError as e:
             out, err, code = "", f"could not start grok: {e}", 127
         self.child = None
+        try:                                     # the prompt file held the whole diff: gone once the turn is over
+            os.unlink(os.path.join(self.run_dir, f"prompt-{self.a.session_id}.txt"))
+        except OSError:
+            pass
         limit = REVIEW_CLIP if getattr(self.a, "review", None) else CLIP   # a review's findings are paid for: all kept
         return code, (result_of(out, limit) if out.strip() else {"text": "", "usage": None, "cost": None, "model": None}), err
 

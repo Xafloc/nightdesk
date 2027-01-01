@@ -90,9 +90,10 @@ def sync(db: DB, config_dir=None) -> int:
                 for row in rows:
                     added += conn.execute("INSERT OR IGNORE INTO grok_turns(path, turn, ended_at, cwd, usd, tokens,"
                                           " cache_read, calls) VALUES (?,?,?,?,?,?,?,?)", row).rowcount
-    with db as conn:
-        conn.execute("INSERT INTO kv(key, value) VALUES ('grokcost_seen', ?) ON CONFLICT(key) DO UPDATE SET"
-                     " value=excluded.value", (json.dumps(now_seen),))
+    if now_seen != seen:                  # written only when a file changed, not every tick
+        with db as conn:
+            conn.execute("INSERT INTO kv(key, value) VALUES ('grokcost_seen', ?) ON CONFLICT(key) DO UPDATE SET"
+                         " value=excluded.value", (json.dumps(now_seen),))
     return added
 
 

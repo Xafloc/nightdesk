@@ -254,7 +254,14 @@ def _earlier(db: DB, it: dict) -> dict | None:
     it (owner item 801). review.start checks that it is an ancestor of the new head."""
     r = db.query("SELECT sha, findings, text FROM checks WHERE kind='review' AND agent='grok' AND pr=? AND repo IN (?, ?)"
                  " AND sha<>? ORDER BY id DESC LIMIT 1", (it["pr"], it["repo"], _key(it["repo"]), it["head"]))
-    return {"sha": r[0]["sha"], "findings": r[0]["findings"], "text": r[0]["text"]} if r else None
+    if not r:
+        return None
+    sid = db.query("SELECT session_id FROM checks WHERE kind='review' AND agent='grok' AND pr=? AND sha=? ORDER BY id"
+                   " DESC LIMIT 1", (it["pr"], r[0]["sha"]))
+    from . import review
+    if sid and (review.of(db, sid[0]["session_id"]) or {}).get("truncated"):
+        return None                              # that review never saw all of its diff: the whole PR again
+    return {"sha": r[0]["sha"], "findings": r[0]["findings"], "text": r[0]["text"]}
 
 
 def _asks_trust(db: DB, sid: str) -> bool:
@@ -299,6 +306,14 @@ def _retried(db: DB, r: dict) -> bool:
 
 def _level_mode(it: dict) -> str:
     return "deep" if it.get("level") == "deep" else "diff"
+
+
+def _grok_covered(db: DB, it: dict, head: str) -> bool:
+    """A Grok review recorded on this head covers this item (its mode, or deep for a diff-only one)."""
+    from . import review
+    return any(_covers(_mode_of(review.of(db, c["session_id"])), _level_mode(it)) for c in db.query(
+        "SELECT session_id FROM checks WHERE kind='review' AND agent='grok' AND pr=? AND sha=? AND repo IN (?, ?)",
+        (it["pr"], head, it["repo"], _key(it["repo"]))))
 
 
 def _covers(done: str, asked: str) -> bool:
@@ -457,6 +472,9 @@ def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = N
     from . import review
     now = time.time() if now is None else now
     did = []
+    with db as conn:                             # Grok rows queued before modes (level 'medium') are diff-only ones
+        conn.execute("UPDATE review_queue SET level='diff' WHERE kind='grok' AND level NOT IN ('diff','deep')"
+                     " AND state IN ('queued','running')")
     for kind, slot in SLOTS.items():
         run = db.query("SELECT * FROM review_queue WHERE kind=? AND state='running' ORDER BY id", (kind,))
         busy = False
@@ -514,7 +532,9 @@ def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = N
         it = dict(nxt[0])
         if kind == "grok":
             from . import grokcost
-            if grokcost.over_budget(db, now):        # the month's Grok review budget is spent: Claude Code reviews
+            if _grok_covered(db, it, it["head"]):     # already reviewed: cancelled below, never handed to Claude Code
+                pass
+            elif grokcost.over_budget(db, now):      # the month's Grok review budget is spent: Claude Code reviews
                 with db as conn:
                     took = conn.execute("UPDATE review_queue SET state='cancelled', note=?, ended_at=? WHERE id=? AND"
                                         " state='queued'", ("the month's Grok review budget is spent",
@@ -540,6 +560,8 @@ def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = N
             " AND c.agent=?", (it["pr"], now_head, it["repo"], _key(it["repo"]), slot["agent"]))
             if bool((review.of(db, c["session_id"]) or {}).get("code_review")) == (kind == "code-review")
             and (kind != "grok" or _covers(_mode_of(review.of(db, c["session_id"])), _level_mode(it)))]
+        if kind == "grok" and not covered and _grok_covered(db, it, now_head):
+            covered = [True]
         other = db.query("SELECT 1 FROM review_queue WHERE pr=? AND repo=? AND kind=? AND head=? AND state='running'"
                          " AND id<>?" + (" AND level=?" if kind == "grok" else ""),
                          (it["pr"], it["repo"], kind, now_head, it["id"]) + ((it.get("level"),) if kind == "grok" else ()))
@@ -550,6 +572,16 @@ def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = N
                               ledger.now_iso(), it["id"]))
             did.append(f"#{it['pr']} {kind}: cancelled (head already covered)")
             continue
+        if kind == "grok":                       # again, at the head GitHub gives now: a new head is a new paid review
+            from . import grokcost
+            if grokcost.over_budget(db, now):
+                with db as conn:
+                    conn.execute("UPDATE review_queue SET state='cancelled', note=?, ended_at=? WHERE id=?",
+                                 ("the month's Grok review budget is spent", ledger.now_iso(), it["id"]))
+                _to_claude(db, {**it, "head": now_head}, f"this month's Grok review budget is spent "
+                           f"(${grokcost.month_reviews(db, now):.2f} of ${grokcost.budget(db):.2f}, Admin, Agents).")
+                did.append(f"#{it['pr']} {kind}: handed to Claude Code (budget)")
+                continue
         try:
             grok = {}
             if kind == "grok":                   # owner item 801: diff-only (re-reviews only the new commits), or deep
@@ -576,8 +608,10 @@ def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = N
             conn.execute("UPDATE review_queue SET session_id=?, worktree=?, head=? WHERE id=?",
                          (out["session_id"], out["worktree"], now_head, it["id"]))
             if now_head != it["head"]:           # the PR moved on while it waited: this review covers the new head
+                # (a diff-only Grok review never covers a queued --deep one: _covers)
                 conn.execute("UPDATE review_queue SET state='cancelled', note='covered by an earlier item', ended_at=?"
-                             " WHERE pr=? AND repo=? AND kind=? AND head=? AND state='queued' AND id<>?",
+                             " WHERE pr=? AND repo=? AND kind=? AND head=? AND state='queued' AND id<>?"
+                             + (" AND level<>'deep'" if kind == "grok" and _level_mode(it) == "diff" else ""),
                              (ledger.now_iso(), it["pr"], it["repo"], kind, now_head, it["id"]))
         did.append(f"#{it['pr']} {kind}: started")
     return did
