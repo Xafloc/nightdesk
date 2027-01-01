@@ -9,6 +9,7 @@ words last, marked as unchecked. The receiver is asked to rerun the tests in its
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shlex
@@ -17,7 +18,10 @@ import time
 from pathlib import Path
 
 from . import budget, ledger, mail, registry, worktrees
+from .control import Refused
 from .db import DB
+
+log = logging.getLogger("nightdesk")
 
 DONE_KEEP_DAYS = 7
 TEST_TIMEOUT = 15 * 60
@@ -70,6 +74,9 @@ def run_tests(db: DB, sid: str, cwd: str, cmd: str, timeout: int = TEST_TIMEOUT)
 
 
 WORDS_MAX = 14_000             # under mail.MAX_CHARS with room for the git record
+REVIEW_PARTS = 3               # a review's report in at most this many messages (mail.AGENT_PER_HOUR is 30 a sender)
+SEND_TRIES = 5                 # a report part refused this many ticks: its words are given up, said in one message
+HOURLY = "in the last hour"    # mail.send's words for a sender past AGENT_PER_HOUR
 CMD_MAX = 200                  # a listed test command, shortened
 
 
@@ -125,8 +132,9 @@ def report(db: DB, sid: str, since: str | None, text: str, exit_code: int | None
     from .mail import MAX_CHARS
     room = MAX_CHARS - len("\n".join(lines + tail)) - 200
     room = max(1000, min(WORDS_MAX, room))
-    if rv:                                       # a review's findings are paid for: kept whole, drain mails them in parts
-        room = len(words)
+    if rv:                                       # a review's findings are paid for: up to REVIEW_PARTS messages, well
+        # (room for the split at line ends, which leaves each part short by at most a line)
+        room = max(room, REVIEW_PARTS * (MAX_CHARS - 40) - len("\n".join(lines + tail)) - 6000)   # under the hourly limit
     if len(words) > room:                        # a long review was once cut off here and its findings lost
         words = words[:room] + f"\n[… cut at {room:,} characters: the rest is in its window]"
     return "\n".join(lines + ["", "Its own words (not checked by Nightdesk):", words] + tail)
@@ -206,6 +214,12 @@ def parts(text: str, size: int | None = None) -> list[str]:
     return [f"(part {i} of {len(out)})\n{p}" for i, p in enumerate(out, 1)]
 
 
+def _progress(db: DB, key: str, done_n: int, tries: int) -> None:
+    with db as conn:
+        conn.execute("INSERT INTO kv(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                     (key, json.dumps([done_n, tries])))
+
+
 def drain(db: DB, data: Path, limit: int = 20) -> int:
     """Finished turns of every second agent: record the cost, mail the report. Each file is handled once."""
     sent = 0
@@ -240,24 +254,58 @@ def drain(db: DB, data: Path, limit: int = 20) -> int:
             prev = db.query("SELECT value FROM kv WHERE key=?", (f"handoff_since_{sid}",))
             since = prev[0]["value"] if prev else ""
             text = report(db, sid, since, str(t.get("text") or ""), t.get("exit"))
+            pending = False
             for to in recipients(db, sid, t.get("fromSession")):
+                # each recipient's progress is kept (Reviewer #223): a retry never sends a part twice, a refused part
+                # waits for the next tick (the hourly limit passes), and after SEND_TRIES the words are given up once
+                key = f"report_sent:{agent}:{f.name}:{to}"
+                got = db.query("SELECT value FROM kv WHERE key=?", (key,))
+                done_n, tries = (json.loads(got[0]["value"]) if got else [0, 0])
+                if done_n < 0:
+                    continue                 # this recipient has it (or its words were given up and it was told)
+                from .leaks import find
+                ps = parts(text) if not find(text) else []     # key-shaped words: never sent, the fallback instead
                 try:
-                    from .leaks import refuse_secrets
-                    # key-shaped words are checked whole first, so those never go out half sent; parts() keeps each
-                    # under the length limit
-                    refuse_secrets(text, "the report")
-                    for part in parts(text):   # a long review's findings are paid for: sent whole, in parts
+                    for i, part in enumerate(ps):
+                        if i < done_n:
+                            continue
                         mail.send(db, to, part, sender=sid, kind="mail", fyi=True)
-                except Exception as e:      # refused (key-shaped words, too long): the report goes without its words
-                    mail.send(db, to, report(db, sid, since, f"(its words were not sent: {e})", t.get("exit")),
-                              sender=sid, kind="mail", fyi=True)
-                sent += 1
+                        done_n = i + 1
+                        _progress(db, key, done_n, tries)
+                    if not ps:
+                        raise Refused("its words look like a key, so they were not sent")
+                    _progress(db, key, -1, tries)
+                    sent += 1
+                except Exception as e:
+                    if ps and HOURLY in str(e):   # the sender's hourly limit: it passes, so wait without counting
+                        _progress(db, key, done_n, tries)
+                        pending = True
+                        continue
+                    tries += 1
+                    if tries < SEND_TRIES and done_n and ps:
+                        _progress(db, key, done_n, tries)
+                        pending = True
+                        continue
+                    try:                     # the report without its words, once; a refusal here is never raised
+                        note = (f"(its words were not sent: {e}" + (f"; {done_n} of {len(ps)} parts went" if done_n else "")
+                                + ")")
+                        mail.send(db, to, report(db, sid, since, note, t.get("exit")), sender=sid, kind="mail", fyi=True)
+                        sent += 1
+                    except Exception as e2:
+                        if tries < SEND_TRIES:
+                            _progress(db, key, done_n, tries)
+                            pending = True
+                            continue
+                        log.warning("handoff: report for %s to %s given up: %s", sid, to, e2)
+                    _progress(db, key, -1, tries)
+            if pending:
+                continue                     # the file stays for the next tick; recipients already done are skipped
             with db as conn:
                 conn.execute("INSERT INTO kv(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                              (f"handoff_since_{sid}", ledger.now_iso()))
             os.replace(f, handled / f.name)
             with db as conn:
-                conn.execute("DELETE FROM kv WHERE key=?", (mark,))
+                conn.execute("DELETE FROM kv WHERE key=? OR key LIKE ?", (mark, f"report_sent:{agent}:{f.name}:%"))
         cutoff = time.time() - DONE_KEEP_DAYS * 86400
         for old in handled.glob("*"):
             try:

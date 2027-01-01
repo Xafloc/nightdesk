@@ -207,8 +207,18 @@ def callers_of(cwd: str, names: list[str], per: int = 8) -> str:
     return "\n".join(out)
 
 
+def _unseen(diff: str, limit: int) -> list[str]:
+    """The files of a diff that a cut at `limit` characters hides, whole or in part."""
+    out = []
+    for m in re.finditer(r"^diff --git a/(.+?) b/", diff, re.M):
+        nxt = diff.find("\ndiff --git ", m.start() + 1)
+        if (len(diff) if nxt < 0 else nxt) > limit:
+            out.append(m.group(1))
+    return out
+
+
 def diff_prompt(pr: dict, cwd: str, caller: tuple | None, since: str | None = None, earlier: int | None = None,
-                earlier_text: str | None = None, meta: dict | None = None) -> str:
+                earlier_text: str | None = None, meta: dict | None = None, unseen: list[str] | None = None) -> str:
     """A diff-only review (owner item 801): one model call, no tools. The change (or, after an earlier review on
     `since`, only what came after it) and the call sites of what it changes are in the prompt; the reply ends with
     `FINDINGS: N`, which Nightdesk records (record_diff)."""
@@ -216,13 +226,19 @@ def diff_prompt(pr: dict, cwd: str, caller: tuple | None, since: str | None = No
     rng = f"{base[:9]}..{pr['headRefOid'][:9]}"
     stat = _git_out(cwd, "diff", "--stat=160", f"{base}..{pr['headRefOid']}") or ""
     diff = _git_out(cwd, "diff", "-U6", "--no-color", f"{base}..{pr['headRefOid']}")
-    if since and diff == "":            # nothing new since the last review (an empty commit to re-run CI): the whole PR
+    if since and diff == "" and not unseen:   # nothing new since the last review (an empty commit): the whole PR
         return diff_prompt(pr, cwd, caller, meta=meta)
+    if since and unseen:                 # the earlier review's diff was cut (Reviewer #223): the files it never saw
+        more = _git_out(cwd, "diff", "-U6", "--no-color", f"{pr['base_sha']}..{pr['headRefOid']}", "--", *unseen[:200])
+        if more:
+            diff = (diff or "") + more
+            stat = stat + f"(and, from the whole PR, {len(unseen)} file(s) the earlier review could not see)\n"
     if not diff:                        # never "below in full" over nothing: an empty diff would be recorded clean
         raise Refused(f"git could not give the diff {rng} here, so there is nothing to review.")
     cut = ""
-    if meta is not None:
-        meta["truncated"] = len(diff) > DIFF_MAX     # a later re-review then covers the whole PR (reviewq._earlier)
+    if meta is not None:                             # a later re-review adds the files this one could not see
+        meta["truncated"] = len(diff) > DIFF_MAX
+        meta["unseen"] = _unseen(diff, DIFF_MAX) if meta["truncated"] else []
     if len(diff) > DIFF_MAX:
         cut = (f"\n\n[The diff is {len(diff):,} characters; only the first {DIFF_MAX:,} are here. Say in your review "
                "which files you could not see.]")
@@ -360,7 +376,8 @@ def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, ca
         since_sha = None                     # a merge since (the base brought in): its commits are not the PR's own,
                                              # so the whole PR again (Reviewer #221); unreadable counts as a merge
     meta = {}
-    text = (diff_prompt(info, wt["path"], who, since_sha, (since or {}).get("findings"), (since or {}).get("text"), meta)
+    text = (diff_prompt(info, wt["path"], who, since_sha, (since or {}).get("findings"), (since or {}).get("text"), meta,
+                        (since or {}).get("unseen") if since_sha else None)
             if mode == "diff"
             else prompt_for(info, reviewer, who, nd_command(), code_review, chief, level,
                             max_turns if mode == "deep" else None))
@@ -375,7 +392,8 @@ def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, ca
                                                                  "code_review": code_review, "head": info["headRefOid"],
                                                                  "worktree": wt["path"], "mode": mode,
                                                                  "since": since_sha,
-                                                                 "truncated": bool(meta.get("truncated"))})))
+                                                                 "truncated": bool(meta.get("truncated")),
+                                                                 "unseen": meta.get("unseen") or []})))
     return {**out, "reviewer": reviewer, "worktree": wt["path"], "pr": pr}
 
 

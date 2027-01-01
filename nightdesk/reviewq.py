@@ -259,9 +259,11 @@ def _earlier(db: DB, it: dict) -> dict | None:
     sid = db.query("SELECT session_id FROM checks WHERE kind='review' AND agent='grok' AND pr=? AND sha=? ORDER BY id"
                    " DESC LIMIT 1", (it["pr"], r[0]["sha"]))
     from . import review
-    if sid and (review.of(db, sid[0]["session_id"]) or {}).get("truncated"):
-        return None                              # that review never saw all of its diff: the whole PR again
-    return {"sha": r[0]["sha"], "findings": r[0]["findings"], "text": r[0]["text"]}
+    rv = review.of(db, sid[0]["session_id"]) if sid else None
+    # after a cut diff, the delta plus the files that review could not see (the whole PR again would be cut the same
+    # way and pay more for nothing new, Reviewer #223)
+    return {"sha": r[0]["sha"], "findings": r[0]["findings"], "text": r[0]["text"],
+            "unseen": list((rv or {}).get("unseen") or [])}
 
 
 def _asks_trust(db: DB, sid: str) -> bool:
