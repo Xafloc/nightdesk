@@ -231,7 +231,8 @@ class QueueTest(DiffReviewTest):
         self.assertEqual(self.tick(), ["#7 grok: started"])
         it = dict(self.db.query("SELECT * FROM review_queue WHERE kind='grok'")[0])
         with self.db as conn:
-            ledger.set_live(conn, it["session_id"])
+            ledger.set_live(conn, it["session_id"])           # its one turn is over (idle, reply drained)
+            conn.execute("UPDATE sessions SET activity='idle', activity_at=? WHERE session_id=?", (iso(0), it["session_id"]))
             conn.execute("INSERT INTO grok_turns(path, turn, ended_at, cwd, usd) VALUES ('u', 1, ?, ?, 1.2)",
                          (iso(0), os.path.realpath(it["worktree"])))
         out = self.tick()
@@ -452,3 +453,35 @@ class DeepLimitTest(QueueTest):
         out = self.tick()
         self.assertTrue(out and "handed to Claude Code" in out[0] and "step limit" in out[0])
         self.assertEqual(self.db.query("SELECT state FROM review_queue WHERE kind='code-review'")[0]["state"], "queued")
+
+
+class LastRoundTest(QueueTest):
+    def test_the_count_line_may_wear_markdown(self):
+        for line in ("FINDINGS: 2", "`FINDINGS: 2`", "**FINDINGS: 2**", "- FINDINGS: 2", "**FINDINGS:** 2", "FINDINGS: 2."):
+            self.assertEqual(review.FINDINGS.findall("a review\n" + line), ["2"], line)
+        self.assertEqual(review.FINDINGS.findall("we found FINDINGS: 2 here"), [])       # only a line of its own
+
+    def test_nothing_new_since_the_last_review_means_the_whole_pr(self):
+        subprocess.run(["git", "-C", str(self.repo), "-c", "user.name=T", "-c", "user.email=t@example.invalid",
+                        "commit", "-q", "--allow-empty", "-m", "rerun ci"], check=True)
+        first, self.info["headRefOid"] = self.head, head(self.repo)
+        p = review.diff_prompt(self.info, str(self.repo), None, since=first, earlier=0)
+        self.assertIn("+line 449", p)
+        self.assertNotIn("An earlier review", p)
+
+    def test_a_deep_review_s_failed_turn_is_retried_with_its_cause(self):
+        out = self.start(mode="deep", max_turns=11)
+        review.record_diff(self.db, self.data, out["session_id"], "[grok exited with code 1]\nnot signed in", 1)
+        it = {"session_id": out["session_id"], "worktree": out["worktree"], "started_at": iso(), "pr": 7}
+        self.assertTrue(reviewq._grok_stop(self.db, self.data, it, None, time.time()).startswith(reviewq.TURN_FAILED))
+
+    def test_the_cap_waits_for_the_reply_to_be_drained(self):
+        out = self.start(mode="diff")
+        with self.db as conn:
+            ledger.set_live(conn, out["session_id"])
+            conn.execute("UPDATE sessions SET activity='working' WHERE session_id=?", (out["session_id"],))
+            conn.execute("INSERT INTO grok_turns(path, turn, ended_at, cwd, usd) VALUES ('u', 1, ?, ?, 5.0)",
+                         (iso(0), os.path.realpath(out["worktree"])))
+        s = self.db.query("SELECT status, activity, activity_at FROM sessions WHERE session_id=?", (out["session_id"],))
+        it = {"session_id": out["session_id"], "worktree": out["worktree"], "started_at": iso(1), "pr": 7}
+        self.assertIsNone(reviewq._grok_stop(self.db, self.data, it, s, time.time()))   # still working: not yet

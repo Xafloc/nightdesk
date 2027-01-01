@@ -338,7 +338,10 @@ def _grok_stop(db: DB, data, r: dict, s, now: float) -> str | None:
     """Why a running Grok review stops and goes to Claude Code, or None: it cost more than the per-review cap (what
     Grok recorded in its worktree), or a diff-only review's reply gave no `FINDINGS: N` line."""
     from . import grokcost, review
-    cost = grokcost.review_cost(db, r["worktree"] or "", r["started_at"]) if r.get("worktree") else None
+    # only once its turn is over and its reply drained (Grok writes usage.json before the runner's done file): never
+    # end a review whose paid reply is about to be recorded
+    over = _turn_over(db, data, r["session_id"], s)
+    cost = grokcost.review_cost(db, r["worktree"] or "", r["started_at"]) if r.get("worktree") and over else None
     if cost is not None and cost >= grokcost.cap(db):
         return (f"it reached the ${grokcost.cap(db):.2f} per-review cap (${cost:.2f} as Grok recorded it) without "
                 "recording a review.")

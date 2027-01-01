@@ -154,7 +154,8 @@ def prompt_for(pr: dict, reviewer: str, caller: tuple | None, nd: str, code_revi
 
 DIFF_MAX = 240_000          # characters of diff a diff-only review carries (about 60k tokens); past it, the rest named
 CALLERS_MAX = 30_000       # characters of call sites
-FINDINGS = re.compile(r"^\s*FINDINGS:\s*(\d+)\s*$", re.M)
+# the count line, bare or in markdown (`FINDINGS: 2`, **FINDINGS: 2**, "- FINDINGS: 2"): a model often dresses it
+FINDINGS = re.compile(r"^[\s>*_`#-]*FINDINGS[*_`]*:[*_`\s]*(\d+)[\s*_`.]*$", re.M)
 # added, kept and removed lines: a removed or renamed function's old name finds the callers it left behind
 _DEF = re.compile(r"^[-+ ]\s*(?:async\s+)?(?:def|function|class)\s+([A-Za-z_][A-Za-z0-9_]*)|"
                   r"^[-+ ]\s*(?:const|let)\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:async\s*)?\(", re.M)
@@ -210,6 +211,8 @@ def diff_prompt(pr: dict, cwd: str, caller: tuple | None, since: str | None = No
     rng = f"{base[:9]}..{pr['headRefOid'][:9]}"
     stat = _git_out(cwd, "diff", "--stat=160", f"{base}..{pr['headRefOid']}") or ""
     diff = _git_out(cwd, "diff", "-U6", "--no-color", f"{base}..{pr['headRefOid']}")
+    if since and diff == "":            # nothing new since the last review (an empty commit to re-run CI): the whole PR
+        return diff_prompt(pr, cwd, caller)
     if not diff:                        # never "below in full" over nothing: an empty diff would be recorded clean
         raise Refused(f"git could not give the diff {rng} here, so there is nothing to review.")
     cut = ""
@@ -239,13 +242,15 @@ def record_diff(db: DB, data, sid: str, text: str, exit_code) -> dict | None:
     """A diff-only review's reply, recorded as its review (handoff.drain). None when it is not one, is recorded
     already, failed, or gave no `FINDINGS: N` line (the queue then hands it to Claude Code)."""
     rv = of(db, sid)
-    if not rv or rv.get("mode") != "diff":
+    if not rv or rv.get("mode") not in ("diff", "deep"):
         return None
-    if exit_code not in (0, None):        # said when the queue hands it over (reviewq._grok_stop), never a missing count
+    if exit_code not in (0, None):      # either mode: a failed Grok turn is retried once, with its cause        # said when the queue hands it over (reviewq._grok_stop), never a missing count
         last = next((ln.strip() for ln in reversed((text or "").splitlines()) if ln.strip()), "no words")
         with db as conn:
             conn.execute("INSERT INTO kv(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                          (f"review_failed_{sid}", f"exit {exit_code}: {last[:300]}"))
+        return None
+    if rv.get("mode") != "diff":        # a deep review records itself (nd reviewed)
         return None
     if db.query("SELECT 1 FROM checks WHERE kind='review' AND session_id=? AND pr=?", (sid, rv.get("pr"))):
         return None
