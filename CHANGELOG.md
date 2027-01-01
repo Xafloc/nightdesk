@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.119
 
 - **One review result per reviewer.** When a reviewer records twice on the same commit (a first pass, then its finished
   review), `nd checks` shows only its latest result and says an earlier one was left out. Reviewers are told to record
