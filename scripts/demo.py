@@ -169,7 +169,6 @@ def seed(data: Path, config: Path) -> None:
     news.ensure_job(db)
     news.post(db, "TLDR: A new open-source coding agent framework shipped with first-class tmux support.\n\n"
                   "## AI coding agents\n- **Example release**: a fictional item for this demo. [Source](https://example.com)\n")
-    board.add(db, "note", "Billing Portal is waiting on a permission prompt.", by="board", session_id=sids["billing-portal"])
     board.add(db, "note", "Claims ETL: the dropped rows came from one partner's export.", by=chief,
               detail="Source: https://example.com/claims-etl/issues/42/docs/dropped-rows-investigation-notes-and-follow-up-plan")
     from nightdesk import prompts

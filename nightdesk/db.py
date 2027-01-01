@@ -239,6 +239,7 @@ CREATE TABLE IF NOT EXISTS items(
   follows       INTEGER,             -- the item this one follows up
   screen        INTEGER NOT NULL DEFAULT 0,  -- the owner must act on the host screen (a sign-in)
   yours         INTEGER NOT NULL DEFAULT 0,  -- the work is the owner's: a to-do, or a YES that hands it to them
+  own_window    INTEGER NOT NULL DEFAULT 0,  -- answered in the asking session's own window (its permission check)
   waiting_on    TEXT,                -- Waiting on others: who the line waits on (a task line)
   chase_days    REAL,                -- days before it is marked 'chase?'
   chase_from    TEXT,                -- when the chase clock started (posted, or re-armed)
@@ -552,6 +553,8 @@ class DB:
             self.conn.execute("ALTER TABLE items ADD COLUMN screen INTEGER NOT NULL DEFAULT 0")
         if "yours" not in icols:               # the owner's own to-do
             self.conn.execute("ALTER TABLE items ADD COLUMN yours INTEGER NOT NULL DEFAULT 0")
+        if "own_window" not in icols:          # answered in the asking session's own window
+            self.conn.execute("ALTER TABLE items ADD COLUMN own_window INTEGER NOT NULL DEFAULT 0")
         for col, typ in (("waiting_on", "TEXT"), ("chase_days", "REAL"), ("chase_from", "TEXT"), ("chased_at", "TEXT")):
             if col not in icols:               # Waiting on others: who, and when to chase
                 self.conn.execute(f"ALTER TABLE items ADD COLUMN {col} {typ}")

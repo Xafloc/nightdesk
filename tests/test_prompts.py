@@ -292,6 +292,33 @@ class PressTest(TempCase):
         self.assertIsNone(out["prompt"])
         self.assertIsNone(prompts.current(self.db, self.sid))
 
+    def test_a_failed_read_keeps_the_question(self):
+        # Waiting on you reads this table: one unreadable pass must not drop the line and restart its wait.
+        prompts.refresh(self.db, self.tmux, {"claude": object()}, 1000.0)
+        with mock.patch.object(control, "prove", side_effect=tmuxctl.TmuxError("busy")):
+            self.assertEqual(prompts.refresh(self.db, self.tmux, {"claude": object()}, 2000.0), [])
+        self.assertEqual(prompts.current(self.db, self.sid)["since"], 1000.0)
+        with mock.patch.object(control, "prove", side_effect=control.Refused("no pane")):
+            prompts.refresh(self.db, self.tmux, {"claude": object()}, 3000.0)
+        self.assertIsNone(prompts.current(self.db, self.sid))     # a pane that cannot be proven: its line goes
+        prompts.refresh(self.db, self.tmux, {"claude": object()}, 1000.0)
+        with self.db as conn:                       # a session no longer waiting or idle is not read: its row goes
+            conn.execute("UPDATE sessions SET activity='working' WHERE session_id=?", (self.sid,))
+        prompts.refresh(self.db, self.tmux, {"claude": object()})
+        self.assertIsNone(prompts.current(self.db, self.sid))
+
+    def test_an_own_window_ask_was_the_notification(self):
+        ch = mock.MagicMock(); ch.name = "fake"; ch.configured.return_value = True; ch.send.return_value = (1, "")
+        clock.update_settings(self.db, {"quiet": "0"})
+        from nightdesk import board
+        board.add(self.db, "decision", "Remove the build folder", by=self.sid, session_id=self.sid, own_window=True)
+        with mock.patch.object(notify, "CHANNELS", [ch]):
+            now = time.time()
+            prompts.refresh(self.db, self.tmux, {"claude": object()}, now)
+            self.assertEqual(notify.questions(self.db, now + 25), 0)   # the board line already told the owner
+            self.assertEqual(notify.questions(self.db, now + 60), 0)
+        ch.send.assert_not_called()
+
     def test_one_notification_after_a_while_and_private_workspaces_say_less(self):
         ch = mock.MagicMock(); ch.name = "fake"; ch.configured.return_value = True; ch.send.return_value = (1, "")
         clock.update_settings(self.db, {"quiet": "0"})
