@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.119
+
+- **One review result per reviewer.** When a reviewer records twice on the same commit (a first pass, then its finished
+  review), `nd checks` shows only its latest result and says an earlier one was left out. Reviewers are told to record
+  once, only after their review has finished, and never from a result that does not match their commit.
+
 ## 0.1.118
 
 - **Every review starts in a folder of its own.** A review's copy of the code used to reuse the same folder name for
