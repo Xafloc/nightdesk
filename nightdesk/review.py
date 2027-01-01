@@ -347,7 +347,7 @@ def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, ca
     display = registry.known().get(reviewer, {}).get("display", reviewer)
     name = name or f"{'Code review' if code_review else 'Review'} #{pr} ({display})"
     wt = _unused_worktree(db, project_repo(cwd) or repo, reviewer, pr, info["headRefOid"]) or \
-        worktrees.create(db, repo, reviewer, f"pr-{pr}", base=info["headRefOid"], prefix="review")
+        worktrees.create(db, repo, reviewer, f"pr-{pr}", base=info["headRefOid"], prefix="review", unique=True)
     from .agents import nd_command
     adapter = adapters[reviewer]
     # a Grok review (owner item 801): diff-only by default, one call with no tools; deep with a step limit

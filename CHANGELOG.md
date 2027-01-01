@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Every review starts in a folder of its own.** A review's copy of the code used to reuse the same folder name for
+  each review of a pull request, and once a reviewer there recorded the previous review's result as its own, a false
+  "no findings". Each review now gets a folder no review has used before.
+
 ## 0.1.117
 
 - **A Grok review's report is one message again.** A long reply is cut there, with a line saying the whole reply is in
