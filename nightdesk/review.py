@@ -254,7 +254,8 @@ def record_diff(db: DB, data, sid: str, text: str, exit_code, stop: str | None =
     rv = of(db, sid)
     if not rv or rv.get("mode") not in ("diff", "deep"):
         return None
-    if stop == STEP_LIMIT or "max turns reached" in (text or ""):
+    # Grok's own stop reason, or its error line on a failed exit: never the phrase quoted in a reply (Reviewer #223)
+    if stop == STEP_LIMIT or (exit_code not in (0, None) and "max turns reached" in (text or "")):
         # out of steps is no failure to retry: the same limit would stop it again (paid twice); it goes to Claude Code
         with db as conn:
             conn.execute("INSERT INTO kv(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",

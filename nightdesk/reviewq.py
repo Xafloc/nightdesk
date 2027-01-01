@@ -572,6 +572,16 @@ def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = N
                               ledger.now_iso(), it["id"]))
             did.append(f"#{it['pr']} {kind}: cancelled (head already covered)")
             continue
+        if kind == "grok":                       # again, at the head GitHub gives now: a new head is a new paid review
+            from . import grokcost
+            if grokcost.over_budget(db, now):
+                with db as conn:
+                    conn.execute("UPDATE review_queue SET state='cancelled', note=?, ended_at=? WHERE id=?",
+                                 ("the month's Grok review budget is spent", ledger.now_iso(), it["id"]))
+                _to_claude(db, {**it, "head": now_head}, f"this month's Grok review budget is spent "
+                           f"(${grokcost.month_reviews(db, now):.2f} of ${grokcost.budget(db):.2f}, Admin, Agents).")
+                did.append(f"#{it['pr']} {kind}: handed to Claude Code (budget)")
+                continue
         try:
             grok = {}
             if kind == "grok":                   # owner item 801: diff-only (re-reviews only the new commits), or deep

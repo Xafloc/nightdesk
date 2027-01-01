@@ -575,3 +575,24 @@ class FollowUpTest(QueueTest):
     def test_call_sites_stop_at_their_time_budget(self):
         with mock.patch.object(review, "CALLERS_SECONDS", -1):
             self.assertIn("left out: over -1 seconds", review.callers_of(str(self.repo), ["beta", "alpha"]))
+
+
+class FollowUpReviewTest(QueueTest):
+    def test_a_quoted_phrase_is_no_step_limit(self):
+        out = self.start(mode="diff")
+        rec = review.record_diff(self.db, self.data, out["session_id"],
+                                 "The runner prints 'max turns reached' there.\n\nFINDINGS: 0", 0, "end_turn")
+        self.assertEqual(rec["findings"], 0)                                     # recorded, not handed over
+
+    def test_the_budget_is_checked_again_at_the_head_github_gives(self):
+        reviewq.set_slots(self.db, self.data, True, "owner", ["grok"])
+        it = reviewq.enqueue(self.db, str(self.repo), 7, "grok", self.builder)      # head A
+        out = self.start(mode="deep", max_turns=11)
+        checks.record_review(self.db, self.data, out["session_id"], out["worktree"], 7, 0, "clean at A")
+        commit(self.repo, "m.txt", "moved\n", "moved")
+        self.info["headRefOid"] = head(self.repo)                                  # GitHub now says B
+        with mock.patch.object(grokcost, "month_reviews", lambda db, now=None: 99.0):
+            self.assertIn("#7 grok: handed to Claude Code (budget)", self.tick())
+        self.assertEqual(len(self.g.sent), 1)                                        # no Grok review was started for B
+        self.assertEqual(self.db.query("SELECT head FROM review_queue WHERE kind='code-review'")[0]["head"],
+                         self.info["headRefOid"])
