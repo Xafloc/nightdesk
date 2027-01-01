@@ -1331,6 +1331,22 @@ async function secondAgentsAdmin(body) {
     if (!plan && b.unknown) { const u = el("div", "cmeta pwarn", b.unknown + " turn" + (b.unknown === 1 ? "" : "s") + " this week did not report a cost, so new work is held. ");
       u.appendChild(btn("Carry on", "tiny", async () => { try { await post("/api/agents/second", { agent: a.agent, carry_on: true }); secondAgentsAdmin(body); } catch (e) { toast(e.message, true); } }));
       box.appendChild(u); }
+    // Grok reviews (owner item 801): a monthly budget, a per-review cap, this month's spend from Grok's own records
+    if (a.reviews) { const rv = a.reviews;
+      box.appendChild(el("div", "label flabel", "Reviews by " + a.display));
+      box.appendChild(el("div", "cmeta", "Diff-only by default: one reply with the change and its callers pasted in, no tools (nd review --deep for a full one). "
+        + "This month: $" + (rv.review_spent || 0).toFixed(2) + " of $" + Number(rv.review_budget).toFixed(2)
+        + ", as Grok recorded it. Past the budget, or a review past the cap, Claude Code's reviewer takes it."));
+      const rrow = el("div", "brow");
+      const num = (v, ph, step) => { const i = el("input", "finput bnum"); i.type = "number"; i.min = "0"; i.step = step; i.placeholder = ph; i.value = v; return i; };
+      const bi = num(rv.review_budget, "$ a month", "1"), ci = num(rv.review_cap, "$ a review", "0.25");
+      rrow.append(el("span", "cmeta", "Monthly budget $"), bi, el("span", "cmeta", "Cap a review $"), ci,
+        btn("Save", "tiny", async () => { try { const r = await post("/api/agents/second", { agent: a.agent, review_budget: bi.value.trim(), review_cap: ci.value.trim() });
+          toast("Grok reviews: $" + r.review_budget.toFixed(2) + " a month, $" + r.review_cap.toFixed(2) + " a review."); secondAgentsAdmin(body); }
+          catch (e) { if (e.message !== "signed out") toast(e.message, true); } }));
+      box.appendChild(rrow);
+      box.appendChild(el("div", "cmeta", "A full review stops after " + rv.review_steps + " steps, what the cap buys at about $0.085 a step (measured on past reviews)."));
+    }
     if (a.permission_mode) box.appendChild(el("div", "cmeta", "Runs with permission mode " + a.permission_mode + "; refused: " + (a.deny.join(", ") || "nothing") + " (config.toml, [grok])."));
     // A plain note, and only when Claude Code's settings hold something beyond Nightdesk's own hook (chief, 2026-12-22).
     const c = a.compat_claude, off = c && c.hooks === false && c.skills === false && c.settings === false;

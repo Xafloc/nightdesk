@@ -88,6 +88,11 @@ It holds:
 - The review goes to the builder by mail and to the chief. It is never posted to GitHub (owner).
 - The builder answers each point. Where the two models disagree, the chief puts one line on the owner's board.
 - Default pairing: the agent that did not build reviews.
+- Cost (owner item 801): a Grok review is diff-only by default, one reply with no tools (the diff and the call sites of
+  what it changes are in the prompt; a re-review carries only the commits after the last Grok review). `nd review PR
+  --deep` is the full review, step-limited by the per-review cap. A monthly budget (default $40) and a per-review cap
+  (default $1), set in Admin, Agents, hand a review to Claude Code's /code-review when they are reached. Costs are
+  Grok's own (`~/.grok/sessions/*/*/usage.json`), read by `nightdesk/grokcost.py`.
 
 ## 4. Failover when the Claude plan hits its limit
 

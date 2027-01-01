@@ -125,7 +125,8 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
            agent_name: str | None = None, parent_session_id: str | None = None,
            check_root: bool = True, disallowed: list[str] | None = None, worktree: dict | None = None,
            read_only: bool = False, allow_rewrite: int | None = None, caller: str | None = None,
-           worker: bool = False, tier: str | None = None, role: str | None = None) -> dict:
+           worker: bool = False, tier: str | None = None, role: str | None = None,
+           review: dict | None = None) -> dict:
     """`tier` (light, normal, hard, premium, default) picks the model and effort from config.toml's table for this
     agent; `role` gives the tier its role has when none is asked for. A model or effort named outright wins.
     `worker`: a short-lived session (a review desk, a night task, one another session starts), which gets
@@ -198,7 +199,9 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
         cwd = wt["path"]
         if prompt:
             prompt = handoff.preamble(db, cwd, nd_command(), by_mail=not second) + "\n\n" + prompt
-    if prompt and (why := _prompt_problem(prompt)):   # the final prompt, the preamble in it
+    # the final prompt, the preamble in it; a second agent's goes to its inbox as a file (a diff-only review carries
+    # its diff), so only a NUL is refused there
+    if prompt and (why := _prompt_problem(prompt, room=-10**9 if second else 0)):
         raise Refused(why)
     if prompt:
         (data / "launches" / f"{token}.prompt.txt").write_text(prompt, encoding="utf-8")   # the record of what was asked
@@ -224,6 +227,8 @@ def launch(db: DB, data: Path, tmux: tmuxctl.Tmux, adapter, settings: Settings, 
             conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (f"remote_control_{sid}", "1" if remote else "0"))
     if second:
         extra = {"deny": guard.grok_rules(guest, rewrite), "confine": guest}
+        if review:                          # a Grok review: {"mode": "diff"|"deep", "max_turns": N} (grokcost)
+            extra.update({"review": review.get("mode"), "max_turns": review.get("max_turns")})
     else:
         disallowed = list(disallowed or []) + guard.claude_rules(guest, rewrite, project_cwd if guest else None)
         extra = {}

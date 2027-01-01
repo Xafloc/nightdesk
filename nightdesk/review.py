@@ -9,6 +9,7 @@ reviewer (allow.py), and a metered reviewer needs its budget (budget.py), as for
 from __future__ import annotations
 
 import json
+import re
 import shlex
 import subprocess
 
@@ -146,6 +147,95 @@ def prompt_for(pr: dict, reviewer: str, caller: tuple | None, nd: str, code_revi
             "routine: this is a review. " + tail + record)
 
 
+DIFF_MAX = 240_000          # characters of diff a diff-only review carries (about 60k tokens); past it, the rest named
+CALLERS_MAX = 30_000       # characters of call sites
+FINDINGS = re.compile(r"^\s*FINDINGS:\s*(\d+)\s*$", re.M)
+_DEF = re.compile(r"^[+ ]\s*(?:async\s+)?(?:def|function|class)\s+([A-Za-z_][A-Za-z0-9_]*)|"
+                  r"^[+ ]\s*(?:const|let)\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:async\s*)?\(", re.M)
+_HUNK = re.compile(r"^@@[^@]*@@\s*(?:async\s+)?(?:def|function|class)?\s*([A-Za-z_][A-Za-z0-9_]*)", re.M)
+
+
+def _git_out(cwd: str, *args: str) -> str | None:
+    p = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, errors="surrogateescape", timeout=60)
+    return p.stdout if p.returncode == 0 else None
+
+
+def changed_names(diff: str) -> list[str]:
+    """The functions and classes a diff changes: each hunk's heading and any definition it adds or touches."""
+    names = []
+    for m in _HUNK.finditer(diff):
+        names.append(m.group(1))
+    for m in _DEF.finditer(diff):
+        names.append(m.group(1) or m.group(2))
+    skip = {"if", "for", "while", "return", "def", "function", "class", "const", "let", "self", "async"}
+    return [n for n in dict.fromkeys(names) if n and n not in skip and len(n) > 2][:20]
+
+
+def callers_of(cwd: str, names: list[str], per: int = 8) -> str:
+    """Where each changed name is used in the tree at the reviewed head (git grep), a few lines each."""
+    out, size = [], 0
+    for n in names:
+        hits = _git_out(cwd, "grep", "-n", "-w", "-I", "--", n + "(") or _git_out(cwd, "grep", "-n", "-w", "-I", "--", n) or ""
+        lines = [h[:240] for h in hits.splitlines() if not FINDINGS.match(h)][:per]
+        if not lines:
+            continue
+        block = f"## {n}\n" + "\n".join(lines) + "\n"
+        if size + len(block) > CALLERS_MAX:
+            out.append(f"(call sites of {n} and the rest left out: over {CALLERS_MAX} characters)")
+            break
+        out.append(block)
+        size += len(block)
+    return "\n".join(out)
+
+
+def diff_prompt(pr: dict, cwd: str, caller: tuple | None, since: str | None = None, earlier: int | None = None) -> str:
+    """A diff-only review (owner item 801): one model call, no tools. The change (or, after an earlier review on
+    `since`, only what came after it) and the call sites of what it changes are in the prompt; the reply ends with
+    `FINDINGS: N`, which Nightdesk records (record_diff)."""
+    base = since or pr["base_sha"]
+    rng = f"{base[:9]}..{pr['headRefOid'][:9]}"
+    stat = _git_out(cwd, "diff", "--stat=160", f"{base}..{pr['headRefOid']}") or ""
+    diff = _git_out(cwd, "diff", "-U6", "--no-color", f"{base}..{pr['headRefOid']}") or ""
+    cut = ""
+    if len(diff) > DIFF_MAX:
+        cut = (f"\n\n[The diff is {len(diff):,} characters; only the first {DIFF_MAX:,} are here. Say in your review "
+               "which files you could not see.]")
+        diff = diff[:DIFF_MAX]
+    built = caller[1] if caller else "the owner"
+    follow = (f" An earlier review covered the PR up to {since[:9]} and reported {earlier} finding(s); this is only what "
+              f"was pushed after it (usually the fixes): check that each fix is right and adds no new problem."
+              if since else "")
+    return (f"[Nightdesk diff-only review] Pull request #{pr['number']}: {pr['title']!r} ({pr['url']}), built by "
+            f"{built}. The change is `git diff {rng}`, below in full, with the call sites of what it changes.{follow}\n\n"
+            "You have no tools and one reply: everything you need is here. Review it for real problems: wrong "
+            "behaviour, lost or corrupted data, security, a broken caller, a missing test for risky logic. Give each with "
+            "file:line, how serious it is, and why. Say what the diff alone could not tell you. No style notes.\n\n"
+            "End your reply with one line on its own, exactly `FINDINGS: N`, where N is how many problems you reported "
+            "(0 for none). Nightdesk records the review from that line.\n\n"
+            f"# Files\n{stat}\n# Diff\n{diff}{cut}\n\n# Call sites at the head\n{callers_of(cwd, changed_names(diff)) or '(none found)'}\n")
+
+
+def record_diff(db: DB, data, sid: str, text: str, exit_code) -> dict | None:
+    """A diff-only review's reply, recorded as its review (handoff.drain). None when it is not one, is recorded
+    already, failed, or gave no `FINDINGS: N` line (the queue then hands it to Claude Code)."""
+    rv = of(db, sid)
+    if not rv or rv.get("mode") != "diff" or exit_code not in (0, None):
+        return None
+    if db.query("SELECT 1 FROM checks WHERE kind='review' AND session_id=? AND pr=?", (sid, rv.get("pr"))):
+        return None
+    found = FINDINGS.findall(text or "")
+    if not found:
+        return None
+    n = int(found[-1])
+    first = next((ln.strip() for ln in (text or "").splitlines() if ln.strip() and not FINDINGS.match(ln)), "")
+    summary = f"Diff-only review: {n} finding(s)." + (f" {first[:200]}" if n else "")
+    from .checks import record_review
+    try:
+        return record_review(db, data, sid, rv["worktree"], rv["pr"], n, summary)
+    except Refused:
+        return None
+
+
 def _unused_worktree(db: DB, repo: str, reviewer: str, pr: int, head: str) -> dict | None:
     """A review worktree for this PR and reviewer, made at this head, that no session ever ran in (an earlier start
     was refused after making it) and that is still clean: used again rather than making another."""
@@ -171,7 +261,8 @@ def _unused_worktree(db: DB, repo: str, reviewer: str, pr: int, head: str) -> di
 
 
 def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, caller: str, by: str | None = None,
-          code_review: bool = False, name: str | None = None, level: str = "medium") -> dict:
+          code_review: bool = False, name: str | None = None, level: str = "medium", mode: str | None = None,
+          since: dict | None = None, max_turns: int | None = None) -> dict:
     """`code_review`: Claude Code runs its own /code-review medium on the PR (docs/UPKEEP.md section 3), whoever built it."""
     repo = worktrees.repo_of(cwd)
     if not repo:
@@ -208,16 +299,26 @@ def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, ca
         worktrees.create(db, repo, reviewer, f"pr-{pr}", base=info["headRefOid"], prefix="review")
     from .agents import nd_command
     adapter = adapters[reviewer]
-    out = control.launch(db, data, tmux, adapter, settings, cwd=wt["path"], name=name,
-                         prompt=prompt_for(info, reviewer, who, nd_command(), code_review, chief, level),
+    # a Grok review (owner item 801): diff-only by default, one call with no tools; deep with a step limit
+    mode = mode if reviewer == "grok" and mode in ("diff", "deep") else None
+    since_sha = (since or {}).get("sha") if mode == "diff" else None
+    if since_sha and subprocess.run(["git", "-C", wt["path"], "merge-base", "--is-ancestor", since_sha,
+                                     info["headRefOid"]], capture_output=True).returncode != 0:
+        since_sha = None                     # rewritten history: the whole PR again
+    text = (diff_prompt(info, wt["path"], who, since_sha, (since or {}).get("findings")) if mode == "diff"
+            else prompt_for(info, reviewer, who, nd_command(), code_review, chief, level))
+    out = control.launch(db, data, tmux, adapter, settings, cwd=wt["path"], name=name, prompt=text,
                          parent_session_id=caller if caller != "owner" else None, worktree=wt, read_only=True,
-                         worker=True, role="review1" if code_review else "review2")
+                         worker=True, role="review1" if code_review else "review2",
+                         effort="medium" if mode == "diff" else None,
+                         review={"mode": mode, "max_turns": 1 if mode == "diff" else max_turns} if mode else None)
     with db as conn:
         conn.execute("INSERT INTO kv(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                      (f"review_{out['session_id']}", json.dumps({"pr": pr, "url": info["url"], "by": reviewer,
                                                                  "caller": caller, "at": ledger.now_iso(),
                                                                  "code_review": code_review, "head": info["headRefOid"],
-                                                                 "worktree": wt["path"]})))
+                                                                 "worktree": wt["path"], "mode": mode,
+                                                                 "since": since_sha})))
     return {**out, "reviewer": reviewer, "worktree": wt["path"], "pr": pr}
 
 

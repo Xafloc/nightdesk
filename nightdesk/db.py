@@ -297,6 +297,20 @@ CREATE TABLE IF NOT EXISTS agent_spend(
   cache_read INTEGER              -- cache reads, beside it (the counting rules)
 );
 CREATE INDEX IF NOT EXISTS agent_spend_ts ON agent_spend(agent, ts);
+-- Every Grok turn on this machine, as Grok itself recorded it (its sessions' usage.json: tokens and costUsdTicks, one
+-- tick a ten-billionth of a dollar), copied by grokcost.sync. The usage card and the review budget read it.
+CREATE TABLE IF NOT EXISTS grok_turns(
+  path       TEXT NOT NULL,        -- the usage.json it came from
+  turn       INTEGER NOT NULL,
+  ended_at   TEXT NOT NULL,
+  cwd        TEXT,                 -- the folder Grok ran in (its sessions folder's name)
+  usd        REAL,
+  tokens     INTEGER,              -- input less cache reads, plus output (the counting rules)
+  cache_read INTEGER,
+  calls      INTEGER,
+  PRIMARY KEY (path, turn)
+);
+CREATE INDEX IF NOT EXISTS grok_turns_at ON grok_turns(ended_at);
 -- Tests a session ran through `nd report --tests`: Nightdesk ran them and kept the result (handoff.py).
 CREATE TABLE IF NOT EXISTS test_runs(
   id         INTEGER PRIMARY KEY,

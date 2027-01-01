@@ -273,7 +273,7 @@ class Adapter:
     def launch_argv(self, agent_session_id: str, *, name: str, prompt: str | None = None, model: str | None = None,
                     effort: str | None = None, agent_name: str | None = None, remote_control: bool = True,
                     disallowed: list[str] | None = None, read_only: bool = False, deny: list[str] | None = None,
-                    confine: bool = False) -> list[str]:
+                    confine: bool = False, review: str | None = None, max_turns: int | None = None) -> list[str]:
         """The runner; the first prompt goes to its inbox (control.launch calls `send` before starting it).
         `read_only` (a review): plan mode, and edits, commits, pushes and GitHub refused, on top of config.toml's."""
         if read_only:                        # remembered, so a resume is read-only too
@@ -285,6 +285,8 @@ class Adapter:
             argv += ["--model", model]
         if effort:
             argv += ["--effort", effort]
+        if review in ("diff", "deep"):           # owner item 801: headless, a step limit; diff has no tools
+            argv += ["--review", review] + (["--max-turns", str(int(max_turns))] if max_turns else [])
         return argv
 
     def resume_argv(self, agent_session_id: str, *, name: str | None = None, remote_control: bool = True,

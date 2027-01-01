@@ -496,7 +496,9 @@ def cmd_review(args):
         kind = "grok"                            # the other agent reviews by default
     else:
         kind = "code-review"                     # a Grok session's PR, or the owner's: Claude Code's /code-review
-    it = reviewq.enqueue(db, os.getcwd(), args.pr, kind, me, level=args.level)
+    if args.deep and kind != "grok":
+        sys.exit("--deep is for a Grok review; Claude Code's /code-review takes --level.")
+    it = reviewq.enqueue(db, os.getcwd(), args.pr, kind, me, level="deep" if args.deep else args.level)
     print(("" if it["new"] else "Already queued. ") + reviewq.waiting_line(db, it)
           + " The review is mailed to you and the chief; answer each point.")
 
@@ -1028,6 +1030,7 @@ def main(argv=None):
     s.add_argument("--level", choices=["low", "medium", "high"], default="medium",
                    help="how hard /code-review looks: low keeps only high-confidence bugs (default medium)")
     s.add_argument("--code-review", action="store_true", help="queue a /code-review by the Reviewer desk (the default for --by claude)")
+    s.add_argument("--deep", action="store_true", help="a full Grok review (it reads the tree; step-limited by the per-review cap) instead of the diff-only default")
     s.set_defaults(fn=cmd_review)
 
     s = sub.add_parser("reviewers", help="the reviewer desks and their queue; on/off calls them in or out (owner or chief)")

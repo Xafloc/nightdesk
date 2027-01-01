@@ -212,6 +212,8 @@ def drain(db: DB, data: Path, limit: int = 20) -> int:
                                   conn=conn)
                     conn.execute("INSERT OR IGNORE INTO kv(key, value) VALUES (?, '1')", (mark,))
             signin(db, agent, sid, t.get("exit") == 0, str(t.get("text") or ""))
+            from . import review           # a diff-only review has no tools: Nightdesk records it from its reply
+            review.record_diff(db, data, sid, str(t.get("text") or ""), t.get("exit"))
             with db as conn:          # sessions started before 0.1.82 had no path until the full import found it
                 conn.execute("UPDATE sessions SET transcript_path=? WHERE session_id=? AND transcript_path IS NULL",
                              (str(Path(data) / agent / "transcripts" / f"{t['sessionId']}.jsonl"), sid))

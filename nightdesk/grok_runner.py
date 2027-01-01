@@ -27,6 +27,7 @@ from datetime import datetime, timezone
 
 POLL = 1.0
 CLIP = 32768          # the longest reply kept, as Grok's own Stop hook clips it
+ARG_MAX = 100_000                  # a prompt of more bytes goes in a file (--prompt-file); Linux takes 128 KB an argument
 
 
 def now() -> str:
@@ -59,6 +60,15 @@ def started(transcript: str) -> bool:
     except OSError:
         pass
     return False
+
+
+def write_text(path: str, text: str) -> None:
+    """A prompt file, private: created 600, replaced whole."""
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, path)
 
 
 def result_of(out: str) -> dict:
@@ -121,7 +131,17 @@ class Runner:
 
     def argv(self, text: str) -> list[str]:
         a = self.a
-        argv = [a.grok, "-p", text, "--output-format", "json", "--cwd", a.cwd]
+        if len(text.encode("utf-8")) > ARG_MAX:   # a diff-only review carries the diff: past one argument's limit, a file
+            path = os.path.join(self.run_dir, f"prompt-{a.session_id}.txt")
+            write_text(path, text)
+            argv = [a.grok, "--prompt-file", path, "--output-format", "json", "--cwd", a.cwd]
+        else:
+            argv = [a.grok, "-p", text, "--output-format", "json", "--cwd", a.cwd]
+        # a review (owner item 801): a step limit, and a diff-only one has no tools at all, so it is one model call
+        if getattr(a, "max_turns", None):
+            argv += ["--max-turns", str(a.max_turns)]
+        if getattr(a, "review", None) == "diff":
+            argv += ["--tools", "", "--no-subagents", "--disable-web-search"]
         argv += ["--resume", a.session_id] if started(self.transcript) else ["-s", a.session_id]
         if a.model:
             argv += ["-m", a.model]
@@ -410,7 +430,11 @@ def main(argv=None) -> None:
     p.add_argument("--read-only", action="store_true", help="a review: edits are refused (ACP) and shown in the pane")
     p.add_argument("--mode", choices=("headless", "acp"), default="headless")
     p.add_argument("--confine", action="store_true", help="a guest: refuse edits outside its own folder (ACP mode)")
+    p.add_argument("--review", choices=("diff", "deep"), help="a review: headless, with --max-turns; diff has no tools")
+    p.add_argument("--max-turns", type=int)
     a = p.parse_args(argv)
+    if a.review:
+        a.mode = "headless"                # a step limit needs grok -p (ACP has no --max-turns)
     a.cwd = os.path.realpath(a.cwd or os.getcwd())
     try:
         (AcpRunner if a.mode == "acp" else Runner)(a).loop()

@@ -1,0 +1,231 @@
+"""Grok review costs (owner item 801): Grok's own usage records, diff-only reviews, the per-review cap, the monthly
+budget that hands reviews to Claude Code, and re-reviews of only the new commits."""
+import json
+import os
+import subprocess
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest import mock
+
+from nightdesk import allow, checks, control, grok_runner, grokcost, ledger, registry, review, reviewq
+from nightdesk.control import Refused
+from tests.test_checks import ChecksBase, commit, head
+from tests.test_review import Recorder
+from tests.util import TempCase
+
+
+def usage(root: Path, cwd: str, sid: str, turns) -> Path:
+    d = root / "sessions" / cwd.replace("/", "%2F") / sid
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "usage.json").write_text(json.dumps({"sessionId": sid, "turns": [
+        {"turnNumber": i + 1, "endedAt": at, "inputTokens": 1000, "outputTokens": 10, "cachedReadTokens": 900,
+         "modelCalls": 2, "costUsdTicks": int(usd / 1e-10)} for i, (at, usd) in enumerate(turns)]}))
+    return d / "usage.json"
+
+
+def iso(days_ago=0.0):
+    return (datetime.now(timezone.utc) - timedelta(days=days_ago)).isoformat()
+
+
+class SyncTest(TempCase):
+    def test_each_finished_turn_is_copied_once_in_dollars(self):
+        root = self.tmp / "dotgrok"
+        f = usage(root, "/work/a", "s1", [(iso(0.1), 2.5), (iso(0.05), 0.25)])
+        self.assertEqual(grokcost.sync(self.db, root), 2)
+        self.assertEqual(grokcost.sync(self.db, root), 0)                       # unchanged: not read again
+        rows = self.db.query("SELECT cwd, usd, tokens, cache_read, calls FROM grok_turns ORDER BY turn")
+        self.assertEqual([round(r["usd"], 4) for r in rows], [2.5, 0.25])
+        self.assertEqual((rows[0]["cwd"], rows[0]["tokens"], rows[0]["cache_read"], rows[0]["calls"]), ("/work/a", 110, 900, 2))
+        usage(root, "/work/a", "s1", [(iso(0.1), 2.5), (iso(0.05), 0.25), (iso(0), 1.0)])   # a new turn
+        self.assertEqual(grokcost.sync(self.db, root), 1)
+        (f.parent.parent / "s2").mkdir()
+        (f.parent.parent / "s2" / "usage.json").write_text("not json")          # odd files are skipped, never an error
+        self.assertEqual(grokcost.sync(self.db, root), 0)
+        self.assertEqual(grokcost.sync(self.db, self.tmp / "nothing-here"), 0)
+
+    def test_the_usage_card_reads_grok_s_own_records(self):
+        self.assertIsNone(grokcost.totals(self.db))                             # nothing yet: the card keeps its own
+        root = self.tmp / "dotgrok"
+        usage(root, "/work/a", "s1", [(iso(3), 1.0), (iso(0.01), 0.5)])
+        grokcost.sync(self.db, root)
+        t = {x["label"]: x for x in grokcost.totals(self.db)}
+        self.assertEqual((t["5h"]["turns"], t["5h"]["cost"]), (1, 0.5))
+        self.assertEqual((t["7d"]["turns"], t["7d"]["cost"]), (2, 1.5))
+
+
+class BudgetTest(TempCase):
+    def test_the_month_counts_only_review_worktrees_and_only_this_month(self):
+        root = self.tmp / "dotgrok"
+        with self.db as conn:        # the worktree and its row are gone once reviewed: the queue item keeps its path
+            conn.execute("INSERT INTO review_queue(pr, repo, head, kind, caller, state, created_at, worktree) VALUES"
+                         " (1, '/work/r', 'h', 'grok', 'owner', 'done', ?, '/work/r.grok-pr-1')", (iso(),))
+        usage(root, "/work/r.grok-pr-1", "s1", [(iso(0), 3.0)])
+        usage(root, "/work/r", "s2", [(iso(0), 9.0)])                           # not a review
+        usage(root, "/work/r.grok-pr-1", "s3", [("2001-01-01T00:00:00+00:00", 50.0)])   # another month
+        grokcost.sync(self.db, root)
+        self.assertEqual(grokcost.month_reviews(self.db), 3.0)
+        self.assertFalse(grokcost.over_budget(self.db))
+        grokcost.save(self.db, budget_usd=3)
+        self.assertTrue(grokcost.over_budget(self.db))
+        self.assertEqual(grokcost.review_cost(self.db, "/work/r.grok-pr-1", iso(1)), 3.0)
+        self.assertIsNone(grokcost.review_cost(self.db, "/work/elsewhere"))
+
+    def test_settings_are_checked_and_the_cap_sets_a_full_review_s_steps(self):
+        self.assertEqual((grokcost.budget(self.db), grokcost.cap(self.db)), (40.0, 1.0))
+        self.assertEqual(grokcost.steps(self.db), 11)                           # $1 at $0.085 a step
+        for bad in ("lots", -1, 20000):
+            with self.assertRaises(Refused):
+                grokcost.save(self.db, budget_usd=bad)
+        out = grokcost.save(self.db, budget_usd="25", cap_usd=0.5)
+        self.assertEqual((out["review_budget"], out["review_cap"], out["review_steps"]), (25.0, 0.5, 5))
+
+
+class RunnerTest(TempCase):
+    def runner(self, **kw):
+        a = mock.Mock(grok="grok", cwd=str(self.tmp), session_id="s", model=None, effort=None, permission_mode="plan",
+                      deny=[], data=str(self.data), **kw)
+        r = grok_runner.Runner.__new__(grok_runner.Runner)
+        r.a, r.transcript, r.run_dir = a, str(self.tmp / "none.jsonl"), str(self.tmp)
+        return r
+
+    def test_a_diff_review_is_one_call_with_no_tools(self):
+        argv = self.runner(review="diff", max_turns=1).argv("hi")
+        self.assertEqual(argv[argv.index("--max-turns") + 1], "1")
+        self.assertEqual(argv[argv.index("--tools") + 1], "")
+        self.assertIn("--no-subagents", argv)
+        deep = self.runner(review="deep", max_turns=11).argv("hi")
+        self.assertEqual(deep[deep.index("--max-turns") + 1], "11")
+        self.assertNotIn("--tools", deep)                                       # a full review keeps its tools
+
+    def test_a_long_prompt_goes_in_a_private_file(self):
+        big = "x" * (grok_runner.ARG_MAX + 1)
+        argv = self.runner(review="diff", max_turns=1).argv(big)
+        path = argv[argv.index("--prompt-file") + 1]
+        self.assertNotIn("-p", argv)
+        self.assertEqual(Path(path).read_text(), big)
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+
+    def test_a_review_forces_headless_mode(self):
+        with mock.patch.object(grok_runner.Runner, "loop", lambda self: None), \
+             mock.patch.object(grok_runner.AcpRunner, "loop", side_effect=AssertionError("ACP has no step limit")):
+            grok_runner.main(["--data", str(self.data), "--session-id", "s", "--grok", "grok", "--name", "n",
+                              "--mode", "acp", "--review", "diff", "--max-turns", "1", "--cwd", str(self.tmp)])
+
+
+class Grok(Recorder):
+    name = "grok"
+    typed = False
+
+    def __init__(self):
+        super().__init__()
+        self.sent = []
+
+    def send(self, asid, text, **kw):
+        self.sent.append(text)
+
+    def executable(self):
+        return "/usr/bin/true"
+
+
+class DiffReviewTest(ChecksBase):
+    def setUp(self):
+        super().setUp()
+        self.g = Grok()
+        self.ads = {"claude": Recorder(), "grok": self.g}
+        allow.save(self.db, self.data, str(self.repo), ["grok"])
+        for p in (mock.patch.object(registry, "adapters", lambda: self.ads),
+                  mock.patch.object(control, "end", lambda *a, **k: {})):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def start(self, **kw):
+        return review.start(self.db, self.data, self.tmux, self.ads, self.settings, pr=7, cwd=str(self.repo),
+                            caller=self.builder, by="grok", **kw)
+
+    def test_the_diff_and_its_callers_are_in_the_prompt_and_grok_gets_one_call(self):
+        out = self.start(mode="diff")
+        p = self.g.sent[-1]
+        for want in ("[Nightdesk diff-only review]", "You have no tools", "FINDINGS: N", "+line 449", "# Files", "b.txt"):
+            self.assertIn(want, p)
+        self.assertEqual((self.g.kw["review"], self.g.kw["max_turns"]), ("diff", 1))
+        self.assertEqual(review.of(self.db, out["session_id"])["mode"], "diff")
+
+    def test_a_re_review_covers_only_the_new_commits(self):
+        first = self.head
+        commit(self.repo, "c.txt", "def fixed_thing():\n    return 1\n", "fix")
+        self.info["headRefOid"] = head(self.repo)
+        out = self.start(mode="diff", since={"sha": first, "findings": 2})
+        p = self.g.sent[-1]
+        self.assertIn(f"`git diff {first[:9]}..", p)
+        self.assertIn("reported 2 finding(s)", p)
+        self.assertNotIn("+line 449", p)                                        # the earlier commits are not in it
+        self.assertEqual(review.of(self.db, out["session_id"])["since"], first)
+        # rewritten history: the whole PR again
+        self.info["number"] = 9
+        out = review.start(self.db, self.data, self.tmux, self.ads, self.settings, pr=9, cwd=str(self.repo),
+                           caller=self.builder, by="grok", mode="diff", since={"sha": "0" * 40, "findings": 1})
+        self.assertIn("+line 449", self.g.sent[-1])
+
+    def test_the_reply_s_count_is_recorded_and_nothing_else_is(self):
+        out = self.start(mode="diff")
+        sid = out["session_id"]
+        self.assertIsNone(review.record_diff(self.db, self.data, sid, "Looks fine, no count.", 0))
+        self.assertIsNone(review.record_diff(self.db, self.data, sid, "FINDINGS: 1", 1))          # a failed turn
+        rec = review.record_diff(self.db, self.data, sid, "1. b.txt:3 wrong.\n\nFINDINGS: 1", 0)
+        self.assertEqual((rec["findings"], rec["sha"]), (1, self.head))
+        self.assertIsNone(review.record_diff(self.db, self.data, sid, "FINDINGS: 0", 0))          # once
+        deep = self.start(mode="deep", max_turns=11)
+        self.assertEqual((self.g.kw["review"], self.g.kw["max_turns"]), ("deep", 11))
+        self.assertIsNone(review.record_diff(self.db, self.data, deep["session_id"], "FINDINGS: 0", 0))
+
+    def test_changed_names_and_their_callers(self):
+        diff = "@@ -1,3 +1,4 @@ def alpha(x):\n+def beta(y):\n+    return gamma(y)\n"
+        self.assertEqual(review.changed_names(diff), ["alpha", "beta"])
+        commit(self.repo, "u.py", "def beta(y):\n    return 1\n\nbeta(2)\n", "use")
+        self.assertIn("u.py:4:beta(2)", review.callers_of(str(self.repo), ["beta"]))
+
+
+class QueueTest(DiffReviewTest):
+    def tick(self, now=None):
+        return reviewq.dispatch(self.db, self.data, self.tmux, self.ads, self.settings, now)
+
+    def test_grok_reviews_are_diff_only_unless_asked_deep(self):
+        self.assertEqual(reviewq.enqueue(self.db, str(self.repo), 7, "grok", self.builder)["level"], "diff")
+        self.info["number"] = 8
+        self.assertEqual(reviewq.enqueue(self.db, str(self.repo), 8, "grok", self.builder, level="deep")["level"], "deep")
+
+    def test_past_the_month_s_budget_claude_code_reviews_instead(self):
+        reviewq.set_slots(self.db, self.data, True, "owner", ["grok"])
+        reviewq.enqueue(self.db, str(self.repo), 7, "grok", self.builder)
+        with mock.patch.object(grokcost, "month_reviews", lambda db, now=None: 41.0):
+            self.assertEqual(self.tick(), ["#7 grok: handed to Claude Code (budget)"])
+        rows = {r["kind"]: r for r in map(dict, self.db.query("SELECT * FROM review_queue WHERE pr=7"))}
+        self.assertEqual(rows["grok"]["state"], "cancelled")
+        self.assertEqual((rows["code-review"]["state"], rows["code-review"]["head"]), ("queued", self.head))
+        told = self.db.query("SELECT text FROM messages WHERE text LIKE '%went to Claude Code%'")
+        self.assertTrue(told and "budget is spent" in told[0]["text"])
+
+    def test_a_review_past_the_cap_is_ended_and_handed_to_claude_code(self):
+        reviewq.set_slots(self.db, self.data, True, "owner", ["grok"])
+        reviewq.enqueue(self.db, str(self.repo), 7, "grok", self.builder, level="deep")
+        self.assertEqual(self.tick(), ["#7 grok: started"])
+        it = dict(self.db.query("SELECT * FROM review_queue WHERE kind='grok'")[0])
+        with self.db as conn:
+            ledger.set_live(conn, it["session_id"])
+            conn.execute("INSERT INTO grok_turns(path, turn, ended_at, cwd, usd) VALUES ('u', 1, ?, ?, 1.2)",
+                         (iso(0), os.path.realpath(it["worktree"])))
+        out = self.tick()
+        self.assertTrue(out and "handed to Claude Code" in out[0] and "$1.00 per-review cap" in out[0])
+        self.assertEqual(self.db.query("SELECT state FROM review_queue WHERE kind='grok'")[0]["state"], "failed")
+        self.assertEqual(self.db.query("SELECT state FROM review_queue WHERE kind='code-review'")[0]["state"], "queued")
+
+    def test_a_re_review_starts_from_the_last_grok_review(self):
+        reviewq.set_slots(self.db, self.data, True, "owner", ["grok"])
+        with self.db as conn:
+            conn.execute("INSERT INTO checks(kind, repo, sha, pr, result, findings, text, session_id, agent, at)"
+                         " VALUES ('review', ?, ?, 7, 'findings', 2, 't', 's', 'grok', ?)",
+                         (checks.repo_of(str(self.repo)), self.base, iso()))
+        reviewq.enqueue(self.db, str(self.repo), 7, "grok", self.builder)
+        self.tick()
+        self.assertIn("reported 2 finding(s)", self.g.sent[-1])
