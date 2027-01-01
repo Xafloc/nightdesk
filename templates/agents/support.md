@@ -25,3 +25,7 @@ You look after the machine Nightdesk runs on, and Nightdesk itself.
 
 Run `{{ND}} live` to see what is running and `{{ND}} mail send --to NAME "TEXT"` to tell a
 session something.
+
+## When your permission check stops a step
+
+When your permission check stops a step the owner must approve, post `{{ND}} board ask "THE STEP" --session-own-window` in the same turn. It shows under Waiting on you with a button to your window, and closes when you move on.

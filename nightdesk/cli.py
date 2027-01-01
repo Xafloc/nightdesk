@@ -617,6 +617,9 @@ def cmd_board(args):
             for i in items:
                 print(f"  {i['id']:>4}  {i['summary']}{extra(i)}")
         block("Waiting on you", v["waiting"], lambda i: "  [rule]" if i["kind"] == "rule" else "")
+        print(f"## Waiting on you in a session's own window ({len(v['in_window'])})")
+        for i in v["in_window"]:
+            print(f"  {i['id'] if i.get('id') else '-':>4}  {i['session_name']}: {i['summary']}")
         block("Parked", v["parked"])
         def after(i):
             t = [f"{x['to_name']}: {x['words']}" for x in i["trail"][:1]] + [f"see {x['id']}" for x in i["followed_by"]]
@@ -668,7 +671,7 @@ def cmd_board(args):
             sys.exit("Write the line, e.g. nd board ask \"Archive the two old test folders?\" --recommend yes --why ...")
         n = board.add(db, kind, text, by=me, detail=args.detail, recommendation=args.recommend, reasoning=args.why,
                       session_id=sid, workspace_id=ws, done=(a == "done"), follows=args.follows, screen=args.screen,
-                      yours=(a == "todo" or args.yours))
+                      yours=(a == "todo" or args.yours), own_window=(a == "ask" and args.own_window))
         print(f"Item {n} is on the board.")
     elif a == "done":
         board.finish(db, int(text), me)
@@ -1081,6 +1084,9 @@ def main(argv=None):
                    help="a YES hands the work to the owner: it goes on their to-do list (ask)")
     s.add_argument("--screen", action="store_true",
                    help="the owner must do it in the agents' browser on this machine (a sign-in): adds an Open host screen button")
+    s.add_argument("--session-own-window", dest="own_window", action="store_true",
+                   help="ask: the owner answers in your own window (your permission check stopped a step): an Open its"
+                        " window button instead of YES or NO; it closes when you move on")
     s.set_defaults(fn=cmd_board)
 
     s = sub.add_parser("screen", help="nd screen env: the host screen's display, to start a sign-in on it")

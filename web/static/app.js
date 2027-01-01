@@ -22,7 +22,7 @@ function landingTab() { const t = localStorage.getItem("nightdesk.tab"); return 
 // A first visit (no saved tab, no link) lands on Chief, but with no chief and nothing on the board that is an empty
 // page, so the first board read moves it to Now. Not saved: once a chief or a line exists, Chief is the landing again.
 // BOARD_LISTS is every list board.view returns but `days` (a test checks).
-const BOARD_LISTS = ["waiting", "parked", "answered", "signing_in", "yours", "in_process", "waiting_others", "done", "notes", "rules", "following"];
+const BOARD_LISTS = ["waiting", "in_window", "parked", "answered", "signing_in", "yours", "in_process", "waiting_others", "done", "notes", "rules", "following"];
 function emptyBoard(v) { return !v.chief && BOARD_LISTS.every((k) => !(v[k] || []).length); }
 const ICONS = {
   refresh: "M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6",
@@ -1788,6 +1788,16 @@ function waitingLine(it) {
       btn("Later", "", () => laterMenu(it, wrap)), btn("Chat", "", () => chatBox(it, wrap, "chat"))] });
   return wrap;
 }
+// A session stopped at a question or permission check in its own window (board.view's in_window): its own
+// --session-own-window ask (an item), or a question read from its screen (no item). Answered there, not here;
+// the line goes when the session moves on.
+function windowLine(it) {
+  const open = btn("Open its window", "primary", () => interact(it.session_id));
+  open.title = "Its question, with the answer buttons, is in its window.";
+  const text = (it.session_name || "A session") + " is waiting for your OK in its window: " + it.summary;
+  if (it.id) return itemRow(it, { text, meta: [waitedChip(it), afterLine(it)], acts: [open] });
+  return boardRow({ text, meta: [waitedChip({ created_at: new Date(it.since * 1000).toISOString() })], acts: [open] });
+}
 function laterMenu(it, wrap) {
   if (wrap.querySelector(".inline")) return wrap.querySelector(".inline").remove();
   const box = el("div", "inline"); box.appendChild(el("span", "cmeta", "Bring it back"));
@@ -1846,9 +1856,11 @@ function drawBoard(v) {
   if (v.day !== v.today) { const n = el("div", "bnote"); n.appendChild(el("span", "", "Showing " + v.day + ".")); n.appendChild(btn("Back to today", "tiny", () => { boardState.day = null; loadBoard(); })); main.appendChild(n); }
 
   const chalk = el("div", "chalk"); const col = el("div", "ccol cgrid"); const side = el("div", "cside"); chalk.appendChild(col); chalk.appendChild(side);
-  if (v.day === v.today) col.appendChild(chalkSection("Waiting on you", v.waiting.length, true, (b) => {
+  const inWin = v.in_window || [];
+  if (v.day === v.today) col.appendChild(chalkSection("Waiting on you", v.waiting.length + inWin.length, true, (b) => {
     v.waiting.forEach((it) => b.appendChild(waitingLine(it)));
-    if (!v.waiting.length) { b.appendChild(el("div", "inboxzero", "Inbox zero.")); b.appendChild(el("div", "cempty", "Nothing is waiting on you.")); }
+    inWin.forEach((it) => b.appendChild(windowLine(it)));
+    if (!v.waiting.length && !inWin.length) { b.appendChild(el("div", "inboxzero", "Inbox zero.")); b.appendChild(el("div", "cempty", "Nothing is waiting on you.")); }
   }));
   // Work a YES handed to the owner, or a to-do the chief gave them: theirs until they press Done.
   if (v.day === v.today && (v.yours || []).length) col.appendChild(chalkSection("You said you'd do", v.yours.length, true, (b) => {

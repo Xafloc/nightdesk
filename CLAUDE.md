@@ -424,6 +424,14 @@ Restart the real server only through systemd. Never kill by matching a name or c
   are `OFFICE`. The old read ticks (`items.read`, `/api/items/N/read`) are no longer drawn.
 - Folds: `prefs.save_fold` (kv `board_folds`, `/api/board/fold`), keyed by the section's class key. Waiting on you
   (`NEVER_FOLDED`, in prefs.py and app.js) is never folded, so a decision cannot hide.
+- Waiting on you in a session's own window (owner via the chief): `board.view`'s `in_window`, drawn under Waiting on you
+  with Open its window (`windowLine`, `interact`) and counted on the Chief tab (`waiting_count`). Two kinds: a session's
+  own `nd board ask ... --session-own-window` (`items.own_window`, `board.is_own_window`: no YES or NO, never in
+  `waiting`), and every session stopped at a question or permission check on screen (`prompts.waiting_lines`, from the
+  `prompts` table, so it goes when the screen does; left out for a session with its own ask). `board.settle_own_window`
+  (clock) closes an own-window ask once its session moves on: first seen stopped after posting (kv
+  `own_window_seen_<id>`: activity, the question's hash, turns), then any change from that stop, or the session ending.
+  The agent templates and the hook tell sessions to post one in the same turn their permission check stops a step.
 - Waiting on others is a `task` line with `items.waiting_on` set (`board.is_waiting`): never In process. `board.chase`
   (clock) marks one past `chase_days` once (`chased_at`, compare-and-set) and mails the chief; `rearm` clears it. Any
   line posted `--follows N` closes it (`_settle_waiting`). The owner's DONE on it is a `done` press, so

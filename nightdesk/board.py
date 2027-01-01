@@ -66,9 +66,11 @@ def _workspace_of(db: DB, sid: str | None) -> int | None:
 
 def add(db: DB, kind: str, summary, *, by: str, detail=None, recommendation=None, reasoning=None,
         session_id: str | None = None, workspace_id: int | None = None, done: bool = False,
-        follows: int | None = None, screen: bool = False, yours: bool = False) -> int:
+        follows: int | None = None, screen: bool = False, yours: bool = False, own_window: bool = False) -> int:
     if kind not in ("decision", "task", "note", "rule"):
         raise Refused("Unknown kind of board line.")
+    if own_window and (kind != "decision" or not session_id):
+        raise Refused("Only a session's own question can be answered in its window.")
     summary = _clean(summary, MAX_SUMMARY, "one-line summary")
     if follows is not None:
         follows = get(db, follows)["id"]   # refuses an item that does not exist
@@ -77,9 +79,11 @@ def add(db: DB, kind: str, summary, *, by: str, detail=None, recommendation=None
     with db as conn:
         cur = conn.execute(
             "INSERT INTO items(kind, state, summary, detail, recommendation, reasoning, session_id, workspace_id,"
-            " created_by, created_at, updated_at, done_at, follows, screen, yours) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " created_by, created_at, updated_at, done_at, follows, screen, yours, own_window)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (kind, "done" if done else "open", summary, _opt(detail), _opt(recommendation), _opt(reasoning),
-             session_id, ws, by, now, now, now if done else None, follows, int(bool(screen)), int(bool(yours))))
+             session_id, ws, by, now, now, now if done else None, follows, int(bool(screen)), int(bool(yours)),
+             int(bool(own_window))))
         if done:
             _settle_parent(conn, follows, now)
         _settle_waiting(conn, follows, now)
@@ -193,6 +197,41 @@ def is_todo(it) -> bool:
         return False
     return (it["kind"] == "task" and it["state"] == "open") or \
         (it["kind"] in ("decision", "rule") and it["state"] == "answered" and it["answer"] == "yes")
+
+
+def is_own_window(it) -> bool:
+    """An open question the asking session takes in its own window: no YES or NO here, an Open its window button."""
+    return bool(it["own_window"]) and it["kind"] == "decision" and it["state"] == "open"
+
+
+def settle_own_window(db: DB) -> list[int]:
+    """Clock: an own-window question closes once its session moves on. The clock first sees the session stopped after
+    the line was posted (idle or waiting, kv own_window_seen_<id>: its activity, the question on screen, its turns);
+    any change from that stop (working, another question or none, a new turn) closes it, and so does the session
+    ending. Still in the turn that posted it, nothing is judged."""
+    closed = []
+    for it in db.query("SELECT id, session_id, created_at FROM items WHERE own_window=1 AND kind='decision'"
+                       " AND state='open'"):
+        key = f"own_window_seen_{it['id']}"
+        s = db.query("SELECT s.status, s.activity, s.turns, p.hash FROM sessions s LEFT JOIN prompts p"
+                     " ON p.session_id=s.session_id WHERE s.session_id=?", (it["session_id"],))
+        seen = db.query("SELECT value FROM kv WHERE key=?", (key,))
+        if s and s[0]["status"] in ("live", "starting"):
+            now = f"{s[0]['activity']}|{s[0]['hash'] or ''}|{s[0]['turns']}"
+            if not seen:
+                if s[0]["activity"] in ("idle", "waiting"):
+                    with db as conn:
+                        conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?,?)", (key, now))
+                continue
+            if seen[0]["value"] == now:
+                continue
+        ts = ledger.now_iso()
+        with db as conn:
+            if conn.execute("UPDATE items SET state='done', done_at=?, updated_at=? WHERE id=? AND state='open'",
+                            (ts, ts, it["id"])).rowcount:
+                closed.append(it["id"])
+            conn.execute("DELETE FROM kv WHERE key=?", (key,))
+    return closed
 
 
 def screen_running(it) -> bool:
@@ -504,7 +543,7 @@ def view(db: DB, ws=None, day: str | None = None) -> dict:
     on_day = lambda iso: _local_day(iso) == day   # noqa: E731
     out = {
         "day": day, "today": today(),
-        "waiting": [r for r in rows if r["kind"] in ("decision", "rule") and r["state"] == "open"],
+        "waiting": [r for r in rows if r["kind"] in ("decision", "rule") and r["state"] == "open" and not r["own_window"]],
         "parked": [r for r in rows if r["state"] == "parked"],
         "answered": [r for r in rows if r["state"] == "answered" and on_day(r["answered_at"]) and not is_todo(r)],
         # A follow-up replaces a sign-in for good, whether it is still open or already finished;
@@ -519,6 +558,11 @@ def view(db: DB, ws=None, day: str | None = None) -> dict:
         "notes": [r for r in rows if r["kind"] == "note" and r["state"] == "open"],
         "rules": rules(db),
     }
+    # Waiting on you in a session's own window (owner via the chief): its own --session-own-window asks, then every
+    # session stopped at a question or permission check on screen (prompts table; it goes when the screen moves on).
+    from . import prompts
+    own = [r for r in rows if is_own_window(r)]
+    out["in_window"] = own + prompts.waiting_lines(db, ws, skip={r["session_id"] for r in own})
     # Answered lines still In process: today's answers whose mail awaits an answer or whose follow-up is
     # open, and a sign-in under way from any day (it stays until it is closed). The page and
     # `nd board show` both list exactly these.
@@ -640,7 +684,12 @@ def search(db: DB, q: str, ws=None, limit: int = 100) -> dict:
 
 
 def waiting_count(db: DB) -> int:
-    return db.query("SELECT COUNT(*) FROM items WHERE kind IN ('decision','rule') AND state='open'")[0][0]
+    """The Chief tab's number: open questions, own-window ones included, and sessions stopped at a question on
+    screen that did not ask one (as board.view's in_window)."""
+    return db.query("SELECT (SELECT COUNT(*) FROM items WHERE kind IN ('decision','rule') AND state='open')"
+                    " + (SELECT COUNT(*) FROM prompts p JOIN sessions s ON s.session_id = p.session_id"
+                    "    WHERE NOT EXISTS (SELECT 1 FROM items i WHERE i.own_window=1 AND i.kind='decision'"
+                    "    AND i.state='open' AND i.session_id=p.session_id))")[0][0]
 
 
 def set_read(db: DB, item_id: int, read: bool) -> None:

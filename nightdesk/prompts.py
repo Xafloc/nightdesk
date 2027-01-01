@@ -226,6 +226,22 @@ def current(db: DB, sid: str) -> dict | None:
             "kind": kind_of(opts)}
 
 
+def waiting_lines(db: DB, ws=None, skip=()) -> list[dict]:
+    """Sessions stopped at a question or permission check in their own window, for Waiting on you (owner via the
+    chief). Read from this table, so a line goes as soon as the screen moves on."""
+    from .queries import OFFICE_SQL, ws_clause
+    clause, params = ws_clause(ws, office=OFFICE_SQL)
+    out = []
+    for r in db.query(f"SELECT p.session_id, p.text, p.options, p.first_seen FROM prompts p JOIN sessions s"
+                      f" ON s.session_id = p.session_id WHERE {clause} ORDER BY p.first_seen", params):
+        if r["session_id"] in skip:
+            continue
+        out.append({"session_id": r["session_id"], "session_name": mail.label(db, r["session_id"]),
+                    "summary": question_line(r["text"]), "prompt": kind_of(json.loads(r["options"])),
+                    "since": r["first_seen"]})
+    return out
+
+
 def due(db: DB, now: float | None = None) -> list:
     """Questions unanswered for NOTIFY_AFTER seconds that have not been notified."""
     now = time.time() if now is None else now

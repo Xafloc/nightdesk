@@ -911,6 +911,7 @@ def tick(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
                      ("logins", lambda: _logins().tick(db, data, tmux, adapters, settings_, now)),
                      ("autopilot", lambda: autopilot(db, tmux, adapters, now)),
                      ("waiting", lambda: watch_waiting(db, now, tmux, adapters)),
+                     ("own_window", lambda: board.settle_own_window(db)),
                      ("chase", lambda: board.chase(db, now)),
                      ("held", lambda: _held().scan(db, tmux, adapters, now)),
                      ("checkpoints", lambda: checkpoints(db, data, tmux, adapters, now)),

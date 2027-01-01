@@ -218,10 +218,11 @@ def say_once(root, event, asid, source, cwd=None):
         lines.append('Nightdesk: when you need the owner to decide or do something (a merge, a sign-in, a '
                      'choice), put it on their whiteboard as well as in your reply: `%s board ask "ONE '
                      'QUESTION THEY CAN ANSWER YES OR NO" --recommend "..." --why "..."`. Their answer comes '
-                     'back to you through the chief. When you produce something the owner should see, hear or keep (a '
+                     'back to you through the chief. When your permission check stops a step the owner must '
+                     'approve, post `%s board ask "THE STEP" --session-own-window` in the same turn. When you produce something the owner should see, hear or keep (a '
                      'screenshot, a document, audio, a video, an export), run `%s show FILE --caption "..."`: it '
                      'appears in your Interact window and in Files on their page, to read, play or download. '
-                     'Never a file holding a secret.' % (sw["nd"], sw["nd"]))
+                     'Never a file holding a secret.' % (sw["nd"], sw["nd"], sw["nd"]))
         # A background wait on `pgrep -f "text"` matches its own command line, never ends, and once kept a
         # session's mail and its update waiting for a day.
         lines.append('Nightdesk: to wait in the background for another process, wait on its PID '
