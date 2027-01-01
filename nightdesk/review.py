@@ -319,6 +319,9 @@ def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, ca
     if since_sha and subprocess.run(["git", "-C", wt["path"], "merge-base", "--is-ancestor", since_sha,
                                      info["headRefOid"]], capture_output=True).returncode != 0:
         since_sha = None                     # rewritten history: the whole PR again
+    if since_sha and _git_out(wt["path"], "rev-list", "--merges", f"{since_sha}..{info['headRefOid']}") != "":
+        since_sha = None                     # a merge since (the base brought in): its commits are not the PR's own,
+                                             # so the whole PR again (Reviewer #221); unreadable counts as a merge
     text = (diff_prompt(info, wt["path"], who, since_sha, (since or {}).get("findings")) if mode == "diff"
             else prompt_for(info, reviewer, who, nd_command(), code_review, chief, level))
     out = control.launch(db, data, tmux, adapter, settings, cwd=wt["path"], name=name, prompt=text,

@@ -338,3 +338,16 @@ class SecondReviewTest(QueueTest):
         with self.assertRaises(Refused):
             grokcost.save(self.db, budget_usd=10, cap_usd=500)
         self.assertEqual(grokcost.budget(self.db), 40.0)
+
+
+class MergedBaseTest(DiffReviewTest):
+    def test_a_merge_since_the_last_review_means_the_whole_pr_again(self):
+        first = self.head
+        subprocess.run(["git", "-C", str(self.repo), "checkout", "-q", "-b", "side", self.base], check=True)
+        commit(self.repo, "other.txt", "someone else's work\n", "other")
+        subprocess.run(["git", "-C", str(self.repo), "checkout", "-q", "-"], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "merge", "-q", "--no-edit", "side"], check=True)
+        self.info["headRefOid"] = head(self.repo)
+        out = self.start(mode="diff", since={"sha": first, "findings": 1})
+        self.assertIsNone(review.of(self.db, out["session_id"])["since"])
+        self.assertIn(f"`git diff {self.base[:9]}..", self.g.sent[-1])
