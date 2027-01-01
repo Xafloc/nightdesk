@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.116
 
 - **Grok reviews: nothing paid twice, nothing cut.** A full review that runs out of steps goes straight to Claude Code's
   reviewer instead of being tried again at the same limit. A long review reaches you whole, in several messages. A
