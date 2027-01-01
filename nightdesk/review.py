@@ -150,13 +150,19 @@ def prompt_for(pr: dict, reviewer: str, caller: tuple | None, nd: str, code_revi
 DIFF_MAX = 240_000          # characters of diff a diff-only review carries (about 60k tokens); past it, the rest named
 CALLERS_MAX = 30_000       # characters of call sites
 FINDINGS = re.compile(r"^\s*FINDINGS:\s*(\d+)\s*$", re.M)
-_DEF = re.compile(r"^[+ ]\s*(?:async\s+)?(?:def|function|class)\s+([A-Za-z_][A-Za-z0-9_]*)|"
-                  r"^[+ ]\s*(?:const|let)\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:async\s*)?\(", re.M)
+# added, kept and removed lines: a removed or renamed function's old name finds the callers it left behind
+_DEF = re.compile(r"^[-+ ]\s*(?:async\s+)?(?:def|function|class)\s+([A-Za-z_][A-Za-z0-9_]*)|"
+                  r"^[-+ ]\s*(?:const|let)\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:async\s*)?\(", re.M)
 _HUNK = re.compile(r"^@@[^@]*@@\s*(?:async\s+)?(?:def|function|class)?\s*([A-Za-z_][A-Za-z0-9_]*)", re.M)
 
 
-def _git_out(cwd: str, *args: str) -> str | None:
-    p = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, errors="surrogateescape", timeout=60)
+def _git_out(cwd: str, *args: str, timeout: int = 60) -> str | None:
+    """git's output, or None when it failed, timed out or could not start (Reviewer #221: never an exception)."""
+    try:
+        p = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, errors="surrogateescape",
+                           timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
     return p.stdout if p.returncode == 0 else None
 
 
@@ -177,7 +183,7 @@ def callers_of(cwd: str, names: list[str], per: int = 8) -> str:
     for n in names:
         # a fixed-string grep, then a word-boundary call match here: `git grep -w "name("` misses `name(1)` (Reviewer #221)
         call = re.compile(r"\b" + re.escape(n) + r"\s*\(")
-        hits = (_git_out(cwd, "grep", "-n", "-I", "-F", "--", n) or "").splitlines()
+        hits = (_git_out(cwd, "grep", "-n", "-I", "-F", "--", n, timeout=20) or "").splitlines()
         lines = [h[:240] for h in hits if call.search(h.split(":", 2)[-1])][:per]
         if not lines:
             continue

@@ -316,6 +316,7 @@ def _retry_grok(db: DB, r: dict, why: str, now: float) -> str:
                      " attempts, not_before, note) VALUES (?,?,?,?, 'grok', ?, 'queued', ?, ?, ?, 0, ?, ?)",
                      (r["pr"], r["repo"], r["cwd"], r["head"], r["caller"], ledger.now_iso(), r.get("level") or "diff",
                       json.dumps(_callers(r)[1:]), now + RETRY_AFTER, f"retry after: {why}"))
+        conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, '1')", (_retry_key(r),))   # with the row
     text = (f"The Grok review of #{r['pr']} at {r['head'][:9]} failed: {why} It is queued once more in "
             f"{RETRY_AFTER // 60} minutes; if that fails too, Claude Code's reviewer takes it.")
     for to in dict.fromkeys((board.chief_session(db), r["caller"] if r["caller"] != "owner" else None)):
@@ -324,7 +325,6 @@ def _retry_grok(db: DB, r: dict, why: str, now: float) -> str:
                 mail.send(db, to, text, sender="board", kind="clock")
             except Refused:
                 pass
-        conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, '1')", (_retry_key(r),))
     return "failed, queued once more"
 
 
@@ -402,8 +402,10 @@ def _requeue_moved(db: DB, r: dict, head: str) -> list[str]:
     import json
     from . import mail
     callers = _callers(r)                    # everyone who asked: each is told, and each gets the new record
+    grok = r["kind"] == "grok"               # a Grok review's mode is its own (Reviewer #221): deep never joins diff
     have = db.query("SELECT * FROM review_queue WHERE repo=? AND pr=? AND kind=? AND head=? AND state IN ('queued','running')"
-                    " ORDER BY id LIMIT 1", (r["repo"], r["pr"], r["kind"], head))
+                    + (" AND level=?" if grok else "") + " ORDER BY id LIMIT 1",
+                    (r["repo"], r["pr"], r["kind"], head) + ((r.get("level") or "diff",) if grok else ()))
     if have:                                 # someone queued the new head already: its callers join that one
         it = dict(have[0])
         with db as conn:

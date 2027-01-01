@@ -61,18 +61,18 @@ def sync(db: DB, config_dir=None) -> int:
             except OSError:
                 continue
             stamp = f"{st.st_size}:{st.st_mtime_ns}"
-            now_seen[path] = stamp
             if seen.get(path) == stamp:
+                now_seen[path] = stamp
                 continue
             if read >= MAX_FILES:
-                now_seen.pop(path, None)     # changed, not read this tick: read it next tick
-                continue
+                continue                     # changed, not read this tick: read it next tick
             read += 1
             try:
                 with open(path) as fh:
                     turns = json.load(fh).get("turns") or []
             except (OSError, ValueError, AttributeError):
-                continue
+                continue                     # half written, perhaps: not marked seen, so read again next tick
+            now_seen[path] = stamp
             rows = []
             for t in turns if isinstance(turns, list) else []:
                 if not isinstance(t, dict) or not isinstance(t.get("turnNumber"), int) or not t.get("endedAt"):

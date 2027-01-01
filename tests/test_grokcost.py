@@ -356,3 +356,43 @@ class MergedBaseTest(DiffReviewTest):
         out = self.start(mode="diff", since={"sha": first, "findings": 1})
         self.assertIsNone(review.of(self.db, out["session_id"])["since"])
         self.assertIn(f"`git diff {self.base[:9]}..", self.g.sent[-1])
+
+
+class ThirdReviewTest(QueueTest):
+    """Reviewer #221's third round."""
+
+    def test_a_removed_function_s_callers_are_looked_up(self):
+        self.assertIn("old_name", review.changed_names("@@ -1,2 +1,1 @@\n-def old_name(x):\n+def new_name(x):\n"))
+
+    def test_a_git_that_hangs_is_none_never_an_exception(self):
+        with mock.patch.object(review.subprocess, "run", side_effect=subprocess.TimeoutExpired("git", 60)):
+            self.assertIsNone(review._git_out(str(self.repo), "diff"))
+            with self.assertRaisesRegex(Refused, "nothing to review"):
+                review.diff_prompt(self.info, str(self.repo), None)
+
+    def test_a_half_written_usage_file_is_read_again(self):
+        root = self.tmp / "dotgrok"
+        f = usage(root, "/work/a", "s1", [(iso(0), 1.0)])
+        good = f.read_text()
+        f.write_text(good[:20])
+        self.assertEqual(grokcost.sync(self.db, root), 0)
+        f.write_text(good)
+        os.utime(f, ns=(1, 1))                       # even with a size and time seen before... a new stamp is needed
+        self.assertEqual(grokcost.sync(self.db, root), 1)
+
+    def test_the_retry_mark_is_written_with_the_retry(self):
+        r = {"pr": 7, "repo": str(self.repo), "cwd": str(self.repo), "head": self.head, "caller": "owner", "level": "diff",
+             "callers": None}
+        with mock.patch("nightdesk.mail.send", side_effect=RuntimeError("mail broke")):
+            with self.assertRaises(RuntimeError):
+                reviewq._retry_grok(self.db, r, "its Grok turn failed (x).", time.time())
+        self.assertTrue(reviewq._retried(self.db, r))
+
+    def test_a_deep_review_that_moved_on_never_joins_a_diff_only_one(self):
+        diff = reviewq.enqueue(self.db, str(self.repo), 7, "grok", self.builder)
+        moved = {"pr": 7, "repo": diff["repo"], "cwd": str(self.repo), "head": "0" * 40, "kind": "grok",
+                 "caller": self.builder, "level": "deep", "callers": None}
+        reviewq._requeue_moved(self.db, moved, self.head)
+        # the waiting diff-only one becomes the deep one (enqueue's upgrade): a deep review still runs
+        self.assertEqual([r["level"] for r in self.db.query(
+            "SELECT level FROM review_queue WHERE pr=7 AND state='queued'")], ["deep"])
