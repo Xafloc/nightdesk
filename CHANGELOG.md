@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.115
+
+- **Grok reviews cost far less, and never run past a budget.** A Grok review now reads only the change: one reply with
+  the diff and the code that calls what it changes pasted in, no tools. A second review of the same pull request covers
+  only the new commits. `nd review PR --deep` still runs a full review, stopped at what the per-review cap buys. A
+  monthly budget ($40) and a per-review cap ($1), set in Admin, Agents, hand a review to Claude Code's reviewer when
+  reached. Grok's usage card now shows what Grok really spent, read from Grok's own records.
+
 ## 0.1.114
 
 - **A project's card is easier to read.** It has three parts: your note, with its own Save note button; Settings,

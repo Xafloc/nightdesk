@@ -75,8 +75,19 @@ def enqueue(db: DB, cwd: str, pr: int, kind: str, caller: str, level: str = "med
         raise Refused(f"Could not work out what #{pr} changes (its range is empty or unknown), so there is nothing to "
                       "review.")
     head = info["headRefOid"]
-    same = db.query("SELECT * FROM review_queue WHERE repo=? AND pr=? AND head=? AND kind=? AND state IN ('queued','running')",
-                    (repo, int(pr), head, kind))
+    if kind == "grok":                           # a Grok review's mode (owner item 801): diff-only unless asked deep
+        level = "deep" if level == "deep" else "diff"
+    # a Grok review's mode is part of what was asked (Reviewer #221): --deep is never answered by a diff-only review
+    same = db.query("SELECT * FROM review_queue WHERE repo=? AND pr=? AND head=? AND kind=? AND state IN ('queued','running')"
+                    + (" AND level=?" if kind == "grok" else ""), (repo, int(pr), head, kind) + ((level,) if kind == "grok" else ()))
+    if not same and kind == "grok" and level == "deep":      # a diff-only one still waiting becomes the deep one
+        with db as conn:
+            up = conn.execute("UPDATE review_queue SET level='deep' WHERE id=(SELECT id FROM review_queue WHERE repo=? AND"
+                              " pr=? AND head=? AND kind='grok' AND state='queued' ORDER BY id LIMIT 1)",
+                              (repo, int(pr), head)).rowcount
+        if up:
+            same = db.query("SELECT * FROM review_queue WHERE repo=? AND pr=? AND head=? AND kind='grok' AND"
+                            " state='queued' AND level='deep'", (repo, int(pr), head))
     if same:
         it = dict(same[0])
         callers = _callers(it)
@@ -97,7 +108,8 @@ def requeue_command(it: dict) -> str:
     """The command that queues this desk's review again: the Second Reviewer through nd checks, the others by desk."""
     if it["kind"] == "claude":                   # only a sensitive change's second review runs at that desk
         return f"nd checks {it['pr']} --start --sensitive"
-    return f"nd review {it['pr']}" + (" --by grok" if it["kind"] == "grok" else " --code-review")
+    return f"nd review {it['pr']}" + ((" --by grok" + (" --deep" if it.get("level") == "deep" else ""))
+                                      if it["kind"] == "grok" else " --code-review")
 
 
 def _callers(it: dict) -> list[str]:
@@ -165,7 +177,8 @@ def _remove_worktree(db: DB, path: str | None, head: str) -> str:
     return ""
 
 
-def _finish(db: DB, data, tmux, adapters, it: dict, state: str, note: str) -> None:
+def _finish(db: DB, data, tmux, adapters, it: dict, state: str, note: str, handed: bool = False) -> None:
+    """`handed`: the review went to Claude Code's reviewer instead (_to_claude says so), so no "queue it again" mail."""
     from . import board, mail
     sid = it["session_id"]
     unended = False
@@ -200,7 +213,7 @@ def _finish(db: DB, data, tmux, adapters, it: dict, state: str, note: str) -> No
                 pass
     if state == "done":                          # every other caller who asked for this review gets the record
         _tell_callers(db, it)
-    if state == "failed":
+    if state == "failed" and not handed:
         text = (f"The {SLOTS[it['kind']]['name']} desk did not finish its review of #{it['pr']} at {it['head'][:9]}: "
                 + f"{note} Queue it again with {requeue_command(it)} if it is still needed.")
         for to in dict.fromkeys((board.chief_session(db), it["caller"] if it["caller"] != "owner" else None)):
@@ -209,6 +222,39 @@ def _finish(db: DB, data, tmux, adapters, it: dict, state: str, note: str) -> No
                     mail.send(db, to, text, sender="board", kind="clock")
                 except Refused:
                     pass
+
+
+def _to_claude(db: DB, it: dict, why: str) -> str:
+    """A Grok review handed to Claude Code's reviewer (owner item 801: the monthly budget, the per-review cap, a
+    diff-only reply with no findings count): a /code-review of the same head for the same callers, unless one is
+    already queued or running, and one line to the chief and the caller."""
+    import json
+    from . import board, mail
+    same = db.query("SELECT id FROM review_queue WHERE repo=? AND pr=? AND head=? AND kind='code-review' AND state IN"
+                    " ('queued','running')", (it["repo"], it["pr"], it["head"]))
+    if not same:
+        with db as conn:
+            conn.execute("INSERT INTO review_queue(pr, repo, cwd, head, kind, caller, state, created_at, level, callers)"
+                         " VALUES (?,?,?,?, 'code-review', ?, 'queued', ?, 'medium', ?)",
+                         (it["pr"], it["repo"], it["cwd"], it["head"], it["caller"], ledger.now_iso(),
+                          json.dumps(_callers(it)[1:])))
+    text = (f"The Grok review of #{it['pr']} at {it['head'][:9]} went to Claude Code's reviewer instead: {why}"
+            + (" A /code-review of the same head is queued." if not same else " One was already queued."))
+    for to in dict.fromkeys((board.chief_session(db), it["caller"] if it["caller"] != "owner" else None)):
+        if to:
+            try:
+                mail.send(db, to, text, sender="board", kind="clock")
+            except Refused:
+                pass
+    return text
+
+
+def _earlier(db: DB, it: dict) -> dict | None:
+    """The last Grok review recorded on an earlier head of this PR: a diff-only re-review covers only what came after
+    it (owner item 801). review.start checks that it is an ancestor of the new head."""
+    r = db.query("SELECT sha, findings, text FROM checks WHERE kind='review' AND agent='grok' AND pr=? AND repo IN (?, ?)"
+                 " AND sha<>? ORDER BY id DESC LIMIT 1", (it["pr"], it["repo"], _key(it["repo"]), it["head"]))
+    return {"sha": r[0]["sha"], "findings": r[0]["findings"], "text": r[0]["text"]} if r else None
 
 
 def _asks_trust(db: DB, sid: str) -> bool:
@@ -234,6 +280,86 @@ def _turn_over(db: DB, data, sid: str, s) -> bool:
         if done.is_dir() and any(done.glob(f"*-{row[0]['agent_session_id']}.json")):
             return False
     return True
+
+
+DIFF_SETTLE = 90             # a diff-only review's reply drained this long ago with no record: it gave no count
+
+
+TURN_FAILED = "its Grok turn failed"
+
+
+def _retry_key(r: dict) -> str:
+    """One turn retry per PR head and mode, marked apart from `attempts` (refused starts)."""
+    return f"grok_retried:{r['repo']}:{r['pr']}:{r['head']}:{r.get('level') or 'diff'}"
+
+
+def _retried(db: DB, r: dict) -> bool:
+    return bool(db.query("SELECT 1 FROM kv WHERE key=?", (_retry_key(r),)))
+
+
+def _level_mode(it: dict) -> str:
+    return "deep" if it.get("level") == "deep" else "diff"
+
+
+def _covers(done: str, asked: str) -> bool:
+    """A recorded Grok review covers a request of its mode, and a deep one covers a diff-only one too (the chief, on
+    Reviewer #221: Grok is never paid twice for one head); a diff-only one never answers --deep."""
+    return done == asked or (done == "deep" and asked == "diff")
+
+
+def _mode_of(rv: dict | None) -> str:
+    """A recorded Grok review's mode; one from before modes was a full review."""
+    return (rv or {}).get("mode") or "deep"
+
+
+def _retry_grok(db: DB, r: dict, why: str, now: float) -> str:
+    """A Grok review whose turn failed (not a missing count, not the cap) is queued once more, `RETRY_AFTER` later;
+    a second failure goes to Claude Code. The chief and the caller are told."""
+    import json
+    from . import board, mail
+    with db as conn:
+        conn.execute("INSERT INTO review_queue(pr, repo, cwd, head, kind, caller, state, created_at, level, callers,"
+                     " attempts, not_before, note) VALUES (?,?,?,?, 'grok', ?, 'queued', ?, ?, ?, 0, ?, ?)",
+                     (r["pr"], r["repo"], r["cwd"], r["head"], r["caller"], ledger.now_iso(), r.get("level") or "diff",
+                      json.dumps(_callers(r)[1:]), now + RETRY_AFTER, f"retry after: {why}"))
+        conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, '1')", (_retry_key(r),))   # with the row
+    text = (f"The Grok review of #{r['pr']} at {r['head'][:9]} failed: {why} It is queued once more in "
+            f"{RETRY_AFTER // 60} minutes; if that fails too, Claude Code's reviewer takes it.")
+    for to in dict.fromkeys((board.chief_session(db), r["caller"] if r["caller"] != "owner" else None)):
+        if to:
+            try:
+                mail.send(db, to, text, sender="board", kind="clock")
+            except Refused:
+                pass
+    return "failed, queued once more"
+
+
+def _grok_stop(db: DB, data, r: dict, s, now: float) -> str | None:
+    """Why a running Grok review stops and goes to Claude Code, or None: it cost more than the per-review cap (what
+    Grok recorded in its worktree), or a diff-only review's reply gave no `FINDINGS: N` line."""
+    from . import grokcost, review
+    # only once its turn is over and its reply drained (Grok writes usage.json before the runner's done file): never
+    # end a review whose paid reply is about to be recorded
+    over = _turn_over(db, data, r["session_id"], s)
+    cost = grokcost.review_cost(db, r["worktree"] or "", r["started_at"]) if r.get("worktree") and over else None
+    if cost is not None and cost >= grokcost.cap(db):
+        return (f"it reached the ${grokcost.cap(db):.2f} per-review cap (${cost:.2f} as Grok recorded it) without "
+                "recording a review.")
+    rv = review.of(db, r["session_id"]) or {}
+    unrec = db.query("SELECT value FROM kv WHERE key=?", (f"review_unrecorded_{r['session_id']}",))
+    if unrec:                                # it gave a count, but the record was refused: that, not a missing line
+        return f"its reply could not be recorded ({unrec[0]['value']})."
+    bad = db.query("SELECT value FROM kv WHERE key=?", (f"review_failed_{r['session_id']}",))
+    if bad:                                  # the Grok turn itself failed (sign-in, network): its cause, not a count
+        return f"{TURN_FAILED} ({bad[0]['value']})."
+    if (rv.get("mode") in ("diff", "deep") and s and s[0]["activity"] == "idle"
+            and _turn_over(db, data, r["session_id"], s)
+            and db.query("SELECT 1 FROM turns WHERE session_id=? AND role='assistant' LIMIT 1", (r["session_id"],))
+            and (_since(s[0]["activity_at"], now) or 0) >= DIFF_SETTLE):
+        # a Grok review is one turn: once it has ended unrecorded it will not record (a deep one ran out of steps)
+        return ("its diff-only reply gave no FINDINGS line, so Nightdesk could not record it." if rv.get("mode") == "diff"
+                else "its full review ended (at its step limit, or without recording) with no review recorded.")
+    return None
 
 
 def _key(repo: str) -> str:
@@ -288,8 +414,10 @@ def _requeue_moved(db: DB, r: dict, head: str) -> list[str]:
     import json
     from . import mail
     callers = _callers(r)                    # everyone who asked: each is told, and each gets the new record
+    grok = r["kind"] == "grok"               # a Grok review's mode is its own (Reviewer #221): deep never joins diff
     have = db.query("SELECT * FROM review_queue WHERE repo=? AND pr=? AND kind=? AND head=? AND state IN ('queued','running')"
-                    " ORDER BY id LIMIT 1", (r["repo"], r["pr"], r["kind"], head))
+                    + (" AND level=?" if grok else "") + " ORDER BY id LIMIT 1",
+                    (r["repo"], r["pr"], r["kind"], head) + ((r.get("level") or "diff",) if grok else ()))
     if have:                                 # someone queued the new head already: its callers join that one
         it = dict(have[0])
         with db as conn:
@@ -346,6 +474,13 @@ def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = N
                 did.append(f"#{r['pr']} {kind}: done (ended after its record)")
             elif recorded:
                 busy = True                      # recorded, but its turn (and Grok's mailed report) is not over yet
+            elif kind == "grok" and (why := _grok_stop(db, data, r, s, now)):
+                _finish(db, data, tmux, adapters, r, "failed", why, handed=True)
+                if why.startswith(TURN_FAILED) and not _retried(db, r):
+                    did.append(f"#{r['pr']} {kind}: {_retry_grok(db, r, why, now)}")   # sign-in, network: once more
+                else:
+                    _to_claude(db, r, why)
+                    did.append(f"#{r['pr']} {kind}: handed to Claude Code ({why})")
             elif (moved := _moved_on(db, r, now)):
                 _finish(db, data, tmux, adapters, r, "cancelled",
                         f"The PR moved on to {moved[:9]}, so a review of {r['head'][:9]} would not count.")
@@ -377,6 +512,18 @@ def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = N
         if not nxt:
             continue
         it = dict(nxt[0])
+        if kind == "grok":
+            from . import grokcost
+            if grokcost.over_budget(db, now):        # the month's Grok review budget is spent: Claude Code reviews
+                with db as conn:
+                    took = conn.execute("UPDATE review_queue SET state='cancelled', note=?, ended_at=? WHERE id=? AND"
+                                        " state='queued'", ("the month's Grok review budget is spent",
+                                                            ledger.now_iso(), it["id"])).rowcount
+                if took:
+                    _to_claude(db, it, f"this month's Grok review budget is spent (${grokcost.month_reviews(db, now):.2f}"
+                               f" of ${grokcost.budget(db):.2f}, Admin, Agents).")
+                    did.append(f"#{it['pr']} {kind}: handed to Claude Code (budget)")
+                continue
         with db as conn:                         # claim before starting, so two ticks never start it twice
             claimed = conn.execute("UPDATE review_queue SET state='running', started_at=? WHERE id=? AND state='queued'",
                                    (ledger.now_iso(), it["id"])).rowcount
@@ -391,9 +538,11 @@ def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = N
         covered = [c for c in db.query(
             "SELECT c.session_id FROM checks c WHERE c.kind='review' AND c.pr=? AND c.sha=? AND c.repo IN (?, ?)"
             " AND c.agent=?", (it["pr"], now_head, it["repo"], _key(it["repo"]), slot["agent"]))
-            if bool((review.of(db, c["session_id"]) or {}).get("code_review")) == (kind == "code-review")]
+            if bool((review.of(db, c["session_id"]) or {}).get("code_review")) == (kind == "code-review")
+            and (kind != "grok" or _covers(_mode_of(review.of(db, c["session_id"])), _level_mode(it)))]
         other = db.query("SELECT 1 FROM review_queue WHERE pr=? AND repo=? AND kind=? AND head=? AND state='running'"
-                         " AND id<>?", (it["pr"], it["repo"], kind, now_head, it["id"]))
+                         " AND id<>?" + (" AND level=?" if kind == "grok" else ""),
+                         (it["pr"], it["repo"], kind, now_head, it["id"]) + ((it.get("level"),) if kind == "grok" else ()))
         if covered or other:
             with db as conn:
                 conn.execute("UPDATE review_queue SET state='cancelled', note=?, ended_at=? WHERE id=?",
@@ -402,9 +551,15 @@ def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = N
             did.append(f"#{it['pr']} {kind}: cancelled (head already covered)")
             continue
         try:
+            grok = {}
+            if kind == "grok":                   # owner item 801: diff-only (re-reviews only the new commits), or deep
+                from . import grokcost
+                mode = "deep" if it.get("level") == "deep" else "diff"
+                grok = {"mode": mode, "since": _earlier(db, {**it, "head": now_head}) if mode == "diff" else None,
+                        "max_turns": grokcost.steps(db) if mode == "deep" else None}
             out = review.start(db, data, tmux, adapters, settings, pr=it["pr"], cwd=cwd, caller=it["caller"],
                                by=slot["agent"], code_review=(kind == "code-review"),
-                               name=f"{slot['name']} #{it['pr']}", level=it.get("level") or "medium")
+                               name=f"{slot['name']} #{it['pr']}", level=it.get("level") or "medium", **grok)
         except Refused as e:
             tries = (it.get("attempts") or 0) + 1
             if tries < RETRIES:                  # often gh, git or the network: try again later
