@@ -213,6 +213,8 @@ def refresh(db: DB, tmux: tmuxctl.Tmux, adapters: dict, now: float | None = None
                          (s["session_id"], p["text"], json.dumps(p["options"]), p["hash"], now,
                           form))
         new.append(s["session_id"])
+    for sid in seen:
+        stand_for(db, sid)
     with db as conn:
         for r in conn.execute("SELECT session_id FROM prompts").fetchall():
             if r[0] not in seen:
@@ -227,6 +229,30 @@ def current(db: DB, sid: str) -> dict | None:
     opts = json.loads(r[0]["options"])
     return {"text": r[0]["text"], "options": opts, "hash": r[0]["hash"], "since": r[0]["first_seen"],
             "kind": kind_of(opts)}
+
+
+def identity(text: str | None, options: str | None = None) -> str:
+    """Which question this is, for an own-window line: its telling line (the command) and its options' labels, never
+    the screen's hash, which changes when the owner moves the cursor."""
+    try:
+        labels = [o.get("label", "") for o in json.loads(options or "[]")]
+    except (ValueError, TypeError, AttributeError):
+        labels = []
+    return question_line(text or "") + "\x1f" + "\x1f".join(labels)
+
+
+def stand_for(db: DB, sid: str) -> None:
+    """The question on a session's screen becomes the one its open own-window ask stands for, if it has none yet
+    (kv own_window_q_<id>). Done where the screen is read, every few seconds, so a dialog answered quickly is still
+    seen; board.settle_own_window does the same on its tick."""
+    q = db.query("SELECT text, options FROM prompts WHERE session_id=?", (sid,))
+    if not q:
+        return
+    for it in db.query("SELECT id FROM items WHERE own_window=1 AND kind='decision' AND state='open' AND session_id=?",
+                       (sid,)):
+        with db as conn:
+            conn.execute("INSERT OR IGNORE INTO kv(key, value) VALUES (?,?)",
+                         (f"own_window_q_{it['id']}", identity(q[0]["text"], q[0]["options"])))
 
 
 UNREAD_WAIT = 180   # a session waiting this long with no question read from its screen still gets a line

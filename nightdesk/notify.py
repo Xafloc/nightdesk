@@ -124,7 +124,7 @@ def questions(db: DB, now: float | None = None) -> int:
         sid = r["session_id"]
         own = db.query("SELECT id FROM items WHERE own_window=1 AND kind='decision' AND state='open' AND session_id=?",
                        (sid,))
-        if own and board.own_window_question(db, own[0]["id"]) in (None, r["hash"]):
+        if own and board.own_window_question(db, own[0]["id"]) in (None, prompts.identity(r["text"], r["options"])):
             prompts.mark_notified(db, sid)   # the question its own-window ask stands for was notified as a board
             continue                         # line: one wait, one message. Another step is its own.
         w = db.query(f"SELECT w.name, w.private FROM sessions s JOIN workspaces w ON w.id = {queries.SESSION_WS}"

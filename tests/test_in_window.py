@@ -160,6 +160,31 @@ class InWindow(TempCase):
             conn.execute("UPDATE items SET created_at=? WHERE id=?", (old(board.GONE_AFTER + 30), n))
         self.assertEqual(board.settle_own_window(self.db), [n])
 
+    def test_a_question_answered_before_the_clock_looked_still_closes_it(self):
+        n = board.add(self.db, "decision", "Push the release tag", by=self.site, session_id=self.site, own_window=True)
+        self.prompt()
+        prompts.stand_for(self.db, self.site)                # the screen read (every few seconds) records it
+        with self.db as conn:
+            conn.execute("DELETE FROM prompts")             # answered with a key before the clock's tick
+        self.set(activity="working")
+        self.assertEqual(board.settle_own_window(self.db), [n])
+
+    def test_moving_the_cursor_is_the_same_question(self):
+        from unittest import mock
+        from nightdesk import clock, notify
+        n = board.add(self.db, "decision", "Push the release tag", by=self.site, session_id=self.site, own_window=True)
+        self.prompt(h="yes-lit")
+        prompts.stand_for(self.db, self.site)
+        self.prompt(text="Bash command\n\n  git push origin dev\n\nDo you want to proceed?\n  1. Yes\n❯ 2. No\n",
+                    h="no-lit")                             # the owner pressed Down in its window
+        self.assertEqual(board.settle_own_window(self.db), [])
+        self.assertEqual(board.get(self.db, n)["state"], "open")
+        ch = mock.MagicMock(); ch.name = "fake"; ch.configured.return_value = True; ch.send.return_value = (1, "")
+        clock.update_settings(self.db, {"quiet": "0", "notify": "1", "notify_questions": "1"})
+        with mock.patch.object(notify, "CHANNELS", [ch]):
+            self.assertEqual(notify.questions(self.db), 0)   # no second ping for the same step
+        ch.send.assert_not_called()
+
     def test_no_yes_or_no_from_the_board(self):
         n = board.add(self.db, "decision", "Push the release tag", by=self.site, session_id=self.site, own_window=True)
         for action in ("yes", "no", "later"):
