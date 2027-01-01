@@ -229,10 +229,25 @@ def current(db: DB, sid: str) -> dict | None:
             "kind": kind_of(opts)}
 
 
-def waiting_lines(db: DB, ws=None, skip=()) -> list[dict]:
+UNREAD_WAIT = 180   # a session waiting this long with no question read from its screen still gets a line
+
+
+def _epoch(iso) -> float | None:
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def waiting_lines(db: DB, ws=None, skip=(), now: float | None = None) -> list[dict]:
     """Sessions stopped at a question or permission check in their own window, for Waiting on you (owner via the
-    chief). Read from this table, so a line goes as soon as the screen moves on."""
+    chief). Read from this table, so a line goes as soon as the screen moves on. A live session that has said it is
+    waiting for UNREAD_WAIT with no question read (a dialog this module cannot parse, after a Claude Code change) gets
+    a line too, saying so: the owner's wait is never missed. The wait also keeps out Remote Control's box, which reads
+    as waiting and which standing.close_rc_dialogs closes after a minute."""
     from .queries import OFFICE_SQL, ws_clause
+    now = time.time() if now is None else now
     clause, params = ws_clause(ws, office=OFFICE_SQL)
     out = []
     for r in db.query(f"SELECT p.session_id, p.text, p.options, p.first_seen FROM prompts p JOIN sessions s"
@@ -242,6 +257,14 @@ def waiting_lines(db: DB, ws=None, skip=()) -> list[dict]:
         out.append({"session_id": r["session_id"], "session_name": mail.label(db, r["session_id"]),
                     "summary": question_line(r["text"]), "prompt": kind_of(json.loads(r["options"])),
                     "since": r["first_seen"]})
+    for r in db.query(f"SELECT s.session_id, s.activity_at FROM sessions s WHERE s.status='live' AND"
+                      f" s.activity='waiting' AND NOT EXISTS(SELECT 1 FROM prompts p WHERE p.session_id = s.session_id)"
+                      f" AND {clause}", params):
+        since = _epoch(r["activity_at"])
+        if r["session_id"] in skip or since is None or now - since < UNREAD_WAIT:
+            continue
+        out.append({"session_id": r["session_id"], "session_name": mail.label(db, r["session_id"]),
+                    "summary": "something on its screen Nightdesk could not read", "prompt": "unread", "since": since})
     return out
 
 

@@ -429,8 +429,10 @@ Restart the real server only through systemd. Never kill by matching a name or c
   own `nd board ask ... --session-own-window` (`items.own_window`, `board.is_own_window`: no YES or NO, never in
   `waiting`), and every session stopped at a question or permission check on screen (`prompts.waiting_lines`, from the
   `prompts` table, so it goes when the screen does; a tmux error keeps the row, so it never flickers, a pane that
-  cannot be proven drops it; left out for a session with its own ask). `board.settle_own_window` (clock) closes an
-  own-window ask once its session moves on: a message in its `turns` after the line was posted, a question seen on its
+  cannot be proven drops it; left out for a session with its own ask). A live session `waiting` `UNREAD_WAIT` (3 min) with no question read gets a
+  line saying Nightdesk could not read it (replaces the old away-mode note's fallback; Remote Control's box closes first). `board.settle_own_window` (clock) closes an
+  own-window ask once its session moves on: the owner's own message in its `turns` after the line was posted
+  (`board.owner_turn`: mail.framed's headers for the chief, sessions, the clock, the board and the monitor do not count), a question seen on its
   screen while the line was open gone again (kv `own_window_q_<id>`: Ctrl+X o and numbered dialogs add no message), or
   the session not running. A closed one stays out of Done (`view`, `done_lines`). Its board line is the one
   notification: `notify.questions` sends none for that session's question. `press` refuses YES, NO and

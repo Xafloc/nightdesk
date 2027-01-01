@@ -204,22 +204,35 @@ def is_own_window(it) -> bool:
     return bool(it["own_window"]) and it["kind"] == "decision" and it["state"] == "open"
 
 
+# Words Nightdesk types into a session for someone other than the owner (mail.framed): they are no answer to an
+# own-window question. Mail typed as a paste arrives inside <pasted_content> tags.
+NOT_OWNER = re.compile(r"^(?:<pasted_content[^>]*>\s*)?\[Nightdesk (?!mail from the owner's terminal\]|broadcast from"
+                       r" the owner\])")
+
+
+def owner_turn(text: str | None) -> bool:
+    """A message in a session's turns that is the owner's own: typed in its window, a page reply, the page's
+    approval, or the owner's mail or broadcast. Not the chief's or a session's mail, the clock, the board, a monitor."""
+    return not NOT_OWNER.match((text or "").lstrip())
+
+
 def settle_own_window(db: DB) -> list[int]:
-    """Clock: an own-window question closes once its session moves on: a message came into the session after the line
-    was posted (the owner's approval typed in, a reply, mail; `turns` holds only real messages, never tool results),
-    a question the clock saw on its screen while the line was open has gone (kv own_window_q_<id>: allowed with
-    Ctrl+X o, or a numbered dialog answered, add no message), or the session is no longer running. A closed line is
-    kept out of Done: the board cannot tell whether the step was approved."""
+    """Clock: an own-window question closes once its session moves on: the owner's own message reached the session
+    after the line was posted (`owner_turn`: the chief's mail or a clock nudge typed into a blocked, idle session is
+    no answer; `turns` holds only real messages, never tool results), a question the clock saw on its screen while the
+    line was open has gone (kv own_window_q_<id>: Ctrl+X o and numbered dialogs add no message), or the session is no
+    longer running. A closed line is kept out of Done: the board cannot tell whether the step was approved."""
     closed = []
     for it in db.query("SELECT i.id, i.session_id, i.created_at, p.session_id AS q,"
-                       " (s.status IS NULL OR s.status NOT IN ('live','starting') OR EXISTS(SELECT 1 FROM turns t"
-                       "   WHERE t.session_id = i.session_id AND t.role='user' AND t.ts > i.created_at)) AS moved"
+                       " (s.status IS NULL OR s.status NOT IN ('live','starting')) AS gone"
                        " FROM items i LEFT JOIN sessions s ON s.session_id = i.session_id"
                        " LEFT JOIN prompts p ON p.session_id = i.session_id"
                        " WHERE i.own_window=1 AND i.kind='decision' AND i.state='open'"):
         key = f"own_window_q_{it['id']}"
         had = db.query("SELECT 1 FROM kv WHERE key=?", (key,))
-        if not it["moved"] and (it["q"] or not had):
+        answered = any(owner_turn(t["text"]) for t in db.query(
+            "SELECT text FROM turns WHERE session_id=? AND role='user' AND ts > ?", (it["session_id"], it["created_at"])))
+        if not (it["gone"] or answered) and (it["q"] or not had):
             if it["q"] and not had:
                 with db as conn:
                     conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, '1')", (key,))
@@ -685,12 +698,13 @@ def search(db: DB, q: str, ws=None, limit: int = 100) -> dict:
 
 
 def waiting_count(db: DB) -> int:
-    """The Chief tab's number: open questions, own-window ones included, and sessions stopped at a question on
-    screen that did not ask one (as board.view's in_window)."""
-    return db.query("SELECT (SELECT COUNT(*) FROM items WHERE kind IN ('decision','rule') AND state='open')"
-                    " + (SELECT COUNT(*) FROM prompts p JOIN sessions s ON s.session_id = p.session_id"
-                    "    WHERE NOT EXISTS (SELECT 1 FROM items i WHERE i.own_window=1 AND i.kind='decision'"
-                    "    AND i.state='open' AND i.session_id=p.session_id))")[0][0]
+    """The Chief tab's number: open questions, own-window ones included, and every other line view()'s in_window
+    shows (a question read from a session's screen, or a session waiting on something unreadable)."""
+    from . import prompts
+    own = {r[0] for r in db.query("SELECT session_id FROM items WHERE own_window=1 AND kind='decision'"
+                                  " AND state='open'")}
+    return (db.query("SELECT COUNT(*) FROM items WHERE kind IN ('decision','rule') AND state='open'")[0][0]
+            + len(prompts.waiting_lines(db, None, skip=own)))
 
 
 def set_read(db: DB, item_id: int, read: bool) -> None:

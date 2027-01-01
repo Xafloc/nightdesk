@@ -2,6 +2,7 @@
 check shows under Waiting on you with a button to its window, and goes when the session moves on."""
 import json
 import time
+from datetime import datetime, timedelta, timezone
 
 from nightdesk import board, ledger, prompts
 from nightdesk.board import Refused
@@ -62,11 +63,11 @@ class InWindow(TempCase):
         with self.assertRaises(Refused):
             board.add(self.db, "task", "Push it", by=self.site, session_id=self.site, own_window=True)
 
-    def turn(self, role="user", later=True):
+    def turn(self, role="user", later=True, text="yes, go ahead"):
         ts = ledger.now_iso() if later else "2000-01-01T00:00:00.000Z"
         with self.db as conn:
             conn.execute("INSERT INTO turns(session_id, uuid, role, ts, text) VALUES (?,?,?,?,?)",
-                         (self.site, f"u{time.time_ns()}", role, ts, "yes, go ahead"))
+                         (self.site, f"u{time.time_ns()}", role, ts, text))
 
     def test_it_closes_when_a_message_comes_in_after_it(self):
         self.turn(later=False)                              # the turn that posted it, and older ones
@@ -97,6 +98,39 @@ class InWindow(TempCase):
         self.assertFalse(self.db.query("SELECT 1 FROM kv WHERE key LIKE 'own_window_q_%'"))
         self.assertEqual(board.view(self.db)["done"], [])   # approved or refused: the board cannot say
         self.assertNotIn(n, [r["id"] for r in board.done_lines(self.db)["lines"]])
+
+    def test_only_the_owners_own_message_answers_it(self):
+        n = board.add(self.db, "decision", "Push the release tag", by=self.site, session_id=self.site, own_window=True)
+        time.sleep(0.002)
+        for text in ('<pasted_content id="4411">\n[Nightdesk mail from Chief]\nAny news on the tag?\n</pasted_content id="4411">',
+                     "[Nightdesk mail from Tidewater]\nDone on my side.", "[Nightdesk clock]\nStill there?",
+                     "[Nightdesk whiteboard]\nItem 9 answered.", "[Nightdesk health monitor: automated findings]\nDisk 91%"):
+            self.turn(text=text)
+            self.assertEqual(board.settle_own_window(self.db), [], text)   # typed into it, but not the owner's
+        self.turn(text="[Nightdesk mail from the owner's terminal]\nGo ahead.")
+        self.assertEqual(board.settle_own_window(self.db), [n])
+        for text, mine in (("go", True), ("I approve the command auto mode just blocked. Please run it now.", True),
+                           ("[Nightdesk broadcast from the owner]\nBack at 9.", True),
+                           ('<pasted_content id="7">\n[Nightdesk clock]\nx\n</pasted_content id="7">', False)):
+            self.assertEqual(board.owner_turn(text), mine, text)
+
+    def test_a_wait_nothing_could_read_still_has_a_line(self):
+        old = lambda mins: (datetime.now(timezone.utc) - timedelta(minutes=mins)).isoformat()   # noqa: E731
+        self.set(activity_at=old(1))
+        self.assertEqual(board.view(self.db)["in_window"], [])     # a moment's wait, or Remote Control's box
+        self.set(activity_at=old(10))
+        [line] = board.view(self.db)["in_window"]
+        self.assertEqual((line["session_name"], line["prompt"]), ("Orchard Site", "unread"))
+        self.assertIn("could not read", line["summary"])
+        self.assertEqual(board.waiting_count(self.db), 1)
+        self.prompt()                                       # once a question is read, it is that line alone
+        [line] = board.view(self.db)["in_window"]
+        self.assertNotEqual(line["prompt"], "unread")
+        self.assertEqual(line["summary"], "git push origin dev")
+        self.set(activity="idle")
+        with self.db as conn:
+            conn.execute("DELETE FROM prompts")
+        self.assertEqual(board.view(self.db)["in_window"], [])      # idle is no wait
 
     def test_no_yes_or_no_from_the_board(self):
         n = board.add(self.db, "decision", "Push the release tag", by=self.site, session_id=self.site, own_window=True)
