@@ -115,17 +115,18 @@ def recent(db: DB, limit: int = 20) -> list[dict]:
 def questions(db: DB, now: float | None = None) -> int:
     """One notification for each question a session has left on screen for a little while.
     Quiet hours hold it; if it is still there when they end, it is sent then."""
-    from . import mail, prompts, queries
+    from . import board, mail, prompts, queries
     now = time.time() if now is None else now
     if clock.get(db, "notify") != "1" or clock.get(db, "notify_questions") != "1" or quiet(db, now):
         return 0
     n = 0
     for r in prompts.due(db, now):
         sid = r["session_id"]
-        if db.query("SELECT 1 FROM items WHERE own_window=1 AND kind='decision' AND state='open' AND session_id=?",
-                    (sid,)):
-            prompts.mark_notified(db, sid)   # its own-window ask was notified as a board line: one wait, one message
-            continue
+        own = db.query("SELECT id FROM items WHERE own_window=1 AND kind='decision' AND state='open' AND session_id=?",
+                       (sid,))
+        if own and board.own_window_question(db, own[0]["id"]) in (None, r["hash"]):
+            prompts.mark_notified(db, sid)   # the question its own-window ask stands for was notified as a board
+            continue                         # line: one wait, one message. Another step is its own.
         w = db.query(f"SELECT w.name, w.private FROM sessions s JOIN workspaces w ON w.id = {queries.SESSION_WS}"
                      " WHERE s.session_id=?", (sid,))
         if w and w[0]["private"]:

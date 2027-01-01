@@ -132,6 +132,22 @@ class InWindow(TempCase):
             conn.execute("DELETE FROM prompts")
         self.assertEqual(board.view(self.db)["in_window"], [])      # idle is no wait
 
+    def test_a_second_step_on_the_same_screen_is_its_own_line_and_rings(self):
+        from unittest import mock
+        from nightdesk import clock, notify
+        n = board.add(self.db, "decision", "Push the release tag", by=self.site, session_id=self.site, own_window=True)
+        self.prompt(h="first")
+        self.assertEqual(board.settle_own_window(self.db), [])
+        ch = mock.MagicMock(); ch.name = "fake"; ch.configured.return_value = True; ch.send.return_value = (1, "")
+        clock.update_settings(self.db, {"quiet": "0", "notify": "1", "notify_questions": "1"})
+        with mock.patch.object(notify, "CHANNELS", [ch]):
+            self.assertEqual(notify.questions(self.db), 0)   # the ask's own question: its board line was the ping
+            self.prompt(text="Bash command\n\n  rm -rf dist\n\nDo you want to proceed?\n❯ 1. Yes\n  2. No\n", h="second")
+            self.assertEqual(notify.questions(self.db), 1)   # another step rings, even before the clock's tick
+        self.assertEqual(board.settle_own_window(self.db), [n])   # the first step is over
+        [line] = board.view(self.db)["in_window"]
+        self.assertEqual((line.get("id"), line["summary"]), (None, "rm -rf dist"))
+
     def test_no_yes_or_no_from_the_board(self):
         n = board.add(self.db, "decision", "Push the release tag", by=self.site, session_id=self.site, own_window=True)
         for action in ("yes", "no", "later"):
