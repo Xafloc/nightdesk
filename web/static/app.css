@@ -302,7 +302,8 @@ button.th:hover { color: var(--accent); }
 .pchip { font: 11.5px/1 var(--mono); padding: 5px 11px; border: 1px solid var(--dim); border-radius: 999px; background: none; }
 .pchip[aria-pressed=true] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 .pchip.ghost { border-style: dashed; color: var(--dim); }
-.termbox { background: #000; border: 1px solid var(--line); border-radius: var(--radius-small); padding: 6px; height: 100%; min-height: 300px; overflow: hidden; }
+.termbox { background: #000; border: 1px solid var(--line); border-radius: var(--radius-small); padding: 6px; height: 100%; min-height: 300px; overflow: hidden;
+  touch-action: none; }   /* the drag is the terminal's (touchScroll): iOS must not take it for a pan and cancel it */
 .modal.term .mbody { overflow: hidden; display: flex; flex-direction: column; }
 .modal.term .termbox { flex: 1; min-height: 0; }
 /* The host screen */
