@@ -699,7 +699,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
 - `_me` knows a second agent's commands by `NIGHTDESK_AGENT` and `NIGHTDESK_AGENT_SESSION_ID` (set by the runner),
   only for an agent in `agents.toml`. `nd handoff --to grok "TASK"` starts one from a session, which gets its report.
 - `review.start` (`nd review PR`): the other agent reviews, in a worktree at the PR head (`worktrees.create(...,
-  base=, prefix="review")`), read-only: Grok in plan mode with `READ_ONLY_DENY` (remembered in
+  base=, prefix="review", unique=True)`: a path never used before, `pr-N-<head7>-<time>`, so no review finds an earlier
+  review's /code-review result in a reused folder and records it as its own, #159), read-only: Grok in plan mode with `READ_ONLY_DENY` (remembered in
   `<data>/grok/readonly/<id>` so a resume stays read-only), Claude Code with `control.READ_ONLY_DISALLOWED`. The
   review goes to the asker and the chief (`handoff.recipients`), never to GitHub.
 - Failover (`failover.py`): `notice` (clock) mails the chief once per window when Claude's own reading is at 100%

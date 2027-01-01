@@ -82,7 +82,7 @@ class StartTest(LaunchBase):
         name, cwd, argv, env = self.tmux.started[0]
         self.assertEqual(out["reviewer"], "grok")
         self.assertEqual(git_out(cwd, "rev-parse", "HEAD"), self.head)
-        self.assertEqual(git_out(cwd, "rev-parse", "--abbrev-ref", "HEAD"), "review/grok/pr-7")
+        self.assertRegex(git_out(cwd, "rev-parse", "--abbrev-ref", "HEAD"), rf"^review/grok/pr-7-{self.head[:7]}-[0-9a-z]+$")
         self.assertEqual(argv[argv.index("--permission-mode") + 1], "plan")
         for rule in ("--deny=Edit", "--deny=Write", "--deny=Bash(gh *)", "--read-only"):
             self.assertIn(rule, argv)

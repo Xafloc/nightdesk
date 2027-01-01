@@ -291,18 +291,19 @@ def _unused_worktree(db: DB, repo: str, reviewer: str, pr: int, head: str) -> di
     """A review worktree for this PR and reviewer, made at this head, that no session ever ran in (an earlier start
     was refused after making it) and that is still clean: used again rather than making another."""
     import os
-    for w in db.query("SELECT * FROM worktrees WHERE repo=? AND agent=? AND base_sha=? AND branch LIKE ?",
-                      (os.path.realpath(repo), reviewer, head, f"review/{reviewer}/pr-{pr}%")):
+    # this PR's own names only: pr-N-<head>-<time>, or pr-N from before unique names (never pr-N0, pr-N1...)
+    for w in db.query("SELECT * FROM worktrees WHERE repo=? AND agent=? AND base_sha=? AND (branch=? OR branch LIKE ?)",
+                      (os.path.realpath(repo), reviewer, head, f"review/{reviewer}/pr-{pr}", f"review/{reviewer}/pr-{pr}-%")):
         p = w["path"]
         # (a start refused at launch leaves a 'starting' row with no turns; the duplicate check runs before this, so
         # a review really starting here right now has already been refused)
         if not os.path.isdir(p):
             continue
-        # used: a live session, one with turns, or one still starting that Nightdesk recorded as a review (another
-        # kind of review by the same agent may be at its first question there)
-        if db.query("SELECT 1 FROM sessions s WHERE s.cwd=? AND (s.status='live' OR EXISTS (SELECT 1 FROM turns t WHERE"
-                    " t.session_id=s.session_id) OR (s.status='starting' AND EXISTS (SELECT 1 FROM kv k WHERE"
-                    " k.key='review_' || s.session_id))) LIMIT 1", (p,)):
+        # used: any session that ever ran there (Reviewer #227: an ended one with no turns imported yet counts, or the
+        # next review could find its work). Only a start refused before its pane opened ('starting', no review record:
+        # review.start writes that once the launch returns) leaves the folder unused
+        if db.query("SELECT 1 FROM sessions s WHERE s.cwd=? AND NOT (s.status='starting' AND NOT EXISTS (SELECT 1 FROM"
+                    " kv k WHERE k.key='review_' || s.session_id)) LIMIT 1", (p,)):
             continue
         st = subprocess.run(["git", "-C", p, "status", "--porcelain"], capture_output=True, text=True)
         at = subprocess.run(["git", "-C", p, "rev-parse", "HEAD"], capture_output=True, text=True)
@@ -347,7 +348,7 @@ def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, ca
     display = registry.known().get(reviewer, {}).get("display", reviewer)
     name = name or f"{'Code review' if code_review else 'Review'} #{pr} ({display})"
     wt = _unused_worktree(db, project_repo(cwd) or repo, reviewer, pr, info["headRefOid"]) or \
-        worktrees.create(db, repo, reviewer, f"pr-{pr}", base=info["headRefOid"], prefix="review")
+        worktrees.create(db, repo, reviewer, f"pr-{pr}", base=info["headRefOid"], prefix="review", unique=True)
     from .agents import nd_command
     adapter = adapters[reviewer]
     # a Grok review (owner item 801): diff-only by default, one call with no tools; deep with a step limit
