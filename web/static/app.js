@@ -810,6 +810,34 @@ function loadXterm() {
   });
   return xtermReady;
 }
+// A phone's finger scrolls the terminal (owner, iOS). xterm.js ignores touch while the program inside asks for mouse
+// events (tmux with mouse on), so a drag did nothing. A one-finger vertical drag becomes the wheel events a mouse
+// would send, which xterm hands to tmux in its own encoding (tmux scrolls its history). xterm sends one report per
+// wheel event whatever its size, and tmux moves ROWS_PER_NOTCH lines per report, so the drag is added up and one
+// line-mode notch goes per ROWS_PER_NOTCH rows of travel, the rest kept: the text follows the finger at any speed.
+// Without mouse events xterm's own touch scrolling is left alone. A tap still reaches the terminal (keyboard).
+const TOUCH_SLOP = 8, ROWS_PER_NOTCH = 5;
+function touchScroll(holder, t) {
+  let y = null, moved = false, travel = 0;
+  const rowPx = () => { const scr = t.element && t.element.querySelector(".xterm-screen");
+    return ((scr || holder).clientHeight / t.rows) || 17; };
+  holder.addEventListener("touchstart", (e) => { y = e.touches.length === 1 ? e.touches[0].clientY : null; moved = false; travel = 0; },
+    { passive: true, capture: true });
+  holder.addEventListener("touchmove", (e) => {
+    if (y === null || e.touches.length !== 1 || !t.element || t.modes.mouseTrackingMode === "none") return;
+    const now = e.touches[0].clientY, dy = y - now;
+    if (!moved && Math.abs(dy) < TOUCH_SLOP) return;
+    moved = true; y = now; e.preventDefault(); e.stopPropagation();
+    travel += dy; const notch = ROWS_PER_NOTCH * rowPx();
+    while (Math.abs(travel) >= notch) {
+      const dir = Math.sign(travel); travel -= dir * notch;
+      t.element.dispatchEvent(new WheelEvent("wheel", { deltaY: dir, deltaMode: 1, clientX: e.touches[0].clientX,
+        clientY: now, bubbles: true, cancelable: true }));
+    }
+  }, { passive: false, capture: true });
+  const end = () => { y = null; };
+  holder.addEventListener("touchend", end, { passive: true }); holder.addEventListener("touchcancel", end, { passive: true });
+}
 async function terminal(s) {
   const m = modal("Terminal", "term"); m.head.appendChild(el("span", "ititle", titleOf(s)));
   const note = el("span", "cmeta", "This is the session's real terminal. Closing this window leaves it running."); m.foot.appendChild(note);
@@ -819,7 +847,7 @@ async function terminal(s) {
   const css = getComputedStyle(document.documentElement);
   const t = new Terminal({ fontFamily: css.getPropertyValue("--mono"), fontSize: innerWidth < 820 ? 11 : 13, cursorBlink: true, scrollback: 5000,
     theme: { background: "#000000", foreground: css.getPropertyValue("--term-ink").trim(), cursor: css.getPropertyValue("--accent").trim() } });
-  const fit = new FitAddon.FitAddon(); t.loadAddon(fit); t.open(holder); fit.fit();
+  const fit = new FitAddon.FitAddon(); t.loadAddon(fit); t.open(holder); fit.fit(); touchScroll(holder, t);
   const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/term/" + s.session_id);
   ws.binaryType = "arraybuffer";
   const size = () => { try { fit.fit(); if (ws.readyState === 1) ws.send(JSON.stringify({ t: "r", c: t.cols, r: t.rows })); } catch (_) {} };
