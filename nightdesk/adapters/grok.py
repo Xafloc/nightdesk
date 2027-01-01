@@ -273,7 +273,7 @@ class Adapter:
     def launch_argv(self, agent_session_id: str, *, name: str, prompt: str | None = None, model: str | None = None,
                     effort: str | None = None, agent_name: str | None = None, remote_control: bool = True,
                     disallowed: list[str] | None = None, read_only: bool = False, deny: list[str] | None = None,
-                    confine: bool = False) -> list[str]:
+                    confine: bool = False, review: str | None = None, max_turns: int | None = None) -> list[str]:
         """The runner; the first prompt goes to its inbox (control.launch calls `send` before starting it).
         `read_only` (a review): plan mode, and edits, commits, pushes and GitHub refused, on top of config.toml's."""
         if read_only:                        # remembered, so a resume is read-only too
@@ -285,6 +285,11 @@ class Adapter:
             argv += ["--model", model]
         if effort:
             argv += ["--effort", effort]
+        if review in ("diff", "deep"):           # owner item 801: headless, a step limit; diff has no tools
+            argv += self._review_args(review, max_turns)
+            d = self.root / "review"            # remembered, so a resume keeps the limit (Reviewer #221)
+            d.mkdir(parents=True, exist_ok=True, mode=0o700)
+            (d / agent_session_id).write_text(json.dumps({"mode": review, "max_turns": max_turns}))
         return argv
 
     def resume_argv(self, agent_session_id: str, *, name: str | None = None, remote_control: bool = True,
@@ -292,7 +297,20 @@ class Adapter:
                     effort: str | None = None) -> list[str]:
         ro = SID.match(agent_session_id) is not None and (self.root / "readonly" / agent_session_id).exists()
         argv = self._argv(agent_session_id, name or "Grok", read_only=ro, deny=deny, confine=confine)
-        return argv + (["--model", model] if model else []) + (["--effort", effort] if effort else [])
+        rv = None
+        if SID.match(agent_session_id):
+            try:
+                rv = json.loads((self.root / "review" / agent_session_id).read_text())
+            except (OSError, ValueError):
+                rv = None
+        extra = self._review_args(rv.get("mode"), rv.get("max_turns")) if isinstance(rv, dict) else []
+        return argv + (["--model", model] if model else []) + (["--effort", effort] if effort else []) + extra
+
+    @staticmethod
+    def _review_args(mode, max_turns) -> list[str]:
+        if mode not in ("diff", "deep"):
+            return []
+        return ["--review", mode] + (["--max-turns", str(int(max_turns))] if max_turns else [])
 
     def send(self, agent_session_id: str, text: str, *, from_session: str | None = None, msg_id: int | None = None,
              from_label: str | None = None) -> None:

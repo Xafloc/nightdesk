@@ -112,6 +112,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/upkeep.py`, `templates/upkeep.json` | weekly upkeep: routines the owner ticks on a project's card (`upkeep` table, page only), armed as night tasks on the chosen day, reported as a Done line or a branch for the chief to hand on. Plan: `docs/UPKEEP.md`. |
 | `nightdesk/checks.py` | verify runs and reviews recorded on a commit (`checks` table): `nd verify`, `nd reviewed`, `nd checks PR` for the chief. Plan: `docs/UPKEEP.md`. |
 | `nightdesk/weekly.py`, `cleanup.py` | Sunday chores: the survey of worktrees Nightdesk made, removed only on the owner's YES (`nd worktrees prune --item N`). Plan: `docs/UPKEEP.md`. |
+| `nightdesk/grokcost.py` | what Grok costs, from Grok's own `usage.json` per session (`grok_turns`, `sync` each tick; `costUsdTicks` is 1e-10 USD): the usage card, a review's cost, the month's Grok review budget and the per-review cap (Admin, Agents; owner item 801). |
 | `nightdesk/reviewq.py` | the review queue and its desk slots, Reviewer (Claude's /code-review), Grok Reviewer and Second Reviewer (a plain Claude Code review, for a sensitive change's second review after a /code-review; the table's CHECK was rebuilt for it, owner item 692): one card per slot, one fresh read-only session per review, ended and its worktree removed once it has recorded. |
 | `nightdesk/allow.py` | which agents may work in a project: Claude Code always, others only by the owner's choice on the project's card (`projects.agents`). Plan: `docs/SECOND-AGENT.md`. |
 | `nightdesk/leaks.py` | key-shaped text (Anthropic, OpenAI, GitHub, AWS, Slack, Google, Stripe, private keys): refused by the board, mail and quick chat. |
@@ -682,7 +683,8 @@ Restart the real server only through systemd. Never kill by matching a name or c
   answers (`grok_runner.refuse`, `--confine`); Claude Code: `--disallowedTools`. What this cannot stop is listed in
   docs/SECOND-AGENT.md; keep that list honest when adding a rule. Never add a blocking hook for it.
 - No Claude token on another agent: `claude_token.wrap` is applied only when `adapter.name == "claude"`.
-- `budget.totals` (owner item 698): a second agent's usage card is its own per-turn figures from `agent_spend` (`tokens` =
+- `budget.totals` (owner item 698): a second agent's usage card is its own per-turn figures from `agent_spend` (Grok's from
+  `grokcost.totals` once it has any, owner item 801; `tokens` =
   input + output + cache writes, `cache_read` beside, from Grok's `--output-format json` usage; NULL is unknown), over
   5 hours and 7 days. No percent: Grok reports no plan limit, and the card says so.
 - `budget.py`: how the owner pays, set only from Admin, Agents (`/api/agents/second`). `plan` (default; owner: "it
@@ -741,6 +743,21 @@ Restart the real server only through systemd. Never kill by matching a name or c
   `review._unused_worktree` reuses the worktree it left; `--project NAME`
   lets the chief read it from its own folder. The chief's template checks it before approving; the checks gate
   nothing until the owner agrees a rule that says so (decision 1).
+- Grok reviews cost (owner item 801, after 77 full reviews cost about $266 as Grok recorded them): a Grok review is
+  diff-only by default (`review.diff_prompt`: the diff, or only the commits after the last Grok review on an ancestor
+  head (`reviewq._earlier`), plus git-grep call sites of the names it changes; `grok -p --tools "" --max-turns 1`,
+  medium effort, headless whatever `[grok] mode` says), recorded by Nightdesk from its reply's `FINDINGS: N` line
+  (`review.record_diff`, from `handoff.drain`); `nd review --deep` is the full agentic review, its `--max-turns` what
+  the per-review cap buys (`grokcost.steps`, `PER_CALL` measured). Grok writes a turn's cost only when the turn ends,
+  so the cap cannot stop a deep review's single turn part-way: `--max-turns` is what limits it, and the cap check
+  afterwards only hands an unrecorded one to Claude Code. A recorded deep review covers a diff-only request on the
+  same head (`reviewq._covers`), never the other way. Before a Grok review starts, a spent monthly
+  budget (`grokcost.over_budget`, UTC month, every turn in a folder a Grok review ran in) hands it to Claude Code's
+  /code-review (`reviewq._to_claude`, one line to the chief and the caller); a running one that cost the cap or more
+  without recording, or a diff-only reply with no count (`_grok_stop`), is ended and handed over the same way; a
+  Grok turn that failed (exit not 0: sign-in, network; `review_failed_<sid>`) is said with its cause and queued once more
+  (`_retry_grok`, `RETRY_AFTER`), then handed over. A long reply is kept whole and mailed in parts (`handoff.parts`). The
+  usage card reads `grokcost.totals` (every Grok turn on this machine) once any are copied.
 - Reviews go through the queue (`reviewq.py`, owner via the chief, 2026-12-24): `nd review` and `nd checks --start`
   only enqueue (one item per PR head and kind, never a duplicate). `reviewq.dispatch` (clock) runs one review per slot
   at a time as `review.start(..., name=<slot name>)`, so the board shows one card per reviewer. It ends the session and

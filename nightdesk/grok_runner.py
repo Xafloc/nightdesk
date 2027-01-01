@@ -27,6 +27,9 @@ from datetime import datetime, timezone
 
 POLL = 1.0
 CLIP = 32768          # the longest reply kept, as Grok's own Stop hook clips it
+REVIEW_CLIP = 400_000  # a review's reply (owner item 801, Reviewer #221): kept whole, mailed in parts
+TAIL = 2000            # the last characters kept when a reply is shortened
+ARG_MAX = 100_000                  # a prompt of more bytes goes in a file (--prompt-file); Linux takes 128 KB an argument
 
 
 def now() -> str:
@@ -61,17 +64,33 @@ def started(transcript: str) -> bool:
     return False
 
 
-def result_of(out: str) -> dict:
+def write_text(path: str, text: str) -> None:
+    """A prompt file, private: created 600, replaced whole."""
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def clip(text: str, limit: int = CLIP) -> str:
+    """The reply kept: its start and, past the limit, its last lines too (a review's `FINDINGS: N` comes last)."""
+    if len(text) <= limit:
+        return text
+    return text[:limit - TAIL - 40] + "\n[… shortened by Nightdesk …]\n" + text[-TAIL:]
+
+
+def result_of(out: str, limit: int = CLIP) -> dict:
     """Grok's --output-format json result: the reply text, usage and cost, whichever names it uses."""
     try:
         d = json.loads(out)
     except ValueError:
-        return {"text": out.strip()[:CLIP], "usage": None, "cost": None, "model": None}
+        return {"text": clip(out.strip(), limit), "usage": None, "cost": None, "model": None}
     if not isinstance(d, dict):
-        return {"text": str(d)[:CLIP], "usage": None, "cost": None, "model": None}
+        return {"text": clip(str(d), limit), "usage": None, "cost": None, "model": None}
     text = next((d[k] for k in ("result", "text", "message", "content", "response") if isinstance(d.get(k), str)), "")
     cost = d.get("total_cost_usd")
-    return {"text": text[:CLIP], "usage": d.get("usage") if isinstance(d.get("usage"), dict) else None,
+    return {"text": clip(text, limit), "usage": d.get("usage") if isinstance(d.get("usage"), dict) else None,
             "cost": float(cost) if isinstance(cost, (int, float)) else None,
             "model": d.get("model") if isinstance(d.get("model"), str) else None}
 
@@ -121,7 +140,17 @@ class Runner:
 
     def argv(self, text: str) -> list[str]:
         a = self.a
-        argv = [a.grok, "-p", text, "--output-format", "json", "--cwd", a.cwd]
+        if len(text.encode("utf-8")) > ARG_MAX:   # a diff-only review carries the diff: past one argument's limit, a file
+            path = os.path.join(self.run_dir, f"prompt-{a.session_id}.txt")
+            write_text(path, text)
+            argv = [a.grok, "--prompt-file", path, "--output-format", "json", "--cwd", a.cwd]
+        else:
+            argv = [a.grok, "-p", text, "--output-format", "json", "--cwd", a.cwd]
+        # a review (owner item 801): a step limit, and a diff-only one has no tools at all, so it is one model call
+        if getattr(a, "max_turns", None):
+            argv += ["--max-turns", str(a.max_turns)]
+        if getattr(a, "review", None) == "diff":
+            argv += ["--tools", "", "--no-subagents", "--disable-web-search"]
         argv += ["--resume", a.session_id] if started(self.transcript) else ["-s", a.session_id]
         if a.model:
             argv += ["-m", a.model]
@@ -177,7 +206,8 @@ class Runner:
         except OSError as e:
             out, err, code = "", f"could not start grok: {e}", 127
         self.child = None
-        return code, (result_of(out) if out.strip() else {"text": "", "usage": None, "cost": None, "model": None}), err
+        limit = REVIEW_CLIP if getattr(self.a, "review", None) else CLIP   # a review's findings are paid for: all kept
+        return code, (result_of(out, limit) if out.strip() else {"text": "", "usage": None, "cost": None, "model": None}), err
 
     def loop(self) -> None:
         signal.signal(signal.SIGTERM, self.stop)
@@ -410,7 +440,11 @@ def main(argv=None) -> None:
     p.add_argument("--read-only", action="store_true", help="a review: edits are refused (ACP) and shown in the pane")
     p.add_argument("--mode", choices=("headless", "acp"), default="headless")
     p.add_argument("--confine", action="store_true", help="a guest: refuse edits outside its own folder (ACP mode)")
+    p.add_argument("--review", choices=("diff", "deep"), help="a review: headless, with --max-turns; diff has no tools")
+    p.add_argument("--max-turns", type=int)
     a = p.parse_args(argv)
+    if a.review:
+        a.mode = "headless"                # a step limit needs grok -p (ACP has no --max-turns)
     a.cwd = os.path.realpath(a.cwd or os.getcwd())
     try:
         (AcpRunner if a.mode == "acp" else Runner)(a).loop()

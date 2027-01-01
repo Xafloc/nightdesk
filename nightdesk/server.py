@@ -20,7 +20,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from . import auth, control, importer, inbox, liveness, mail, prefs, queries, readings, registry, standing, term, tmuxctl, uploads
-from . import agents, allow, board, budget, cards, clock, floor, looks, news, releases, updates, notify, plugins, prompts, quick, registers, screen, shown, monitor, tiers, upkeep, workspaces, claude_default
+from . import agents, allow, board, budget, cards, grokcost, clock, floor, looks, news, releases, updates, notify, plugins, prompts, quick, registers, screen, shown, monitor, tiers, upkeep, workspaces, claude_default
 from .channels import ntfy as ntfy_channel, webpush
 from .adapters import grok as grok_adapter
 from .config import Settings
@@ -802,6 +802,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                 return await act(budget.carry_on, db, agent)
             if "mode" in b:
                 return await act(budget.set_mode, db, agent, b.get("mode"))
+            if agent == "grok" and ("review_budget" in b or "review_cap" in b):   # owner item 801
+                return await act(grokcost.save, db, budget_usd=b.get("review_budget"), cap_usd=b.get("review_cap"))
             return await act(budget.set_budget, db, agent, b.get("usd"))
 
         def build():
@@ -828,7 +830,8 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
                             "budget": budget.status(db, name), "compat_claude": compat, "projects": allowed,
                             "claude_extras": grok_adapter.claude_extras() if name == "grok" else [],
                             "permission_mode": settings.grok_permission_mode if name == "grok" else None,
-                            "deny": list(settings.grok_deny) if name == "grok" else []})
+                            "deny": list(settings.grok_deny) if name == "grok" else [],
+                            "reviews": grokcost.view(db) if name == "grok" else None})
             return {"agents": out}
         return JSONResponse(await asyncio.to_thread(build))
 
@@ -1077,7 +1080,9 @@ def create_app(db: DB, *, data: Path, config: Path, adapters: dict, settings: Se
         agents = [{"name": name, "display": row.get("display", name),
                    "short": row.get("display_short", name.upper()), "usage": readings.usage(db, name),
                    # a second agent has no status line: its own per-turn totals instead (budget.totals)
-                   **({"totals": budget.totals(db, name)} if name != "claude" else {})}
+                   # Grok's from its own records when there are any (grokcost: every Grok turn on this machine)
+                   **({"totals": (grokcost.totals(db) if name == "grok" else None) or budget.totals(db, name)}
+                      if name != "claude" else {})}
                   for name, row in registry.rows().items()]
         claude = adapters.get("claude")
         office = agents_mod.desks(db, claude, ws) if claude else queries.office(db, ws)

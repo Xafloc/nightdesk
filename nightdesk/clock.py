@@ -816,6 +816,11 @@ def _reviewq():
     return reviewq
 
 
+def _grokcost():
+    from . import grokcost
+    return grokcost
+
+
 def _cleanup():
     from . import cleanup
     return cleanup
@@ -861,6 +866,8 @@ def tick(db: DB, data: Path, tmux: tmuxctl.Tmux, adapters: dict, settings_: Sett
                      ("night", lambda: night_shift(db, data, tmux, adapters, settings_, now)),
                      ("loops", lambda: _loops().run(db, now)),
                      ("monitor", lambda: _monitor().drain(db, data)),
+                     ("grok_usage", lambda: _grokcost().sync(db, getattr(adapters.get("grok"), "config_dir", None))
+                      if "grok" in adapters else 0),
                      ("handoffs", lambda: _handoff().drain(db, data)),
                      ("reviews", lambda: _reviewq().dispatch(db, data, tmux, adapters, settings_, now)),
                      ("failover", lambda: _failover().notice(db, now)),
