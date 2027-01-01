@@ -349,10 +349,13 @@ def _grok_stop(db: DB, data, r: dict, s, now: float) -> str | None:
     bad = db.query("SELECT value FROM kv WHERE key=?", (f"review_failed_{r['session_id']}",))
     if bad:                                  # the Grok turn itself failed (sign-in, network): its cause, not a count
         return f"{TURN_FAILED} ({bad[0]['value']})."
-    if (rv.get("mode") == "diff" and s and s[0]["activity"] == "idle" and _turn_over(db, data, r["session_id"], s)
+    if (rv.get("mode") in ("diff", "deep") and s and s[0]["activity"] == "idle"
+            and _turn_over(db, data, r["session_id"], s)
             and db.query("SELECT 1 FROM turns WHERE session_id=? AND role='assistant' LIMIT 1", (r["session_id"],))
             and (_since(s[0]["activity_at"], now) or 0) >= DIFF_SETTLE):
-        return "its diff-only reply gave no FINDINGS line, so Nightdesk could not record it."
+        # a Grok review is one turn: once it has ended unrecorded it will not record (a deep one ran out of steps)
+        return ("its diff-only reply gave no FINDINGS line, so Nightdesk could not record it." if rv.get("mode") == "diff"
+                else "its full review ended (at its step limit, or without recording) with no review recorded.")
     return None
 
 

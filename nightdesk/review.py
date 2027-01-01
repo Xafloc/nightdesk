@@ -118,7 +118,7 @@ LEVELS = ("low", "medium", "high")
 
 
 def prompt_for(pr: dict, reviewer: str, caller: tuple | None, nd: str, code_review: bool = False,
-               chief: tuple | None = None, level: str = "medium") -> str:
+               chief: tuple | None = None, level: str = "medium", max_turns: int | None = None) -> str:
     """`caller` is (session id, label), or None when the owner asked at a terminal; `chief` the same for the chief."""
     rng = f"{pr['base_sha'][:9]}..{pr['headRefOid'][:9]}"
     built = caller[1] if caller else "the owner"
@@ -144,7 +144,12 @@ def prompt_for(pr: dict, reviewer: str, caller: tuple | None, nd: str, code_revi
             + (f", through `{nd} report --tests \"COMMAND\"`" if reviewer != "claude" else "")
             + ". Report each problem with file:line, how serious it is, and why, and say what you checked and what you "
             "did not. Do not edit files, commit, or post anything to GitHub, and skip any session-close or tracker "
-            "routine: this is a review. " + tail + record)
+            "routine: this is a review. "
+            # a deep Grok review's step limit (owner item 801, Reviewer #221): said, so it records before it runs out
+            + (f"You have at most {max_turns} steps (model calls) in all, then you are stopped: read only what matters, "
+               f"and record your review by step {max(2, max_turns - 2)} at the latest, even if unfinished (say what you "
+               "did not get to). " if max_turns else "")
+            + tail + record)
 
 
 DIFF_MAX = 240_000          # characters of diff a diff-only review carries (about 60k tokens); past it, the rest named
@@ -334,7 +339,8 @@ def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, ca
                                              # so the whole PR again (Reviewer #221); unreadable counts as a merge
     text = (diff_prompt(info, wt["path"], who, since_sha, (since or {}).get("findings"), (since or {}).get("text"))
             if mode == "diff"
-            else prompt_for(info, reviewer, who, nd_command(), code_review, chief, level))
+            else prompt_for(info, reviewer, who, nd_command(), code_review, chief, level,
+                            max_turns if mode == "deep" else None))
     out = control.launch(db, data, tmux, adapter, settings, cwd=wt["path"], name=name, prompt=text,
                          parent_session_id=caller if caller != "owner" else None, worktree=wt, read_only=True,
                          worker=True, role="review1" if code_review else "review2",

@@ -434,3 +434,21 @@ class CoverTest(unittest.TestCase):
         self.assertTrue(reviewq._covers("diff", "diff"))
         self.assertFalse(reviewq._covers("diff", "deep"))
         self.assertEqual(reviewq._mode_of({"mode": None}), "deep")             # before modes: a full review
+
+
+class DeepLimitTest(QueueTest):
+    def test_a_deep_review_is_told_its_steps_and_one_that_ends_unrecorded_goes_to_claude_code(self):
+        reviewq.set_slots(self.db, self.data, True, "owner", ["grok"])
+        reviewq.enqueue(self.db, str(self.repo), 7, "grok", self.builder, level="deep")
+        self.tick()
+        self.assertIn("at most 11 steps", self.g.sent[-1])
+        self.assertIn("by step 9 at the latest", self.g.sent[-1])
+        r = dict(self.db.query("SELECT * FROM review_queue WHERE kind='grok'")[0])
+        with self.db as conn:
+            ledger.set_live(conn, r["session_id"])
+            conn.execute("UPDATE sessions SET activity='idle', activity_at=? WHERE session_id=?", (iso(0.01), r["session_id"]))
+            conn.execute("INSERT INTO turns(uuid, session_id, role, ts, text) VALUES ('u1', ?, 'assistant', ?, 'ran out')",
+                         (r["session_id"], iso(0.01)))
+        out = self.tick()
+        self.assertTrue(out and "handed to Claude Code" in out[0] and "step limit" in out[0])
+        self.assertEqual(self.db.query("SELECT state FROM review_queue WHERE kind='code-review'")[0]["state"], "queued")
