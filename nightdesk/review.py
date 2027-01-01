@@ -222,7 +222,7 @@ def diff_prompt(pr: dict, cwd: str, caller: tuple | None, since: str | None = No
         raise Refused(f"git could not give the diff {rng} here, so there is nothing to review.")
     cut = ""
     if meta is not None:
-        meta["truncated"] = len(diff) > DIFF_MAX     # a later re-review then covers the whole PR (reviewq._earlier)
+        meta["truncated"] = len(diff) > DIFF_MAX     # its report says --deep covers the rest (handoff.report)
     if len(diff) > DIFF_MAX:
         cut = (f"\n\n[The diff is {len(diff):,} characters; only the first {DIFF_MAX:,} are here. Say in your review "
                "which files you could not see.]")
@@ -375,7 +375,8 @@ def start(db: DB, data, tmux, adapters: dict, settings, *, pr: int, cwd: str, ca
                                                                  "code_review": code_review, "head": info["headRefOid"],
                                                                  "worktree": wt["path"], "mode": mode,
                                                                  "since": since_sha,
-                                                                 "truncated": bool(meta.get("truncated"))})))
+                                                                 "truncated": bool(meta.get("truncated")),
+                                                                 "after_cut": bool(since_sha and (since or {}).get("cut"))})))
     return {**out, "reviewer": reviewer, "worktree": wt["path"], "pr": pr}
 
 

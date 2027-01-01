@@ -70,6 +70,7 @@ def run_tests(db: DB, sid: str, cwd: str, cmd: str, timeout: int = TEST_TIMEOUT)
 
 
 WORDS_MAX = 14_000             # under mail.MAX_CHARS with room for the git record
+DIFF_NOTE = "the diff-only limit, so some files were not reviewed."
 CMD_MAX = 200                  # a listed test command, shortened
 
 
@@ -125,10 +126,13 @@ def report(db: DB, sid: str, since: str | None, text: str, exit_code: int | None
     from .mail import MAX_CHARS
     room = MAX_CHARS - len("\n".join(lines + tail)) - 200
     room = max(1000, min(WORDS_MAX, room))
-    if rv:                                       # a review's findings are paid for: kept whole, drain mails them in parts
-        room = len(words)
-    if len(words) > room:                        # a long review was once cut off here and its findings lost
-        words = words[:room] + f"\n[… cut at {room:,} characters: the rest is in its window]"
+    if len(words) > room:                        # one message (the chief, on #225): the rest stays in its window
+        words = words[:room] + (f"\n[… cut at {room:,} characters: the full reply is in the review's window]" if rv
+                                else f"\n[… cut at {room:,} characters: the rest is in its window]")
+    if rv and (rv.get("truncated") or rv.get("after_cut")):   # a cut diff is never covered by a later delta re-review
+        tail = tail + ["", f"Its diff was cut at {DIFF_NOTE}" if rv.get("truncated") else
+                       "The earlier review's diff was cut, and this re-review read only the new commits.",
+                       f"To cover the rest, run `nd review {rv['pr']} --by grok --deep`."]
     return "\n".join(lines + ["", "Its own words (not checked by Nightdesk):", words] + tail)
 
 
@@ -188,24 +192,6 @@ def signin(db: DB, agent: str, sid: str, ok: bool, text: str) -> int | None:
     return item
 
 
-def parts(text: str, size: int | None = None) -> list[str]:
-    """A report cut at line ends into messages mail accepts, each marked (part i of n); one part when it fits."""
-    size = size or mail.MAX_CHARS - 40
-    if len(text) <= size:
-        return [text]
-    pieces = []
-    for line in text.splitlines(keepends=True):     # a single line past the limit is cut where it must be
-        pieces.extend(line[i:i + size] for i in range(0, len(line), size))
-    out, cur = [], ""
-    for piece in pieces:
-        if cur and len(cur) + len(piece) > size:
-            out.append(cur)
-            cur = ""
-        cur += piece
-    out.append(cur)
-    return [f"(part {i} of {len(out)})\n{p}" for i, p in enumerate(out, 1)]
-
-
 def drain(db: DB, data: Path, limit: int = 20) -> int:
     """Finished turns of every second agent: record the cost, mail the report. Each file is handled once."""
     sent = 0
@@ -242,12 +228,7 @@ def drain(db: DB, data: Path, limit: int = 20) -> int:
             text = report(db, sid, since, str(t.get("text") or ""), t.get("exit"))
             for to in recipients(db, sid, t.get("fromSession")):
                 try:
-                    from .leaks import refuse_secrets
-                    # key-shaped words are checked whole first, so those never go out half sent; parts() keeps each
-                    # under the length limit
-                    refuse_secrets(text, "the report")
-                    for part in parts(text):   # a long review's findings are paid for: sent whole, in parts
-                        mail.send(db, to, part, sender=sid, kind="mail", fyi=True)
+                    mail.send(db, to, text, sender=sid, kind="mail", fyi=True)
                 except Exception as e:      # refused (key-shaped words, too long): the report goes without its words
                     mail.send(db, to, report(db, sid, since, f"(its words were not sent: {e})", t.get("exit")),
                               sender=sid, kind="mail", fyi=True)

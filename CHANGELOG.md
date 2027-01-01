@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.117
+
+- **A Grok review's report is one message again.** A long reply is cut there, with a line saying the whole reply is in
+  the review's window, so a long review can never flood the mail. A re-review of a pull request too big for one
+  diff-only review reads only the new commits, and its report says to run `nd review PR --deep` to cover the rest.
+
 ## 0.1.116
 
 - **Grok reviews: nothing paid twice, nothing cut.** A full review that runs out of steps goes straight to Claude Code's
