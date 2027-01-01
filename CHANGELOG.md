@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.115
 
 - **Grok reviews cost far less, and never run past a budget.** A Grok review now reads only the change: one reply with
   the diff and the code that calls what it changes pasted in, no tools. A second review of the same pull request covers
