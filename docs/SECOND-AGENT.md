@@ -90,7 +90,7 @@ It holds:
 - Default pairing: the agent that did not build reviews.
 - Cost (owner item 801): a Grok review is diff-only by default, one reply with no tools (the diff and the call sites of
   what it changes are in the prompt; a re-review carries only the commits after the last Grok review). `nd review PR
-  --deep` is the full review, step-limited by the per-review cap. A monthly budget (default $40) and a per-review cap
+  --deep` is the full review, step-limited by the per-review cap. A weekly budget (default $10, from Monday 00:00 UTC; owner item 812) and a per-review cap
   (default $1), set in Admin, Agents, hand a review to Claude Code's /code-review when they are reached. Costs are
   Grok's own (`~/.grok/sessions/*/*/usage.json`), read by `nightdesk/grokcost.py`.
   The flags, checked with live calls on Grok Build 1.0.70 (2027-01-01, each exit 0): `--tools ""` (no tools),
