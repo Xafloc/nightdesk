@@ -225,7 +225,7 @@ def _finish(db: DB, data, tmux, adapters, it: dict, state: str, note: str, hande
 
 
 def _to_claude(db: DB, it: dict, why: str) -> str:
-    """A Grok review handed to Claude Code's reviewer (owner item 801: the monthly budget, the per-review cap, a
+    """A Grok review handed to Claude Code's reviewer (owner items 801 and 812: the weekly budget, the per-review cap, a
     diff-only reply with no findings count): a /code-review of the same head for the same callers, unless one is
     already queued or running, and one line to the chief and the caller."""
     import json
@@ -536,13 +536,13 @@ def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = N
             from . import grokcost
             if _grok_covered(db, it, it["head"]):     # already reviewed: cancelled below, never handed to Claude Code
                 pass
-            elif grokcost.over_budget(db, now):      # the month's Grok review budget is spent: Claude Code reviews
+            elif grokcost.over_budget(db, now):      # the week's Grok review budget is spent: Claude Code reviews
                 with db as conn:
                     took = conn.execute("UPDATE review_queue SET state='cancelled', note=?, ended_at=? WHERE id=? AND"
-                                        " state='queued'", ("the month's Grok review budget is spent",
+                                        " state='queued'", ("the week's Grok review budget is spent",
                                                             ledger.now_iso(), it["id"])).rowcount
                 if took:
-                    _to_claude(db, it, f"this month's Grok review budget is spent (${grokcost.month_reviews(db, now):.2f}"
+                    _to_claude(db, it, f"this week's Grok review budget is spent (${grokcost.week_reviews(db, now):.2f}"
                                f" of ${grokcost.budget(db):.2f}, Admin, Agents).")
                     did.append(f"#{it['pr']} {kind}: handed to Claude Code (budget)")
                 continue
@@ -579,9 +579,9 @@ def dispatch(db: DB, data, tmux, adapters: dict, settings, now: float | None = N
             if grokcost.over_budget(db, now):
                 with db as conn:
                     conn.execute("UPDATE review_queue SET state='cancelled', note=?, ended_at=? WHERE id=?",
-                                 ("the month's Grok review budget is spent", ledger.now_iso(), it["id"]))
-                _to_claude(db, {**it, "head": now_head}, f"this month's Grok review budget is spent "
-                           f"(${grokcost.month_reviews(db, now):.2f} of ${grokcost.budget(db):.2f}, Admin, Agents).")
+                                 ("the week's Grok review budget is spent", ledger.now_iso(), it["id"]))
+                _to_claude(db, {**it, "head": now_head}, f"this week's Grok review budget is spent "
+                           f"(${grokcost.week_reviews(db, now):.2f} of ${grokcost.budget(db):.2f}, Admin, Agents).")
                 did.append(f"#{it['pr']} {kind}: handed to Claude Code (budget)")
                 continue
         try:

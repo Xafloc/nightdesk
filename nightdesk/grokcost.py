@@ -4,7 +4,8 @@ Grok writes `usage.json` in each of its session folders (`~/.grok/sessions/<fold
 tokens and `costUsdTicks` (a ten-billionth of a dollar; one test turn of $0.022896 said 228960000). `sync` (clock)
 copies each finished turn once into `grok_turns`. Never the sign-in files.
 
-Reviews (reviewq): a monthly budget (`REVIEW_BUDGET`, Admin, Agents) past which Grok reviews go to Claude Code's
+Reviews (reviewq): a weekly budget (`REVIEW_BUDGET`, Admin, Agents; owner item 812: Grok's pool resets weekly, and
+no file Nightdesk may read says on which day, so the week starts Monday 00:00 UTC) past which Grok reviews go to Claude Code's
 reviewer, and a per-review cap (`REVIEW_CAP`) that sizes a full review's step limit and hands a review that cost more
 to Claude Code. A review's cost is what Grok recorded in its worktree's folder.
 """
@@ -13,7 +14,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -21,7 +22,8 @@ from .control import Refused
 from .db import DB
 
 TICK = 1e-10                   # costUsdTicks to dollars
-REVIEW_BUDGET = 40.0           # dollars a calendar month (UTC) of Grok reviews, the owner's default
+REVIEW_BUDGET = 10.0           # dollars a week (from Monday 00:00 UTC) of Grok reviews, the owner's default
+BUDGET_KEY = "grok_review_weekly"   # not the old monthly key: a monthly figure must not become a weekly one
 REVIEW_CAP = 1.0               # dollars a review
 PER_CALL = 0.085               # measured: 77 full reviews, $265.55 over 3,225 model calls (Dec 2026)
 MAX_FILES = 2000               # usage files read a tick at most (only changed ones are parsed)
@@ -117,9 +119,11 @@ def _iso(ts: float) -> str:
     return datetime.fromtimestamp(ts, timezone.utc).isoformat()
 
 
-def month_start(now: float | None = None) -> str:
+def week_start(now: float | None = None) -> str:
+    """This budget week's start: the latest Monday 00:00 UTC."""
     d = datetime.fromtimestamp(time.time() if now is None else now, timezone.utc)
-    return d.replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat()
+    d = d.replace(hour=0, minute=0, second=0, microsecond=0)
+    return (d - timedelta(days=d.weekday())).isoformat()
 
 
 def review_cost(db: DB, cwd: str, since: str | None = None) -> float | None:
@@ -144,13 +148,13 @@ def _review_folders(db: DB) -> list[str]:
     return sorted({os.path.realpath(x) for x in out} | out)   # the runner's folder is real; a record may be a link
 
 
-def month_reviews(db: DB, now: float | None = None) -> float:
-    """Grok's review spend this calendar month (UTC): every turn in a Grok review worktree Nightdesk made."""
+def week_reviews(db: DB, now: float | None = None) -> float:
+    """Grok's review spend this week (from Monday 00:00 UTC): every turn in a Grok review worktree Nightdesk made."""
     folders = _review_folders(db)
     if not folders:
         return 0.0
     q = ",".join("?" * len(folders))
-    r = db.query(f"SELECT SUM(usd) usd FROM grok_turns WHERE ended_at>=? AND cwd IN ({q})", (month_start(now), *folders))
+    r = db.query(f"SELECT SUM(usd) usd FROM grok_turns WHERE ended_at>=? AND cwd IN ({q})", (week_start(now), *folders))
     return round(r[0]["usd"] or 0.0, 2)
 
 
@@ -163,7 +167,7 @@ def _num(db: DB, key: str, default: float) -> float:
 
 
 def budget(db: DB) -> float:
-    return _num(db, "grok_review_budget", REVIEW_BUDGET)
+    return _num(db, BUDGET_KEY, REVIEW_BUDGET)
 
 
 def cap(db: DB) -> float:
@@ -171,16 +175,16 @@ def cap(db: DB) -> float:
 
 
 def save(db: DB, *, budget_usd=None, cap_usd=None) -> dict:
-    """Admin, Agents (the owner): the monthly review budget and the per-review cap. 0 budget sends every review to
+    """Admin, Agents (the owner): the weekly review budget and the per-review cap. 0 budget sends every review to
     Claude Code's reviewer."""
     out = {}
-    for key, v, lo, hi in (("grok_review_budget", budget_usd, 0.0, 10000.0), ("grok_review_cap", cap_usd, 0.05, 100.0)):
+    for key, v, lo, hi in ((BUDGET_KEY, budget_usd, 0.0, 10000.0), ("grok_review_cap", cap_usd, 0.05, 100.0)):
         if v is None:
             continue
         try:
             x = round(float(v), 2)
         except (TypeError, ValueError):
-            raise Refused("Give an amount in dollars, like 40 or 1.50.")
+            raise Refused("Give an amount in dollars, like 10 or 1.50.")
         if not lo <= x <= hi:
             raise Refused(f"Give an amount between ${lo:g} and ${hi:g}.")
         out[key] = x
@@ -192,12 +196,13 @@ def save(db: DB, *, budget_usd=None, cap_usd=None) -> dict:
 
 
 def view(db: DB, now: float | None = None) -> dict:
-    return {"review_budget": budget(db), "review_cap": cap(db), "review_spent": month_reviews(db, now),
+    return {"review_budget": budget(db), "review_cap": cap(db), "review_spent": week_reviews(db, now),
+            "review_since": week_start(now),
             "review_steps": steps(db)}
 
 
 def over_budget(db: DB, now: float | None = None) -> bool:
-    return month_reviews(db, now) >= budget(db)
+    return week_reviews(db, now) >= budget(db)
 
 
 def steps(db: DB) -> int:

@@ -1,4 +1,4 @@
-"""Grok review costs (owner item 801): Grok's own usage records, diff-only reviews, the per-review cap, the monthly
+"""Grok review costs (owner item 801): Grok's own usage records, diff-only reviews, the per-review cap, the weekly
 budget that hands reviews to Claude Code, and re-reviews of only the new commits."""
 import json
 import os
@@ -56,16 +56,16 @@ class SyncTest(TempCase):
 
 
 class BudgetTest(TempCase):
-    def test_the_month_counts_only_review_worktrees_and_only_this_month(self):
+    def test_the_week_counts_only_review_worktrees_and_only_this_week(self):
         root = self.tmp / "dotgrok"
         with self.db as conn:        # the worktree and its row are gone once reviewed: the queue item keeps its path
             conn.execute("INSERT INTO review_queue(pr, repo, head, kind, caller, state, created_at, worktree) VALUES"
                          " (1, '/work/r', 'h', 'grok', 'owner', 'done', ?, '/work/r.grok-pr-1')", (iso(),))
         usage(root, "/work/r.grok-pr-1", "s1", [(iso(0), 3.0)])
         usage(root, "/work/r", "s2", [(iso(0), 9.0)])                           # not a review
-        usage(root, "/work/r.grok-pr-1", "s3", [("2001-01-01T00:00:00+00:00", 50.0)])   # another month
+        usage(root, "/work/r.grok-pr-1", "s3", [("2001-01-01T00:00:00+00:00", 50.0)])   # another week
         grokcost.sync(self.db, root)
-        self.assertEqual(grokcost.month_reviews(self.db), 3.0)
+        self.assertEqual(grokcost.week_reviews(self.db), 3.0)
         self.assertFalse(grokcost.over_budget(self.db))
         grokcost.save(self.db, budget_usd=3)
         self.assertTrue(grokcost.over_budget(self.db))
@@ -73,13 +73,25 @@ class BudgetTest(TempCase):
         self.assertIsNone(grokcost.review_cost(self.db, "/work/elsewhere"))
 
     def test_settings_are_checked_and_the_cap_sets_a_full_review_s_steps(self):
-        self.assertEqual((grokcost.budget(self.db), grokcost.cap(self.db)), (40.0, 1.0))
+        self.assertEqual((grokcost.budget(self.db), grokcost.cap(self.db)), (10.0, 1.0))
         self.assertEqual(grokcost.steps(self.db), 11)                           # $1 at $0.085 a step
         for bad in ("lots", -1, 20000):
             with self.assertRaises(Refused):
                 grokcost.save(self.db, budget_usd=bad)
         out = grokcost.save(self.db, budget_usd="25", cap_usd=0.5)
         self.assertEqual((out["review_budget"], out["review_cap"], out["review_steps"]), (25.0, 0.5, 5))
+
+    def test_the_week_starts_monday_00_utc(self):
+        ts = lambda t: datetime.fromisoformat(t).timestamp()
+        self.assertEqual(grokcost.week_start(ts("2027-01-02T23:59:59+00:00")), "2026-12-28T00:00:00+00:00")   # Saturday
+        self.assertEqual(grokcost.week_start(ts("2027-01-04T00:00:00+00:00")), "2027-01-04T00:00:00+00:00")   # Monday
+        self.assertEqual(grokcost.week_start(ts("2027-01-03T23:30:00-05:00")), "2027-01-04T00:00:00+00:00")   # UTC decides
+        self.assertEqual(grokcost.view(self.db, ts("2027-01-06T12:00:00+00:00"))["review_since"], "2027-01-04T00:00:00+00:00")
+
+    def test_an_old_monthly_budget_is_not_read_as_a_weekly_one(self):
+        with self.db as conn:
+            conn.execute("INSERT INTO kv(key, value) VALUES ('grok_review_budget', '40')")
+        self.assertEqual(grokcost.budget(self.db), 10.0)
 
 
 class RunnerTest(TempCase):
@@ -214,10 +226,10 @@ class QueueTest(DiffReviewTest):
         self.info["number"] = 8
         self.assertEqual(reviewq.enqueue(self.db, str(self.repo), 8, "grok", self.builder, level="deep")["level"], "deep")
 
-    def test_past_the_month_s_budget_claude_code_reviews_instead(self):
+    def test_past_the_week_s_budget_claude_code_reviews_instead(self):
         reviewq.set_slots(self.db, self.data, True, "owner", ["grok"])
         reviewq.enqueue(self.db, str(self.repo), 7, "grok", self.builder)
-        with mock.patch.object(grokcost, "month_reviews", lambda db, now=None: 41.0):
+        with mock.patch.object(grokcost, "week_reviews", lambda db, now=None: 41.0):
             self.assertEqual(self.tick(), ["#7 grok: handed to Claude Code (budget)"])
         rows = {r["kind"]: r for r in map(dict, self.db.query("SELECT * FROM review_queue WHERE pr=7"))}
         self.assertEqual(rows["grok"]["state"], "cancelled")
@@ -267,7 +279,7 @@ class LongReplyTest(TempCase):
                          " (1, 'r', 'h', 'grok', 'owner', 'done', ?, ?)", (iso(), str(self.tmp / "link" / "r.grok-pr-1")))
             conn.execute("INSERT INTO grok_turns(path, turn, ended_at, cwd, usd) VALUES ('u', 1, ?, ?, 2.0)",
                          (iso(), os.path.realpath(real)))
-        self.assertEqual(grokcost.month_reviews(self.db), 2.0)
+        self.assertEqual(grokcost.week_reviews(self.db), 2.0)
         self.assertEqual(grokcost.review_cost(self.db, str(self.tmp / "link" / "r.grok-pr-1")), 2.0)
 
 
@@ -333,8 +345,8 @@ class SecondReviewTest(QueueTest):
 
     def test_a_refused_cap_changes_nothing(self):
         with self.assertRaises(Refused):
-            grokcost.save(self.db, budget_usd=10, cap_usd=500)
-        self.assertEqual(grokcost.budget(self.db), 40.0)
+            grokcost.save(self.db, budget_usd=20, cap_usd=500)
+        self.assertEqual(grokcost.budget(self.db), 10.0)
 
 
 class MergedBaseTest(DiffReviewTest):
@@ -531,7 +543,7 @@ class FollowUpTest(QueueTest):
         it = reviewq.enqueue(self.db, str(self.repo), 7, "grok", self.builder)
         out = self.start(mode="deep", max_turns=11)
         checks.record_review(self.db, self.data, out["session_id"], out["worktree"], 7, 0, "clean")
-        with mock.patch.object(grokcost, "month_reviews", lambda db, now=None: 99.0):
+        with mock.patch.object(grokcost, "week_reviews", lambda db, now=None: 99.0):
             self.tick()
         self.assertFalse(self.db.query("SELECT 1 FROM review_queue WHERE kind='code-review'"))
         self.assertEqual(self.db.query("SELECT state FROM review_queue WHERE id=?", (it["id"],))[0]["state"], "cancelled")
@@ -592,7 +604,7 @@ class FollowUpReviewTest(QueueTest):
         checks.record_review(self.db, self.data, out["session_id"], out["worktree"], 7, 0, "clean at A")
         commit(self.repo, "m.txt", "moved\n", "moved")
         self.info["headRefOid"] = head(self.repo)                                  # GitHub now says B
-        with mock.patch.object(grokcost, "month_reviews", lambda db, now=None: 99.0):
+        with mock.patch.object(grokcost, "week_reviews", lambda db, now=None: 99.0):
             self.assertIn("#7 grok: handed to Claude Code (budget)", self.tick())
         self.assertEqual(len(self.g.sent), 1)                                        # no Grok review was started for B
         self.assertEqual(self.db.query("SELECT head FROM review_queue WHERE kind='code-review'")[0]["head"],

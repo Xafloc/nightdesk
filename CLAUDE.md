@@ -112,7 +112,7 @@ Restart the real server only through systemd. Never kill by matching a name or c
 | `nightdesk/upkeep.py`, `templates/upkeep.json` | weekly upkeep: routines the owner ticks on a project's card (`upkeep` table, page only), armed as night tasks on the chosen day, reported as a Done line or a branch for the chief to hand on. Plan: `docs/UPKEEP.md`. |
 | `nightdesk/checks.py` | verify runs and reviews recorded on a commit (`checks` table): `nd verify`, `nd reviewed`, `nd checks PR` for the chief. Plan: `docs/UPKEEP.md`. |
 | `nightdesk/weekly.py`, `cleanup.py` | Sunday chores: the survey of worktrees Nightdesk made, removed only on the owner's YES (`nd worktrees prune --item N`). Plan: `docs/UPKEEP.md`. |
-| `nightdesk/grokcost.py` | what Grok costs, from Grok's own `usage.json` per session (`grok_turns`, `sync` each tick; `costUsdTicks` is 1e-10 USD): the usage card, a review's cost, the month's Grok review budget and the per-review cap (Admin, Agents; owner item 801). |
+| `nightdesk/grokcost.py` | what Grok costs, from Grok's own `usage.json` per session (`grok_turns`, `sync` each tick; `costUsdTicks` is 1e-10 USD): the usage card, a review's cost, the week's Grok review budget and the per-review cap (Admin, Agents; owner item 801). |
 | `nightdesk/reviewq.py` | the review queue and its desk slots, Reviewer (Claude's /code-review), Grok Reviewer and Second Reviewer (a plain Claude Code review, for a sensitive change's second review after a /code-review; the table's CHECK was rebuilt for it, owner item 692): one card per slot, one fresh read-only session per review, ended and its worktree removed once it has recorded. |
 | `nightdesk/allow.py` | which agents may work in a project: Claude Code always, others only by the owner's choice on the project's card (`projects.agents`). Plan: `docs/SECOND-AGENT.md`. |
 | `nightdesk/leaks.py` | key-shaped text (Anthropic, OpenAI, GitHub, AWS, Slack, Google, Stripe, private keys): refused by the board, mail and quick chat. |
@@ -754,8 +754,9 @@ Restart the real server only through systemd. Never kill by matching a name or c
   the per-review cap buys (`grokcost.steps`, `PER_CALL` measured). Grok writes a turn's cost only when the turn ends,
   so the cap cannot stop a deep review's single turn part-way: `--max-turns` is what limits it, and the cap check
   afterwards only hands an unrecorded one to Claude Code. A recorded deep review covers a diff-only request on the
-  same head (`reviewq._covers`), never the other way. Before a Grok review starts, a spent monthly
-  budget (`grokcost.over_budget`, UTC month, every turn in a folder a Grok review ran in) hands it to Claude Code's
+  same head (`reviewq._covers`), never the other way. Before a Grok review starts, a spent weekly
+  budget (`grokcost.over_budget`, the week from Monday 00:00 UTC, owner item 812: Grok's pool resets weekly and no file
+  Nightdesk may read says when; kv `grok_review_weekly`, default $10, never the old monthly key; every turn in a folder a Grok review ran in) hands it to Claude Code's
   /code-review (`reviewq._to_claude`, one line to the chief and the caller); a running one that cost the cap or more
   without recording, or a diff-only reply with no count (`_grok_stop`), is ended and handed over the same way; a
   Grok turn that failed (exit not 0: sign-in, network; `review_failed_<sid>`) is said with its cause and queued once more
