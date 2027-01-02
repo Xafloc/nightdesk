@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.120
 
 - **Grok reviews have a weekly budget.** It was monthly; it is now $10 a week by default, counted from Monday 00:00
   UTC, to match Grok's weekly allowance. Admin, Agents shows this week's spend against it, and past it reviews go to
